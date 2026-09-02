@@ -1,5 +1,6 @@
 import re
 
+import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
@@ -140,6 +141,86 @@ async def test_request_id_is_echoed_into_the_error_body(clean_db):
             )
     # Without this, a user's error report cannot be tied to a log line.
     assert resp.json()["error"]["request_id"] == "trace-me"
+
+
+async def test_app_error_param_named_event_does_not_collide_with_structlog():
+    # `event` is structlog's own positional kwarg
+    # (BoundLogger.warning(event, *args, **kw)). Splatting **exc.params
+    # straight into the log call means a param happening to be named `event`
+    # raises TypeError *inside the AppError handler itself* — which is then
+    # re-caught as a bare internal_error, silently downgrading a correctly
+    # understood 429 into a 500. `AppError("rate_limited", event="chat")` is
+    # an entirely natural thing for a future call site to write.
+    app = build_app()
+
+    @app.get("/collide")
+    async def collide():
+        raise AppError("quota_exceeded", status_code=429, event="collides")
+
+    resp = await _request(app, "GET", "/collide")
+    assert resp.status_code == 429
+    assert resp.json()["error"]["code"] == "quota_exceeded"
+
+
+async def test_app_error_param_with_a_non_json_native_value_still_serializes():
+    # An ObjectId (or any other value plain JSON can't represent) previously
+    # blew up inside envelope.model_dump(mode="json"), and that failure was
+    # re-caught as a bare internal_error -- losing the real code and status
+    # for a failure the handler understood perfectly. Beanie/pymongo code is
+    # exactly where an ObjectId ends up in an AppError's params by accident.
+    from bson import ObjectId
+
+    app = build_app()
+
+    @app.get("/oid")
+    async def oid():
+        raise AppError("task_not_found", status_code=404, oid=ObjectId())
+
+    resp = await _request(app, "GET", "/oid")
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "task_not_found"
+
+
+async def test_unmatched_route_maps_to_not_found():
+    # Pins the specific mapping in _STATUS_CODES, not just "looks like a
+    # machine token" (test_every_error_code_is_a_machine_token would pass
+    # just as happily if every framework status mapped to "http_error").
+    resp = await _request(build_app(), "GET", "/no-such-route")
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "not_found"
+
+
+async def test_wrong_method_on_existing_route_maps_to_method_not_allowed():
+    # /known is GET-only; Starlette's router raises the 405 itself before any
+    # route handler runs, through the same base-class HTTPException path as
+    # the 404 above.
+    resp = await _request(build_app(), "POST", "/known")
+    assert resp.status_code == 405
+    assert resp.json()["error"]["code"] == "method_not_allowed"
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_code"),
+    [(401, "unauthorized"), (403, "forbidden")],
+)
+async def test_explicit_http_exception_status_maps_to_the_expected_code(
+    status_code, expected_code
+):
+    # A real request through a route that raises a plain (codeless)
+    # HTTPException, so this exercises _STATUS_CODES rather than calling the
+    # handler function directly. Deleting _STATUS_CODES entirely (returning
+    # "http_error" for every framework status) would still satisfy
+    # test_every_error_code_is_a_machine_token; this pins the actual mapping
+    # a client branches on.
+    app = build_app()
+
+    @app.get("/status-only")
+    async def status_only():
+        raise HTTPException(status_code=status_code)
+
+    resp = await _request(app, "GET", "/status-only")
+    assert resp.status_code == status_code
+    assert resp.json()["error"]["code"] == expected_code
 
 
 from pathlib import Path

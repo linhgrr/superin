@@ -1,9 +1,24 @@
 """One error shape for every failure path.
 
-Every error response is `{"error": {"code", "params", "request_id"}}` — no
-exceptions, including the 404 Starlette raises for an unknown route. A client
-that can branch on `code` for some failures but has to sniff HTTP status for
-others is a client that will get it wrong.
+Every error response *raised inside the application* is
+`{"error": {"code", "params", "request_id"}}` — including the 404 Starlette
+raises itself for an unknown route or method. A client that can branch on
+`code` for some failures but has to sniff HTTP status for others is a client
+that will get it wrong.
+
+Two things sit outside that boundary — not bugs, just the edge of what an
+ASGI exception handler can do, named here so nobody has to rediscover them:
+
+- A `StreamingResponse` that fails after its first chunk: the status line and
+  headers are already on the wire by the time the generator raises, so no
+  handler can rewrite them into an envelope — the client sees a 200 with a
+  truncated body. Nothing in this repo uses `StreamingResponse` today, but
+  sub-project 2c's chat-agent SSE stream will, and it will need its own
+  mid-stream error framing; this module does not attempt to provide one.
+- A malformed request that never reaches ASGI at all (a bad request line, an
+  invalid `Content-Length`, broken chunked encoding): uvicorn/h11 answers
+  those itself, as `text/plain` prose, before the application — and this
+  module — ever runs.
 
 `code` is a stable machine token; `params` carries structured values the
 client needs to render a message. User-facing prose never appears here (spec
@@ -14,12 +29,13 @@ dict, so the shape is declared in exactly one place and appears in the OpenAPI
 schema like any other DTO.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException
 
 from server.logging_config import get_logger
@@ -40,12 +56,39 @@ _STATUS_CODES = {
 }
 
 
+def _json_safe(value: Any) -> Any:
+    """Coerce `value` into something plain JSON can represent, recursing into
+    dicts and lists.
+
+    A param is not always one of the JSON-native types (an ObjectId, a
+    datetime — anything a caller reaches for without checking); rather than
+    trust every future `AppError(...)` call site to only ever pass
+    JSON-native values, params are made serializable-by-construction here.
+    An error handler that raises is strictly worse than one that renders a
+    param imprecisely: the raise costs the caller the real error code and
+    status, replacing a coded 4xx with a bare internal_error/500 (see
+    ApiErrorBody._sanitize_params below).
+    """
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
 class ApiErrorBody(BaseModel):
     """The `error` object carried by every failure response."""
 
     code: str
     params: dict[str, Any] = Field(default_factory=dict)
     request_id: str | None = None
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def _sanitize_params(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return {k: _json_safe(v) for k, v in value.items()}
 
 
 class ErrorEnvelope(BaseModel):
@@ -70,8 +113,8 @@ def _response(
     request: Request,
     status_code: int,
     code: str,
-    params: dict,
-    headers: dict | None = None,
+    params: dict[str, Any],
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     envelope = ErrorEnvelope(
         error=ApiErrorBody(
@@ -82,9 +125,9 @@ def _response(
     )
     return JSONResponse(
         status_code=status_code,
-        # mode="json" so a param that isn't natively JSON (a datetime, an
-        # ObjectId) serializes instead of blowing up inside the handler —
-        # where the failure would be re-caught as a bare internal_error.
+        # ApiErrorBody._sanitize_params has already made every value in
+        # `params` JSON-native, so mode="json" here only needs to handle
+        # `code`/`request_id` (plain strings) — it can't fail on `params`.
         # exclude_none drops request_id when there is no middleware.
         content=envelope.model_dump(mode="json", exclude_none=True),
         headers=headers,
@@ -94,7 +137,14 @@ def _response(
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError):
-        logger.warning("app_error", code=exc.code, **exc.params)
+        # params logged under one key, not splatted with **: a param named
+        # `event` collides with structlog's own positional argument
+        # (BoundLogger.warning(event, ...)), which previously raised inside
+        # this handler and downgraded a correctly-coded 4xx into a bare
+        # internal_error/500. Splatting would also mean any future param
+        # carrying user data (an email, a title) lands in logs by default,
+        # rather than as an opt-in.
+        logger.warning("app_error", code=exc.code, params=exc.params)
         return _response(request, exc.status_code, exc.code, exc.params)
 
     # Registered on starlette.exceptions.HTTPException — the base class —
@@ -107,11 +157,24 @@ def register_exception_handlers(app: FastAPI) -> None:
     # fastapi.HTTPException a route raises, since its MRO includes the base.
     @app.exception_handler(HTTPException)
     async def _http_error(request: Request, exc: HTTPException):
-        # A dict detail carrying a code is honoured so a third-party
-        # dependency raising HTTPException still lands in the envelope.
-        if isinstance(exc.detail, dict) and "code" in exc.detail:
-            code = exc.detail["code"]
-            params = {k: v for k, v in exc.detail.items() if k != "code"}
+        # A dict detail carrying a code is honoured, unfiltered, so a
+        # third-party dependency raising HTTPException still lands in the
+        # envelope. Dead in the current dependency tree — every HTTPException
+        # raised by fastapi/starlette itself passes a plain string detail,
+        # and first-party code now raises AppError exclusively — but kept
+        # because it's a documented FastAPI pattern our own code used until
+        # this task, and the cost of keeping it is a few lines. Note it
+        # forwards every non-`code` key straight into `params` unfiltered:
+        # if a future dependency's dict detail ever carries something
+        # sensitive, that goes into `params` uninspected.
+        # `exc.detail` is typed `str` by starlette.exceptions.HTTPException,
+        # so narrow through an Any-typed local rather than subscripting the
+        # annotated attribute directly (which a type checker rejects even
+        # though fastapi's subclass widens it to Any at runtime).
+        detail: Any = exc.detail
+        if isinstance(detail, dict) and "code" in detail:
+            code = detail["code"]
+            params = {k: v for k, v in detail.items() if k != "code"}
         else:
             code = _STATUS_CODES.get(exc.status_code, "http_error")
             params = {}
