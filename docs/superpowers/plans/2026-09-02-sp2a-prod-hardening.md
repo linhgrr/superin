@@ -510,7 +510,12 @@ async def test_every_error_code_is_a_machine_token(clean_db):
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             unauthorized = await c.get("/v1/apps/demo/echo")
             forbidden = await c.get("/v1/apps/demo/echo", headers={"X-Device-Id": "d1"})
-            missing = await c.get("/v1/store/apps/nope", headers={"X-Device-Id": "d1"})
+            # POST .../install, not GET .../{app_id}: there is no such GET
+            # route, so a GET would return the framework's not_found and this
+            # test would pass without ever exercising `unknown_app`.
+            missing = await c.post(
+                "/v1/store/apps/nope/install", headers={"X-Device-Id": "d1"}
+            )
             unmatched = await c.get("/v1/nope")
 
     for resp in (unauthorized, forbidden, missing, unmatched):
@@ -1568,7 +1573,33 @@ git commit -m "feat(db): add beanie migration baseline and runner docs"
 
 **The rule this must satisfy** (spec section 5, entitlement rule 3, verbatim): *"Quota đếm atomic: `find_one_and_update` với điều kiện `{used: {$lt: limit}}` trong một lệnh — chặn race song song lách quota."* A read-then-write implementation lets N concurrent requests all read `used = limit - 1` and all proceed. The whole point is that this cannot happen, so **the test must actually run concurrent requests**, not assert on a mock.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Add the shared Beanie fixture these tests need**
+
+`clean_db` in `server/tests/conftest.py` only calls `drop_database` — it never calls `init_beanie`. So any test that touches a Document directly (rather than through an HTTP request, where the lifespan initialises Beanie) fails with `CollectionWasNotInitialized`. Task 8 needs the same thing, and sub-project 2c needs it three more times, so it goes in `conftest.py` once rather than being repeated per file:
+
+```python
+@pytest.fixture
+async def core_db(core_db):
+    """Beanie initialised against the test database.
+
+    `clean_db` only drops the database. Tests that go through an HTTP request
+    get Beanie initialised by the app's lifespan; tests that call a Document
+    or a repo directly need this.
+    """
+    from beanie import init_beanie
+
+    from server.models import CORE_DOCUMENTS
+
+    settings = make_settings()
+    mc = AsyncIOMotorClient(settings.mongodb_uri)
+    try:
+        await init_beanie(database=mc[TEST_DB], document_models=CORE_DOCUMENTS)
+        yield
+    finally:
+        mc.close()
+```
+
+- [ ] **Step 2: Write the failing test**
 
 `server/tests/test_ratelimit.py`:
 
@@ -1581,12 +1612,12 @@ from server.errors import AppError
 from server.ratelimit import RateCounter, consume
 
 
-async def test_consume_increments_and_returns_usage(clean_db):
+async def test_consume_increments_and_returns_usage(core_db):
     assert await consume("u1", "ai_chat", limit=3, window_seconds=60) == 1
     assert await consume("u1", "ai_chat", limit=3, window_seconds=60) == 2
 
 
-async def test_consume_raises_once_the_limit_is_reached(clean_db):
+async def test_consume_raises_once_the_limit_is_reached(core_db):
     for _ in range(2):
         await consume("u1", "ai_chat", limit=2, window_seconds=60)
     with pytest.raises(AppError) as excinfo:
@@ -1596,7 +1627,7 @@ async def test_consume_raises_once_the_limit_is_reached(clean_db):
     assert excinfo.value.params["limit"] == 2
 
 
-async def test_concurrent_consumers_cannot_exceed_the_limit(clean_db):
+async def test_concurrent_consumers_cannot_exceed_the_limit(core_db):
     # The reason this module exists. Twenty callers race for five slots;
     # a read-then-write implementation lets more than five through.
     limit = 5
@@ -1613,7 +1644,7 @@ async def test_concurrent_consumers_cannot_exceed_the_limit(clean_db):
     assert sorted(granted) == list(range(1, limit + 1))
 
 
-async def test_buckets_and_users_are_independent(clean_db):
+async def test_buckets_and_users_are_independent(core_db):
     await consume("u1", "ai_chat", limit=1, window_seconds=60)
     # Same bucket, different user: unaffected.
     assert await consume("u2", "ai_chat", limit=1, window_seconds=60) == 1
@@ -1621,7 +1652,7 @@ async def test_buckets_and_users_are_independent(clean_db):
     assert await consume("u1", "login", limit=1, window_seconds=60) == 1
 
 
-async def test_a_new_window_resets_the_count(clean_db):
+async def test_a_new_window_resets_the_count(core_db):
     await consume("u1", "ai_chat", limit=1, window_seconds=60)
     # Age the stored window so the next call falls into a fresh one.
     counter = await RateCounter.find_one(RateCounter.user_id == "u1")
@@ -1630,12 +1661,12 @@ async def test_a_new_window_resets_the_count(clean_db):
     assert await consume("u1", "ai_chat", limit=1, window_seconds=60) == 1
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [ ] **Step 3: Run to verify it fails**
 
 Run: `uv run pytest server/tests/test_ratelimit.py -v`
 Expected: FAIL — `ModuleNotFoundError: No module named 'server.ratelimit'`
 
-- [ ] **Step 3: Add the document**
+- [ ] **Step 4: Add the document**
 
 In `server/models.py`:
 
@@ -1668,7 +1699,7 @@ and extend the export:
 CORE_DOCUMENTS = [User, UserApp, RateCounter]
 ```
 
-- [ ] **Step 4: Implement**
+- [ ] **Step 5: Implement**
 
 `server/ratelimit.py`:
 
@@ -1748,12 +1779,12 @@ and wrap the call:
         updated = None
 ```
 
-- [ ] **Step 5: Run to verify it passes**
+- [ ] **Step 6: Run to verify it passes**
 
 Run: `uv run pytest server/tests/test_ratelimit.py -v`
 Expected: PASS (5 tests). If `test_concurrent_consumers_cannot_exceed_the_limit` fails with more than `limit` grants, the atomicity is wrong — do not adjust the test to match the implementation.
 
-- [ ] **Step 6: Add the dependency factory and settings**
+- [ ] **Step 7: Add the dependency factory and settings**
 
 In `server/config.py`:
 
@@ -1775,7 +1806,7 @@ def rate_limit(bucket: str, limit: int, window_seconds: int):
     return dep
 ```
 
-- [ ] **Step 7: Run the full suite and commit**
+- [ ] **Step 8: Run the full suite and commit**
 
 Run: `uv run pytest -v`
 
@@ -1980,16 +2011,24 @@ class Thing(Document):
 
 @pytest.fixture
 async def things(clean_db):
+    # Task 6 added a `core_db` fixture for CORE_DOCUMENTS; this test needs a
+    # throwaway Document of its own registered too, so it initialises Beanie
+    # itself rather than layering on core_db.
     from beanie import init_beanie
     from motor.motor_asyncio import AsyncIOMotorClient
 
     from server.config import Settings
+    from server.models import CORE_DOCUMENTS
     from server.tests.conftest import TEST_DB
 
     client = AsyncIOMotorClient(Settings().mongodb_uri)
-    await init_beanie(database=client[TEST_DB], document_models=[Thing])
-    yield
-    client.close()
+    try:
+        await init_beanie(
+            database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing]
+        )
+        yield
+    finally:
+        client.close()
 
 
 async def test_insert_stamps_the_owner(things):
