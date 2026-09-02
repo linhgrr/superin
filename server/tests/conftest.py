@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
@@ -7,6 +9,8 @@ from server.config import Settings
 from server.main import create_app
 
 TEST_DB = "superin_test"
+
+FIXTURE_APPS = Path(__file__).parent / "fixtures" / "apps"
 
 
 def make_settings() -> Settings:
@@ -27,4 +31,17 @@ async def client(clean_db):
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+
+
+@pytest.fixture
+async def demo_client(clean_db):
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://test",
+            headers={"X-Device-Id": "dev-loader"},
+        ) as c:
             yield c

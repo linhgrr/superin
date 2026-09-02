@@ -8,9 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from server.config import Settings
 from server.loader import discover_apps
 from server.main import create_app
-from server.tests.conftest import TEST_DB, make_settings
-
-FIXTURE_APPS = Path(__file__).parent / "fixtures" / "apps"
+from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_settings
 
 
 def _write_app(app_dir: Path, app_id: str) -> None:
@@ -22,19 +20,6 @@ def _write_app(app_dir: Path, app_id: str) -> None:
     service_dir = app_dir / "service"
     service_dir.mkdir(exist_ok=True)
     (service_dir / "__init__.py").write_text("")
-
-
-@pytest.fixture
-async def demo_client(clean_db):
-    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
-    async with LifespanManager(app) as manager:
-        transport = ASGITransport(app=manager.app)
-        async with AsyncClient(
-            transport=transport,
-            base_url="http://test",
-            headers={"X-Device-Id": "dev-loader"},
-        ) as c:
-            yield c
 
 
 async def test_discovers_demo_app(demo_client):

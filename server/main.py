@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from server import debug
+from server import debug, store
 from server.config import Settings
 from server.db import db_lifespan
 from server.loader import discover_apps
@@ -24,6 +24,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
 
     if app.state.settings.debug_endpoints:
         app.include_router(debug.router)
+    app.include_router(store.router)
     for loaded in registry.apps.values():
         if loaded.router is not None:
             app.include_router(
