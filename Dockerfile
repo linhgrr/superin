@@ -5,5 +5,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY server/ server/
 COPY apps/ apps/
+RUN useradd --system --create-home --uid 1000 appuser \
+    && chown -R appuser:appuser /srv
+USER appuser
 EXPOSE 8000
 CMD ["uv", "run", "--no-sync", "uvicorn", "server.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
