@@ -3,6 +3,7 @@ from typing import Annotated
 
 from beanie import Document
 from pydantic import BaseModel, Field
+from pymongo import IndexModel
 
 from server.sdk import as_utc, utc_now
 
@@ -21,6 +22,12 @@ class TodoTask(Document):
 
     class Settings:
         name = "todo.tasks"
+        # list_tasks (apps/todo/service/api.py) filters on user_id and sorts
+        # by -created_at; without this, every list is a collection scan plus
+        # an in-memory sort that additionally *errors* once the sort set
+        # exceeds MongoDB's 32MB in-memory limit. Follows the same
+        # compound-index pattern as UserApp in server/models.py.
+        indexes = [IndexModel([("user_id", 1), ("created_at", -1)])]
 
 
 class TodoTaskOut(BaseModel):
