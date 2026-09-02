@@ -289,13 +289,23 @@ async def test_app_error_nested_dict_key_survives_json_logging():
     # internal_error, in production only: ConsoleRenderer (the local/dev
     # default) reprs the whole dict and never raises, so this was invisible
     # locally and under every test that doesn't force JSON logging.
+    import logging
+
     from bson import ObjectId
 
     import structlog
 
     from server.logging_config import configure_logging
 
+    # configure_logging has two global side effects, not one: structlog's
+    # own processor/renderer config, and the stdlib root logger's handlers
+    # and level (it does `root.handlers = [handler]; root.setLevel(...)`).
+    # Restoring only the former leaves the latter clobbered for every test
+    # that runs after this one in the same process.
     prev_config = structlog.get_config()
+    root_logger = logging.getLogger()
+    prev_handlers = list(root_logger.handlers)
+    prev_level = root_logger.level
     configure_logging(json_logs=True, level="INFO")
     try:
         app = build_app()
@@ -308,6 +318,8 @@ async def test_app_error_nested_dict_key_survives_json_logging():
         resp = await _request(app, "GET", "/app-error-nested-key")
     finally:
         structlog.configure(**prev_config)
+        root_logger.handlers = prev_handlers
+        root_logger.setLevel(prev_level)
 
     assert resp.status_code == 429
     error = resp.json()["error"]
@@ -345,6 +357,67 @@ async def test_nested_exploding_value_inside_list_inside_dict_is_contained():
     resp = await _request(app, "GET", "/nested-explode")
     assert resp.status_code == 429
     assert resp.json()["error"]["code"] == "rate_limited"
+
+
+async def test_cyclic_dict_param_does_not_downgrade_the_coded_status():
+    # A self-referential dict (d["self"] = d) recurses without end in a
+    # _json_safe with no depth cap, ending in RecursionError -- caught only
+    # by the bare-Exception handler, the same 429->500 degradation class as
+    # test_str_raising_param_does_not_downgrade_the_coded_status, just
+    # reached through unbounded recursion instead of a raising __str__.
+    app = build_app()
+    cyclic: dict = {}
+    cyclic["self"] = cyclic
+
+    @app.get("/cyclic")
+    async def cyclic_route():
+        raise AppError("rate_limited", status_code=429, meta=cyclic)
+
+    resp = await _request(app, "GET", "/cyclic")
+    assert resp.status_code == 429
+    assert resp.json()["error"]["code"] == "rate_limited"
+
+
+async def test_very_deeply_nested_param_does_not_downgrade_the_coded_status():
+    # pydantic-core's own JSON serializer misreports plain, non-cyclic
+    # nesting past roughly 100 levels as a circular reference (`ValueError:
+    # Circular reference detected (depth exceeded)`) inside
+    # envelope.model_dump(mode="json") in _response -- a hole adjacent to
+    # _json_safe rather than in it, but closed by the same fix: _json_safe's
+    # depth cap means whatever it hands to _response is never deep enough
+    # (well under 100 levels) to trip pydantic-core's own limit.
+    app = build_app()
+    deep: dict = {"leaf": 1}
+    for _ in range(200):
+        deep = {"nested": deep}
+
+    @app.get("/deep")
+    async def deep_route():
+        raise AppError("rate_limited", status_code=429, meta=deep)
+
+    resp = await _request(app, "GET", "/deep")
+    assert resp.status_code == 429
+    assert resp.json()["error"]["code"] == "rate_limited"
+
+
+async def test_bool_dict_key_keeps_its_json_shape():
+    # A dict key that is already one of the five types json.dumps accepts
+    # as a key (str/int/float/bool/None) must not be re-coerced through
+    # _safe_str: str(True) == "True", but json.dumps({True: 1}) -- and
+    # pydantic-core's own key stringification, which is what actually
+    # renders this key at response-serialization time -- renders it "true".
+    # Pins the shape the round-2 "normalise every non-str key" instruction
+    # silently changed, which round 4 reverses for keys that were already
+    # legal.
+    app = build_app()
+
+    @app.get("/bool-key")
+    async def bool_key():
+        raise AppError("rate_limited", status_code=429, meta={True: "yes"})
+
+    resp = await _request(app, "GET", "/bool-key")
+    assert resp.status_code == 429
+    assert resp.json()["error"]["params"]["meta"] == {"true": "yes"}
 
 
 from pathlib import Path

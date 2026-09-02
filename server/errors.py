@@ -74,9 +74,16 @@ def _safe_str(value: Any) -> str:
             return "<unrepresentable>"
 
 
-def _json_safe(value: Any) -> Any:
+# _json_safe's recursion cap. Params are small values a client renders into
+# a message; nothing legitimate nests deeper, and 8 sits far below the depth
+# (~100) at which pydantic-core's own serializer starts misreporting plain,
+# non-cyclic nesting as a circular reference (see the comment in _response).
+_MAX_JSON_SAFE_DEPTH = 8
+
+
+def _json_safe(value: Any, _depth: int = 0) -> Any:
     """Coerce `value` into something plain JSON can represent, recursing into
-    dicts, lists, tuples and sets.
+    dicts, lists, tuples and sets up to `_MAX_JSON_SAFE_DEPTH` levels.
 
     A param is not always one of the JSON-native types (an ObjectId, a
     datetime — anything a caller reaches for without checking); rather than
@@ -87,23 +94,42 @@ def _json_safe(value: Any) -> Any:
     status, replacing a coded 4xx with a bare internal_error/500 (see
     ApiErrorBody._sanitize_params below).
 
-    This function cannot raise. Every branch either returns a JSON-native
-    value outright or routes through `_safe_str`, which is itself total; a
-    dict key that is not already `str` is likewise normalised through
-    `_safe_str` rather than passed through, since `json.dumps` rejects a key
-    that is none of `str`/`int`/`float`/`bool`/`None`.
+    Bounded, not unconditionally total: a JSON-native leaf (`str`/`int`/
+    `float`/`bool`/`None`) is returned as-is regardless of depth, but past
+    `_MAX_JSON_SAFE_DEPTH` levels a container (dict/list/tuple/set) is not
+    recursed into further — the whole remaining subtree renders through
+    `_safe_str` instead. Without this, a self-referential dict or list passed
+    as a param (`d = {}; d["self"] = d`) recurses without end and raises
+    `RecursionError`, which is exactly the class of bug this function exists
+    to prevent: caught only by the bare-`Exception` handler, downgrading a
+    coded 4xx to a bare 500. `_safe_str` is safe at that boundary even for a
+    value that contains itself, because `str()`/`repr()` on a dict or list
+    detect their own cycles and render `{...}`/`[...]` rather than
+    recursing unboundedly.
+
+    A dict key is left untouched when it is already one of the five types
+    `json.dumps` accepts as a key — `str`, `int`, `float`, `bool`, `None` —
+    and is normalised through `_safe_str` only otherwise (an ObjectId key, a
+    tuple key). Coercing an already-legal key would silently change its
+    rendered shape: a `True` key must still stringify as `"true"` (JSON's
+    own convention, applied downstream by pydantic-core), not `_safe_str`'s
+    `"True"`.
     """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if _depth >= _MAX_JSON_SAFE_DEPTH:
+        return _safe_str(value)
     if isinstance(value, dict):
         return {
-            (k if isinstance(k, str) else _safe_str(k)): _json_safe(v)
+            (k if k is None or isinstance(k, (str, int, float, bool)) else _safe_str(k)): _json_safe(
+                v, _depth + 1
+            )
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple, set)):
         # Sets have no defined order; not sorted here, and must not be --
         # elements may not be comparable (e.g. a set of mixed types).
-        return [_json_safe(v) for v in value]
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
+        return [_json_safe(v, _depth + 1) for v in value]
     return _safe_str(value)
 
 
@@ -155,8 +181,15 @@ def _response(
     return JSONResponse(
         status_code=status_code,
         # ApiErrorBody._sanitize_params has already made every value in
-        # `params` JSON-native, so mode="json" here only needs to handle
-        # `code`/`request_id` (plain strings) — it can't fail on `params`.
+        # `params` JSON-native *and* bounded its nesting to
+        # _MAX_JSON_SAFE_DEPTH, so mode="json" here only needs to handle
+        # `code`/`request_id` (plain strings) plus a `params` tree that is
+        # both native and shallow. The depth bound is load-bearing on its
+        # own: pydantic-core's serializer misreports plain, non-cyclic
+        # nesting past roughly 100 levels as a circular reference
+        # (`ValueError: Circular reference detected (depth exceeded)`), so
+        # "JSON-native" alone would not have been enough to say this can't
+        # fail on `params` — only JSON-native *and* capped at 8 levels is.
         # exclude_none drops request_id when there is no middleware.
         content=envelope.model_dump(mode="json", exclude_none=True),
         headers=headers,
