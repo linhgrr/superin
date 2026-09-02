@@ -28,7 +28,7 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
                     own = f"{prefix}.{app_id}"
                     if name == prefix or (
                         name.startswith(prefix + ".")
-                        and not name.startswith(own)
+                        and not (name == own or name.startswith(own + "."))
                     ):
                         out.append(f"{py}: import chéo app '{name}'")
     return out

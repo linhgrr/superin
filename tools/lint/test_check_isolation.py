@@ -116,3 +116,38 @@ def test_apps_prefix_self_import_allowed(tmp_path):
     assert len(violations) == 1
     assert "other" in violations[0]
     assert "apps.mytodo" in violations[0]
+
+
+def test_apps_prefix_prefix_collision_is_cross_app(tmp_path):
+    """A plugin whose id is a strict prefix of another plugin's id (e.g.
+    'mine' vs 'minefield') must not be able to import the other plugin's
+    package undetected. The own-app check must require a real boundary
+    (exact match or '.'-separated prefix), not a bare str.startswith —
+    otherwise 'apps.minefield.something'.startswith('apps.mine') is True
+    and the cross-app import from 'mine' into 'minefield' is silently
+    treated as a self-import."""
+    _write(tmp_path, "mine/service/__init__.py", "import apps.minefield.something\n")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "mine" in violations[0]
+    assert "apps.minefield" in violations[0]
+
+
+def test_apps_prefix_prefix_collision_self_import_still_allowed(tmp_path):
+    """Companion to the above: with the same prefix-colliding ids ('mine'
+    and 'minefield'), a plugin's genuine self-import must still be allowed
+    once the own-app boundary check is fixed."""
+    _write(tmp_path, "mine/service/__init__.py", "import apps.mine.something\n")
+    _write(tmp_path, "minefield/service/__init__.py", "import apps.minefield.something\n")
+    violations = check_apps_dir(tmp_path)
+    assert violations == []
+
+
+def test_superin_apps_prefix_prefix_collision_is_cross_app(tmp_path):
+    """Same prefix-collision boundary bug, but for the 'superin_apps' prefix
+    checked in the same loop."""
+    _write(tmp_path, "mine/service/__init__.py", "import superin_apps.minefield.something\n")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "mine" in violations[0]
+    assert "superin_apps.minefield" in violations[0]
