@@ -1,0 +1,41 @@
+import com.android.build.gradle.LibraryExtension
+import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.kotlin.dsl.getByType
+
+// Convention plugin for an apps/<id>/ui module. Carries everything that is
+// genuinely common across plugin ui modules so a plugin's own build.gradle.kts
+// only needs `plugins { id("superin.plugin-ui") }` plus its `namespace` and any
+// dependency unique to that plugin.
+//
+// Note: the `libs` version-catalog accessor generated for the main build's
+// scripts is NOT available here — this file is compiled as part of the
+// `build-logic` included build, not the main build. We reach the catalog
+// explicitly instead.
+val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
+
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+extensions.configure<LibraryExtension> {
+    compileSdk = 35
+    defaultConfig { minSdk = 26 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    add("implementation", project(":platform-sdk"))
+    add("implementation", libs.findLibrary("lifecycle-viewmodel-compose").get())
+    add("testImplementation", libs.findLibrary("junit").get())
+    add("testImplementation", libs.findLibrary("kotlinx-coroutines-test").get())
+    add("testImplementation", libs.findLibrary("ktor-client-mock").get())
+    add("testImplementation", libs.findLibrary("ktor-client-content-negotiation").get())
+    add("testImplementation", libs.findLibrary("ktor-serialization-json").get())
+}
