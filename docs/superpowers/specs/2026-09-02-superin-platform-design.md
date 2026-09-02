@@ -121,13 +121,74 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 - Middleware check quota trước khi vào agent loop; hết quota → lỗi có cấu trúc để app hiện paywall.
 - Mất mạng giữa chừng → app hiện retry; backend không ghi lượt dở dang.
 
+## 4b. i18n (build ở sub-project 2b)
+
+**Trạng thái hiện tại, nói thẳng:** backend đã i18n-ready một cách tình cờ nhờ thiết kế tốt — lỗi trả về `{"detail": {"code": "app_not_installed"}}`, tức **machine code chứ không phải prose**. Android thì ngược lại: chuỗi tiếng Việt hardcode trong Compose (`"Thêm"`, `"Xóa"`, `"Chưa có app nào — vào Store để install"`), và `toUserMessage()` trong `:platform-sdk` trả về chuỗi tiếng Việt cứng.
+
+### Luật
+
+1. **Backend không bao giờ trả prose cho user.** Mọi lỗi là một `code` ổn định + `params` có cấu trúc khi cần (`{"code": "quota_exceeded", "params": {"limit": 50}}`). Client render ra chữ. Đây đã là hình dạng hiện tại — biến nó thành contract có tài liệu, kèm một test khẳng định không có `detail` nào chứa prose. Ngoại lệ duy nhất là nội dung không thể liệt kê trước, ví dụ chính văn bản LLM sinh ra.
+2. **`toUserMessage()` phải thôi trả `String`.** Nó đang trả tiếng Việt cứng từ trong SDK. Chuyển sang trả **string resource id** (`@StringRes Int`) hoặc một sealed `UserError` để UI tự resolve theo resources. Việc này **thay thế quyết định R47 của sub-project 1** — lúc đó đặt prose tiếng Việt vào SDK là đúng trong phạm vi một ngôn ngữ, nhưng sai khi có i18n.
+3. **`values/` mặc định là English, `values-vi/` cho tiếng Việt.** Lý do: Android fallback về `values/` cho mọi locale không khớp, nên bản mặc định phải là thứ dễ hiểu rộng nhất — một user Nhật nhận tiếng Việt thì tệ hơn nhận tiếng Anh. *Đây là quyết định có thể đảo* nếu app chỉ nhắm thị trường Việt Nam; khi đó `values/` là tiếng Việt và bỏ `values-vi/`.
+4. **Mỗi plugin tự ship string resources của nó** (`apps/*/ui/src/main/res/values*/strings.xml`).
+   Rủi ro thật: **trùng tên resource giữa các plugin.** AGP merge resource của library module, và trùng tên thì một bên âm thầm thắng — cùng loại lỗi âm thầm với chuyện `META-INF/services`. Cơ chế có sẵn: **`resourcePrefix`** của AGP cho library module, set trong convention plugin `superin.plugin-ui` theo từng app id (`todo_`), và AGP tự lint khi vi phạm. Thêm một rule vào `check_isolation.py` khẳng định tên string của plugin bắt đầu bằng prefix của nó — theo đúng nếp của dự án: enforce bằng máy, không phải bằng tài liệu.
+5. **Đổi ngôn ngữ dùng cơ chế của platform, không tự xây.** Android 13+ có **per-app language preferences** (`locales_config.xml` + `AppCompatDelegate.setApplicationLocales`); minSdk 26 nên cần backport qua AndroidX `appcompat`. Không viết locale store riêng.
+6. **Locale phía backend** chỉ cần cho email (verify/reset ở sub-project 3) và push (sub-project 6): client gửi `Accept-Language`, backend lưu locale ưu tiên trên user document.
+7. **Gate:** bật Android lint `HardcodedText` ở mức **error**, để chuỗi hardcode trong Compose không lọt được vào CI. Lại là cơ chế có sẵn thay vì tự viết checker.
+
 ## 5. Auth, subscription, store & entitlement
 
 ### Auth
 
-- Google Sign-In (Credential Manager) → `POST /v1/auth/google` → backend verify với Google → JWT access (ngắn hạn) + refresh token.
-- App lưu token trong EncryptedSharedPreferences; platform client tự gắn và tự refresh. App con không đụng auth.
-- Email/password: để sau, thêm endpoint là xong.
+**Hai đường đăng nhập, chung một account model:** Google Sign-In và username/password. Cả hai phải hoạt động trên cùng một `users` document — đây là chỗ sinh ra toàn bộ edge case bên dưới, và là phần dễ làm sai nhất của sub-project 3.
+
+- Google Sign-In (Credential Manager) → `POST /v1/auth/google` với ID token → backend **verify signature với Google JWKS**, check `aud` (client id của mình), `iss`, `exp`, và claim `email_verified`. Dùng thư viện `google-auth`. **Không bao giờ tin email do client gửi lên.**
+- Password → `POST /v1/auth/register` + `POST /v1/auth/login`. Hash bằng **argon2id** (`argon2-cffi`) theo khuyến nghị OWASP hiện hành.
+- Cả hai đường cùng trả JWT access (ngắn, ~15 phút) + refresh token. App lưu trong EncryptedSharedPreferences; platform client tự gắn và tự refresh. **App con không đụng auth.**
+
+#### Account model
+
+`users`: `email_normalized` (unique), `email_original`, `email_verified: bool`, `password_hash: str | None`, `google_sub: str | None` (unique, sparse), timestamps.
+
+Hai điểm quyết định mọi thứ:
+
+1. **`google_sub` là identity Google có thẩm quyền, không phải email.** Email trên Google có thể đổi; `sub` thì không. Email chỉ dùng làm **khoá liên kết**, không dùng làm khoá đăng nhập.
+2. **Chỉ một email đã verify mới được liên kết tự động.** Đây là luật gốc chống pre-account-takeover.
+
+Chuẩn hoá email: lowercase. **Không** strip `+tag` — đó là hành vi riêng của Gmail, strip sẽ gộp sai hai account khác nhau ở provider khác. Lưu cả bản chuẩn hoá (unique index) và bản gốc (để hiển thị/gửi mail).
+
+#### Edge case liên kết account — bắt buộc có test cho từng ca
+
+**Ca A — đã đăng ký password trước, sau đó sign-in Google cùng email.**
+Đây là ca nguy hiểm nhất, gọi là *pre-account-takeover*: kẻ tấn công đăng ký `victim@gmail.com` bằng password (email chưa verify) rồi chờ; khi chủ thật sign-in Google, nếu auto-link thì kẻ tấn công vẫn biết password và vào được account của chủ thật.
+
+- `email_verified == true` → liên kết an toàn: set `google_sub`, giữ nguyên `password_hash`. User giờ có hai đường vào.
+- `email_verified == false` → **không được liên kết trơn**. Google đã chứng minh quyền sở hữu email; account password thì chưa chứng minh gì. Xử lý: liên kết, đánh dấu `email_verified = true`, **xoá `password_hash`**, gửi email thông báo kèm link đặt lại password. Chủ thật lấy lại đường password qua reset; password mà kẻ tấn công biết trở thành vô dụng.
+
+**Ca B — đã có account Google trước, sau đó đăng ký username/password cùng email.**
+Hai cách xử lý sai đều phải tránh:
+- Âm thầm gắn password vào account Google → ai biết email cũng đặt được password và chiếm account.
+- Trả lỗi "email này đang dùng Google" → lộ sự tồn tại của account (**user enumeration**).
+
+Xử lý: trả về response **không phân biệt được** với đăng ký thành công, không tạo account mới, không đặt password, và gửi email cho địa chỉ đó: "có người vừa thử đăng ký bằng email này; account của bạn đang dùng Google Sign-In — hãy đăng nhập bằng Google, hoặc đặt password tại link này". Muốn thêm password thì phải sign-in Google trước rồi đặt trong settings (tức là đã chứng minh quyền kiểm soát).
+
+**Ca C — email trên Google đổi.**
+Vì khoá là `google_sub`, đổi email không làm mất đăng nhập. Nếu email mới đã thuộc một account khác: **không bao giờ tự merge hai account đang tồn tại**. Giữ riêng, cập nhật email của account Google nếu không xung đột, và nếu xung đột thì giữ email cũ + báo user. Merge tường minh nằm ngoài phạm vi sub-project 3 — nhưng không được crash hay ghi đè.
+
+**Ca D — unlink credential.**
+**Không bao giờ cho xoá credential cuối cùng.** Chỉ có Google thì phải đặt password trước khi unlink Google; chỉ có password thì phải link Google trước khi xoá password. Thiếu luật này user tự khoá mình ra ngoài account.
+
+**Ca E — refresh token.**
+Rotate mỗi lần dùng, lưu **hash** server-side để revoke được. Có **reuse detection**: nếu một refresh token đã dùng lại lần nữa thì coi như bị đánh cắp và revoke cả family của nó.
+
+**Ca F — migrate dữ liệu `X-Device-Id` của sub-project 1.**
+Lần sign-in đầu tiên trên một device, claim dữ liệu hiện có của device đó về user vừa đăng nhập — **chỉ một lần, và chỉ khi device đó chưa bị claim**. Sau sub-project 3, `X-Device-Id` không còn được dùng để xác định identity trong bất kỳ đường nào.
+
+**Ca G — brute force.** Rate limit login theo email **và** theo IP, có backoff; dùng rate limiter Mongo làm ở sub-project 2.
+
+#### Hệ quả hạ tầng mới
+
+Chọn username/password kéo theo **cần một email provider** (SMTP hoặc SendGrid/Resend) cho: verify email, reset password, và thông báo ở ca A/ca B. Đây là thành phần hạ tầng mới phải cấu hình và deploy — không tránh được nếu muốn hai đường đăng nhập đúng chuẩn, vì cả ca A và ca B đều dựa vào việc gửi được mail cho chủ thật.
 
 ### Subscription
 
@@ -190,16 +251,21 @@ Agent không chỉ reactive — nó chủ động quét và ping user:
 
 Mỗi sub-project có spec/plan + vòng implement riêng:
 
-1. **Platform core + plugin skeleton + Todo** — monorepo, FastAPI khung, Android shell khung, quét plugin 2 phía, codegen + CI gate, app Todo chạy xuyên suốt. *Chưa có AI, chưa có auth thật* — chứng minh: install Todo từ store, mở UI, CRUD hoạt động.
-2. **Chat agent** — màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card.
-3. **Auth + subscription** — Google Sign-In, Play Billing, entitlement + quota chuẩn prod.
+1. **Platform core + plugin skeleton + Todo** — ✅ **XONG.** Monorepo, FastAPI khung, Android shell khung, quét plugin 2 phía, codegen + CI gate, app Todo chạy xuyên suốt. *Chưa có AI, chưa có auth thật.* Đã chứng minh end-to-end: install Todo từ store, mở UI, CRUD hoạt động; xoá `apps/todo` khỏi đĩa thì backend vẫn boot với store rỗng. Quyết định & lý lẽ: `docs/superpowers/decisions/2026-09-02-sub-project-1-rulings.md`.
+2. **Prod hardening + i18n + chat agent** — chạy làm **ba plan tuần tự**, mỗi plan ra software chạy được:
+   - **2a. Prod hardening** — structlog + request-id, global exception handler + error envelope thống nhất, `/health` tách liveness/readiness (readiness ping Mongo), pagination cursor-based, CORS config qua env (default deny), rate limit + AI quota trên Mongo, timeout cho DB op, `beanie.migrations`.
+   - **2b. i18n** (mục 4b) — chuyển toàn bộ chuỗi UI sang string resources, `toUserMessage` map theo **error code** thay vì prose, `resourcePrefix` cho plugin, locale switching.
+   - **2c. Chat agent** — màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card.
+
+   **Thứ tự này có lý do kỹ thuật, không phải tuỳ ý:** không debug được một vòng lặp tool-calling của LLM khi chưa có logging, nên 2a phải trước 2c; và xây UI chat trước khi có i18n là tự tạo việc retrofit, nên 2b trước 2c.
+3. **Auth + subscription** — **cả Google Sign-In và username/password** (mục 5, gồm 7 edge case liên kết account bắt buộc có test), Play Billing, entitlement + quota chuẩn prod, email provider cho verify/reset. Thay thế hoàn toàn `X-Device-Id` và migrate dữ liệu device sang user.
 4. **Notes + Expense** — viết bằng đúng quy trình plugin; đồng thời là bài test độ cô lập (thêm app mà phải sửa platform = kiến trúc fail).
 5. **Agent memory** — cắm MemoryProvider thật.
 6. **Proactive agent + notifications** — scheduler, plugin TRIGGERS, FCM push (mục 9).
 
 ## 11. Carried into sub-project 2
 
-Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý:
+Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý. Đây là phần **bổ sung** cho phạm vi 2a/2b/2c ở mục 10 — mỗi món dưới đây phải được xếp vào một trong ba plan đó chứ không tự biến mất:
 
 - **Route namespacing.** `AppEntry.rootRoute` được đăng ký thẳng vào một `NavGraph` toàn cục,
   không có guard chống trùng. `NavGraph.addDestination` xử lý route trùng bằng cách **ghi
