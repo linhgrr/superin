@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -46,5 +47,13 @@ class ErrorMessagesTest {
     @Test
     fun `a non-response throwable maps to a generic connection error`() {
         assertEquals("Lỗi kết nối.", RuntimeException("boom").toUserMessage())
+    }
+
+    @Test
+    fun `a serialization failure maps to its own message instead of a generic connection error`() {
+        assertEquals(
+            "Lỗi xử lý dữ liệu từ máy chủ.",
+            SerializationException("unexpected JSON shape").toUserMessage(),
+        )
     }
 }
