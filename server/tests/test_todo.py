@@ -1,3 +1,10 @@
+import sys
+
+import pytest
+
+from server.sdk import AppContext
+
+
 async def test_todo_crud(todo_client):
     created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "Mua sữa"})
     assert created.status_code == 201
@@ -62,9 +69,11 @@ async def test_cannot_patch_or_delete_another_users_task(todo_client):
     ]
 
 
-async def test_malformed_task_id_is_404(todo_client):
-    resp = await todo_client.patch(
-        "/v1/apps/todo/tasks/not-an-object-id", json={"done": True}
+@pytest.mark.parametrize("method", ["patch", "delete"])
+async def test_malformed_task_id_is_404(todo_client, method):
+    kwargs = {"json": {"done": True}} if method == "patch" else {}
+    resp = await getattr(todo_client, method)(
+        "/v1/apps/todo/tasks/not-an-object-id", **kwargs
     )
     assert resp.status_code == 404
 
@@ -86,3 +95,49 @@ async def test_patch_unknown_task_404(todo_client):
         "/v1/apps/todo/tasks/000000000000000000000000", json={"done": True}
     )
     assert resp.status_code == 404
+
+
+async def test_create_task_rejects_empty_title(todo_client):
+    resp = await todo_client.post("/v1/apps/todo/tasks", json={"title": ""})
+    assert resp.status_code == 422
+
+
+async def test_todo_add_tool_schema_shares_rest_title_constraint(todo_client):
+    # todo.add and POST /tasks write the same collection; the tool's exposed
+    # parameter schema must enforce the same title bounds as TodoTaskCreate
+    # so an empty or oversized title can't get in through the AI path but
+    # not through REST.
+    tools = (await todo_client.get("/v1/debug/tools")).json()
+    add = next(t for t in tools if t["name"] == "todo.add")
+    title_schema = add["parameters"]["properties"]["title"]
+    assert title_schema["minLength"] == 1
+    assert title_schema["maxLength"] == 500
+
+
+async def test_todo_complete_tool_raises_for_unknown_task(todo_client):
+    # Per the design doc (section 4, "Loi & quota"): tools raise on failure,
+    # the platform's future tool-execution layer catches and structures the
+    # error for the model. There is no such layer yet (sub-project 2), so
+    # this calls the plain async function directly.
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    with pytest.raises(LookupError):
+        await tools_mod.todo_complete(
+            AppContext(user_id="anyone"), "000000000000000000000000"
+        )
+
+
+async def test_todo_complete_tool_raises_for_malformed_id(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    with pytest.raises(LookupError):
+        await tools_mod.todo_complete(AppContext(user_id="anyone"), "not-an-object-id")
+
+
+async def test_todo_complete_tool_raises_for_another_users_task(todo_client):
+    # A foreign task must raise the same way a missing task does -- it must
+    # not be distinguishable as "exists but isn't yours".
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})
+    task_id = created.json()["id"]
+
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    with pytest.raises(LookupError):
+        await tools_mod.todo_complete(AppContext(user_id="someone-else"), task_id)
