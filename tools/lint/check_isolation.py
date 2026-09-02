@@ -19,13 +19,13 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 names = [node.module]
             for name in names:
-                if name.startswith("server") and not (
+                if (name == "server" or name.startswith("server.")) and not (
                     name == ALLOWED_SERVER_PREFIX
                     or name.startswith(ALLOWED_SERVER_PREFIX + ".")
                 ):
                     out.append(f"{py}: import '{name}' (chỉ được server.sdk)")
-                own = f"superin_apps.{app_id}"
                 for prefix in ("superin_apps", "apps"):
+                    own = f"{prefix}.{app_id}"
                     if name == prefix or (
                         name.startswith(prefix + ".")
                         and not name.startswith(own)
