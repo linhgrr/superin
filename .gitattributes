@@ -1,0 +1,12 @@
+# Kotlin sources (hand-written and codegen output alike) are always
+# normalized to LF. tools/codegen/generate.py writes LF; without this
+# rule, core.autocrlf=true on Windows expects CRLF in the working
+# tree and every codegen run stat-s the output as dirty even when the
+# content is byte-identical to HEAD.
+*.kt text eol=lf
+
+# gradlew is a POSIX shell script (mode 100755 in git) invoked
+# directly by CI. It must be checked out with LF regardless of the
+# platform's core.autocrlf setting, or a CRLF checkout breaks the
+# shebang/bash parsing on Linux.
+/gradlew text eol=lf
