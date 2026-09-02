@@ -6,6 +6,8 @@ from server import debug, store
 from server.config import Settings
 from server.db import db_lifespan
 from server.loader import discover_apps
+from server.logging_config import configure_logging
+from server.middleware import RequestContextMiddleware
 
 REPO_APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 
@@ -13,6 +15,12 @@ REPO_APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="Superin", version="0.1.0", lifespan=db_lifespan)
     app.state.settings = settings or Settings()
+
+    configure_logging(
+        json_logs=app.state.settings.log_json,
+        level=app.state.settings.log_level,
+    )
+    app.add_middleware(RequestContextMiddleware)
 
     registry = discover_apps(apps_dir or REPO_APPS_DIR)
     app.state.registry = registry
