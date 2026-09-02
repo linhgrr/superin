@@ -1,0 +1,41 @@
+name: ci
+on:
+  push: {branches: [master, main]}
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-java@v4  # cho openapi-generator jar (codegen drift check)
+        with: {distribution: temurin, java-version: "17"}
+      - run: uv sync
+      - name: Tests
+        run: uv run pytest -v
+      - name: Isolation lint
+        run: uv run python tools/lint/check_isolation.py
+      - name: Codegen drift check
+        run: |
+          uv run python tools/codegen/generate.py
+          git add -A
+          git diff --cached --exit-code
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:assembleDebug testDebugUnitTest

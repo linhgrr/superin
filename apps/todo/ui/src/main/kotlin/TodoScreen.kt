@@ -1,0 +1,71 @@
+package com.superin.apps.todo
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun TodoScreen(vm: TodoViewModel) {
+    LaunchedEffect(Unit) { vm.refresh() }
+    val tasks by vm.tasks.collectAsState()
+    val error by vm.error.collectAsState()
+    var input by remember { mutableStateOf("") }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text("✅ Todo", style = MaterialTheme.typography.headlineSmall)
+        error?.let { Text("Lỗi: $it", color = MaterialTheme.colorScheme.error) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Việc cần làm...") },
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    if (input.isNotBlank()) {
+                        // Clear the draft only once add() (and the reload after it) has
+                        // actually succeeded, so a failed add leaves the typed text in place
+                        // instead of silently discarding it alongside the error message.
+                        vm.add(input.trim()) { input = "" }
+                    }
+                },
+            ) { Text("Thêm") }
+        }
+        LazyColumn(Modifier.padding(top = 8.dp)) {
+            items(tasks, key = { it.id }) { task ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = task.done, onCheckedChange = { vm.toggle(task) })
+                    Text(task.title, Modifier.weight(1f))
+                    TextButton(onClick = { vm.remove(task) }) { Text("Xóa") }
+                }
+            }
+        }
+    }
+}

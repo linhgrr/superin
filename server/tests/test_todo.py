@@ -1,0 +1,161 @@
+import sys
+
+import pytest
+
+from server.sdk import AppContext
+
+
+async def test_todo_crud(todo_client):
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "Mua sữa"})
+    assert created.status_code == 201
+    task = created.json()
+    assert task["title"] == "Mua sữa"
+    assert task["done"] is False
+    task_id = task["id"]
+
+    listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
+    assert [t["id"] for t in listed] == [task_id]
+
+    updated = await todo_client.patch(
+        f"/v1/apps/todo/tasks/{task_id}", json={"done": True}
+    )
+    assert updated.json()["done"] is True
+
+    assert (
+        await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}")
+    ).status_code == 204
+    assert (await todo_client.get("/v1/apps/todo/tasks")).json() == []
+
+
+async def test_todo_scoped_per_user(todo_client):
+    await todo_client.post("/v1/apps/todo/tasks", json={"title": "của dev-todo"})
+    headers = {"X-Device-Id": "dev-second"}
+    await todo_client.post("/v1/store/apps/todo/install", headers=headers)
+    other = await todo_client.get("/v1/apps/todo/tasks", headers=headers)
+    assert other.json() == []
+
+
+async def test_cannot_patch_or_delete_another_users_task(todo_client):
+    # Privilege-escalation guard: dev-second must not be able to mutate or
+    # remove a task it merely guessed the id of, even though the id is
+    # well-formed and does exist for another user.
+    created = await todo_client.post(
+        "/v1/apps/todo/tasks", json={"title": "của dev-todo"}
+    )
+    task_id = created.json()["id"]
+
+    headers = {"X-Device-Id": "dev-second"}
+    await todo_client.post("/v1/store/apps/todo/install", headers=headers)
+
+    patched = await todo_client.patch(
+        f"/v1/apps/todo/tasks/{task_id}", json={"done": True}, headers=headers
+    )
+    assert patched.status_code == 404
+
+    deleted = await todo_client.delete(
+        f"/v1/apps/todo/tasks/{task_id}", headers=headers
+    )
+    assert deleted.status_code == 404
+
+    # the task is untouched and still owned by dev-todo
+    listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
+    assert listed == [
+        {
+            "id": task_id,
+            "title": "của dev-todo",
+            "done": False,
+            "created_at": listed[0]["created_at"],
+        }
+    ]
+
+
+@pytest.mark.parametrize("method", ["patch", "delete"])
+async def test_malformed_task_id_is_404(todo_client, method):
+    kwargs = {"json": {"done": True}} if method == "patch" else {}
+    resp = await getattr(todo_client, method)(
+        "/v1/apps/todo/tasks/not-an-object-id", **kwargs
+    )
+    assert resp.status_code == 404
+
+
+async def test_todo_requires_install(todo_client):
+    headers = {"X-Device-Id": "dev-not-installed"}
+    resp = await todo_client.get("/v1/apps/todo/tasks", headers=headers)
+    assert resp.status_code == 403
+
+
+async def test_todo_tools_registered(todo_client):
+    tools = (await todo_client.get("/v1/debug/tools")).json()
+    names = {t["name"] for t in tools}
+    assert {"todo.add", "todo.list", "todo.complete"} <= names
+
+
+async def test_patch_unknown_task_404(todo_client):
+    resp = await todo_client.patch(
+        "/v1/apps/todo/tasks/000000000000000000000000", json={"done": True}
+    )
+    assert resp.status_code == 404
+
+
+async def test_create_task_rejects_empty_title(todo_client):
+    resp = await todo_client.post("/v1/apps/todo/tasks", json={"title": ""})
+    assert resp.status_code == 422
+
+
+async def test_todo_add_tool_schema_shares_rest_title_constraint(todo_client):
+    # todo.add and POST /tasks write the same collection; the tool's exposed
+    # parameter schema must enforce the same title bounds as TodoTaskCreate
+    # so an empty or oversized title can't get in through the AI path but
+    # not through REST.
+    tools = (await todo_client.get("/v1/debug/tools")).json()
+    add = next(t for t in tools if t["name"] == "todo.add")
+    title_schema = add["parameters"]["properties"]["title"]
+    assert title_schema["minLength"] == 1
+    assert title_schema["maxLength"] == 500
+
+
+async def test_todo_complete_tool_raises_for_unknown_task(todo_client):
+    # Per the design doc (section 4, "Loi & quota"): tools raise on failure,
+    # the platform's future tool-execution layer catches and structures the
+    # error for the model. There is no such layer yet (sub-project 2), so
+    # this calls the plain async function directly.
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    with pytest.raises(LookupError):
+        await tools_mod.todo_complete(
+            AppContext(user_id="anyone"), "000000000000000000000000"
+        )
+
+
+async def test_todo_complete_tool_raises_for_malformed_id(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    with pytest.raises(LookupError):
+        await tools_mod.todo_complete(AppContext(user_id="anyone"), "not-an-object-id")
+
+
+async def test_created_at_identical_string_between_create_and_read(todo_client):
+    # Regression: BSON's datetime type is naive and millisecond-precision, so
+    # a document read back out of Mongo used to serialize created_at without
+    # a UTC offset and truncated, while the just-created in-memory object
+    # (returned by POST) was tz-aware with microsecond precision. A client
+    # that caches the POST response and later refetches must see the exact
+    # same string, not one that appears to have "changed". Deliberately does
+    # NOT copy created_at from the POST response into the comparison.
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "test"})
+    created_at_from_post = created.json()["created_at"]
+
+    listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
+    created_at_from_get = listed[0]["created_at"]
+
+    assert created_at_from_get == created_at_from_post
+    assert created_at_from_post.endswith("+00:00") or created_at_from_post.endswith("Z")
+
+
+async def test_todo_complete_tool_raises_for_another_users_task(todo_client):
+    # A foreign task must raise the same way a missing task does -- it must
+    # not be distinguishable as "exists but isn't yours".
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})
+    task_id = created.json()["id"]
+
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    with pytest.raises(LookupError):
+        await tools_mod.todo_complete(AppContext(user_id="someone-else"), task_id)

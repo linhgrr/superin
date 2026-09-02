@@ -1,0 +1,54 @@
+package com.superin.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.superin.app.StoreState
+import com.superin.app.StoreViewModel
+
+@Composable
+fun StoreScreen(vm: StoreViewModel) {
+    LaunchedEffect(Unit) { vm.refresh() }
+    when (val state = vm.state.collectAsState().value) {
+        is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        is StoreState.Error -> Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Lỗi: ${state.message}")
+            Button(onClick = { vm.refresh() }) { Text("Thử lại") }
+        }
+        is StoreState.Data -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
+            items(state.apps, key = { it.id }) { app ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(app.icon, style = MaterialTheme.typography.headlineMedium)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(app.name, style = MaterialTheme.typography.titleMedium)
+                            Text(app.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (app.installed) {
+                            OutlinedButton(onClick = { vm.uninstall(app.id) }) { Text("Gỡ") }
+                        } else {
+                            Button(onClick = { vm.install(app.id) }) { Text("Install") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
