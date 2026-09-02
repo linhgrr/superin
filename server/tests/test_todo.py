@@ -132,6 +132,24 @@ async def test_todo_complete_tool_raises_for_malformed_id(todo_client):
         await tools_mod.todo_complete(AppContext(user_id="anyone"), "not-an-object-id")
 
 
+async def test_created_at_identical_string_between_create_and_read(todo_client):
+    # Regression: BSON's datetime type is naive and millisecond-precision, so
+    # a document read back out of Mongo used to serialize created_at without
+    # a UTC offset and truncated, while the just-created in-memory object
+    # (returned by POST) was tz-aware with microsecond precision. A client
+    # that caches the POST response and later refetches must see the exact
+    # same string, not one that appears to have "changed". Deliberately does
+    # NOT copy created_at from the POST response into the comparison.
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "test"})
+    created_at_from_post = created.json()["created_at"]
+
+    listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
+    created_at_from_get = listed[0]["created_at"]
+
+    assert created_at_from_get == created_at_from_post
+    assert created_at_from_post.endswith("+00:00") or created_at_from_post.endswith("Z")
+
+
 async def test_todo_complete_tool_raises_for_another_users_task(todo_client):
     # A foreign task must raise the same way a missing task does -- it must
     # not be distinguishable as "exists but isn't yours".
