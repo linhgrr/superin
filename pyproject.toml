@@ -19,7 +19,7 @@ dev = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["server/tests"]
+testpaths = ["server/tests", "tools"]
 filterwarnings = [
     # beanie's lazy_model dependency accesses a deprecated pydantic API internally;
     # not fixable from project code at the pinned beanie version (>=1.27,<2).

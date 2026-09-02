@@ -1,0 +1,68 @@
+"""Generate Kotlin DTOs from OpenAPI via openapi-generator (pinned). Requires a JDK.
+Run: uv run python tools/codegen/generate.py"""
+import json
+import shutil
+import subprocess
+import urllib.request
+from pathlib import Path
+
+from server.main import create_app
+from tools.codegen.postprocess import distribute
+
+GEN_VERSION = "7.10.0"
+JAR_URL = (
+    "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/"
+    f"{GEN_VERSION}/openapi-generator-cli-{GEN_VERSION}.jar"
+)
+REPO = Path(__file__).resolve().parents[2]
+BUILD = REPO / "build" / "codegen"
+
+
+def ensure_jar() -> Path:
+    jar = REPO / "build" / "cache" / f"openapi-generator-cli-{GEN_VERSION}.jar"
+    if not jar.is_file():
+        jar.parent.mkdir(parents=True, exist_ok=True)
+        print(f"downloading {JAR_URL}")
+        urllib.request.urlretrieve(JAR_URL, jar)
+    return jar
+
+
+def main() -> None:
+    app = create_app()
+    spec = app.openapi()
+    BUILD.mkdir(parents=True, exist_ok=True)
+    spec_file = BUILD / "openapi.json"
+    spec_file.write_text(json.dumps(spec), encoding="utf-8")
+
+    out_dir = BUILD / "out"
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    # Pass paths relative to REPO (as cwd) with forward slashes: on Windows,
+    # openapi-generator's spec loader parses -i as a URI, and it chokes on
+    # both an absolute "C:\..." path (drive letter read as a URI scheme) and
+    # on backslashes (illegal in a URI path). Posix-style relative paths
+    # with the subprocess cwd pinned to REPO avoid both.
+    spec_arg = spec_file.relative_to(REPO).as_posix()
+    out_arg = out_dir.relative_to(REPO).as_posix()
+    subprocess.run(
+        [
+            "java", "-jar", str(ensure_jar()), "generate",
+            "-g", "kotlin",
+            "-i", spec_arg,
+            "-o", out_arg,
+            "--global-property", "models,modelDocs=false,modelTests=false",
+            "--additional-properties",
+            "packageName=com.superin.codegen,"
+            "serializationLibrary=kotlinx_serialization,dateLibrary=string",
+        ],
+        check=True,
+        cwd=REPO,
+    )
+    models_dir = out_dir / "src" / "main" / "kotlin" / "com" / "superin" / "codegen" / "models"
+    written = distribute(models_dir, REPO, list(app.state.registry.apps))
+    for p in written:
+        print(f"wrote {p.relative_to(REPO)}")
+
+
+if __name__ == "__main__":
+    main()
