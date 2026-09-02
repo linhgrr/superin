@@ -9,10 +9,12 @@ repositories {
 }
 
 dependencies {
-    // Artifact deps needed so the precompiled script plugin can `apply(id = ...)`
-    // these plugins at execution time. Versions must match gradle/libs.versions.toml.
-    implementation("com.android.tools.build:gradle:8.7.3")
-    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0")
-    implementation("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.1.0")
-    implementation("org.jetbrains.kotlin:kotlin-serialization:2.1.0")
+    // Artifact deps needed so the precompiled script plugin can `apply(id = ...)` these
+    // plugins at execution time. Versions come from gradle/libs.versions.toml (wired in via
+    // settings.gradle.kts' versionCatalogs block), so this classpath can't silently drift
+    // from the main build's catalog the way a hardcoded, comment-enforced version could.
+    implementation("com.android.tools.build:gradle:${libs.versions.agp.get()}")
+    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
+    implementation("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${libs.versions.kotlin.get()}")
+    implementation("org.jetbrains.kotlin:kotlin-serialization:${libs.versions.kotlin.get()}")
 }
