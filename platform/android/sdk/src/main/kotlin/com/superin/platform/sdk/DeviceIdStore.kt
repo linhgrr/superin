@@ -32,8 +32,14 @@ class PrefsDeviceIdStore(context: Context) : DeviceIdStore {
 
     private companion object {
         // Cache and lock live here, not on the instance, so the single-writer guarantee holds
-        // even if more than one PrefsDeviceIdStore is ever constructed (e.g. a second process
-        // spun up for FCM), not just when the shell happens to construct exactly one.
+        // even if more than one PrefsDeviceIdStore is ever constructed within this process, not
+        // just when the shell happens to construct exactly one. This does NOT provide
+        // cross-process safety: a companion object's state and a JVM `synchronized` lock are
+        // both per-process, so a genuine second OS process (e.g. an `android:process=":push"`
+        // service for FCM) gets its own copy of `cached` and `LOCK` and can race the main
+        // process to mint a second device id. Real cross-process safety, if ever needed, would
+        // require a different mechanism — a file lock, ContentProvider-mediated access, or
+        // simply keeping device-id resolution confined to a single process.
         @Volatile
         private var cached: String? = null
 

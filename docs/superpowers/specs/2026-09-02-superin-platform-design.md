@@ -225,6 +225,13 @@ Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, ch
 - **Mối lo cho release build.** `usesCleartextTraffic` và base URL emulator hiện áp dụng cho
   mọi build type, cần scope riêng cho debug. R8 sẽ cần `keep` rule cho `META-INF/services` và
   các implementation của `AppEntry` để ServiceLoader không bị strip.
+- **Device id chỉ an toàn trong một process.** `PrefsDeviceIdStore` (platform-sdk) dùng cache +
+  lock ở `companion object` để chống mint trùng `device_id` khi có nhiều instance trong cùng
+  một process — nhưng cache và `synchronized` lock đều per-process, nên **không** chống được
+  một process OS thứ hai (`android:process=":push"` hay tương tự). Sub-project 6 (proactive
+  agent + FCM push, mục 10) là nơi process thứ hai đó thực sự xuất hiện lần đầu. Cách sửa thật
+  nếu cần: file lock, truy cập qua `ContentProvider`, hoặc đơn giản là giữ việc resolve
+  device id trong đúng một process.
 
 ## 12. Ngoài phạm vi (có chủ đích)
 
