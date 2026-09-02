@@ -1,0 +1,40 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+android {
+    namespace = "com.superin.app"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.superin.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+        buildConfigField("String", "SERVER_BASE_URL", "\"http://10.0.2.2:8000\"")
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation(project(":platform-sdk"))
+    // Auto-depend mọi plugin ui module
+    rootDir.resolve("apps").listFiles()?.sortedBy { it.name }?.forEach { dir ->
+        if (dir.resolve("ui/build.gradle.kts").exists()) {
+            add("implementation", project(":apps-${dir.name}-ui"))
+        }
+    }
+    implementation(platform(libs.compose.bom))
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}
