@@ -582,3 +582,68 @@ is deliberately carried into sub-project 2.
   so a sub-project 6 engineer reading either would conclude it is solved. Comments that misstate a
   safety property are worse than absent comments. — Cost if wrong: none; this is correcting a
   false statement and recording real debt.
+
+---
+
+## Appendix — where the final whole-branch review corrected me
+
+Kept because the corrections are more instructive than the rulings that were right. The review
+was deliberately pointed at the decisions that had had the least independent scrutiny (the fix
+rounds I verified myself), and that is where most of its substantive findings landed.
+
+WHERE IT CORRECTED ME (this is why I pointed it at concerns A-J):
+
+A. R35/R38 were right about the MECHANISM and wrong about where the risk lives.
+   DCL is textbook-correct (volatile field + synchronized + inner re-check + immutable String
+   payload), and it traced every path to confirm exactly one PrefsDeviceIdStore is ever
+   constructed (SuperinApp.onCreate:16) -- so R38's single-instance property genuinely holds.
+   BUT: (i) prefs.edit().putString().apply() is ASYNCHRONOUS, so a crash or hard kill shortly
+   after first launch can lose the id and mint a competing one next launch, orphaning user data --
+   which is the exact harm R35 existed to prevent, reached by a route I never considered;
+   (ii) the lock and cache are per-INSTANCE, so the guarantee is per-process at best, and
+   MODE_PRIVATE SharedPreferences is not multi-process safe -- sub-project 6's FCM work is where
+   a second process appears. Fix: companion-object cache and lock, and commit() not apply().
+   *** Single most valuable finding of the review, and it lands squarely on a ruling I made and
+   self-verified. ***
+
+B. My R39 seam was a RED HERRING. `internal` is module-wide so it was never much of a boundary,
+   and the real hole is that platform-sdk exposes api(ktor-client-core) with OkHttp on the merged
+   runtime classpath -- so a plugin can just write HttpClient() and skip X-Device-Id,
+   expectSuccess and the base URL entirely, un-linted and untested. It also named the cleaner seam
+   I missed: inject the ENGINE into PlatformHttp so tests drive the REAL PlatformHttp over
+   MockEngine. That one change deletes both duplicated test client configs, gives X-Device-Id its
+   first test ever, and pins the contentType line -- four problems, one change.
+
+C. I was WRONG to accept toUserMessage discarding the cause. Its else branch is where
+   SerializationException lands -- and a serialization failure is THE characteristic failure of a
+   Pydantic to OpenAPI to Kotlin pipeline. So the one error class this architecture makes likely
+   is the one it renders as "connection error", unrecoverably, with no logging seam anywhere.
+   The per-status (not per-endpoint) cap it agreed with fully.
+
+D. R45 was right AND right for the stated reason (ContentNegotiation only converts a body when a
+   matching Content-Type is present). But it found the do-not-remove note is UNENFORCED:
+   StoreViewModelTest's duplicated client OMITS contentType and passes -- live proof, not
+   hypothetical drift.
+
+E. R53's naming argument was right, my conclusion was wrong. "Don't hide it in as_utc" does not
+   imply no robust formulation exists. The invariant currently rests on TWO unenforced
+   disciplines (every plugin uses utc_now; every read path goes through a to_out that calls
+   as_utc). Better: a shared Annotated type at the serialization boundary -- honest name, holds
+   for any value however it entered Mongo, including legacy microsecond data.
+
+F. Both lint fixes right; the zero-tolerance project rule confirmed NOT too strict (it could not
+   construct a legitimate plugin needing its own project dependency). But holes remain, found by
+   RUNNING the lint rather than reading it.
+
+G. My R4-to-R31 drift-gate correction confirmed correct, verified by attempted falsification.
+
+H. The duplicate-app-id test is WORSE than I deferred it as: it passes even with the duplicate
+   check deleted, and the check itself is unreachable dead code (id==dirname on unique dirnames).
+
+I. Two layouts: nothing depends on the package mirror. It checked srcDirs, kotlinc, the lint,
+   postprocess._target_dir, and the FQCN in META-INF/services individually.
+
+J. My instinct to weight the self-verified fix rounds was CORRECT -- most substantive findings
+   trace to them (A, C, E, both lint holes, and the README/version problems introduced by the
+   convention-plugin refactor).
+
