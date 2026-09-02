@@ -140,3 +140,56 @@ async def test_request_id_is_echoed_into_the_error_body(clean_db):
             )
     # Without this, a user's error report cannot be tied to a log line.
     assert resp.json()["error"]["request_id"] == "trace-me"
+
+
+from pathlib import Path
+
+_KT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ApiError.kt"
+)
+
+
+def _split_top_level(text: str) -> list[str]:
+    """Split on commas that are not nested inside <>, () or []."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    parts.append("".join(current))
+    return parts
+
+
+def _kotlin_wire_names(source: str) -> set[str]:
+    """Wire-level field names of the Kotlin ApiError: the @SerialName when one
+    is present, otherwise the property name."""
+    body = re.search(r"data class ApiError\((.*?)\n\)", source, re.S)
+    assert body, "could not find the ApiError primary constructor"
+    names = set()
+    for chunk in _split_top_level(body.group(1)):
+        serial = re.search(r'@SerialName\("([^"]+)"\)', chunk)
+        prop = re.search(r"\bval\s+([A-Za-z_]\w*)", chunk)
+        if serial:
+            names.add(serial.group(1))
+        elif prop:
+            names.add(prop.group(1))
+    return names
+
+
+def test_kotlin_envelope_field_names_match_the_pydantic_model():
+    # Rename a field on either side and this fails here, rather than at
+    # runtime on a user's phone as a silently-null error code.
+    from server.errors import ApiErrorBody
+
+    assert _kotlin_wire_names(_KT_PATH.read_text(encoding="utf-8")) == set(
+        ApiErrorBody.model_fields
+    )

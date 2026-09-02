@@ -26,9 +26,10 @@ interface TodoApi {
 class TodoApiImpl(http: PlatformHttp) : TodoApi {
     private val client: HttpClient = http.client
 
-    // No status-code handling here: PlatformHttp's client sets expectSuccess = true, so any
-    // non-2xx response (403 app_not_installed, 404 task_not_found, ...) already raises a Ktor
-    // ResponseException before .body() would even run. Let it propagate to the ViewModel.
+    // No status-code handling here: PlatformHttp's response validator turns any non-2xx into
+    // an ApiException carrying the backend's parsed error code (app_not_installed,
+    // task_not_found, ...) before .body() would run. Let it propagate to the ViewModel, which
+    // maps the code to a message via toUserMessage().
     override suspend fun list(): List<TodoTaskOut> =
         client.get("/v1/apps/todo/tasks").body()
 

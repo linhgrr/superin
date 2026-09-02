@@ -136,7 +136,7 @@ class TodoViewModelTest {
     @Test
     fun `add does not invoke onSuccess when create fails`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) {
-            respond("""{"detail":"boom"}""", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            respond("""{"error":{"code":"internal_error","params":{}}}""", HttpStatusCode.InternalServerError, JSON_HEADERS)
         }
         val vm = TodoViewModel(TodoApiImpl(http))
         var onSuccessCalled = false
@@ -145,7 +145,7 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(onSuccessCalled.not())
-        assertEquals("Lỗi máy chủ (500).", vm.error.value)
+        assertEquals("Máy chủ đang gặp sự cố.", vm.error.value)
     }
 
     @Test
@@ -208,7 +208,7 @@ class TodoViewModelTest {
     fun `refresh surfaces a 403 app_not_installed as an error`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) {
             respond(
-                """{"detail":{"code":"app_not_installed"}}""",
+                """{"error":{"code":"app_not_installed","params":{"app_id":"todo"}}}""",
                 HttpStatusCode.Forbidden,
                 JSON_HEADERS,
             )
@@ -218,8 +218,9 @@ class TodoViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        // With expectSuccess = true (PlatformHttp), a 403 raises a Ktor ResponseException
-        // rather than being silently swallowed and treated as an empty task list.
+        // PlatformHttp's response validator turns the 403 into an ApiException carrying the
+        // parsed error code, rather than the response being silently swallowed and treated as
+        // an empty task list.
         assertEquals("Ứng dụng chưa được cài đặt.", vm.error.value)
         assertEquals(0, vm.tasks.value.size)
     }
@@ -230,7 +231,7 @@ class TodoViewModelTest {
             when {
                 request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/missing" ->
                     respond(
-                        """{"detail":"task_not_found"}""",
+                        """{"error":{"code":"task_not_found","params":{}}}""",
                         HttpStatusCode.NotFound,
                         JSON_HEADERS,
                     )
@@ -243,7 +244,7 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         // Asserts the mapped Vietnamese message from ErrorMessages.kt, not the raw
-        // ResponseException text — that's the whole point of the shared mapping.
+        // ApiException text — that's the whole point of the shared mapping.
         assertEquals("Không tìm thấy.", vm.error.value)
     }
 }

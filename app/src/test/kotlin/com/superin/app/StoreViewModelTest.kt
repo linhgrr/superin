@@ -88,7 +88,11 @@ class StoreViewModelTest {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install" ->
-                    respond("""{"detail":"unknown_app"}""", HttpStatusCode.NotFound, JSON_HEADERS)
+                    respond(
+                        """{"error":{"code":"unknown_app","params":{}}}""",
+                        HttpStatusCode.NotFound,
+                        JSON_HEADERS,
+                    )
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/store/apps" -> respond(
                     LIST_BODY_NOT_INSTALLED,
                     HttpStatusCode.OK,
@@ -102,8 +106,9 @@ class StoreViewModelTest {
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
 
-        // With expectSuccess = true (PlatformHttp), a 404 raises a Ktor ResponseException
-        // rather than being silently swallowed and treated as a successful install.
+        // PlatformHttp's response validator turns the 404 into an ApiException carrying the
+        // parsed error code, rather than the response being silently swallowed and treated as
+        // a successful install.
         val state = vm.state.value
         assertTrue("expected StoreState.Error but was $state", state is StoreState.Error)
     }
