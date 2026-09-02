@@ -1,6 +1,9 @@
+import pytest
+
 from tools.codegen.postprocess import (
     PLATFORM,
     _target_dir,
+    build_owner_map,
     distribute,
     owner_of,
     rewrite_file,
@@ -11,10 +14,56 @@ GEN_PKG = "com.superin.codegen.models"
 
 
 def test_owner_resolution():
-    assert owner_of("TodoTaskOut", ["todo"]) == "todo"
-    assert owner_of("StoreAppOut", ["todo"]) == "__platform__"
+    owner_map = {"TodoTaskOut": "todo", "StoreAppOut": "__platform__"}
+    assert owner_of("TodoTaskOut", owner_map) == "todo"
+    assert owner_of("StoreAppOut", owner_map) == "__platform__"
     assert target_package("todo") == "com.superin.apps.todo.generated"
     assert target_package("__platform__") == "com.superin.platform.sdk.generated"
+
+
+def test_owner_of_unattributable_class_raises():
+    """The whole point of the authoritative map: a schema with no matching
+    pydantic.BaseModel anywhere must stop the build, not silently default
+    into the platform SDK. This is the regression the old heuristic
+    (`class_name.startswith(app_id.capitalize())`) could never catch —
+    verified failures from the review: owner_of("MyNotesTaskOut", ["my_notes"])
+    and owner_of("MonthlySummaryOut", ["expense"]) both used to resolve to
+    the platform SDK just because neither app id's capitalized form was a
+    prefix of the class name."""
+    with pytest.raises(ValueError, match="MyNotesTaskOut"):
+        owner_of("MyNotesTaskOut", {"TodoTaskOut": "todo"})
+
+
+def test_build_owner_map_from_real_pydantic_modules():
+    """Must pass: the authoritative map is built from actual
+    pydantic.BaseModel subclasses defined in the given modules, not from
+    name-guessing — this is the mechanism replacing owner_of's old prefix
+    heuristic."""
+    import types
+
+    from pydantic import BaseModel
+
+    app_module = types.ModuleType("fake_apps.notes.service.models")
+
+    class MyNotesTaskOut(BaseModel):
+        id: str
+
+    MyNotesTaskOut.__module__ = app_module.__name__
+    app_module.MyNotesTaskOut = MyNotesTaskOut
+
+    platform_module = types.ModuleType("fake_server.store")
+
+    class StoreAppOut(BaseModel):
+        id: str
+
+    StoreAppOut.__module__ = platform_module.__name__
+    platform_module.StoreAppOut = StoreAppOut
+
+    owner_map = build_owner_map(
+        service_modules_by_app={"notes": [app_module]},
+        platform_modules=[platform_module],
+    )
+    assert owner_map == {"MyNotesTaskOut": "notes", "StoreAppOut": PLATFORM}
 
 
 def test_rewrite_package_and_header():
@@ -101,7 +150,8 @@ def test_distribute_removes_stale_output_when_source_model_disappears(tmp_path):
         encoding="utf-8",
     )
 
-    distribute(models_dir, repo, ["todo"])
+    owner_map = {"TodoTaskOut": "todo", "StoreAppOut": PLATFORM}
+    distribute(models_dir, repo, ["todo"], owner_map)
 
     todo_out = _target_dir(repo, "todo") / "TodoTaskOut.kt"
     store_out = _target_dir(repo, PLATFORM) / "StoreAppOut.kt"
@@ -115,7 +165,7 @@ def test_distribute_removes_stale_output_when_source_model_disappears(tmp_path):
     # output for a group before rewriting it, not merge into it.
     (models_dir / "TodoTaskOut.kt").unlink()
 
-    distribute(models_dir, repo, ["todo"])
+    distribute(models_dir, repo, ["todo"], owner_map)
 
     assert not todo_out.is_file(), "stale generated file must be removed once its source model disappears"
     assert store_out.is_file(), "unrelated model output must survive the same distribute() run"
