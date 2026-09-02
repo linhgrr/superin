@@ -76,7 +76,7 @@ apps/todo/
 ### Phía backend (quét lúc startup)
 
 - Server scan `apps/*/app.toml`, import `service/` từng app; thu về: tool list (schema sinh từ type hints), REST router (mount tại `/apps/{app_id}/...`).
-- Tool và API nhận `Context` do platform bơm (user_id, DB handle đã scope) — app con không tự mở kết nối, không đọc config toàn cục.
+- Tool và API nhận `AppContext` do platform bơm qua FastAPI dependency (`server/sdk/context.py`) — hiện tại chỉ chứa `user_id` (từ `X-Device-Id`, xem nợ bảo mật ở mục 5). App con không tự mở kết nối, không đọc config toàn cục, nhưng **tự chịu trách nhiệm filter theo `user_id` ở từng query** — platform chưa bơm một DB handle đã pre-scope. Xem mục 6 và "Carried into sub-project 2" bên dưới: đây là một khoảng hở thật, không phải chi tiết cài đặt.
 - Mỗi app con dùng collection MongoDB prefix theo app id (`todo.tasks`, `expense.entries`), luôn có `user_id`.
 
 ### Phía Android (quét lúc build)
@@ -87,7 +87,7 @@ apps/todo/
 
 ### Codegen
 
-`models.py` → OpenAPI → script sinh Kotlin data class (`kotlinx.serialization`) vào `ui/.../generated/`. CI chạy lại codegen + `git diff --exit-code` — lệch là fail PR. API có version từ v1 (`/v1/...`).
+`models.py` → OpenAPI → script sinh Kotlin data class (`kotlinx.serialization`) vào `ui/.../generated/`. CI chạy lại codegen + `git diff --exit-code` — lệch là fail PR. Mọi API path của app con và platform đều prefix `/v1` (`/v1/...`) — ngoại lệ duy nhất là `/health`, endpoint liveness/readiness ở gốc domain theo đúng quy ước (không phải một phần của "API" được version), như plan Task 1 đã cài đặt.
 
 ### Luật cô lập (enforce bằng lint/CI)
 
@@ -160,7 +160,7 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 
 - **MongoDB**, ODM **Beanie** (async, trên Pydantic — document model đồng thời là nguồn codegen).
 - Collections platform: `users`, `subscriptions`, `entitlements`, `user_apps`, `conversations`, `messages` (kèm tool calls), `usage_counters`.
-- Collections app con: prefix theo app id, luôn scope theo `user_id`; platform bơm DB handle đã scope — app con không thể quên filter user.
+- Collections app con: prefix theo app id, luôn scope theo `user_id`. **Chưa đúng như dự định ban đầu**: platform hiện chỉ bơm `AppContext(user_id)` (mục 3), không bơm một DB handle đã pre-scope — mỗi app con (`apps/todo/service` đã làm đúng) tự chịu trách nhiệm filter theo `user_id` ở từng query, không có gì ở platform khiến việc quên filter trở thành bất khả thi, và chưa có gate nào kiểm tra kỷ luật này. Đây là nợ kỹ thuật thật, mang sang sub-project 2 (xem "Carried into sub-project 2" cuối tài liệu) — không implement DB handle đã scope trong sub-project 1.
 - Transaction đa document cần replica set → dùng Atlas (local: replica set 1 node trong docker-compose).
 - Android v1 server-driven, không xây offline sync; Room cache để sau nếu UX đòi.
 
@@ -197,7 +197,36 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
 5. **Agent memory** — cắm MemoryProvider thật.
 6. **Proactive agent + notifications** — scheduler, plugin TRIGGERS, FCM push (mục 9).
 
-## 11. Ngoài phạm vi (có chủ đích)
+## 11. Carried into sub-project 2
+
+Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý:
+
+- **Route namespacing.** `AppEntry.rootRoute` được đăng ký thẳng vào một `NavGraph` toàn cục,
+  không có guard chống trùng. `NavGraph.addDestination` xử lý route trùng bằng cách **ghi
+  đè** — một plugin khai `rootRoute = "store"` sẽ âm thầm chiếm màn hình Store của shell
+  thay vì fail rõ ràng lúc build/khởi động. Cách sửa: platform tự namespace route
+  (`apps/<appId>/<rootRoute>`) và `AppRegistry.load()` throw khi có `appId` trùng. Phải xong
+  trước khi có plugin thứ hai tồn tại (sub-project 4 thêm Notes + Expense).
+- **Scoped DB handle chưa tồn tại** (mục 3, mục 6). Platform mới bơm `AppContext(user_id)`,
+  chưa bơm DB handle đã pre-scope theo user — mỗi app con tự chịu trách nhiệm filter, không
+  có gì khiến quên filter thành bất khả thi. Cần xong trước khi sub-project 4 viết thêm
+  plugin theo đúng contract này.
+- **Một kiểu datetime UTC dùng chung, có annotate, ở ranh giới serialization.** Bất biến
+  `created_at` (luôn UTC) hiện phụ thuộc hai kỷ luật không được enforce: mọi plugin gọi
+  `utc_now()` khi ghi, và mọi read path đi qua một `to_out()` gọi `as_utc()`. Chưa làm ngay
+  vì đổi serializer của một DTO có thể đổi OpenAPI schema và do đó đổi luôn Kotlin sinh ra —
+  cần một vòng thay đổi có chủ đích, không lồng vào review nhỏ lẻ.
+- **Validate tool-argument theo schema.** `ToolDef.params_schema` đã được build nhưng chưa
+  có gì validate argument thực tế của một tool call theo đúng schema đó — một lệnh gọi tool
+  có thể vượt qua giới hạn mà schema quảng cáo. Dispatcher ở sub-project 2 phải validate.
+- **Tab state.** Chưa có `saveState`/`restoreState` khi chuyển tab — mỗi lần chuyển tab tạo
+  lại ViewModel và bắn lại network call; cũng chưa có in-flight guard nên tap nhanh có thể
+  race nhau.
+- **Mối lo cho release build.** `usesCleartextTraffic` và base URL emulator hiện áp dụng cho
+  mọi build type, cần scope riêng cho debug. R8 sẽ cần `keep` rule cho `META-INF/services` và
+  các implementation của `AppEntry` để ServiceLoader không bị strip.
+
+## 12. Ngoài phạm vi (có chủ đích)
 
 - Mở SDK cho bên thứ ba (kiến trúc cô lập đã chừa đường, nhưng không build sandbox/review process bây giờ).
 - iOS / đa nền tảng.

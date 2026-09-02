@@ -14,7 +14,7 @@
 
 - Python ≥ 3.12; quản lý deps bằng `uv`; test chạy `uv run pytest` từ repo root.
 - MongoDB standalone là đủ cho sub-project 1 (chưa dùng transaction); local qua `docker compose up -d mongo`.
-- Mọi API prefix `/v1`.
+- Mọi API prefix `/v1`, trừ `/health` (liveness/readiness ở gốc domain, xem Task 1 — không phải một phần của API được version).
 - Kotlin 2.1.0, AGP 8.7.3, JDK 17, minSdk 26, compileSdk 35, package gốc `com.superin`.
 - Code trong thư mục `generated/` **cấm sửa tay** — chỉ sinh bằng `uv run python tools/codegen/generate.py`.
 - Codegen dùng **openapi-generator-cli 7.10.0** (jar pin đúng version, script tự tải từ Maven Central về `build/cache/`); cần JDK 17 trên PATH (dev Android có sẵn; CI backend thêm setup-java).

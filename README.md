@@ -114,7 +114,30 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
      lifespan của app.
    Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
    `server`, và không import package của app con khác.
-3. Tạo `apps/<id>/ui/` — một module Gradle Android library có `build.gradle.kts`.
+3. Tạo `apps/<id>/ui/` — một module Gradle Android library dùng convention plugin
+   `superin.plugin-ui` (định nghĩa ở `build-logic/`, xem mục cấu trúc bên dưới), thay vì
+   tự khai báo `com.android.library` + các plugin Kotlin + dependency chung tay. Toàn bộ
+   `build.gradle.kts` chỉ cần:
+   ```kotlin
+   plugins {
+       id("superin.plugin-ui")
+   }
+
+   android {
+       namespace = "com.superin.apps.<id>"
+   }
+   ```
+   `superin.plugin-ui` đã bao gồm `:platform-sdk` (dependency chung duy nhất một plugin
+   được phép có) cùng Compose, serialization, và test deps chuẩn. Đây không phải tuỳ
+   chọn: luật cô lập (`tools/lint/check_isolation.py`) fail bất kỳ `ui/build.gradle.kts`
+   nào tự khai `project(":...")`, đúng vì lý do dependency chung phải nằm trong convention
+   plugin chứ không rải trong từng plugin.
+
+   Source Kotlin của `ui/` để **phẳng** — `src/main/kotlin/*.kt` (một thư mục `generated/`
+   con cho DTO codegen), không mirror theo package — dù `package com.superin.apps.<id>`
+   vẫn khai báo bình thường ở đầu mỗi file. Giữ theo layout này để nhất quán với plugin
+   Todo hiện có.
+
    Implement `AppEntry` (từ `:platform-sdk`) và đăng ký nó qua `ServiceLoader`: tạo
    file `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa
    tên đầy đủ (fully-qualified) của class implement đó, ví dụ:
@@ -141,6 +164,8 @@ apps/<id>/                từng plugin: app.toml + service/ (Python) + ui/ (And
 platform/android/sdk/    Kotlin platform SDK: AppEntry, AppRegistry, PlatformHttp,
                           DeviceIdStore, ErrorMessages
 app/                      Android shell: tab Chat/Store/Apps, điều hướng vào từng plugin
+build-logic/              included build: convention plugin `superin.plugin-ui` dùng chung
+                          bởi mọi module `apps/<id>/ui` (xem mục "Thêm một app con" ở trên)
 tools/codegen/            sinh Kotlin DTO từ OpenAPI spec
 tools/lint/               luật cô lập plugin (Python + Kotlin)
 docs/superpowers/specs/   spec gốc của toàn bộ superapp
