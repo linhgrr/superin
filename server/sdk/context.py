@@ -12,6 +12,7 @@ section 5.
 from dataclasses import dataclass
 
 from fastapi import Depends, Header, HTTPException
+from pymongo.errors import DuplicateKeyError
 
 from server.models import User, UserApp
 
@@ -27,7 +28,23 @@ async def get_app_context(x_device_id: str = Header(default="")) -> AppContext:
     user = await User.find_one(User.device_id == x_device_id)
     if user is None:
         user = User(device_id=x_device_id)
-        await user.insert()
+        try:
+            await user.insert()
+        except DuplicateKeyError:
+            # Lost a race: two concurrent first-ever requests from the same
+            # device (two StoreViewModel instances each firing a refresh
+            # from a LaunchedEffect, a double-tapped Install, a chat stream
+            # running alongside the store, ...) both saw find_one() return
+            # None and both tried to insert. The unique index on device_id
+            # (see server/models.py) rejects the loser's insert rather than
+            # creating a duplicate row — re-read the winner's row instead of
+            # letting DuplicateKeyError bubble up into an uncaught 500.
+            user = await User.find_one(User.device_id == x_device_id)
+            if user is None:
+                # Would mean the winner's row vanished between the
+                # DuplicateKeyError and this re-read (e.g. concurrently
+                # deleted) — genuinely unexpected, so don't swallow it.
+                raise
     return AppContext(user_id=str(user.id))
 
 
