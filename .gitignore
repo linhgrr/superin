@@ -1,0 +1,13 @@
+__pycache__/
+.venv/
+*.pyc
+.idea/
+.gradle/
+build/
+local.properties
+*.iml
+.DS_Store
+.superpowers/
+.claude/
+.codex/
+.codex-plugin/
