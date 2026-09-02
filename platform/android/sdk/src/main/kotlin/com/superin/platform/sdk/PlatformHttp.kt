@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 
 class PlatformHttp(baseUrl: String, deviceId: String) {
     val client: HttpClient = HttpClient(OkHttp) {
+        expectSuccess = true
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
         }

@@ -14,6 +14,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -41,6 +42,9 @@ private const val LIST_BODY_INSTALLED =
 // deterministic instead of racing a real background thread.
 private fun httpClient(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): HttpClient =
     HttpClient(MockEngine) {
+        // Mirrors PlatformHttp's client config exactly (expectSuccess included) so this
+        // test exercises the same non-2xx-throws behavior the real client has.
+        expectSuccess = true
         engine {
             addHandler(handler)
             this.dispatcher = dispatcher
@@ -49,6 +53,7 @@ private fun httpClient(dispatcher: CoroutineDispatcher, handler: MockRequestHand
         defaultRequest { url("http://localhost") }
     }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StoreViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
@@ -82,6 +87,31 @@ class StoreViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(vm.state.value is StoreState.Error)
+    }
+
+    @Test
+    fun `install surfaces a non-2xx status as StoreState Error`() = runTest(dispatcher) {
+        val client = httpClient(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install" ->
+                    respond("""{"detail":"unknown_app"}""", HttpStatusCode.NotFound, JSON_HEADERS)
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/store/apps" -> respond(
+                    LIST_BODY_NOT_INSTALLED,
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = StoreViewModel(StoreApiImpl(client))
+
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // With expectSuccess = true (PlatformHttp), a 404 raises a Ktor ResponseException
+        // rather than being silently swallowed and treated as a successful install.
+        val state = vm.state.value
+        assertTrue("expected StoreState.Error but was $state", state is StoreState.Error)
     }
 
     @Test
