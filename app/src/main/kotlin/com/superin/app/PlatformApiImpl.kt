@@ -14,8 +14,8 @@ interface StoreApi {
     suspend fun uninstall(appId: String)
 }
 
-class StoreApiImpl internal constructor(private val client: HttpClient) : StoreApi {
-    constructor(http: PlatformHttp) : this(http.client)
+class StoreApiImpl(http: PlatformHttp) : StoreApi {
+    private val client: HttpClient = http.client
 
     override suspend fun listApps(): List<StoreAppOut> =
         client.get("/v1/store/apps").body()

@@ -21,10 +21,10 @@ interface TodoApi {
 
 // The platform's PlatformHttp allocates a single per-process HttpClient (see PlatformContext),
 // so TodoApiImpl is always constructed from the PlatformHttp handed down from AppEntry.register()
-// — never a new PlatformHttp. The internal(client: HttpClient) constructor exists solely so unit
-// tests can drive this exact production class through a Ktor MockEngine (see TodoViewModelTest).
-class TodoApiImpl internal constructor(private val client: HttpClient) : TodoApi {
-    constructor(http: PlatformHttp) : this(http.client)
+// — never a new PlatformHttp. Unit tests drive this exact production class by constructing a
+// real PlatformHttp over a MockEngine (see TodoViewModelTest), rather than via a test-only seam.
+class TodoApiImpl(http: PlatformHttp) : TodoApi {
+    private val client: HttpClient = http.client
 
     // No status-code handling here: PlatformHttp's client sets expectSuccess = true, so any
     // non-2xx response (403 app_not_installed, 404 task_not_found, ...) already raises a Ktor
