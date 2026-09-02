@@ -1,8 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated
 
 from beanie import Document
 from pydantic import BaseModel, Field
+
+from server.sdk import as_utc, utc_now
 
 # Single source of truth for what a valid task title looks like. Both the
 # REST create path (TodoTaskCreate) and the todo.add AI tool accept a title,
@@ -15,7 +17,7 @@ class TodoTask(Document):
     user_id: str
     title: str
     done: bool = False
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=utc_now)
 
     class Settings:
         name = "todo.tasks"
@@ -39,7 +41,10 @@ class TodoTaskUpdate(BaseModel):
 
 def to_out(task: TodoTask) -> TodoTaskOut:
     return TodoTaskOut(
-        id=str(task.id), title=task.title, done=task.done, created_at=task.created_at
+        id=str(task.id),
+        title=task.title,
+        done=task.done,
+        created_at=as_utc(task.created_at),
     )
 
 
