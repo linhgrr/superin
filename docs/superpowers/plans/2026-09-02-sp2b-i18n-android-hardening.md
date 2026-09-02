@@ -27,9 +27,9 @@
 
 ## Correction to the spec, made before writing this plan
 
-Spec section 4b rule 7 says to enforce "no hardcoded strings" by setting Android lint's **`HardcodedText`** to error. That will not work: `HardcodedText` inspects `android:text` in **layout XML**. This app has no layouts — every string is a Kotlin literal in a `@Composable`, and lint has no built-in check for that. Setting `HardcodedText` to error would produce a green build and zero protection, which is worse than no gate because it looks like one.
+Spec section 4b rule 7 says to enforce "no hardcoded strings" by setting Android lint's **`HardcodedText`** to error. That will not work, and the lint jar settles it: `HardcodedValuesDetector` registers `HardcodedText` at severity `WARNING` and it inspects `android:text` in **layout XML**. This app has no layouts — every string is a Kotlin literal in a `@Composable` — so raising it to error would produce a green build and zero protection, which is worse than no gate because it looks like one. Task 8 replaces it with a small repo check and does not configure `HardcodedText` at all: configuring a check that can never fire is noise.
 
-Task 8 therefore adds `tools/lint/check_composable_strings.py`, following the same pattern as the existing `check_isolation.py` (it already depends on pygments' `KotlinLexer`). `HardcodedText` is still raised to error — it costs nothing and covers XML if any is ever added — but it is not the gate.
+**Two other rules need no code, which is the more useful half of this finding.** `ResourcePrefixDetector` (`ResourceName`) and `TranslationDetector` (`MissingTranslation`) are both **`FATAL`** by default. So "a plugin string without its prefix" and "a string in `values/` with no `values-vi/`" are already build failures the moment `resourcePrefix` is set and lint runs — no Python rule, no XML parsing, no extra dependency. An earlier draft of this plan wrote a `check_isolation.py` rule for the prefix case; it was redundant and is gone.
 
 ## File Structure
 
@@ -69,10 +69,13 @@ apps/todo/ui/
 
 build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts  # MODIFY — resourcePrefix, lint
 gradle/libs.versions.toml                                  # MODIFY — appcompat
-tools/lint/check_isolation.py                              # MODIFY — string-prefix rule
-tools/lint/check_composable_strings.py                     # NEW    — the real hardcoded-string gate
+tools/lint/check_composable_strings.py                     # NEW    — the one i18n rule AGP doesn't gate
+AGENTS.md                                                  # NEW    — project rules (repo has none today)
+CLAUDE.md                                                  # NEW    — one-line pointer to AGENTS.md
 .github/workflows/ci.yml                                   # MODIFY — lint + release build
 ```
+
+**`tools/lint/check_isolation.py` is deliberately absent from that list.** Everything this plan needs from the resource side is already fatal in AGP lint; the only i18n rule with no standard enforcement is a literal in `Text(`, and that is one fifteen-line script rather than a rule bolted onto the isolation checker.
 
 **Task order is not arbitrary.** Tasks 1-3 are structural and touch `AppEntry`, navigation, and the build; Tasks 4-7 move strings through those same files. Doing strings first would mean re-editing every file when the contract changes. Task 8's gate lands last because it cannot pass until Tasks 4-6 have emptied the literals out.
 
@@ -973,19 +976,21 @@ git commit -m "feat(app): move shell strings into resources"
 
 ---
 
-### Task 6: Plugin strings, `resourcePrefix`, and the prefix gate
+### Task 6: Plugin strings under `resourcePrefix`
 
 **Files:**
 - Modify: `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`
 - Create: `apps/todo/ui/src/main/res/values/strings.xml`, `apps/todo/ui/src/main/res/values-vi/strings.xml`
 - Modify: `apps/todo/ui/src/main/kotlin/TodoScreen.kt`, `TodoViewModel.kt`
-- Modify: `tools/lint/check_isolation.py`, `tools/lint/test_check_isolation.py`
+- Modify: `app/build.gradle.kts`, `.github/workflows/ci.yml`
 - Modify: `apps/todo/ui/src/test/kotlin/TodoViewModelTest.kt`
 
 **Interfaces:**
-- Produces: `resourcePrefix` set per plugin by the convention plugin; a `check_isolation.py` rule asserting plugin string names carry their prefix.
+- Produces: `resourcePrefix` set per plugin by the convention plugin.
 
-**The risk this addresses.** AGP merges library resources into the app. Two plugins each defining `<string name="empty">` collide, and one silently wins — the same class of silent failure as a duplicated `META-INF/services` entry. AGP's own `resourcePrefix` is the mechanism; the repo lint makes it non-negotiable, because `resourcePrefix` reports a lint *warning* by default and a warning is not a gate.
+**The risk this addresses.** AGP merges library resources into the app. Two plugins each defining `<string name="empty">` collide, and one silently wins — the same class of silent failure as a duplicated `META-INF/services` entry.
+
+**And the mechanism is entirely AGP's.** `resourcePrefix` plus running lint is the whole gate: `ResourcePrefixDetector` declares its `ResourceName` issue at severity **`FATAL`**, so a violation fails the build with no configuration. There is nothing to write. Step 4 verifies that by watching it fail on purpose, which is the only honest way to claim a gate exists.
 
 - [ ] **Step 1: Set the prefix in the convention plugin**
 
@@ -1043,114 +1048,50 @@ In `TodoViewModel.kt`, `_error` becomes `MutableStateFlow<UserMessage?>(null)` (
 
 Import `com.superin.apps.todo.R` — the plugin's own `R`, generated from its `namespace`.
 
-- [ ] **Step 4: Write the failing lint test**
+- [ ] **Step 4: Prove AGP's own check enforces the prefix — do not write a second one**
 
-In `tools/lint/test_check_isolation.py`:
+An earlier draft of this plan added a `resourcePrefix` rule to `tools/lint/check_isolation.py`. That was **redundant**, and the check that settles it is in the lint jar: `ResourcePrefixDetector` declares the `ResourceName` issue at severity **`FATAL`**, and its message is *"Resource named '%1$s' does not start with the project's resource prefix"*. Setting `resourcePrefix` in Step 1 therefore already fails the build. A parallel Python rule would be forty lines, four tests and a `defusedxml` dependency buying nothing.
 
-```python
-def test_plugin_string_without_its_prefix_is_caught(tmp_path):
-    _write(
-        tmp_path,
-        "todo/ui/src/main/res/values/strings.xml",
-        '<resources><string name="empty">x</string></resources>\n',
-    )
-    violations = check_apps_dir(tmp_path)
-    assert len(violations) == 1
-    assert "todo_" in violations[0]
-
-
-def test_prefixed_plugin_string_passes(tmp_path):
-    _write(
-        tmp_path,
-        "todo/ui/src/main/res/values/strings.xml",
-        '<resources><string name="todo_empty">x</string></resources>\n',
-    )
-    assert check_apps_dir(tmp_path) == []
-
-
-def test_translated_values_are_checked_too(tmp_path):
-    # values-vi is where a forgotten prefix is most likely: it is written
-    # later, by hand, often in bulk.
-    _write(
-        tmp_path,
-        "todo/ui/src/main/res/values-vi/strings.xml",
-        '<resources><string name="empty">x</string></resources>\n',
-    )
-    assert len(check_apps_dir(tmp_path)) == 1
-
-
-def test_non_string_resources_are_ignored(tmp_path):
-    # Only <string> names are in scope; a <resources> file with other
-    # element types must not be flagged spuriously.
-    _write(
-        tmp_path,
-        "todo/ui/src/main/res/values/dimens.xml",
-        '<resources><dimen name="gap">8dp</dimen></resources>\n',
-    )
-    assert check_apps_dir(tmp_path) == []
-```
-
-- [ ] **Step 5: Implement the rule**
-
-Add the parser dependency first:
+So verify the existing gate rather than duplicating it. Add a deliberately wrong string:
 
 ```bash
-uv add --dev defusedxml
+printf '<resources><string name="oops">x</string></resources>\n' \
+  > apps/todo/ui/src/main/res/values/wrong.xml
+./gradlew :apps-todo-ui:lintDebug
 ```
 
-`xml.etree.ElementTree` is the obvious choice and the wrong one here: Python's own documentation lists it as vulnerable to billion-laughs and quadratic-blowup entity expansion, and this checker's input is a `strings.xml` arriving in a pull request — not something we control. `defusedxml` is the drop-in replacement for exactly this case, and a regex over XML would be worse practice than either.
+Expected: **FAIL**, naming `ResourceName` and `oops`. If it passes, `resourcePrefix` did not take effect and Step 1 is wrong — that is the whole point of this step.
 
-In `tools/lint/check_isolation.py`, add a check over `apps/<id>/ui/src/main/res/values*/strings.xml`:
-
-```python
-from defusedxml import ElementTree as ET
-from defusedxml.common import DefusedXmlException
-
-
-def _string_prefix_violations(app_dir: Path, app_id: str) -> list[str]:
-    """Plugin string resources must start with '<app_id>_'.
-
-    AGP merges library resources into the app, and two plugins defining the
-    same string name means one silently wins. `resourcePrefix` in the
-    convention plugin reports this as a lint warning; this makes it a
-    build failure.
-    """
-    out: list[str] = []
-    res_root = app_dir / "ui" / "src" / "main" / "res"
-    for xml_path in sorted(res_root.glob("values*/strings.xml")):
-        try:
-            root = ET.parse(xml_path).getroot()
-        except (ET.ParseError, DefusedXmlException) as exc:
-            # DefusedXmlException covers a strings.xml carrying entity
-            # definitions — malformed and hostile both fail the gate here
-            # rather than hanging CI.
-            out.append(f"{xml_path}: XML không parse được ({exc})")
-            continue
-        for node in root.iter("string"):
-            name = node.get("name", "")
-            if not name.startswith(f"{app_id}_"):
-                out.append(
-                    f"{xml_path}: string '{name}' phải bắt đầu bằng '{app_id}_' "
-                    "— resource của library được merge vào app, trùng tên thì một bên âm thầm thắng"
-                )
-    return out
-```
-
-Call it from `check_apps_dir` alongside the existing per-app checks.
-
-- [ ] **Step 6: Run everything and commit**
+Then remove the probe:
 
 ```bash
-uv run pytest tools/lint -v
+rm apps/todo/ui/src/main/res/values/wrong.xml
+```
+
+Record the lint output in the task report. A gate nobody has watched fail is a gate nobody knows works.
+
+- [ ] **Step 5: Turn on the translation check too, then run everything and commit**
+
+`MissingTranslation` is already `FATAL` in lint (`TranslationDetector`), so "added a string to `values/` and forgot `values-vi/`" is gated for free — but only if lint actually runs. Add `lintDebug` to CI's android job alongside the builds, and add to the convention plugin's `LibraryExtension` block and `app/build.gradle.kts`:
+
+```kotlin
+    lint {
+        abortOnError = true
+    }
+```
+
+That is the entire configuration needed: both `ResourceName` and `MissingTranslation` are fatal by default, so there is nothing to raise.
+
+```bash
 uv run python tools/lint/check_isolation.py
-./gradlew :apps-todo-ui:assembleDebug :apps-todo-ui:testDebugUnitTest :app:assembleDebug --rerun-tasks
+./gradlew :apps-todo-ui:assembleDebug :apps-todo-ui:testDebugUnitTest :apps-todo-ui:lintDebug :app:assembleDebug :app:lintDebug --rerun-tasks
 ```
 
-Expected: all green. If the real repo trips the new rule, a Todo string is missing its prefix — fix the string, not the rule.
+Expected: all green. If lint reports a missing translation, a string was added to `values/` without a `values-vi/` counterpart — add the translation, do not suppress the check.
 
 ```bash
-git add build-logic apps/todo/ui tools/lint
-git commit -m "feat(i18n): plugin string resources with an enforced prefix"
+git add build-logic apps/todo/ui app/build.gradle.kts .github/workflows/ci.yml
+git commit -m "feat(i18n): plugin string resources under AGP's prefix and translation checks"
 ```
 
 ---
@@ -1358,22 +1299,57 @@ git commit -m "feat(i18n): per-app language switching via AppCompat and generate
 
 ---
 
-### Task 8: The gate that keeps strings out of code
+### Task 8: Project rules, and the one check worth writing
 
 **Files:**
-- Create: `tools/lint/check_composable_strings.py`
-- Create: `tools/lint/test_check_composable_strings.py`
+- Create: `AGENTS.md`, `CLAUDE.md` (a symlink or one-line pointer to it)
+- Create: `tools/lint/check_composable_strings.py`, `tools/lint/test_check_composable_strings.py`
 - Modify: `app/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`
 - Modify: `.github/workflows/ci.yml`, `README.md`
 
 **Interfaces:**
-- Produces: `check_composable_strings(repo_root: Path) -> list[str]` and a CLI exiting non-zero on any violation.
+- Produces: `check_composable_strings(repo_root: Path) -> list[str]` and a CLI exiting non-zero on any violation; a committed rules file every agent and contributor reads.
 
-**Why not Android lint.** See "Correction to the spec" above: `HardcodedText` reads `android:text` in layout XML and this app has no layouts. The check that matters is "a string literal passed to a `Text(` composable", which no built-in lint covers.
+**How much checking is warranted here, decided explicitly.** A mechanical gate earns its place when a violation is **both invisible and expensive**. Measured against that, the i18n rules split three ways:
 
-**Scoped deliberately narrowly.** Flagging every string literal in a Compose file would drown in route names, map keys, test tags and content descriptions. Flagging a literal as the first argument of `Text(` is precise, has no false positives worth the name, and catches the actual regression: someone typing a message inline.
+| Rule | Enforcement | Why |
+|---|---|---|
+| Plugin string missing its prefix | AGP lint `ResourceName` (**already `FATAL`**) | Nothing to write — Task 6 |
+| String in `values/` with no `values-vi/` | AGP lint `MissingTranslation` (**already `FATAL`**) | Nothing to write — Task 6 |
+| String literal typed straight into `Text(` | this task's script | No standard check exists for Compose; lint's `HardcodedText` reads layout XML only |
+| Everything else (naming, layout, style) | `AGENTS.md` | Low stakes, or judgment |
 
-- [ ] **Step 1: Write the failing test**
+**Two things this task deliberately does not do.** It does not add a `resourcePrefix` rule to `check_isolation.py` — AGP already fails the build. And it does not use pygments to strip comments before matching, the way `check_isolation.py` does. That machinery exists there because a false negative means an undetected architecture violation; here a false negative means one untranslated string, and a false positive means someone rewords a comment. A plain regex is proportionate to those stakes, and the script stays fifteen lines instead of seventy.
+
+**And the honest limit on this one:** it is a judgment call, not a necessity. The harm from a hardcoded string is bounded — one label in the wrong language, found by the first person who switches — and the reason to gate it anyway is that `Text("Thêm")` is the single most likely regression in a Compose codebase written largely by agents, and a rule in a document is followed probabilistically. If that trade ever stops feeling worth fifteen lines, delete the script and keep the `AGENTS.md` rule; nothing else in this plan depends on it.
+
+- [ ] **Step 1: Write the rules file the repo does not have**
+
+`git ls-files` currently returns no `CLAUDE.md` or `AGENTS.md` — `.claude/` exists but is untracked, so a fresh clone and a human contributor see no project rules at all. Several of this plan's Global Constraints are permanent facts about the repo rather than facts about this plan, and they belong somewhere committed.
+
+Create `AGENTS.md` at the repo root covering, one short line each:
+
+- Versions are fixed: Kotlin 2.1.0, AGP 8.7.3, Gradle 8.10.2, `minSdk 26`, `compileSdk`/`targetSdk 35`, `jvmTarget 17` on JDK 21. Do not bump them incidentally.
+- Dependency versions live in `gradle/libs.versions.toml`. Never a version literal in a `build.gradle.kts`.
+- Anything common to every plugin ui module goes in `build-logic/.../superin.plugin-ui.gradle.kts`, not copied per plugin.
+- `apps/*/service` may import only stdlib, third-party, and `server.sdk`. `apps/*/ui` may declare no `project(":` dependency. No plugin references another plugin.
+- Plugin data access goes through `ctx.repo(Model)`, never `Model.find(...)` — a forgotten `user_id` filter is a cross-user leak.
+- Never hand-edit anything under a `generated/` directory. Run `uv run python tools/codegen/generate.py`.
+- User-visible strings are resources: `values/` is English, `values-vi/` is Vietnamese, and a plugin's names start with `<app_id>_`. No literal in `Text(`.
+- Errors: raise `AppError`, never `HTTPException`. The response envelope is `{"error": {"code", "params", "request_id"}}`. The backend never returns prose.
+- Kotlin/Compose work goes through the `kta-*` skills and the `kta-compose-developer` agent.
+- Conventional commits.
+- The four commands that gate a PR, so a contributor can run them before pushing.
+
+Then `CLAUDE.md` pointing at it, so both tools find the same rules:
+
+```markdown
+See [AGENTS.md](AGENTS.md) — one set of project rules for every agent and contributor.
+```
+
+A symlink would be tidier but does not survive a Windows checkout without `core.symlinks`, and this repo is developed on Windows.
+
+- [ ] **Step 2: Write the failing test**
 
 `tools/lint/test_check_composable_strings.py`:
 
@@ -1411,19 +1387,6 @@ def test_a_property_or_variable_passes(tmp_path):
     assert check_composable_strings(tmp_path) == []
 
 
-def test_a_literal_inside_a_comment_or_string_is_not_flagged(tmp_path):
-    # The same false-negative class that bit check_isolation.py in
-    # sub-project 1: a naive regex sees code inside comments and strings.
-    _write(
-        tmp_path,
-        "app/src/main/kotlin/S.kt",
-        '// Text("do not flag me")\n'
-        'val doc = """ Text("nor me") """\n'
-        "fun a() { Text(stringResource(R.string.x)) }\n",
-    )
-    assert check_composable_strings(tmp_path) == []
-
-
 def test_raw_string_literal_in_text_is_caught(tmp_path):
     _write(tmp_path, "app/src/main/kotlin/S.kt", 'fun a() { Text("""Xin chào""") }\n')
     assert len(check_composable_strings(tmp_path)) == 1
@@ -1442,14 +1405,22 @@ def test_generated_sources_are_out_of_scope(tmp_path):
         'fun a() { Text("literal") }\n',
     )
     assert check_composable_strings(tmp_path) == []
+
+
+def test_a_commented_out_example_is_a_known_false_positive(tmp_path):
+    # Documented, not fixed: stripping comments properly needs the lexer
+    # machinery check_isolation.py carries, and the cost of this false
+    # positive is rewording a comment. The escape hatch is the marker below.
+    _write(tmp_path, "app/src/main/kotlin/S.kt", '// Text("example")  # noqa: i18n\n')
+    assert check_composable_strings(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run to verify it fails**
+- [ ] **Step 3: Run to verify it fails**
 
 Run: `uv run pytest tools/lint/test_check_composable_strings.py -v`
 Expected: FAIL — module does not exist.
 
-- [ ] **Step 3: Implement**
+- [ ] **Step 4: Implement**
 
 `tools/lint/check_composable_strings.py`:
 
@@ -1457,79 +1428,48 @@ Expected: FAIL — module does not exist.
 """Fail the build on a user-facing string literal written inline in Compose.
 
 Android lint's HardcodedText does NOT cover this: it inspects `android:text`
-in layout XML, and this app has no layouts. So the gate spec section 4b
-asked for has to be built here.
+in layout XML, and this app has no layouts. No standard Kotlin or Compose
+linter has an equivalent rule, so this is the one i18n rule the project has
+to check itself — the prefix and missing-translation rules are already
+`FATAL` in AGP lint and need no code (see AGENTS.md).
 
-Scope is deliberately narrow — a string literal as the first argument to
-`Text(`. Flagging every literal in a Compose file would drown in route
-names, map keys and test tags; this catches the actual regression, which is
-someone typing a message inline instead of adding a resource.
+Scope is deliberately one pattern: a string literal as the first argument to
+`Text(`. In Compose essentially all visible text passes through `Text(`,
+including the labels and placeholders that wrap it, so this covers the
+realistic regression — someone typing a message inline — without drowning in
+route names, map keys and test tags.
 
-Comments and string bodies are removed with pygments' Kotlin lexer before
-matching, for the reason sub-project 1's ruling R64 records: a plain regex
-over raw source reads code inside comments and strings, and that produced a
-verified false negative in check_isolation.py.
+Also deliberately a plain regex, not the pygments lexer that
+check_isolation.py uses to strip comments first. There the stakes justify it:
+a false negative is an undetected architecture violation. Here a false
+negative is one untranslated string and a false positive is a reworded
+comment, so a commented-out `Text("…")` is a known, documented false
+positive with `# noqa: i18n` as the escape hatch.
 """
 
 import re
 import sys
 from pathlib import Path
 
-from pygments.lexers.jvm import KotlinLexer
-from pygments.token import Comment, String
-
-_LEXER = KotlinLexer()
-
-# `Text(` immediately followed by a string literal. The literal survives
-# tokenization as a placeholder (see _mask_strings), so this matches on the
-# masked text and the original is recovered for the message.
-_TEXT_LITERAL = re.compile(r"\bText\(\s*\x00(\d+)\x00")
-
+# Text( followed by a string literal — plain or raw.
+_TEXT_LITERAL = re.compile(r'\bText\(\s*("""|")')
+_ALLOW = "noqa: i18n"
 _SKIP_PARTS = ("/build/", "/src/test/", "/src/androidTest/", "/generated/")
-
-
-def _mask_strings(source: str) -> tuple[str, list[str]]:
-    """Drop comments and replace each string literal with a numbered marker.
-
-    Replacing rather than deleting keeps tokens from splicing together
-    (`"a" + b` must not become `+b` glued to the previous token).
-    """
-    out: list[str] = []
-    literals: list[str] = []
-    buffer: list[str] = []
-    in_string = False
-    for token, value in _LEXER.get_tokens(source):
-        if token in Comment:
-            out.append(" ")
-            continue
-        if token in String:
-            buffer.append(value)
-            in_string = True
-            continue
-        if in_string:
-            literals.append("".join(buffer))
-            out.append(f"\x00{len(literals) - 1}\x00")
-            buffer = []
-            in_string = False
-        out.append(value)
-    if in_string:
-        literals.append("".join(buffer))
-        out.append(f"\x00{len(literals) - 1}\x00")
-    return "".join(out), literals
 
 
 def check_composable_strings(repo_root: Path) -> list[str]:
     violations: list[str] = []
     for kt in sorted(repo_root.rglob("*.kt")):
-        rel = kt.as_posix()
-        if any(part in rel for part in _SKIP_PARTS):
+        if any(part in kt.as_posix() for part in _SKIP_PARTS):
             continue
-        masked, literals = _mask_strings(kt.read_text(encoding="utf-8"))
-        for match in _TEXT_LITERAL.finditer(masked):
-            literal = literals[int(match.group(1))].strip('"')
+        for lineno, line in enumerate(
+            kt.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if _ALLOW in line or not _TEXT_LITERAL.search(line):
+                continue
             violations.append(
-                f"{kt.relative_to(repo_root)}: Text() nhận chuỗi cứng {literal!r} "
-                "— dùng stringResource(R.string.…) để app dịch được"
+                f"{kt.relative_to(repo_root)}:{lineno}: Text() nhận chuỗi cứng "
+                f"— dùng stringResource(R.string.…): {line.strip()}"
             )
     return violations
 
@@ -1552,7 +1492,9 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
-- [ ] **Step 4: Run to verify it passes, then run it on the real repo**
+Line-based rather than whole-file: it gives a line number in the message, which is the difference between a useful failure and a scavenger hunt.
+
+- [ ] **Step 5: Run to verify it passes, then run it on the real repo**
 
 ```bash
 uv run pytest tools/lint/test_check_composable_strings.py -v
@@ -1561,25 +1503,11 @@ uv run python tools/lint/check_composable_strings.py
 
 Expected: tests pass, and the real repo exits 0 — which is only true if Tasks 5-7 actually emptied every literal. If it reports a violation, fix the string, not the checker.
 
-- [ ] **Step 5: Raise Android lint's XML check too**
+- [ ] **Step 6: Wire into CI and document**
 
-Add to `app/build.gradle.kts`'s `android { }` and to the convention plugin's `LibraryExtension` block:
+Add `uv run python tools/lint/check_composable_strings.py` to `.github/workflows/ci.yml` where `check_isolation.py` already runs. Lint (`ResourceName`, `MissingTranslation`) was wired in Task 6.
 
-```kotlin
-    lint {
-        // Covers android:text in layout XML. There are no layouts today, so
-        // this is insurance for the day one appears — the real gate for
-        // Compose literals is tools/lint/check_composable_strings.py.
-        error += "HardcodedText"
-        abortOnError = true
-    }
-```
-
-- [ ] **Step 6: Wire both into CI and document them**
-
-Add to `.github/workflows/ci.yml`: `uv run python tools/lint/check_composable_strings.py` in the backend/lint job (it is a Python script, so it belongs where `check_isolation.py` already runs), and `:app:lintDebug` in the android job.
-
-In `README.md`, document the two i18n rules a contributor has to follow: strings go in `values/` (English) and `values-vi/`; a plugin's strings must start with `<app_id>_`. Name the two commands that check this.
+In `README.md`, point at `AGENTS.md` for the rules and list the gate commands.
 
 - [ ] **Step 7: Full verification and commit**
 
@@ -1587,36 +1515,38 @@ In `README.md`, document the two i18n rules a contributor has to follow: strings
 uv run pytest -v
 uv run python tools/lint/check_isolation.py
 uv run python tools/lint/check_composable_strings.py
-./gradlew :platform-sdk:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :apps-todo-ui:assembleDebug :apps-todo-ui:testDebugUnitTest --rerun-tasks
+./gradlew :platform-sdk:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :apps-todo-ui:assembleDebug :apps-todo-ui:testDebugUnitTest :apps-todo-ui:lintDebug --rerun-tasks
 uv run python tools/codegen/generate.py && git status --porcelain
 ```
 
 Expected: everything green, codegen leaves the tree clean.
 
 ```bash
-git add tools/lint app/build.gradle.kts build-logic .github/workflows/ci.yml README.md
-git commit -m "feat(i18n): gate hardcoded strings in Compose"
+git add AGENTS.md CLAUDE.md tools/lint .github/workflows/ci.yml README.md
+git commit -m "feat(i18n): project rules file and a Compose hardcoded-string check"
 ```
 
 - [ ] **Step 8: Correct the spec**
 
-Section 4b rule 7 was already corrected when this plan was written (the spec now names `check_composable_strings.py` and records why `HardcodedText` cannot serve as the gate) — verify that text still matches what Task 8 actually built, and fix it if the implementation diverged. Then remove the "Tab state" and "Mối lo cho release build" entries from section 11, both discharged by Tasks 2 and 3.
+Section 4b rule 7 was already corrected when this plan was written (the spec names `check_composable_strings.py` and records why `HardcodedText` cannot serve as the gate) — verify that text matches what Task 8 built, and note there that the prefix and missing-translation rules need no code because AGP lint already treats both as fatal. Then remove the "Tab state" and "Mối lo cho release build" entries from section 11, discharged by Tasks 2 and 3.
 
 ```bash
 git add docs/superpowers/specs/2026-09-02-superin-platform-design.md
-git commit -m "docs: spec records the real hardcoded-string gate"
+git commit -m "docs: spec records which i18n rules AGP already gates"
 ```
 
 ---
 
 ## Self-Review
 
-**Spec coverage (section 4b and section 10 item 2b).** Rule 1 (backend codes, no prose) — delivered by 2a, consumed here in Task 4. Rule 2 (`toUserMessage` stops returning `String`) — Task 4. Rule 3 (`values/` English, `values-vi/`) — Tasks 4, 5, 6, and a Global Constraint. Rule 4 (per-plugin resources, `resourcePrefix`, lint rule) — Task 6. Rule 5 (per-app language via the platform mechanism) — Task 7. Rule 6 (backend locale from `Accept-Language`) — **not in this plan**: it exists only to serve email (sub-project 3) and push (sub-project 6), and there is no user document to store a preference on until sub-project 3 replaces `X-Device-Id`. Rule 7 (gate) — Task 8, with the spec corrected. Section 11 items: route namespacing — Task 1; tab state — Task 2; release build — Task 3.
+**Spec coverage (section 4b and section 10 item 2b).** Rule 1 (backend codes, no prose) — delivered by 2a, consumed here in Task 4. Rule 2 (`toUserMessage` stops returning `String`) — Task 4. Rule 3 (`values/` English, `values-vi/`) — Tasks 4, 5, 6, and a Global Constraint. Rule 4 (per-plugin resources, `resourcePrefix`) — Task 6, using AGP's own fatal `ResourceName` check rather than the repo lint rule the spec suggested. Rule 5 (per-app language via the platform mechanism) — Task 7. Rule 6 (backend locale from `Accept-Language`) — **not in this plan**: it exists only to serve email (sub-project 3) and push (sub-project 6), and there is no user document to store a preference on until sub-project 3 replaces `X-Device-Id`. Rule 7 (gate) — Task 8, with the spec corrected. Section 11 items: route namespacing — Task 1; tab state — Task 2; release build — Task 3.
 
 **Placeholder scan.** No "TBD"/"TODO"/"handle errors" steps; every code step carries real code. Two steps describe rather than quote, both because a plan should not invent what it has not read: Task 2 Step 1 and Task 6 Step 6 say to match the existing test files' construction helpers. Task 3 Step 4's merged-manifest path is version-dependent and says so, with an instruction to report the path actually used.
 
 **Type consistency.** `AppEntry { appId; @Composable Content(PlatformContext) }` (Task 1) is what `TodoAppEntry` implements (Task 1 Step 5) and what `MainActivity` registers via `AppRegistry.routeOf` (Tasks 1, 2). `UserMessage(res, args)` + `resolve()` (Task 4) is the type of `StoreState.Error.message` (Task 2 Step 3, adopted in Task 5) and of `TodoViewModel._error` (Task 6). `StoreViewModel.pending: StateFlow<Set<String>>` (Task 2) is read by `StoreScreen` (Task 5). Every `R.string.*` id referenced in Kotlin is defined in a `values/strings.xml` in the same task or an earlier one.
 
 **Two forward-compatibility notes for 2c, stated here so 2c does not have to rediscover them.** `AppRegistry.routeOf(appId)` is the deep-link target a chat card navigates to. And the `chat` route is a shell route, so under Task 1's scheme no plugin can shadow it — which is exactly why Task 1 comes before 2c rather than after.
+
+**How much of this plan is mechanical enforcement, and why that shrank.** Four of the five i18n rules need no code: `ResourceName` and `MissingTranslation` are already `FATAL` in AGP lint (Task 6), `HardcodedText` is irrelevant and is not configured at all, and the naming and style rules go in `AGENTS.md` because their stakes are low. Exactly one gets a check — a literal in `Text(` — because no standard tool covers Compose and it is the likeliest regression in an agent-written UI. Task 8 states the criterion applied (*a gate earns its place when a violation is both invisible and expensive*) and states plainly that this last one is a judgment call that can be deleted without affecting anything else.
 
 **One thing this plan cannot verify automatically, called out rather than glossed.** Task 7 Step 7 is manual emulator verification of the language switch, its persistence, and the system language list. A locale switch that silently does nothing is the normal failure mode, and nothing else in this plan would catch it.
