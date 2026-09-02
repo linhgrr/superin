@@ -223,6 +223,94 @@ async def test_explicit_http_exception_status_maps_to_the_expected_code(
     assert resp.json()["error"]["code"] == expected_code
 
 
+class Exploding:
+    def __str__(self):
+        raise RuntimeError("boom")
+
+
+async def test_str_raising_param_does_not_downgrade_the_coded_status():
+    # _json_safe's own fallback used to be `return str(value)`, and str() runs
+    # arbitrary user code (__str__/__repr__). A value whose __str__ raises
+    # propagated out of ApiErrorBody(...) construction, out of _response, and
+    # was caught only by the bare-Exception handler -- so a 429 came back as
+    # a 500 internal_error, the exact failure this module exists to prevent.
+    app = build_app()
+
+    @app.get("/explode")
+    async def explode():
+        raise AppError("rate_limited", status_code=429, limit=Exploding())
+
+    resp = await _request(app, "GET", "/explode")
+    assert resp.status_code == 429
+    assert resp.json()["error"]["code"] == "rate_limited"
+
+
+async def test_non_string_nested_dict_key_is_rendered_as_a_string():
+    # AppError(code, **params) forces string keys at the top level, but a
+    # nested dict param (e.g. meta={some_object: 1}) can still carry a
+    # non-str key, and json.dumps raises TypeError on anything but
+    # str/int/float/bool/None keys.
+    #
+    # Routed through HTTPException's dict-detail path (_http_error) rather
+    # than AppError: _app_error logs `exc.params` raw and unsanitized
+    # (`logger.warning("app_error", code=exc.code, params=exc.params)`,
+    # before _json_safe ever runs), and structlog's JSONRenderer has no
+    # fallback for a non-str *key* the way it does for values -- so
+    # AppError("x", meta={oid: 1}) still 500s today via that separate,
+    # pre-existing gap in the handler, which this task's brief says not to
+    # touch. _http_error builds params straight from `detail` with no
+    # logging call in between, so it isolates _json_safe's own key
+    # coercion, which is what this test is about.
+    from bson import ObjectId
+
+    app = build_app()
+    oid = ObjectId()
+
+    @app.get("/nested-key")
+    async def nested_key():
+        raise HTTPException(
+            status_code=429, detail={"code": "rate_limited", "meta": {oid: 1}}
+        )
+
+    resp = await _request(app, "GET", "/nested-key")
+    assert resp.status_code == 429
+    error = resp.json()["error"]
+    assert error["code"] == "rate_limited"
+    assert error["params"]["meta"] == {str(oid): 1}
+
+
+async def test_tuple_and_set_params_render_as_json_arrays():
+    # Previously fell through to the str() fallback, rendering as the string
+    # "(1, 2)" rather than a JSON array a client can actually read.
+    app = build_app()
+
+    @app.get("/seq")
+    async def seq():
+        raise AppError("rate_limited", status_code=429, pair=(1, 2), tags={"a", "b"})
+
+    resp = await _request(app, "GET", "/seq")
+    assert resp.status_code == 429
+    params = resp.json()["error"]["params"]
+    assert params["pair"] == [1, 2]
+    assert set(params["tags"]) == {"a", "b"}
+
+
+async def test_nested_exploding_value_inside_list_inside_dict_is_contained():
+    # Proves the guard sits at the leaf (wherever _json_safe recurses to),
+    # not only at the top level of params.
+    app = build_app()
+
+    @app.get("/nested-explode")
+    async def nested_explode():
+        raise AppError(
+            "rate_limited", status_code=429, meta={"items": [Exploding()]}
+        )
+
+    resp = await _request(app, "GET", "/nested-explode")
+    assert resp.status_code == 429
+    assert resp.json()["error"]["code"] == "rate_limited"
+
+
 from pathlib import Path
 
 _KT_PATH = (

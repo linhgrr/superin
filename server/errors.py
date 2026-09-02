@@ -56,9 +56,27 @@ _STATUS_CODES = {
 }
 
 
+def _safe_str(value: Any) -> str:
+    """`str(value)` that cannot raise.
+
+    `str()` runs arbitrary user code (`__str__`/`__repr__`), and a value
+    whose `__str__` raises would otherwise propagate out of `_json_safe`.
+    Falls back to a placeholder naming the value's type; if even
+    `type(value).__name__` is somehow unavailable, falls back further to a
+    bare placeholder rather than risk raising there too.
+    """
+    try:
+        return str(value)
+    except Exception:
+        try:
+            return f"<unrepresentable:{type(value).__name__}>"
+        except Exception:
+            return "<unrepresentable>"
+
+
 def _json_safe(value: Any) -> Any:
     """Coerce `value` into something plain JSON can represent, recursing into
-    dicts and lists.
+    dicts, lists, tuples and sets.
 
     A param is not always one of the JSON-native types (an ObjectId, a
     datetime — anything a caller reaches for without checking); rather than
@@ -68,14 +86,25 @@ def _json_safe(value: Any) -> Any:
     param imprecisely: the raise costs the caller the real error code and
     status, replacing a coded 4xx with a bare internal_error/500 (see
     ApiErrorBody._sanitize_params below).
+
+    This function cannot raise. Every branch either returns a JSON-native
+    value outright or routes through `_safe_str`, which is itself total; a
+    dict key that is not already `str` is likewise normalised through
+    `_safe_str` rather than passed through, since `json.dumps` rejects a key
+    that is none of `str`/`int`/`float`/`bool`/`None`.
     """
     if isinstance(value, dict):
-        return {k: _json_safe(v) for k, v in value.items()}
-    if isinstance(value, list):
+        return {
+            (k if isinstance(k, str) else _safe_str(k)): _json_safe(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple, set)):
+        # Sets have no defined order; not sorted here, and must not be --
+        # elements may not be comparable (e.g. a set of mixed types).
         return [_json_safe(v) for v in value]
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
-    return str(value)
+    return _safe_str(value)
 
 
 class ApiErrorBody(BaseModel):
