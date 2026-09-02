@@ -1,8 +1,8 @@
 from beanie import PydanticObjectId
 from bson.errors import InvalidId
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 
-from server.sdk import AppContext, installed_context
+from server.sdk import AppContext, AppError, installed_context
 
 from .models import TodoTask, TodoTaskCreate, TodoTaskOut, TodoTaskUpdate, to_out
 
@@ -14,10 +14,10 @@ async def _get_owned(task_id: str, ctx: AppContext) -> TodoTask:
     try:
         oid = PydanticObjectId(task_id)
     except InvalidId:
-        raise HTTPException(status_code=404, detail={"code": "task_not_found"})
+        raise AppError("task_not_found", status_code=404)
     task = await TodoTask.get(oid)
     if task is None or task.user_id != ctx.user_id:
-        raise HTTPException(status_code=404, detail={"code": "task_not_found"})
+        raise AppError("task_not_found", status_code=404)
     return task
 
 

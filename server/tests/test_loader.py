@@ -34,7 +34,7 @@ async def test_discovers_demo_app(demo_client):
 async def test_plugin_route_requires_install(demo_client):
     resp = await demo_client.get("/v1/apps/demo/echo")
     assert resp.status_code == 403
-    assert resp.json()["detail"]["code"] == "app_not_installed"
+    assert resp.json()["error"]["code"] == "app_not_installed"
 
 
 async def test_missing_device_id_is_401(demo_client):

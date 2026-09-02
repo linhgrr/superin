@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from server import debug, store
 from server.config import Settings
 from server.db import db_lifespan
+from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
 from server.logging_config import configure_logging
 from server.middleware import RequestContextMiddleware
@@ -13,7 +14,15 @@ REPO_APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 
 
 def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -> FastAPI:
-    app = FastAPI(title="Superin", version="0.1.0", lifespan=db_lifespan)
+    app = FastAPI(
+        title="Superin",
+        version="0.1.0",
+        lifespan=db_lifespan,
+        responses={
+            "4XX": {"model": ErrorEnvelope, "description": "Coded client error"},
+            "5XX": {"model": ErrorEnvelope, "description": "Coded server error"},
+        },
+    )
     app.state.settings = settings or Settings()
 
     configure_logging(
@@ -21,6 +30,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
         level=app.state.settings.log_level,
     )
     app.add_middleware(RequestContextMiddleware)
+    register_exception_handlers(app)
 
     registry = discover_apps(apps_dir or REPO_APPS_DIR)
     app.state.registry = registry
