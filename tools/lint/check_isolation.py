@@ -34,6 +34,9 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
     return out
 
 
+_PROJECT_DEP_PATTERN = re.compile(r'project\(\s*":')
+
+
 def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     out: list[str] = []
     pattern = re.compile(r"^import\s+com\.superin\.apps\.([a-z0-9]+)", re.M)
@@ -42,8 +45,28 @@ def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
             if m.group(1) != app_id:
                 out.append(f"{kt}: import chéo app 'com.superin.apps.{m.group(1)}'")
     gradle = ui_dir / "build.gradle.kts"
-    if gradle.is_file() and 'project(":apps-' in gradle.read_text(encoding="utf-8"):
-        out.append(f"{gradle}: depend chéo module app con")
+    if gradle.is_file() and _PROJECT_DEP_PATTERN.search(gradle.read_text(encoding="utf-8")):
+        out.append(
+            f"{gradle}: không được khai báo project(\":...\") — "
+            "mọi dependency chung phải nằm trong build-logic convention plugin"
+        )
+    return out
+
+
+_APPS_MODULE_DEP_PATTERN = re.compile(r'project\(\s*":apps-')
+
+
+def check_build_logic_dir(build_logic_dir: Path) -> list[str]:
+    """build-logic/ must never reference a specific plugin's module directly —
+    a cross-plugin dependency added inside a convention plugin would be
+    invisible to _kt_violations, which only ever reads a plugin's own
+    build.gradle.kts."""
+    out: list[str] = []
+    if not build_logic_dir.is_dir():
+        return out
+    for src in build_logic_dir.rglob("*.kts"):
+        if _APPS_MODULE_DEP_PATTERN.search(src.read_text(encoding="utf-8")):
+            out.append(f"{src}: build-logic không được depend chéo module app con")
     return out
 
 
@@ -58,10 +81,16 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
 
 
 def main() -> None:
+    # Windows consoles often default to a legacy codepage (e.g. cp1252) that
+    # cannot encode all Vietnamese diacritics used in violation messages.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--apps-dir", default="apps")
+    parser.add_argument("--build-logic-dir", default="build-logic")
     args = parser.parse_args()
     violations = check_apps_dir(Path(args.apps_dir))
+    violations += check_build_logic_dir(Path(args.build_logic_dir))
     for v in violations:
         print(f"ISOLATION VIOLATION: {v}")
     sys.exit(1 if violations else 0)

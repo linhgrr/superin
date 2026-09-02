@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tools.lint.check_isolation import check_apps_dir
+from tools.lint.check_isolation import check_apps_dir, check_build_logic_dir
 
 
 def _write(base: Path, rel: str, content: str) -> None:
@@ -16,7 +16,13 @@ def test_clean_app_passes(tmp_path):
         "good/ui/src/main/kotlin/A.kt",
         "import com.superin.platform.sdk.AppEntry\n",
     )
-    _write(tmp_path, "good/ui/build.gradle.kts", 'implementation(project(":platform-sdk"))\n')
+    # A plugin's own build.gradle.kts should need no project() dependency at
+    # all — the shared platform-sdk dependency lives in the convention plugin.
+    _write(
+        tmp_path,
+        "good/ui/build.gradle.kts",
+        'plugins { id("superin.plugin-ui") }\n\nandroid { namespace = "com.superin.apps.good" }\n',
+    )
     assert check_apps_dir(tmp_path) == []
 
 
@@ -40,6 +46,55 @@ def test_kotlin_cross_app_import(tmp_path):
 def test_gradle_cross_app_dependency(tmp_path):
     _write(tmp_path, "bad/ui/build.gradle.kts", 'implementation(project(":apps-other-ui"))\n')
     assert len(check_apps_dir(tmp_path)) == 1
+
+
+def test_gradle_any_project_dependency_forbidden(tmp_path):
+    """A plugin's own build.gradle.kts must declare NO project(":...")
+    dependency at all — not just ones matching ":apps-*". Since the shared
+    project(":platform-sdk") dependency now lives in the superin.plugin-ui
+    convention plugin, a plugin declaring project(":app") (or any other
+    project dependency) directly is a violation even though it never
+    matches the ":apps-" prefix the old rule looked for. This is the
+    regression this test guards: if the rule were narrowed back to only
+    matching ":apps-", this dependency would pass silently."""
+    _write(tmp_path, "bad/ui/build.gradle.kts", 'implementation(project(":app"))\n')
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "project" in violations[0]
+
+
+def test_build_logic_clean_passes(tmp_path):
+    """build-logic's own build files may reference project(":platform-sdk")
+    (the shared dependency the convention plugin centralizes) without being
+    flagged — only a reference to a specific plugin's own module is a
+    violation."""
+    _write(
+        tmp_path,
+        "build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts",
+        'dependencies { add("implementation", project(":platform-sdk")) }\n',
+    )
+    assert check_build_logic_dir(tmp_path / "build-logic") == []
+
+
+def test_build_logic_cross_app_dependency(tmp_path):
+    """If a convention plugin under build-logic/ referenced a specific
+    plugin's module (project(":apps-<id>-ui")), that dependency would be
+    invisible to _kt_violations, which only reads a plugin's own
+    build.gradle.kts. check_build_logic_dir must catch it directly."""
+    _write(
+        tmp_path,
+        "build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts",
+        'dependencies { add("implementation", project(":apps-other-ui")) }\n',
+    )
+    violations = check_build_logic_dir(tmp_path / "build-logic")
+    assert len(violations) == 1
+    assert "superin.plugin-ui.gradle.kts" in violations[0]
+
+
+def test_build_logic_missing_dir_is_clean(tmp_path):
+    """No build-logic/ directory at all (e.g. before this refactor existed)
+    must not be treated as a violation."""
+    assert check_build_logic_dir(tmp_path / "does-not-exist") == []
 
 
 def test_server_prefix_not_overmatch(tmp_path):
