@@ -173,7 +173,12 @@ def register_exception_handlers(app: FastAPI) -> None:
         # internal_error/500. Splatting would also mean any future param
         # carrying user data (an email, a title) lands in logs by default,
         # rather than as an opt-in.
-        logger.warning("app_error", code=exc.code, params=exc.params)
+        # Sanitized through _json_safe before logging, not just before the
+        # response: a non-str key anywhere in exc.params (e.g. a nested dict
+        # param) raises inside structlog's JSONRenderer under json.dumps,
+        # which has no `default=`-style fallback for keys — production-only,
+        # since ConsoleRenderer just reprs the dict.
+        logger.warning("app_error", code=exc.code, params=_json_safe(exc.params))
         return _response(request, exc.status_code, exc.code, exc.params)
 
     # Registered on starlette.exceptions.HTTPException — the base class —

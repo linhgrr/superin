@@ -251,16 +251,14 @@ async def test_non_string_nested_dict_key_is_rendered_as_a_string():
     # non-str key, and json.dumps raises TypeError on anything but
     # str/int/float/bool/None keys.
     #
-    # Routed through HTTPException's dict-detail path (_http_error) rather
-    # than AppError: _app_error logs `exc.params` raw and unsanitized
-    # (`logger.warning("app_error", code=exc.code, params=exc.params)`,
-    # before _json_safe ever runs), and structlog's JSONRenderer has no
-    # fallback for a non-str *key* the way it does for values -- so
-    # AppError("x", meta={oid: 1}) still 500s today via that separate,
-    # pre-existing gap in the handler, which this task's brief says not to
-    # touch. _http_error builds params straight from `detail` with no
-    # logging call in between, so it isolates _json_safe's own key
-    # coercion, which is what this test is about.
+    # Goes through the AppError path directly. This used to have to be
+    # routed through HTTPException's dict-detail path instead, because
+    # _app_error logged exc.params raw (unsanitized) and that raised first,
+    # under JSON logging, before _json_safe ever ran -- see
+    # test_app_error_nested_dict_key_survives_json_logging below, which pins
+    # that specific failure. Now that _app_error logs _json_safe(exc.params),
+    # this exercises the same _json_safe key coercion end to end through the
+    # path the brief's own example names.
     from bson import ObjectId
 
     app = build_app()
@@ -268,11 +266,49 @@ async def test_non_string_nested_dict_key_is_rendered_as_a_string():
 
     @app.get("/nested-key")
     async def nested_key():
-        raise HTTPException(
-            status_code=429, detail={"code": "rate_limited", "meta": {oid: 1}}
-        )
+        raise AppError("rate_limited", status_code=429, meta={oid: 1})
 
     resp = await _request(app, "GET", "/nested-key")
+    assert resp.status_code == 429
+    error = resp.json()["error"]
+    assert error["code"] == "rate_limited"
+    assert error["params"]["meta"] == {str(oid): 1}
+
+
+async def test_app_error_nested_dict_key_survives_json_logging():
+    # _app_error used to log exc.params raw and unsanitized:
+    # logger.warning("app_error", code=exc.code, params=exc.params), before
+    # _json_safe ever ran. Under structlog's JSONRenderer (json_logs=True,
+    # production's configuration), a value structlog can't serialize falls
+    # back to repr() via JSONRenderer's own `default=` handler -- but
+    # json.dumps has no equivalent hook for dict *keys*, so a non-str key
+    # anywhere inside exc.params raised TypeError unconditionally, inside
+    # the logging call itself, before _response/_json_safe were ever
+    # reached. That TypeError was then caught only by the bare-Exception
+    # handler -- downgrading a correctly-coded 429 to a bare 500
+    # internal_error, in production only: ConsoleRenderer (the local/dev
+    # default) reprs the whole dict and never raises, so this was invisible
+    # locally and under every test that doesn't force JSON logging.
+    from bson import ObjectId
+
+    import structlog
+
+    from server.logging_config import configure_logging
+
+    prev_config = structlog.get_config()
+    configure_logging(json_logs=True, level="INFO")
+    try:
+        app = build_app()
+        oid = ObjectId()
+
+        @app.get("/app-error-nested-key")
+        async def app_error_nested_key():
+            raise AppError("rate_limited", status_code=429, meta={oid: 1})
+
+        resp = await _request(app, "GET", "/app-error-nested-key")
+    finally:
+        structlog.configure(**prev_config)
+
     assert resp.status_code == 429
     error = resp.json()["error"]
     assert error["code"] == "rate_limited"
