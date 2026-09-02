@@ -36,8 +36,35 @@ def _import_service(app_id: str, service_dir: Path):
     )
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        # CPython's own import machinery discards a module that failed to
+        # exec rather than leaving a half-initialised one registered; do the
+        # same so a retry (or a differently-named app) doesn't observe it.
+        sys.modules.pop(module_name, None)
+        raise
     return module
+
+
+def _load_app(app_dir: Path, registry: AppRegistry) -> LoadedApp:
+    manifest = load_manifest(app_dir)
+    if manifest.id in registry.apps:
+        raise ValueError(f"duplicate app id {manifest.id!r} in {app_dir}")
+    if manifest.id != app_dir.name:
+        raise ValueError(
+            f"app id {manifest.id!r} != directory name {app_dir.name!r}"
+        )
+    module = _import_service(manifest.id, app_dir / "service")
+    tools = [
+        fn.__tool__ for fn in getattr(module, "TOOLS", []) if hasattr(fn, "__tool__")
+    ]
+    return LoadedApp(
+        manifest=manifest,
+        router=getattr(module, "router", None),
+        tools=tools,
+        documents=list(getattr(module, "DOCUMENTS", [])),
+    )
 
 
 def discover_apps(apps_dir: Path) -> AppRegistry:
@@ -47,15 +74,9 @@ def discover_apps(apps_dir: Path) -> AppRegistry:
     for app_dir in sorted(apps_dir.iterdir()):
         if not (app_dir / "app.toml").is_file():
             continue
-        manifest = load_manifest(app_dir)
-        module = _import_service(manifest.id, app_dir / "service")
-        tools = [
-            fn.__tool__ for fn in getattr(module, "TOOLS", []) if hasattr(fn, "__tool__")
-        ]
-        registry.apps[manifest.id] = LoadedApp(
-            manifest=manifest,
-            router=getattr(module, "router", None),
-            tools=tools,
-            documents=list(getattr(module, "DOCUMENTS", [])),
-        )
+        try:
+            loaded = _load_app(app_dir, registry)
+        except Exception as e:
+            raise RuntimeError(f"failed to load app at {app_dir}") from e
+        registry.apps[loaded.manifest.id] = loaded
     return registry

@@ -1,3 +1,14 @@
+"""App-context identity for plugin requests.
+
+SECURITY (provisional, sub-project 1 only): identity here is derived solely
+from the client-supplied `X-Device-Id` header, with no proof of possession.
+Any caller can send any device id and act as that user — this is a
+deliberate placeholder, not authentication. It MUST be replaced before any
+deployment by the real auth flow (Google Sign-In + JWT) planned for
+sub-project 3; see docs/superpowers/specs/2026-09-02-superin-platform-design.md
+section 5.
+"""
+
 from dataclasses import dataclass
 
 from fastapi import Depends, Header, HTTPException

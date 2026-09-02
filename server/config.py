@@ -6,3 +6,4 @@ class Settings(BaseSettings):
 
     mongodb_uri: str = "mongodb://localhost:27017"
     mongo_db: str = "superin"
+    debug_endpoints: bool = False

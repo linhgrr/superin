@@ -14,12 +14,19 @@ class ToolDef:
 
 
 def _params_schema(fn: Callable) -> dict[str, Any]:
-    sig = inspect.signature(fn)
+    # eval_str=True resolves string annotations (e.g. from a plugin module
+    # using `from __future__ import annotations`) against fn's own globals,
+    # instead of handing pydantic a bare string it would treat as a forward
+    # reference and try to resolve against *this* module's namespace.
+    sig = inspect.signature(fn, eval_str=True)
+    params = list(sig.parameters.values())
+    if not params or params[0].name != "ctx":
+        raise TypeError(f"tool {fn.__name__} must take ctx as its first parameter")
     fields: dict[str, Any] = {}
-    for pname, param in list(sig.parameters.items())[1:]:  # bỏ tham số ctx
+    for param in params[1:]:  # bỏ tham số ctx
         annotation = param.annotation if param.annotation is not inspect.Parameter.empty else str
         default = param.default if param.default is not inspect.Parameter.empty else ...
-        fields[pname] = (annotation, default)
+        fields[param.name] = (annotation, default)
     model = create_model(f"{fn.__name__}_params", **fields)
     return model.model_json_schema()
 

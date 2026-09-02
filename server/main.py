@@ -22,7 +22,8 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     async def health() -> dict:
         return {"status": "ok"}
 
-    app.include_router(debug.router)
+    if app.state.settings.debug_endpoints:
+        app.include_router(debug.router)
     for loaded in registry.apps.values():
         if loaded.router is not None:
             app.include_router(

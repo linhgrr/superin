@@ -142,6 +142,10 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 3. **Quota đếm atomic**: `find_one_and_update` với điều kiện `{used: {$lt: limit}}` trong một lệnh — chặn race song song lách quota.
 4. **Test bắt buộc cho kịch bản vượt quyền**: sub hết hạn + token còn sống; gọi thẳng API app premium chưa install; spam request song song lúc chạm trần quota.
 
+#### Security debt from sub-project 1
+
+`server/sdk/context.py`'s `get_app_context` identifies the caller solely from the client-supplied `X-Device-Id` header — no proof of possession, so any caller can spoof any device id and act as that user. This is a deliberate placeholder for sub-project 1 (plugin skeleton), not authentication. Sub-project 3 (Auth, section above) **must** replace this with the real Google Sign-In + JWT flow before any deployment; `X-Device-Id` must not survive past that point as a way to establish identity.
+
 ### Store
 
 - Catalog = danh sách plugin backend đã quét + metadata `app.toml`. Thêm app con → deploy → tự lên store.
