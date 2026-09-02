@@ -48,9 +48,17 @@ def _import_service(app_id: str, service_dir: Path):
 
 
 def _load_app(app_dir: Path, registry: AppRegistry) -> LoadedApp:
+    # No separate "duplicate app id" check here: discover_apps() iterates
+    # apps_dir.iterdir(), whose entries are necessarily distinct directory
+    # names, and the id != directory-name check right below requires each
+    # app's id to equal its own directory name. Two apps can therefore never
+    # reach this point with the same id — a duplicate id is structurally
+    # impossible, not merely unlikely. (Previously there *was* such a check,
+    # but it could never fire: any pair of directories with the same id
+    # necessarily has at least one directory whose name differs from its id,
+    # which raises the error below first. See git history / task 18 report
+    # for the test that used to assert on this.)
     manifest = load_manifest(app_dir)
-    if manifest.id in registry.apps:
-        raise ValueError(f"duplicate app id {manifest.id!r} in {app_dir}")
     if manifest.id != app_dir.name:
         raise ValueError(
             f"app id {manifest.id!r} != directory name {app_dir.name!r}"

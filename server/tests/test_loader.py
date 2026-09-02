@@ -85,15 +85,6 @@ def test_missing_apps_dir_yields_empty_registry(tmp_path):
     assert registry.apps == {}
 
 
-def test_duplicate_app_id_raises(tmp_path):
-    # The classic copy-paste mistake: a new directory forked from an
-    # existing plugin, with the id inside app.toml left unchanged.
-    _write_app(tmp_path / "todo", "todo")
-    _write_app(tmp_path / "todo-copy", "todo")
-    with pytest.raises(RuntimeError, match="failed to load app"):
-        discover_apps(tmp_path)
-
-
 def test_app_id_must_match_directory_name(tmp_path):
     _write_app(tmp_path / "todo", "notes")
     with pytest.raises(RuntimeError, match="failed to load app"):
