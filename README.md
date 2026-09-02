@@ -1,0 +1,141 @@
+# Superin
+
+Superapp Android: chat AI làm màn hình chính, app con phân phối qua store in-app.
+Sub-project 1 (platform core + plugin skeleton) đã xong: backend tự quét plugin, Android
+shell + platform SDK, và một plugin thật (Todo) chứng minh thêm app con không cần sửa
+platform.
+
+Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md`
+
+## Yêu cầu
+
+- [uv](https://docs.astral.sh/uv/) — quản lý Python env/deps (project dùng Python 3.12+)
+- JDK 17+ (JDK 21 cũng chạy được; project compile ở jvmTarget 17)
+- Android SDK (qua Android Studio hoặc cmdline-tools) — compileSdk/targetSdk 35
+- MongoDB, chạy sẵn trên `localhost:27017` (docker hoặc cài local đều được)
+
+## Chạy backend
+
+```
+docker compose up -d mongo      # hoặc dùng MongoDB có sẵn trên máy — bỏ qua bước này
+uv sync
+uv run uvicorn server.main:create_app --factory --reload
+```
+
+Cấu hình qua biến môi trường (prefix `SUPERIN_`, xem `server/config.py`):
+- `SUPERIN_MONGODB_URI` — mặc định `mongodb://localhost:27017`
+- `SUPERIN_MONGO_DB` — mặc định `superin`
+- `SUPERIN_DEBUG_ENDPOINTS` — mặc định `false`; bật để có `GET /v1/debug/tools`
+
+Nếu MongoDB của bạn là một replica set một node quảng bá `127.0.0.1:27017` (một
+số cách chạy Mongo qua container làm vậy), client cần `?directConnection=true`:
+
+```
+SUPERIN_MONGODB_URI="mongodb://localhost:27017/?directConnection=true" \
+  uv run uvicorn server.main:create_app --factory --reload
+```
+
+Kiểm tra nhanh: `curl http://localhost:8000/health` → `{"status":"ok"}`.
+
+## Chạy Android app
+
+Mở repo bằng Android Studio, chạy cấu hình `app` (hoặc `./gradlew :app:installDebug`
+sau khi có emulator/device kết nối qua adb).
+
+`SERVER_BASE_URL` là một `buildConfigField` trong `app/build.gradle.kts`, mặc định
+`http://10.0.2.2:8000`. `10.0.2.2` là địa chỉ đặc biệt của Android **emulator** trỏ về
+`localhost` của máy host chạy nó — nó **không** hoạt động trên thiết bị thật, và không
+hoạt động nếu backend chỉ lắng nghe `127.0.0.1` thay vì `0.0.0.0`/mọi interface. Để chạy
+trên thiết bị thật (hoặc emulator không dùng NAT chuẩn), đổi giá trị này thành địa chỉ
+LAN của máy chạy backend (ví dụ `http://192.168.1.23:8000`) rồi rebuild.
+
+## Auth — CHƯA có, đọc trước khi tin tưởng bất kỳ điều gì về bảo mật
+
+Sub-project này **không triển khai xác thực thật**. Danh tính người dùng hiện tại chỉ
+là header `X-Device-Id` do client tự chọn và tự gửi; server tin tưởng tuyệt đối, không
+có bất kỳ bằng chứng sở hữu nào. Bất kỳ ai gửi header này với giá trị bất kỳ đều được
+server coi là chính người dùng đó — có thể đọc/sửa/xoá dữ liệu của "user" đó, cài/gỡ
+app hộ họ, v.v. Đây là placeholder tạm thời cho sub-project 1 để có thể phát triển và
+test cơ chế plugin/store mà không cần chờ auth thật; nó sẽ được thay bằng Google Sign-In
++ JWT ở sub-project 3 (xem spec, mục 5). Thiếu header → 401 (`missing_device_id`).
+**Không dùng cấu hình này ở bất kỳ đâu có dữ liệu thật.**
+
+## Test / gates
+
+```
+uv run pytest                                  # backend: health, db, loader, store, todo, tools, codegen, isolation lint
+uv run python tools/lint/check_isolation.py    # luật cô lập plugin (exit 0 = sạch)
+./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest
+```
+
+`.github/workflows/ci.yml` chạy đúng các lệnh trên: job `backend` (service Mongo, cộng
+thêm codegen drift gate — chạy `generate.py` rồi `git diff --cached --exit-code`), job
+`android` (assemble + unit test). Lưu ý: repo này hiện chưa có git remote nên CI chưa
+từng thực sự chạy trên GitHub — đừng coi "CI xanh" là đã được xác nhận cho đến khi có
+remote và một lần chạy thật.
+
+## Codegen (Kotlin DTO từ Pydantic models)
+
+Sau khi đổi shape của một response model Pydantic (vd `StoreAppOut`, `TodoTaskOut`),
+chạy:
+
+```
+uv run python tools/codegen/generate.py
+```
+
+Script dump OpenAPI spec từ `create_app()`, tải và chạy (jar cache tại `build/cache/`)
+`openapi-generator-cli` bản 7.10.0 để sinh Kotlin data class cho từng model, rồi phân
+phối file sinh ra vào đúng module sở hữu: type dùng chung bởi platform (vd
+`StoreAppOut`) vào `platform/android/sdk/.../generated/`, type riêng của một plugin (vd
+`TodoTask*`) vào `apps/<id>/ui/.../generated/`.
+
+**Không sửa tay bất kỳ file nào trong một thư mục `generated/`** — lần chạy codegen kế
+tiếp sẽ ghi đè nó, và CI có gate riêng để phát hiện lệch (chạy codegen rồi diff, fail
+nếu khác bản đã commit).
+
+Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là một jar Java.
+
+## Thêm một app con (plugin) mới
+
+1. Tạo `apps/<id>/app.toml` với `id`, `name`, `description`, `icon`, `premium`. `id`
+   phải khớp tên thư mục.
+2. Tạo `apps/<id>/service/` — một package Python mà `__init__.py` export (tuỳ chọn,
+   lấy bằng `getattr` nên bỏ qua cũng không sao):
+   - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`.
+   - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), để lộ
+     cho tầng chat AI dùng ở sub-project sau.
+   - `DOCUMENTS` — list các Beanie `Document` model, được đăng ký cùng Beanie ở
+     lifespan của app.
+   Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
+   `server`, và không import package của app con khác.
+3. Tạo `apps/<id>/ui/` — một module Gradle Android library có `build.gradle.kts`.
+   Implement `AppEntry` (từ `:platform-sdk`) và đăng ký nó qua `ServiceLoader`: tạo
+   file `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa
+   tên đầy đủ (fully-qualified) của class implement đó, ví dụ:
+   ```
+   com.superin.apps.<id>.<Id>AppEntry
+   ```
+   Module `ui/` chỉ được phụ thuộc `:platform-sdk`, không phụ thuộc module `ui` của
+   app con khác.
+4. Chạy `uv run python tools/codegen/generate.py` nếu có model mới cần DTO Kotlin phía
+   Android.
+5. Xong. Backend tự quét `apps/*/app.toml` khi khởi động — không cần sửa gì trong
+   `server/`. `settings.gradle.kts` tự `include()` module `ui` mới thành
+   `:apps-<id>-ui`, và `app/build.gradle.kts` tự thêm dependency `implementation` vào
+   nó — không cần sửa gì trong `app/` hay `platform/`.
+
+Kiểm tra không phá luật cô lập: `uv run python tools/lint/check_isolation.py`.
+
+## Cấu trúc thư mục (tóm tắt)
+
+```
+server/                  FastAPI app: main.py (create_app), loader (quét apps/*), store,
+                          sdk/ (context, manifest, tools — API công khai cho plugin dùng)
+apps/<id>/                từng plugin: app.toml + service/ (Python) + ui/ (Android module)
+platform/android/sdk/    Kotlin platform SDK: AppEntry, AppRegistry, PlatformHttp,
+                          DeviceIdStore, ErrorMessages
+app/                      Android shell: tab Chat/Store/Apps, điều hướng vào từng plugin
+tools/codegen/            sinh Kotlin DTO từ OpenAPI spec
+tools/lint/               luật cô lập plugin (Python + Kotlin)
+docs/superpowers/specs/   spec gốc của toàn bộ superapp
+```
