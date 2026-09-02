@@ -12,11 +12,15 @@ from server.models import CORE_DOCUMENTS
 async def db_lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     client = AsyncIOMotorClient(settings.mongodb_uri)
+    try:
+        plugin_documents = getattr(app.state, "plugin_documents", [])
+        await init_beanie(
+            database=client[settings.mongo_db],
+            document_models=CORE_DOCUMENTS + plugin_documents,
+        )
+    except Exception:
+        client.close()
+        raise
     app.state.mongo_client = client
-    plugin_documents = getattr(app.state, "plugin_documents", [])
-    await init_beanie(
-        database=client[settings.mongo_db],
-        document_models=CORE_DOCUMENTS + plugin_documents,
-    )
     yield
     client.close()

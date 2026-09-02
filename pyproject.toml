@@ -20,6 +20,11 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["server/tests"]
+filterwarnings = [
+    # beanie's lazy_model dependency accesses a deprecated pydantic API internally;
+    # not fixable from project code at the pinned beanie version (>=1.27,<2).
+    "ignore:Accessing the 'model_fields' attribute on the instance is deprecated:DeprecationWarning:lazy_model\\.parser\\.new",
+]
 
 [tool.uv]
 package = false
