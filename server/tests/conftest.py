@@ -45,3 +45,20 @@ async def demo_client(clean_db):
             headers={"X-Device-Id": "dev-loader"},
         ) as c:
             yield c
+
+
+REPO_APPS = Path(__file__).resolve().parents[2] / "apps"
+
+
+@pytest.fixture
+async def todo_client(clean_db):
+    app = create_app(settings=make_settings(), apps_dir=REPO_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://test",
+            headers={"X-Device-Id": "dev-todo"},
+        ) as c:
+            await c.post("/v1/store/apps/todo/install")
+            yield c
