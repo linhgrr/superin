@@ -3,8 +3,18 @@ Run: uv run python tools/codegen/generate.py"""
 import json
 import shutil
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
+
+# Run directly as a script (per the module docstring above), Python only puts
+# this file's own directory on sys.path — not the repo root — so `server`
+# and `tools` wouldn't otherwise be importable. Add the repo root explicitly
+# so both `python tools/codegen/generate.py` and `python -m tools.codegen.generate`
+# work the same way.
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from server.main import create_app
 from tools.codegen.postprocess import distribute
