@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from tools.lint.check_isolation import check_apps_dir, check_build_logic_dir
+import pytest
+
+from tools.lint.check_isolation import check_apps_dir, check_non_plugin_build_files
 
 
 def _write(base: Path, rel: str, content: str) -> None:
@@ -63,40 +65,6 @@ def test_gradle_any_project_dependency_forbidden(tmp_path):
     assert "project" in violations[0]
 
 
-def test_build_logic_clean_passes(tmp_path):
-    """build-logic's own build files may reference project(":platform-sdk")
-    (the shared dependency the convention plugin centralizes) without being
-    flagged — only a reference to a specific plugin's own module is a
-    violation."""
-    _write(
-        tmp_path,
-        "build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts",
-        'dependencies { add("implementation", project(":platform-sdk")) }\n',
-    )
-    assert check_build_logic_dir(tmp_path / "build-logic") == []
-
-
-def test_build_logic_cross_app_dependency(tmp_path):
-    """If a convention plugin under build-logic/ referenced a specific
-    plugin's module (project(":apps-<id>-ui")), that dependency would be
-    invisible to _kt_violations, which only reads a plugin's own
-    build.gradle.kts. check_build_logic_dir must catch it directly."""
-    _write(
-        tmp_path,
-        "build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts",
-        'dependencies { add("implementation", project(":apps-other-ui")) }\n',
-    )
-    violations = check_build_logic_dir(tmp_path / "build-logic")
-    assert len(violations) == 1
-    assert "superin.plugin-ui.gradle.kts" in violations[0]
-
-
-def test_build_logic_missing_dir_is_clean(tmp_path):
-    """No build-logic/ directory at all (e.g. before this refactor existed)
-    must not be treated as a violation."""
-    assert check_build_logic_dir(tmp_path / "does-not-exist") == []
-
-
 def test_server_prefix_not_overmatch(tmp_path):
     """Verify that modules starting with 'server' but not being 'server.*' are not flagged."""
     _write(tmp_path, "app1/service/__init__.py", "import serverless\n")
@@ -151,3 +119,264 @@ def test_superin_apps_prefix_prefix_collision_is_cross_app(tmp_path):
     assert len(violations) == 1
     assert "mine" in violations[0]
     assert "superin_apps.minefield" in violations[0]
+
+
+# --- 1d: check_apps_dir must not crash on a missing apps/ directory -------
+
+
+def test_apps_dir_missing_is_clean_not_a_crash(tmp_path):
+    """discover_apps in server/loader.py guards a missing apps/ directory
+    and returns an empty registry; check_apps_dir must do the same instead
+    of letting iterdir() raise FileNotFoundError."""
+    assert check_apps_dir(tmp_path / "does-not-exist") == []
+
+
+# --- 1c: app ids containing '_' must not false-positive on self-imports ---
+
+
+def test_underscore_app_id_self_import_allowed_python(tmp_path):
+    _write(tmp_path, "my_app/service/__init__.py", "import apps.my_app.something\n")
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_underscore_app_id_self_import_allowed_kotlin(tmp_path):
+    """Must catch: without the [a-z0-9_]+ fix, the regex's [a-z0-9]+ class
+    stops at the underscore, captures 'my' instead of 'my_app', and the
+    plugin's own import is misreported as a cross-app import into 'my'."""
+    _write(
+        tmp_path,
+        "my_app/ui/src/main/kotlin/A.kt",
+        "import com.superin.apps.my_app.Thing\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_underscore_app_id_cross_app_still_caught_kotlin(tmp_path):
+    """Must catch: the underscore fix must not become so permissive that a
+    genuine cross-app import between two underscored ids stops being
+    detected."""
+    _write(
+        tmp_path,
+        "my_app/ui/src/main/kotlin/A.kt",
+        "import com.superin.apps.other_app.Thing\n",
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "other_app" in violations[0]
+
+
+# --- 1b: fully-qualified cross-app references outside import lines --------
+
+
+def test_kotlin_fully_qualified_reference_without_import_is_caught(tmp_path):
+    """Must catch: _kt_violations used to only match '^import com.superin.apps.',
+    so a fully-qualified reference with no import line at all defeated it
+    completely."""
+    _write(
+        tmp_path,
+        "bad/ui/src/main/kotlin/A.kt",
+        "class A {\n    fun make() = com.superin.apps.other.Thing()\n}\n",
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "com.superin.apps.other" in violations[0]
+
+
+def test_kotlin_cross_app_mention_in_comment_is_not_a_violation(tmp_path):
+    """Must pass: apps/todo/ui/src/main/kotlin/TodoApi.kt (and others) refer
+    to other packages inside prose // comments — broadening the reference
+    scan to the whole file body must not start flagging those. Comments are
+    stripped before the cross-app scan runs."""
+    _write(
+        tmp_path,
+        "todo/ui/src/main/kotlin/TodoApi.kt",
+        "package com.superin.apps.todo\n\n"
+        "// See com.superin.apps.other.SomeUnrelatedThing for prior art.\n"
+        "/* also mentions com.superin.apps.other in a block comment */\n"
+        "class TodoApiImpl\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+@pytest.mark.skip(
+    reason="string-literal package mentions (e.g. logging a package name as "
+    "text) are not distinguished from real code references — documented "
+    "non-goal, see module docstring"
+)
+def test_kotlin_reference_inside_string_literal_not_distinguished():
+    ...
+
+
+@pytest.mark.skip(
+    reason="dynamic/reflective references (Class.forName(\"com.superin.apps.other...\")) "
+    "are not statically visible to a regex-based check — documented non-goal, "
+    "see module docstring"
+)
+def test_kotlin_reflective_cross_app_reference_not_caught():
+    ...
+
+
+# --- 1e: plugins must not construct their own Ktor HttpClient -------------
+
+
+def test_http_client_construction_in_main_is_caught(tmp_path):
+    _write(
+        tmp_path,
+        "bad/ui/src/main/kotlin/A.kt",
+        "import io.ktor.client.HttpClient\n\nval client = HttpClient()\n",
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "HttpClient" in violations[0]
+
+
+def test_fully_qualified_http_client_construction_in_main_is_caught(tmp_path):
+    _write(
+        tmp_path,
+        "bad/ui/src/main/kotlin/A.kt",
+        "val client = io.ktor.client.HttpClient(OkHttp)\n",
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "HttpClient" in violations[0]
+
+
+def test_http_client_construction_in_test_sources_is_allowed(tmp_path):
+    """Must pass: a plugin's own test sources legitimately build a
+    MockEngine-backed HttpClient today (see apps/todo/ui/src/test's
+    TodoViewModelTest.kt) — the rule is scoped to src/main so tests keep
+    passing."""
+    _write(
+        tmp_path,
+        "good/ui/src/test/kotlin/ATest.kt",
+        "import io.ktor.client.HttpClient\nimport io.ktor.client.engine.mock.MockEngine\n\n"
+        "private fun client() = HttpClient(MockEngine) {}\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_http_client_as_constructor_parameter_type_is_allowed(tmp_path):
+    """Must pass: referencing the HttpClient *type* (no construction call)
+    — the real pattern used by apps/todo/ui's TodoApiImpl, which takes an
+    already-built platform client as a constructor parameter — must not be
+    flagged. Only a construction call (HttpClient(...)) is forbidden."""
+    _write(
+        tmp_path,
+        "good/ui/src/main/kotlin/A.kt",
+        "import io.ktor.client.HttpClient\n\n"
+        "class A internal constructor(private val client: HttpClient)\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_http_client_mentioned_only_in_comment_is_allowed(tmp_path):
+    _write(
+        tmp_path,
+        "good/ui/src/main/kotlin/A.kt",
+        "// never call HttpClient() directly here\nclass A\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+# --- 1a: non-plugin build files must not depend on a specific plugin ------
+
+
+def test_platform_sdk_build_file_cross_app_dependency_is_caught(tmp_path):
+    """Must catch: this is the worst place for the hole the review flagged —
+    platform/android/sdk/build.gradle.kts uses `api(...)`, so a single
+    api(project(":apps-notes-ui")) there would put one plugin's classes on
+    *every* plugin's compile classpath, with both existing rules (_kt_violations
+    and the old build-logic-only check) green."""
+    _write(
+        tmp_path,
+        "platform/android/sdk/build.gradle.kts",
+        'dependencies { api(project(":apps-notes-ui")) }\n',
+    )
+    violations = check_non_plugin_build_files(tmp_path)
+    assert len(violations) == 1
+    assert "sdk" in violations[0]
+
+
+def test_build_logic_cross_app_dependency_is_caught(tmp_path):
+    """If a convention plugin under build-logic/ referenced a specific
+    plugin's module (project(":apps-<id>-ui")), that dependency would be
+    invisible to _kt_violations, which only reads a plugin's own
+    build.gradle.kts."""
+    _write(
+        tmp_path,
+        "build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts",
+        'dependencies { add("implementation", project(":apps-other-ui")) }\n',
+    )
+    violations = check_non_plugin_build_files(tmp_path)
+    assert len(violations) == 1
+    assert "superin.plugin-ui.gradle.kts" in violations[0]
+
+
+def test_build_logic_clean_passes(tmp_path):
+    """build-logic's own build files may reference project(":platform-sdk")
+    (the shared dependency the convention plugin centralizes) without being
+    flagged — only a reference to a specific plugin's own module is a
+    violation."""
+    _write(
+        tmp_path,
+        "build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts",
+        'dependencies { add("implementation", project(":platform-sdk")) }\n',
+    )
+    assert check_non_plugin_build_files(tmp_path) == []
+
+
+def test_app_module_real_interpolated_loop_passes(tmp_path):
+    """Must pass: `:app` legitimately depends on every plugin, via
+    project(":apps-${dir.name}-ui") inside a for-each loop — not a
+    project(":apps-<literal id>") string. The interpolated expression's
+    literal prefix (":apps-", before the "${") textually matches
+    _APPS_MODULE_DEP_PATTERN just as well as a hardcoded dependency would
+    (the check works on raw source text, not evaluated Kotlin), so
+    app/build.gradle.kts is exempted explicitly rather than relying on the
+    pattern happening to miss it. This test proves the real file's actual
+    loop construct still results in a clean run."""
+    _write(
+        tmp_path,
+        "app/build.gradle.kts",
+        "dependencies {\n"
+        '    implementation(project(":platform-sdk"))\n'
+        '    rootDir.resolve("apps").listFiles()?.sortedBy { it.name }?.forEach { dir ->\n'
+        '        if (dir.resolve("ui/build.gradle.kts").exists()) {\n'
+        '            add("implementation", project(":apps-${dir.name}-ui"))\n'
+        "        }\n"
+        "    }\n"
+        "}\n",
+    )
+    assert check_non_plugin_build_files(tmp_path) == []
+
+
+def test_app_module_hardcoded_cross_plugin_dependency_still_caught(tmp_path):
+    """Must catch: the app/build.gradle.kts exemption must not become a
+    blanket pass for that file — a hardcoded, non-loop dependency on one
+    plugin's module must still be flagged everywhere else app/ might put
+    such a line. Exercised against a *different* file under app/ (a
+    hypothetical extra build script) so the exemption (which names exactly
+    app/build.gradle.kts) doesn't swallow it."""
+    _write(
+        tmp_path,
+        "app/extra.gradle.kts",
+        'dependencies { implementation(project(":apps-notes-ui")) }\n',
+    )
+    violations = check_non_plugin_build_files(tmp_path)
+    assert len(violations) == 1
+    assert "extra.gradle.kts" in violations[0]
+
+
+def test_non_plugin_build_files_missing_dirs_is_clean(tmp_path):
+    """No build-logic/, platform/, or app/ directory at all must not be
+    treated as a violation (mirrors discover_apps's guard for a missing
+    apps/ directory)."""
+    assert check_non_plugin_build_files(tmp_path) == []
+
+
+@pytest.mark.skip(
+    reason="a Groovy build.gradle (non-.kts) is not scanned at all — this "
+    "repo has none today; documented non-goal, see module docstring"
+)
+def test_groovy_build_file_not_scanned():
+    ...
