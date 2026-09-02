@@ -81,6 +81,19 @@ def _safe_str(value: Any) -> str:
 _MAX_JSON_SAFE_DEPTH = 8
 
 
+def _json_key(key: Any) -> Any:
+    """Normalise one dict key into something JSON can carry as a key.
+
+    See `_json_safe`'s docstring for why an already-legal key is passed
+    through and why `None` is the exception.
+    """
+    if key is None:
+        return "null"
+    if isinstance(key, (str, int, float, bool)):
+        return key
+    return _safe_str(key)
+
+
 def _json_safe(value: Any, _depth: int = 0) -> Any:
     """Coerce `value` into something plain JSON can represent, recursing into
     dicts, lists, tuples and sets up to `_MAX_JSON_SAFE_DEPTH` levels.
@@ -107,25 +120,27 @@ def _json_safe(value: Any, _depth: int = 0) -> Any:
     detect their own cycles and render `{...}`/`[...]` rather than
     recursing unboundedly.
 
-    A dict key is left untouched when it is already one of the five types
-    `json.dumps` accepts as a key — `str`, `int`, `float`, `bool`, `None` —
-    and is normalised through `_safe_str` only otherwise (an ObjectId key, a
-    tuple key). Coercing an already-legal key would silently change its
-    rendered shape: a `True` key must still stringify as `"true"` (JSON's
-    own convention, applied downstream by pydantic-core), not `_safe_str`'s
-    `"True"`.
+    A dict key is left untouched when it is already one of `str`, `int`,
+    `float` or `bool`, and is normalised through `_safe_str` otherwise (an
+    ObjectId key, a tuple key). Coercing an already-legal key would silently
+    change its rendered shape: a `True` key must still stringify as `"true"`
+    (JSON's own convention, applied downstream by pydantic-core), not
+    `_safe_str`'s `"True"`.
+
+    A `None` key is the one exception, and it is not passed through:
+    pydantic-core renders it `"None"`, not the `"null"` that `json.dumps`
+    produces and that the `bool` keys beside it follow. Probed, not assumed
+    — pydantic-core applies JSON's spelling to `bool` keys but Python's to
+    `None`. It is mapped to `"null"` here so a rendered key set is
+    JSON-shaped throughout rather than JSON-shaped for four of the five key
+    types `json.dumps` accepts.
     """
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if _depth >= _MAX_JSON_SAFE_DEPTH:
         return _safe_str(value)
     if isinstance(value, dict):
-        return {
-            (k if k is None or isinstance(k, (str, int, float, bool)) else _safe_str(k)): _json_safe(
-                v, _depth + 1
-            )
-            for k, v in value.items()
-        }
+        return {_json_key(k): _json_safe(v, _depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
         # Sets have no defined order; not sorted here, and must not be --
         # elements may not be comparable (e.g. a set of mixed types).

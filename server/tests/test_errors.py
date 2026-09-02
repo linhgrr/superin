@@ -420,6 +420,24 @@ async def test_bool_dict_key_keeps_its_json_shape():
     assert resp.json()["error"]["params"]["meta"] == {"true": "yes"}
 
 
+async def test_none_dict_key_renders_as_json_null():
+    # The one key type not passed through: pydantic-core renders a None key
+    # as "None", Python's spelling, while rendering the bool keys beside it
+    # as "true"/"false", JSON's. Probed against the real serializer, not
+    # assumed -- an earlier round's report claimed None "should render
+    # correctly (null)" and it did not. _json_key maps it so a rendered key
+    # set is JSON-shaped throughout.
+    app = build_app()
+
+    @app.get("/none-key")
+    async def none_key():
+        raise AppError("conflict", status_code=409, meta={None: 1, True: 2})
+
+    resp = await _request(app, "GET", "/none-key")
+    assert resp.status_code == 409
+    assert resp.json()["error"]["params"]["meta"] == {"null": 1, "true": 2}
+
+
 from pathlib import Path
 
 _KT_PATH = (
