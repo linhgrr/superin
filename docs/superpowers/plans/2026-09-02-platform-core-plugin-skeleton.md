@@ -17,6 +17,7 @@
 - Mọi API prefix `/v1`.
 - Kotlin 2.1.0, AGP 8.7.3, JDK 17, minSdk 26, compileSdk 35, package gốc `com.superin`.
 - Code trong thư mục `generated/` **cấm sửa tay** — chỉ sinh bằng `uv run python tools/codegen/generate.py`.
+- Codegen dùng **openapi-generator-cli 7.10.0** (jar pin đúng version, script tự tải từ Maven Central về `build/cache/`); cần JDK 17 trên PATH (dev Android có sẵn; CI backend thêm setup-java).
 - Luật cô lập: `apps/*/service` chỉ được import stdlib, third-party, `server.sdk`, và chính nó; `apps/*/ui` chỉ được depend `:platform-sdk`; app con không import app con khác.
 - Commit theo conventional commits (`feat:`, `test:`, `chore:`, `ci:`).
 - Backend không kết nối DB lúc import/`create_app()` — chỉ trong lifespan (codegen cần `app.openapi()` chạy không cần Mongo).
@@ -54,9 +55,9 @@ superin/
 │       └── test_todo.py
 ├── tools/
 │   ├── codegen/
-│   │   ├── generate.py                 # OpenAPI → Kotlin DTO
-│   │   ├── kotlin_render.py            # render 1 schema → data class
-│   │   └── test_kotlin_render.py
+│   │   ├── generate.py                 # pipeline: dump OpenAPI → openapi-generator jar → postprocess
+│   │   ├── postprocess.py              # chia model theo plugin, rewrite package/imports
+│   │   └── test_postprocess.py
 │   └── lint/
 │       ├── check_isolation.py
 │       └── test_check_isolation.py
@@ -1187,182 +1188,218 @@ git commit -m "feat: todo plugin service with CRUD api and ai tools"
 
 ---
 
-### Task 6: Codegen — OpenAPI → Kotlin DTO + drift check
+### Task 6: Codegen — wrapper quanh openapi-generator + drift check
 
 **Files:**
-- Create: `tools/__init__.py` (rỗng), `tools/codegen/__init__.py` (rỗng), `tools/codegen/kotlin_render.py`, `tools/codegen/generate.py`, `tools/codegen/test_kotlin_render.py`
-- Generate: `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/generated/PlatformModels.kt`, `apps/todo/ui/src/main/kotlin/com/superin/apps/todo/generated/TodoModels.kt`
+- Create: `tools/__init__.py` (rỗng), `tools/codegen/__init__.py` (rỗng), `tools/codegen/postprocess.py`, `tools/codegen/generate.py`, `tools/codegen/test_postprocess.py`
+- Generate: `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/generated/*.kt`, `apps/todo/ui/src/main/kotlin/com/superin/apps/todo/generated/*.kt` (một file Kotlin mỗi model, theo style openapi-generator)
 
 **Interfaces:**
 - Consumes: `create_app` (openapi spec), `AppRegistry` (danh sách app id).
-- Produces: lệnh `uv run python tools/codegen/generate.py`; quy ước nhóm: schema tên bắt đầu bằng CamelCase(app_id) → file generated của app đó, còn lại → PlatformModels.kt; skip `HTTPValidationError`, `ValidationError`.
+- Produces: lệnh `uv run python tools/codegen/generate.py` (cần JDK 17). Pipeline: (1) dump OpenAPI ra `build/codegen/openapi.json`; (2) chạy openapi-generator-cli **7.10.0** (jar tự tải + cache) generator `kotlin`, models-only, `serializationLibrary=kotlinx_serialization`, `dateLibrary=string`; (3) `postprocess.distribute(models_dir, repo, app_ids)` chia model theo prefix CamelCase(app_id) về `apps/<id>/ui/.../generated/`, còn lại về platform-sdk generated; rewrite `package`, strip import nội bộ generator, tự thêm import chéo nhóm; header DO NOT EDIT; xóa sạch file generated cũ trước khi ghi (stale cleanup). Skip `HTTPValidationError`, `ValidationError`.
 
-- [ ] **Step 1: Viết test fail cho renderer**
+- [ ] **Step 1: Viết test fail cho postprocess**
 
-`tools/codegen/test_kotlin_render.py`:
+`tools/codegen/test_postprocess.py`:
 ```python
-from tools.codegen.kotlin_render import render_schema
+from tools.codegen.postprocess import owner_of, rewrite_file, target_package
 
-TODO_TASK_OUT = {
-    "type": "object",
-    "required": ["id", "title", "done", "created_at"],
-    "properties": {
-        "id": {"type": "string"},
-        "title": {"type": "string"},
-        "done": {"type": "boolean"},
-        "created_at": {"type": "string", "format": "date-time"},
-    },
-}
-
-EXPECTED = """@Serializable
-data class TodoTaskOut(
-    val id: String,
-    val title: String,
-    val done: Boolean,
-    @SerialName("created_at") val createdAt: String,
-)"""
+GEN_PKG = "com.superin.codegen.models"
 
 
-def test_render_required_fields():
-    assert render_schema("TodoTaskOut", TODO_TASK_OUT) == EXPECTED
+def test_owner_resolution():
+    assert owner_of("TodoTaskOut", ["todo"]) == "todo"
+    assert owner_of("StoreAppOut", ["todo"]) == "__platform__"
+    assert target_package("todo") == "com.superin.apps.todo.generated"
+    assert target_package("__platform__") == "com.superin.platform.sdk.generated"
 
 
-def test_render_optional_and_nullable():
-    schema = {
-        "type": "object",
-        "required": [],
-        "properties": {
-            "title": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-            "count": {"type": "integer"},
-            "tags": {"type": "array", "items": {"type": "string"}},
-        },
-    }
-    out = render_schema("Thing", schema)
-    assert "val title: String? = null" in out
-    assert "val count: Int? = null" in out
-    assert "val tags: List<String>? = null" in out
+def test_rewrite_package_and_header():
+    src = (
+        f"package {GEN_PKG}\n\n"
+        "import kotlinx.serialization.Serializable\n\n"
+        "@Serializable\n"
+        "data class TodoTaskOut(val id: String)\n"
+    )
+    out = rewrite_file(src, "TodoTaskOut", GEN_PKG, {"TodoTaskOut": "todo"})
+    assert out.startswith("// GENERATED by tools/codegen/generate.py — DO NOT EDIT.")
+    assert "package com.superin.apps.todo.generated" in out
+    assert GEN_PKG not in out
+
+
+def test_cross_group_reference_gets_import():
+    src = (
+        f"package {GEN_PKG}\n\n"
+        "@Serializable\n"
+        "data class TodoBundle(val store: StoreAppOut)\n"
+    )
+    owners = {"TodoBundle": "todo", "StoreAppOut": "__platform__"}
+    out = rewrite_file(src, "TodoBundle", GEN_PKG, owners)
+    assert "import com.superin.platform.sdk.generated.StoreAppOut" in out
+
+
+def test_same_group_reference_gets_no_import():
+    src = (
+        f"package {GEN_PKG}\n\n"
+        "@Serializable\n"
+        "data class TodoBundle(val task: TodoTaskOut)\n"
+    )
+    owners = {"TodoBundle": "todo", "TodoTaskOut": "todo"}
+    out = rewrite_file(src, "TodoBundle", GEN_PKG, owners)
+    assert "import com.superin.apps.todo.generated.TodoTaskOut" not in out
 ```
 
 Run: `uv run pytest tools/codegen -v`
 Expected: FAIL — module chưa tồn tại
 
-- [ ] **Step 2: Viết kotlin_render.py**
+- [ ] **Step 2: Viết postprocess.py**
 
 ```python
-"""Render một OpenAPI schema (object) thành Kotlin @Serializable data class."""
+"""Chia model Kotlin do openapi-generator sinh ra về đúng plugin folder."""
+import re
+import shutil
+from pathlib import Path
+
+HEADER = "// GENERATED by tools/codegen/generate.py — DO NOT EDIT.\n"
+SKIP_CLASSES = {"HTTPValidationError", "ValidationError"}
+PLATFORM = "__platform__"
 
 
-def _camel(snake: str) -> str:
-    parts = snake.split("_")
-    return parts[0] + "".join(p.capitalize() for p in parts[1:])
+def owner_of(class_name: str, app_ids: list[str]) -> str:
+    for aid in sorted(app_ids, key=len, reverse=True):
+        if class_name.startswith(aid.capitalize()):
+            return aid
+    return PLATFORM
 
 
-def _kotlin_type(prop: dict) -> str:
-    if "anyOf" in prop:
-        non_null = [p for p in prop["anyOf"] if p.get("type") != "null"]
-        inner = _kotlin_type(non_null[0]) if non_null else "String"
-        return f"{inner}?"
-    t = prop.get("type")
-    if t == "string":
-        return "String"
-    if t == "boolean":
-        return "Boolean"
-    if t == "integer":
-        return "Int"
-    if t == "number":
-        return "Double"
-    if t == "array":
-        return f"List<{_kotlin_type(prop.get('items', {}))}>"
-    if "$ref" in prop:
-        return prop["$ref"].split("/")[-1]
-    return "String"
+def target_package(owner: str) -> str:
+    if owner == PLATFORM:
+        return "com.superin.platform.sdk.generated"
+    return f"com.superin.apps.{owner}.generated"
 
 
-def render_schema(name: str, schema: dict) -> str:
-    required = set(schema.get("required", []))
-    lines = ["@Serializable", f"data class {name}("]
-    for pname, prop in schema.get("properties", {}).items():
-        ktype = _kotlin_type(prop)
-        camel = _camel(pname)
-        annotation = f'@SerialName("{pname}") ' if camel != pname else ""
-        if pname in required:
-            lines.append(f"    {annotation}val {camel}: {ktype},")
-        else:
-            base = ktype if ktype.endswith("?") else f"{ktype}?"
-            lines.append(f"    {annotation}val {camel}: {base} = null,")
-    lines.append(")")
-    return "\n".join(lines)
+def _target_dir(repo: Path, owner: str) -> Path:
+    if owner == PLATFORM:
+        return repo / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/generated"
+    return repo / f"apps/{owner}/ui/src/main/kotlin/com/superin/apps/{owner}/generated"
 
 
-def render_file(package: str, schemas: dict[str, dict]) -> str:
-    header = (
-        "// GENERATED by tools/codegen/generate.py — DO NOT EDIT.\n"
-        f"package {package}\n\n"
-        "import kotlinx.serialization.SerialName\n"
-        "import kotlinx.serialization.Serializable\n"
-    )
-    bodies = [render_schema(n, s) for n, s in sorted(schemas.items())]
-    return header + "\n" + "\n\n".join(bodies) + "\n"
+def rewrite_file(
+    source: str, class_name: str, gen_pkg: str, owner_by_class: dict[str, str]
+) -> str:
+    own_pkg = target_package(owner_by_class[class_name])
+    lines: list[str] = []
+    for line in source.splitlines():
+        if line.startswith("package "):
+            lines.append(f"package {own_pkg}")
+            continue
+        if re.match(rf"import {re.escape(gen_pkg)}\.", line):
+            continue  # strip; import chéo nhóm được thêm lại bên dưới
+        lines.append(line)
+    body = "\n".join(lines)
+
+    extra_imports = []
+    for other, owner in sorted(owner_by_class.items()):
+        if other == class_name:
+            continue
+        other_pkg = target_package(owner)
+        if other_pkg != own_pkg and re.search(rf"\b{other}\b", body):
+            extra_imports.append(f"import {other_pkg}.{other}")
+    if extra_imports:
+        pkg_line = f"package {own_pkg}"
+        body = body.replace(pkg_line, pkg_line + "\n\n" + "\n".join(extra_imports), 1)
+    return HEADER + body.strip("\n") + "\n"
+
+
+def distribute(models_dir: Path, repo: Path, app_ids: list[str]) -> list[Path]:
+    files = {
+        p.stem: p.read_text(encoding="utf-8")
+        for p in sorted(models_dir.glob("*.kt"))
+        if p.stem not in SKIP_CLASSES
+    }
+    owner_by_class = {name: owner_of(name, app_ids) for name in files}
+
+    # stale cleanup: xóa toàn bộ generated dir của platform + từng app trước khi ghi
+    for owner in {PLATFORM, *app_ids}:
+        d = _target_dir(repo, owner)
+        if d.exists():
+            shutil.rmtree(d)
+
+    written: list[Path] = []
+    for name, source in files.items():
+        out = rewrite_file(source, name, "com.superin.codegen.models", owner_by_class)
+        d = _target_dir(repo, owner_by_class[name])
+        d.mkdir(parents=True, exist_ok=True)
+        path = d / f"{name}.kt"
+        path.write_text(out, encoding="utf-8", newline="\n")
+        written.append(path)
+    return written
 ```
 
-- [ ] **Step 3: Chạy test renderer, xác nhận pass**
+- [ ] **Step 3: Chạy test postprocess, xác nhận pass**
 
 Run: `uv run pytest tools/codegen -v`
-Expected: PASS
+Expected: PASS (4 tests)
 
 - [ ] **Step 4: Viết generate.py**
 
 ```python
-"""Sinh Kotlin DTO từ OpenAPI của server. Chạy: uv run python tools/codegen/generate.py"""
+"""Sinh Kotlin DTO từ OpenAPI qua openapi-generator (pinned). Cần JDK 17.
+Chạy: uv run python tools/codegen/generate.py"""
+import json
+import shutil
+import subprocess
+import urllib.request
 from pathlib import Path
 
 from server.main import create_app
-from tools.codegen.kotlin_render import render_file
+from tools.codegen.postprocess import distribute
 
-REPO = Path(__file__).resolve().parents[2]
-SKIP = {"HTTPValidationError", "ValidationError"}
-
-PLATFORM_TARGET = (
-    REPO / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/generated/PlatformModels.kt",
-    "com.superin.platform.sdk.generated",
+GEN_VERSION = "7.10.0"
+JAR_URL = (
+    "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/"
+    f"{GEN_VERSION}/openapi-generator-cli-{GEN_VERSION}.jar"
 )
+REPO = Path(__file__).resolve().parents[2]
+BUILD = REPO / "build" / "codegen"
 
 
-def app_target(app_id: str) -> tuple[Path, str]:
-    return (
-        REPO / f"apps/{app_id}/ui/src/main/kotlin/com/superin/apps/{app_id}/generated/{app_id.capitalize()}Models.kt",
-        f"com.superin.apps.{app_id}.generated",
-    )
+def ensure_jar() -> Path:
+    jar = REPO / "build" / "cache" / f"openapi-generator-cli-{GEN_VERSION}.jar"
+    if not jar.is_file():
+        jar.parent.mkdir(parents=True, exist_ok=True)
+        print(f"downloading {JAR_URL}")
+        urllib.request.urlretrieve(JAR_URL, jar)
+    return jar
 
 
 def main() -> None:
     app = create_app()
     spec = app.openapi()
-    schemas = spec.get("components", {}).get("schemas", {})
-    app_ids = list(app.state.registry.apps)
-    prefix_map = {aid.capitalize(): aid for aid in app_ids}
+    BUILD.mkdir(parents=True, exist_ok=True)
+    spec_file = BUILD / "openapi.json"
+    spec_file.write_text(json.dumps(spec), encoding="utf-8")
 
-    groups: dict[str, dict[str, dict]] = {"__platform__": {}}
-    for name, schema in schemas.items():
-        if name in SKIP or schema.get("type") != "object":
-            continue
-        owner = next(
-            (aid for pref, aid in prefix_map.items() if name.startswith(pref)),
-            "__platform__",
-        )
-        groups.setdefault(owner, {})[name] = schema
-
-    targets = {"__platform__": PLATFORM_TARGET}
-    for aid in app_ids:
-        targets[aid] = app_target(aid)
-
-    for owner, group_schemas in groups.items():
-        if not group_schemas:
-            continue
-        path, package = targets[owner]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_file(package, group_schemas), encoding="utf-8", newline="\n")
-        print(f"wrote {path.relative_to(REPO)} ({len(group_schemas)} schemas)")
+    out_dir = BUILD / "out"
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    subprocess.run(
+        [
+            "java", "-jar", str(ensure_jar()), "generate",
+            "-g", "kotlin",
+            "-i", str(spec_file),
+            "-o", str(out_dir),
+            "--global-property", "models,modelDocs=false,modelTests=false",
+            "--additional-properties",
+            "packageName=com.superin.codegen,"
+            "serializationLibrary=kotlinx_serialization,dateLibrary=string",
+        ],
+        check=True,
+    )
+    models_dir = out_dir / "src" / "main" / "kotlin" / "com" / "superin" / "codegen" / "models"
+    written = distribute(models_dir, REPO, list(app.state.registry.apps))
+    for p in written:
+        print(f"wrote {p.relative_to(REPO)}")
 
 
 if __name__ == "__main__":
@@ -1372,18 +1409,18 @@ if __name__ == "__main__":
 - [ ] **Step 5: Chạy generate và kiểm tra output**
 
 Run: `uv run python tools/codegen/generate.py`
-Expected: in ra 2 dòng `wrote ...PlatformModels.kt` và `wrote ...TodoModels.kt`. Mở `TodoModels.kt` xác nhận có `TodoTaskOut`, `TodoTaskCreate`, `TodoTaskUpdate`; `PlatformModels.kt` có `StoreAppOut`.
+Expected: tải jar lần đầu, rồi in các dòng `wrote ...` — trong đó có `apps/todo/ui/.../generated/TodoTaskOut.kt`, `TodoTaskCreate.kt`, `TodoTaskUpdate.kt` và `platform/android/sdk/.../generated/StoreAppOut.kt`. Mở `TodoTaskOut.kt` xác nhận: header DO NOT EDIT, `package com.superin.apps.todo.generated`, `@Serializable`, field `created_at` có `@SerialName`. Nếu generator sinh field khác kỳ vọng (vd kiểu date), chỉnh `--additional-properties` — KHÔNG sửa file output.
 
-- [ ] **Step 6: Xác nhận drift check hoạt động**
+- [ ] **Step 6: Xác nhận idempotent + drift check hoạt động**
 
 Run: `uv run python tools/codegen/generate.py && git status --porcelain "**/generated/**"`
-Expected: chạy lần 2 không tạo diff mới (idempotent).
+Expected: chạy lần 2 không tạo diff mới.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add tools/ platform/ apps/todo/ui/
-git commit -m "feat: openapi-to-kotlin dto codegen with drift-checkable output"
+git commit -m "feat: kotlin dto codegen wrapping pinned openapi-generator"
 ```
 
 ---
@@ -1583,6 +1620,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-java@v4  # cho openapi-generator jar (codegen drift check)
+        with: {distribution: temurin, java-version: "17"}
       - run: uv sync
       - name: Tests
         run: uv run pytest -v
@@ -1622,7 +1661,7 @@ git commit -m "ci: backend tests, codegen drift gate, isolation lint, android bu
 **Interfaces:**
 - Produces: build xanh `./gradlew :app:assembleDebug`; auto-include module `apps/*/ui` (chưa có module ui nào ngoài generated file — thư mục `apps/todo/ui` đã có build.gradle.kts từ Task 12; ở Task 9 auto-scan chỉ cần logic đúng).
 
-**Lưu ý:** `apps/todo/ui/` lúc này đã chứa `generated/TodoModels.kt` (Task 6) nhưng chưa có `build.gradle.kts` → auto-scan bỏ qua (điều kiện là file build.gradle.kts tồn tại). Đúng thiết kế.
+**Lưu ý:** `apps/todo/ui/` lúc này đã chứa các file `generated/*.kt` (Task 6) nhưng chưa có `build.gradle.kts` → auto-scan bỏ qua (điều kiện là file build.gradle.kts tồn tại). Đúng thiết kế.
 
 - [ ] **Step 1: Sinh gradle wrapper**
 
@@ -1913,7 +1952,7 @@ class PlatformModelsTest {
 ```
 
 Run: `./gradlew :platform-sdk:testDebugUnitTest`
-Expected: PASS ngay nếu generated đúng — nếu FAIL vì thiếu import/field, đó là bug codegen: sửa `kotlin_render.py`, chạy lại generate, rồi mới tiếp tục.
+Expected: PASS ngay nếu generated đúng — nếu FAIL vì thiếu import/field, đó là bug ở tầng codegen: chỉnh `--additional-properties` của openapi-generator hoặc `postprocess.py`, chạy lại generate, rồi mới tiếp tục. Không sửa file generated.
 
 - [ ] **Step 2: Viết AppEntry.kt + AppRegistry.kt**
 
@@ -2754,7 +2793,7 @@ Test:
     uv run python tools/lint/check_isolation.py    # luật cô lập plugin
     ./gradlew testDebugUnitTest                    # android
 
-Codegen (sau khi đổi Pydantic models):
+Codegen (sau khi đổi Pydantic models; cần JDK 17 — openapi-generator jar tự tải):
     uv run python tools/codegen/generate.py
 
 ## Thêm app con mới
