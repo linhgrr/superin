@@ -5,7 +5,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY server/ server/
 COPY apps/ apps/
-RUN useradd --system --create-home --uid 1000 appuser \
+RUN useradd --create-home --uid 1000 appuser \
     && chown -R appuser:appuser /srv
 USER appuser
 EXPOSE 8000
