@@ -172,7 +172,17 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 - Agent loop chừa interface `MemoryProvider` (v1: no-op).
 - Sub-project 5 cắm mem0 hoặc MongoDB Atlas Vector Search vào interface này, không đụng agent loop.
 
-## 9. Phân rã sub-project & thứ tự build
+## 9. Proactive agent & notifications (định hướng, build ở sub-project 6)
+
+Agent không chỉ reactive — nó chủ động quét và ping user:
+
+- **Trigger từ plugin:** contract plugin thêm export optional `TRIGGERS` — app con khai báo điều kiện đáng chú ý (vd `todo`: task đến hạn trong 24h; `expense`: chi tiêu tháng vượt ngưỡng). Trigger là hàm Python thuần trả về sự kiện, chạy trong context user như tool.
+- **Scheduler backend:** job định kỳ quét trigger của các app user đã install; có sự kiện → cho agent compose thông báo ngắn (dùng chính agent loop + tool hiện có) → đẩy **FCM push**.
+- **Client:** app Android đăng ký FCM token qua `POST /v1/notifications/token`; tap noti → deep-link vào chat hoặc app con.
+- User bật/tắt proactive per app con. Quota noti riêng, tách khỏi quota chat.
+- Kiến trúc plugin không đổi — chỉ thêm export optional, app con cũ không khai `TRIGGERS` vẫn chạy nguyên.
+
+## 10. Phân rã sub-project & thứ tự build
 
 Mỗi sub-project có spec/plan + vòng implement riêng:
 
@@ -181,8 +191,9 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
 3. **Auth + subscription** — Google Sign-In, Play Billing, entitlement + quota chuẩn prod.
 4. **Notes + Expense** — viết bằng đúng quy trình plugin; đồng thời là bài test độ cô lập (thêm app mà phải sửa platform = kiến trúc fail).
 5. **Agent memory** — cắm MemoryProvider thật.
+6. **Proactive agent + notifications** — scheduler, plugin TRIGGERS, FCM push (mục 9).
 
-## 10. Ngoài phạm vi (có chủ đích)
+## 11. Ngoài phạm vi (có chủ đích)
 
 - Mở SDK cho bên thứ ba (kiến trúc cô lập đã chừa đường, nhưng không build sandbox/review process bây giờ).
 - iOS / đa nền tảng.
