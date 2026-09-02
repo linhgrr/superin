@@ -7,7 +7,9 @@ gate, not something a future change here is expected to close):
   `importlib.import_module(f"apps.{other_id}.service")` never appears as a
   static `ast.Import`/`ast.ImportFrom` node, so `_py_violations` cannot see
   it. Likewise a Kotlin equivalent built via reflection (`Class.forName(...)`)
-  is invisible to the regex-based Kotlin checks.
+  is invisible to the Kotlin checks below (a genuine class name spelled out
+  inside a string literal is deliberately not scanned at all — see
+  `_kt_code_text`).
 - References hidden behind string concatenation or a local alias/typealias,
   e.g. building a package path piece by piece, or
   `typealias Other = com.superin.apps.other.Thing` used bare afterwards.
@@ -28,6 +30,9 @@ import ast
 import re
 import sys
 from pathlib import Path
+
+from pygments.lexers.jvm import KotlinLexer
+from pygments.token import Comment, String
 
 ALLOWED_SERVER_PREFIX = "server.sdk"
 
@@ -66,31 +71,61 @@ _PROJECT_DEP_PATTERN = re.compile(r'project\(\s*":')
 # cross-app reference to "my" (see 1c).
 _CROSS_APP_REF_PATTERN = re.compile(r"\bcom\.superin\.apps\.([a-z0-9_]+)")
 
-_BLOCK_COMMENT_PATTERN = re.compile(r"/\*.*?\*/", re.S)
-_LINE_COMMENT_PATTERN = re.compile(r"//[^\n]*")
-
 # A plugin must reach the network only through the platform-provided HTTP
 # client (which sets X-Device-Id, expectSuccess, base URL, etc.) — never by
 # constructing its own. Matches both a bare `HttpClient(` (after an import)
 # and the fully-qualified `io.ktor.client.HttpClient(` construction.
 _HTTP_CLIENT_PATTERN = re.compile(r"(?:\bHttpClient|\bio\.ktor\.client\.HttpClient)\s*\(")
 
+_KOTLIN_LEXER = KotlinLexer()
 
-def _strip_kt_comments(source: str) -> str:
-    """Strip // line comments and /* */ block comments so a mention of
-    another app's package (or of HttpClient) inside prose documentation
-    doesn't trip cross-app / http-client detection. Best-effort: does not
-    attempt to distinguish comment-like sequences that appear inside string
-    literals — see module docstring."""
-    source = _BLOCK_COMMENT_PATTERN.sub("", source)
-    source = _LINE_COMMENT_PATTERN.sub("", source)
-    return source
+
+def _kt_code_text(source: str) -> str:
+    """Return `source` with every comment token and every string-literal
+    token (double-quoted, raw/triple-quoted, and their escape sequences)
+    replaced by a single space, using a real Kotlin tokeniser (pygments'
+    `KotlinLexer`) rather than a hand-rolled regex.
+
+    This exists so that `//`/`/* */` mentioned in prose documentation, and
+    text that merely looks like a package reference inside a string literal
+    (e.g. logging a class name, or a URL containing `//`), don't trip
+    cross-app / http-client detection below — while a *genuine* `//` inside
+    a string literal (e.g. `"http://example.com"`) no longer swallows real
+    code that follows it on the same line the way a text-level `//...`
+    regex would. A regex-based stripper cannot tell "`//` that starts a
+    comment" from "`//` that happens to sit inside a string", which is
+    exactly the false negative this function replaces.
+
+    Deliberate choice: a cross-app reference spelled out *inside* a string
+    literal (e.g. `"com.superin.apps.other.Thing"` passed to
+    `Class.forName`) is treated the same as a comment — excluded from
+    scanning, not flagged. It cannot itself perform a static import/link,
+    and reflective construction from a string is already a documented
+    non-goal (see module docstring); flagging arbitrary string contents
+    would also make the gate flag things like log messages or test fixture
+    data that merely mention another plugin's package name as text, with no
+    coupling at all.
+
+    Removed comment/string tokens are replaced by a single space rather
+    than deleted outright — deleting them could silently splice the token
+    before a comment/string into the token after it (e.g. `x/* c */com....`
+    becoming the single identifier `xcom....`), which would defeat the
+    `\\b` word-boundary anchor in `_CROSS_APP_REF_PATTERN` and reintroduce a
+    false negative of the same shape as the one this function fixes.
+    """
+    parts: list[str] = []
+    for tok_type, value in _KOTLIN_LEXER.get_tokens(source):
+        if tok_type in Comment or tok_type in String:
+            parts.append(" ")
+        else:
+            parts.append(value)
+    return "".join(parts)
 
 
 def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     out: list[str] = []
     for kt in ui_dir.rglob("*.kt"):
-        body = _strip_kt_comments(kt.read_text(encoding="utf-8"))
+        body = _kt_code_text(kt.read_text(encoding="utf-8"))
         # Cross-app reference: search the whole (comment-stripped) file body,
         # not just import lines — a fully-qualified reference with no import
         # line at all (`val x = com.superin.apps.other.Thing()`) is just as
@@ -107,7 +142,7 @@ def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     main_dir = ui_dir / "src" / "main"
     if main_dir.is_dir():
         for kt in main_dir.rglob("*.kt"):
-            body = _strip_kt_comments(kt.read_text(encoding="utf-8"))
+            body = _kt_code_text(kt.read_text(encoding="utf-8"))
             if _HTTP_CLIENT_PATTERN.search(body):
                 out.append(
                     f"{kt}: không được tự khởi tạo HttpClient — "

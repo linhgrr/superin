@@ -198,22 +198,98 @@ def test_kotlin_cross_app_mention_in_comment_is_not_a_violation(tmp_path):
     assert check_apps_dir(tmp_path) == []
 
 
-@pytest.mark.skip(
-    reason="string-literal package mentions (e.g. logging a package name as "
-    "text) are not distinguished from real code references — documented "
-    "non-goal, see module docstring"
-)
-def test_kotlin_reference_inside_string_literal_not_distinguished():
-    ...
+def test_kotlin_reference_inside_string_literal_not_caught(tmp_path):
+    """Deliberate choice (see `_kt_code_text` docstring): a cross-app package
+    name spelled out *inside* a Kotlin string literal is treated like a
+    comment — excluded from scanning, not flagged. It cannot itself perform
+    a static import/link, and this keeps the gate from flagging things like
+    log messages or fixture data that merely mention another plugin's
+    package name as text."""
+    _write(
+        tmp_path,
+        "good/ui/src/main/kotlin/A.kt",
+        'val className = "com.superin.apps.other.Thing"\n',
+    )
+    assert check_apps_dir(tmp_path) == []
 
 
-@pytest.mark.skip(
-    reason="dynamic/reflective references (Class.forName(\"com.superin.apps.other...\")) "
-    "are not statically visible to a regex-based check — documented non-goal, "
-    "see module docstring"
-)
-def test_kotlin_reflective_cross_app_reference_not_caught():
-    ...
+def test_kotlin_reflective_cross_app_reference_not_caught(tmp_path):
+    """dynamic/reflective references (Class.forName("com.superin.apps.other..."))
+    are not statically visible — the string argument is excluded from
+    scanning by the same string-literal rule as the test above. Documented
+    non-goal, see module docstring."""
+    _write(
+        tmp_path,
+        "good/ui/src/main/kotlin/A.kt",
+        'val clazz = Class.forName("com.superin.apps.other.Thing")\n',
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_kotlin_http_url_string_no_longer_swallows_following_code(tmp_path):
+    """Regression test for the reviewer-confirmed false negative: the old
+    `_LINE_COMMENT_PATTERN = re.compile(r"//[^\\n]*")` stripper had no notion
+    of string literals, so the `//` inside an `http://` string deleted
+    everything to end-of-line — including a genuine cross-app reference
+    sitting right after it on the same line. A real Kotlin tokeniser
+    (pygments' KotlinLexer) must still see the code after the string."""
+    _write(
+        tmp_path,
+        "bad/ui/src/main/kotlin/A.kt",
+        'val x = "http://example.com" + com.superin.apps.other.Thing()\n',
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "com.superin.apps.other" in violations[0]
+
+
+def test_kotlin_https_url_string_no_longer_swallows_following_code(tmp_path):
+    """Same false negative, `https://` variant, and with the reference on
+    its own following line rather than the same line — the deleted `//`
+    stripper would still have swallowed to end of the first line only, so
+    this variant already passed under the old code; kept as a companion
+    case pinning the fixed behaviour."""
+    _write(
+        tmp_path,
+        "bad/ui/src/main/kotlin/A.kt",
+        'val x = "https://example.com"\ncom.superin.apps.other.Thing()\n',
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "com.superin.apps.other" in violations[0]
+
+
+def test_kotlin_own_package_reference_still_passes_after_tokeniser_fix(tmp_path):
+    """Guard against overcorrection: the plugin's own fully-qualified
+    package reference (in both the `package` declaration and in code) must
+    still pass once comment/string exclusion is done via a real tokeniser
+    instead of the old regex stripper."""
+    _write(
+        tmp_path,
+        "todo/ui/src/main/kotlin/A.kt",
+        "package com.superin.apps.todo\n\n"
+        "class A {\n"
+        "    fun make() = com.superin.apps.todo.Thing()\n"
+        "}\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_kotlin_raw_triple_quoted_string_reference_not_caught(tmp_path):
+    """Pin the implemented behaviour for raw/triple-quoted strings: like a
+    regular string literal, a cross-app-looking mention inside a `\"\"\"...\"\"\"`
+    raw string is excluded from scanning (same deliberate choice as
+    `test_kotlin_reference_inside_string_literal_not_caught`), rather than
+    being the "next counterexample" a naive string-stripping regex would
+    have missed."""
+    _write(
+        tmp_path,
+        "good/ui/src/main/kotlin/A.kt",
+        'val doc = """\n'
+        "    Example: com.superin.apps.other.Thing\n"
+        '"""\n',
+    )
+    assert check_apps_dir(tmp_path) == []
 
 
 # --- 1e: plugins must not construct their own Ktor HttpClient -------------
