@@ -1,6 +1,7 @@
 """Generate Kotlin DTOs from OpenAPI via openapi-generator (pinned). Requires a JDK.
 Run: uv run python tools/codegen/generate.py"""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,18 @@ def ensure_jar() -> Path:
     if not jar.is_file():
         jar.parent.mkdir(parents=True, exist_ok=True)
         print(f"downloading {JAR_URL}")
-        urllib.request.urlretrieve(JAR_URL, jar)
+        # Download to a temp file in the same directory, then rename onto the
+        # final cache path only once the download completes. A partial
+        # download (interrupted network, killed process) then never occupies
+        # `jar` itself, so a later run can't silently reuse a truncated jar —
+        # it either finds no jar at all and retries, or finds a good one.
+        tmp = jar.with_name(jar.name + ".part")
+        try:
+            urllib.request.urlretrieve(JAR_URL, tmp)
+            os.replace(tmp, jar)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
     return jar
 
 

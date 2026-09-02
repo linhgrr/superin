@@ -1,4 +1,11 @@
-from tools.codegen.postprocess import owner_of, rewrite_file, target_package
+from tools.codegen.postprocess import (
+    PLATFORM,
+    _target_dir,
+    distribute,
+    owner_of,
+    rewrite_file,
+    target_package,
+)
 
 GEN_PKG = "com.superin.codegen.models"
 
@@ -43,3 +50,72 @@ def test_same_group_reference_gets_no_import():
     owners = {"TodoBundle": "todo", "TodoTaskOut": "todo"}
     out = rewrite_file(src, "TodoBundle", GEN_PKG, owners)
     assert "import com.superin.apps.todo.generated.TodoTaskOut" not in out
+
+
+def test_internal_import_is_stripped_and_reimported_only_across_groups():
+    # openapi-generator's real Kotlin templates do emit an
+    # "import <gen_pkg>.<Other>" line for every referenced model, even
+    # though the reference is within its own flat generator package (this
+    # is exactly what happens between the real HTTPValidationError ->
+    # ValidationError -> ValidationErrorLocInner chain in the actual
+    # generator output, which is why this branch is load-bearing rather
+    # than dead code).
+    src = (
+        f"package {GEN_PKG}\n\n"
+        "import kotlinx.serialization.Serializable\n"
+        f"import {GEN_PKG}.StoreAppOut\n"
+        f"import {GEN_PKG}.TodoTaskOut\n\n"
+        "@Serializable\n"
+        "data class TodoBundle(val store: StoreAppOut, val task: TodoTaskOut)\n"
+    )
+    owners = {
+        "TodoBundle": "todo",
+        "StoreAppOut": "__platform__",
+        "TodoTaskOut": "todo",
+    }
+    out = rewrite_file(src, "TodoBundle", GEN_PKG, owners)
+
+    # The generator-internal imports are always stripped, regardless of group.
+    assert f"import {GEN_PKG}.StoreAppOut" not in out
+    assert f"import {GEN_PKG}.TodoTaskOut" not in out
+
+    # A cross-group reference (StoreAppOut lives in platform-sdk) gets its
+    # own-package import re-added...
+    assert "import com.superin.platform.sdk.generated.StoreAppOut" in out
+    # ...but a same-group reference (TodoTaskOut also lives in todo's own
+    # generated package) does not, since it needs no import at all there.
+    assert "import com.superin.apps.todo.generated.TodoTaskOut" not in out
+
+
+def test_distribute_removes_stale_output_when_source_model_disappears(tmp_path):
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    repo = tmp_path / "repo"
+
+    (models_dir / "TodoTaskOut.kt").write_text(
+        f"package {GEN_PKG}\n\n@Serializable\ndata class TodoTaskOut(val id: String)\n",
+        encoding="utf-8",
+    )
+    (models_dir / "StoreAppOut.kt").write_text(
+        f"package {GEN_PKG}\n\n@Serializable\ndata class StoreAppOut(val id: String)\n",
+        encoding="utf-8",
+    )
+
+    distribute(models_dir, repo, ["todo"])
+
+    todo_out = _target_dir(repo, "todo") / "TodoTaskOut.kt"
+    store_out = _target_dir(repo, PLATFORM) / "StoreAppOut.kt"
+    assert todo_out.is_file()
+    assert store_out.is_file()
+
+    # Simulate the backend dropping TodoTaskOut from the OpenAPI spec: the
+    # next real generator run would then not emit a TodoTaskOut.kt at all.
+    # The drift gate's worst failure mode is a stale committed file that no
+    # longer matches the backend, so distribute() must wipe last run's
+    # output for a group before rewriting it, not merge into it.
+    (models_dir / "TodoTaskOut.kt").unlink()
+
+    distribute(models_dir, repo, ["todo"])
+
+    assert not todo_out.is_file(), "stale generated file must be removed once its source model disappears"
+    assert store_out.is_file(), "unrelated model output must survive the same distribute() run"
