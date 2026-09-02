@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -17,21 +18,35 @@ import com.superin.app.StoreViewModel
 @Composable
 fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
     LaunchedEffect(Unit) { vm.refresh() }
-    val state = vm.state.collectAsState().value
-    val installed = (state as? StoreState.Data)?.apps?.filter { it.installed }.orEmpty()
-    if (installed.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) {
-            Text("Chưa có app nào — vào Store để install")
+    when (val state = vm.state.collectAsState().value) {
+        is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            CircularProgressIndicator()
         }
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(16.dp)) {
-        items(installed, key = { it.id }) { app ->
-            ListItem(
-                headlineContent = { Text(app.name) },
-                leadingContent = { Text(app.icon) },
-                modifier = Modifier.clickable { onOpenApp(app.id) }.padding(vertical = 4.dp),
-            )
+        is StoreState.Error -> Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Lỗi: ${state.message}")
+            Button(onClick = { vm.refresh() }) { Text("Thử lại") }
+        }
+        is StoreState.Data -> {
+            val installed = state.apps.filter { it.installed }
+            if (installed.isEmpty()) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    Text("Chưa có app nào — vào Store để install")
+                }
+            } else {
+                LazyColumn(contentPadding = PaddingValues(16.dp)) {
+                    items(installed, key = { it.id }) { app ->
+                        ListItem(
+                            headlineContent = { Text(app.name) },
+                            leadingContent = { Text(app.icon) },
+                            modifier = Modifier.clickable { onOpenApp(app.id) }.padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
