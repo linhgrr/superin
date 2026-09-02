@@ -5,6 +5,7 @@ while handling a request carries it — including lines from code that has no
 access to the request object. Emits exactly one access log line per request.
 """
 
+import re
 import time
 import uuid
 
@@ -18,10 +19,26 @@ logger = get_logger(__name__)
 
 REQUEST_ID_HEADER = "X-Request-Id"
 
+# A client-supplied request id is reflected verbatim into the response
+# header and into every log line for the request, so it must be bounded:
+# otherwise a client can force an arbitrarily large or odd string into every
+# log line it causes the server to emit (a log-volume/cost concern, not a
+# correctness one). Raw CRLF injection via this header was probed against a
+# real uvicorn/h11 server and found unreachable over normal HTTP/1.1 — h11's
+# request-line parsing makes it impossible to smuggle a bare CRLF inside a
+# single header's value, so that is NOT the reason for this pattern; do not
+# re-add CRLF-specific escaping to "fix" a vulnerability that isn't there.
+_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        request_id = request.headers.get(REQUEST_ID_HEADER) or str(uuid.uuid4())
+        supplied = request.headers.get(REQUEST_ID_HEADER)
+        request_id = (
+            supplied
+            if supplied and _SAFE_REQUEST_ID.match(supplied)
+            else str(uuid.uuid4())
+        )
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
         request.state.request_id = request_id

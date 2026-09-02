@@ -50,5 +50,5 @@ def configure_logging(json_logs: bool, level: str) -> None:
     root.setLevel(level.upper())
 
 
-def get_logger(name: str) -> structlog.stdlib.BoundLogger:
+def get_logger(name: str) -> structlog.typing.FilteringBoundLogger:
     return structlog.get_logger(name)
