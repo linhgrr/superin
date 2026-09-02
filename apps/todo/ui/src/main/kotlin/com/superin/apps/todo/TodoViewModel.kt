@@ -3,6 +3,7 @@ package com.superin.apps.todo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,9 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    private inline fun run(crossinline block: suspend () -> Unit) {
+    // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
+    // function inside this class.
+    private inline fun launchGuarded(crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
@@ -27,13 +30,13 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
                 // order would silently swallow cancellation and break structured concurrency.
                 throw e
             } catch (e: Exception) {
-                _error.value = e.message ?: "network error"
+                _error.value = e.toUserMessage()
             }
         }
     }
 
-    fun refresh() = run {}
-    fun add(title: String) = run { api.create(title) }
-    fun toggle(task: TodoTaskOut) = run { api.setDone(task.id, !task.done) }
-    fun remove(task: TodoTaskOut) = run { api.delete(task.id) }
+    fun refresh() = launchGuarded {}
+    fun add(title: String) = launchGuarded { api.create(title) }
+    fun toggle(task: TodoTaskOut) = launchGuarded { api.setDone(task.id, !task.done) }
+    fun remove(task: TodoTaskOut) = launchGuarded { api.delete(task.id) }
 }

@@ -34,14 +34,14 @@ fun TodoScreen(vm: TodoViewModel) {
     var input by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Todo", style = MaterialTheme.typography.headlineSmall)
-        error?.let { Text("Loi: $it", color = MaterialTheme.colorScheme.error) }
+        Text("✅ Todo", style = MaterialTheme.typography.headlineSmall)
+        error?.let { Text("Lỗi: $it", color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Viec can lam...") },
+                placeholder = { Text("Việc cần làm...") },
             )
             Spacer(Modifier.width(8.dp))
             Button(
@@ -51,7 +51,7 @@ fun TodoScreen(vm: TodoViewModel) {
                         input = ""
                     }
                 },
-            ) { Text("Them") }
+            ) { Text("Thêm") }
         }
         LazyColumn(Modifier.padding(top = 8.dp)) {
             items(tasks, key = { it.id }) { task ->
@@ -61,7 +61,7 @@ fun TodoScreen(vm: TodoViewModel) {
                 ) {
                     Checkbox(checked = task.done, onCheckedChange = { vm.toggle(task) })
                     Text(task.title, Modifier.weight(1f))
-                    TextButton(onClick = { vm.remove(task) }) { Text("Xoa") }
+                    TextButton(onClick = { vm.remove(task) }) { Text("Xóa") }
                 }
             }
         }

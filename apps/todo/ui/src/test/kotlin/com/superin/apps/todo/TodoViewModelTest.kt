@@ -24,7 +24,6 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -66,6 +65,7 @@ class TodoViewModelTest {
     @Test
     fun `refresh loads the task list from a real json response`() = runTest(dispatcher) {
         val client = httpClient(dispatcher) { request ->
+            assertEquals(HttpMethod.Get, request.method)
             assertEquals("/v1/apps/todo/tasks", request.url.encodedPath)
             respond(
                 """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
@@ -190,7 +190,30 @@ class TodoViewModelTest {
 
         // With expectSuccess = true (PlatformHttp), a 403 raises a Ktor ResponseException
         // rather than being silently swallowed and treated as an empty task list.
-        assertNotNull(vm.error.value)
+        assertEquals("Ứng dụng chưa được cài đặt.", vm.error.value)
         assertEquals(0, vm.tasks.value.size)
+    }
+
+    @Test
+    fun `toggle surfaces a 404 task_not_found as the mapped not-found message`() = runTest(dispatcher) {
+        val client = httpClient(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/missing" ->
+                    respond(
+                        """{"detail":"task_not_found"}""",
+                        HttpStatusCode.NotFound,
+                        JSON_HEADERS,
+                    )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApiImpl(client))
+
+        vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Asserts the mapped Vietnamese message from ErrorMessages.kt, not the raw
+        // ResponseException text — that's the whole point of the shared mapping.
+        assertEquals("Không tìm thấy.", vm.error.value)
     }
 }
