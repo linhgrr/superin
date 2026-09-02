@@ -17,13 +17,16 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     val error: StateFlow<String?> = _error
 
     // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
-    // function inside this class.
-    private inline fun launchGuarded(crossinline block: suspend () -> Unit) {
+    // function inside this class. `onSuccess` runs only after both `block()` and the reload
+    // succeed, so a caller (e.g. TodoScreen clearing its text input) can rely on it never
+    // firing for a failed operation.
+    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
                 _tasks.value = api.list()
                 _error.value = null
+                onSuccess()
             } catch (e: CancellationException) {
                 // Rethrow before the Exception catch below: CancellationException IS an
                 // Exception, and Kotlin takes the first matching clause, so reversing this
@@ -36,7 +39,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     }
 
     fun refresh() = launchGuarded {}
-    fun add(title: String) = launchGuarded { api.create(title) }
+    fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) { api.create(title) }
     fun toggle(task: TodoTaskOut) = launchGuarded { api.setDone(task.id, !task.done) }
     fun remove(task: TodoTaskOut) = launchGuarded { api.delete(task.id) }
 }

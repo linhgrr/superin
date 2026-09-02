@@ -47,8 +47,10 @@ fun TodoScreen(vm: TodoViewModel) {
             Button(
                 onClick = {
                     if (input.isNotBlank()) {
-                        vm.add(input.trim())
-                        input = ""
+                        // Clear the draft only once add() (and the reload after it) has
+                        // actually succeeded, so a failed add leaves the typed text in place
+                        // instead of silently discarding it alongside the error message.
+                        vm.add(input.trim()) { input = "" }
                     }
                 },
             ) { Text("Thêm") }
