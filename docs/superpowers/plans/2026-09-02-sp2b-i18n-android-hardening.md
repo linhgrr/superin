@@ -21,7 +21,10 @@
 - Code under any `generated/` directory is never hand-edited.
 - **`values/` is English, `values-vi/` is Vietnamese.** Android falls back to `values/` for any unmatched locale, so the default must be the widest-understood language (spec section 4b rule 3). This is a reversible decision if the app ever targets Vietnam only.
 - The backend never sends prose; the client maps an error `code` to a resource (spec section 4b rule 1, delivered by 2a).
-- **Kotlin and Compose work goes through this repo's `kta-*` tooling** (in `.claude/`): dispatch the **`kta-compose-developer`** agent for implementation, use **`kta-unit-test`** for Kotlin tests, and run **`kta-code-review`** on every Kotlin diff in addition to the task review. `kta-compose-optimizer` needs exactly one `@Composable` and blocks on `AskUserQuestion`, so it does not fit autonomous execution; `kta-module` applies only if a new Gradle module appears, which none does here.
+- **Kotlin work goes through this repo's `kta-*` tooling** (in `.claude/`), but each tool has a scope:
+  - **`kta-compose-developer`** is a Jetpack Compose specialist and **refuses non-UI work**, so dispatch it only for tasks that actually write `@Composable` code — here that is Task 5 (shell screens) and Task 7 (the Settings screen). Tasks 1, 2, 3 and 8 are SDK contracts, ViewModel logic, Gradle configuration and a Python script; those go to a general implementer.
+  - **`kta-unit-test`** for Kotlin tests; **`kta-code-review`** on every Kotlin diff, in addition to the task review — it is framework-agnostic, so it applies to UI and non-UI Kotlin alike.
+  - `kta-compose-optimizer` needs exactly one `@Composable` and blocks on `AskUserQuestion`, so it does not fit autonomous execution; `kta-module` applies only if a new Gradle module appears, which none does here.
 - Conventional commits (`feat:`, `fix:`, `test:`, `chore:`, `refactor:`, `docs:`).
 - Prefer an established library or framework feature over hand-rolling. Name which one you used.
 
@@ -1337,7 +1340,7 @@ Create `AGENTS.md` at the repo root covering, one short line each:
 - Never hand-edit anything under a `generated/` directory. Run `uv run python tools/codegen/generate.py`.
 - User-visible strings are resources: `values/` is English, `values-vi/` is Vietnamese, and a plugin's names start with `<app_id>_`. No literal in `Text(`.
 - Errors: raise `AppError`, never `HTTPException`. The response envelope is `{"error": {"code", "params", "request_id"}}`. The backend never returns prose.
-- Kotlin/Compose work goes through the `kta-*` skills and the `kta-compose-developer` agent.
+- Kotlin work goes through the `kta-*` skills: `kta-compose-developer` for `@Composable` code (it refuses non-UI work), `kta-unit-test` for Kotlin tests, `kta-code-review` for any Kotlin diff.
 - Conventional commits.
 - The four commands that gate a PR, so a contributor can run them before pushing.
 

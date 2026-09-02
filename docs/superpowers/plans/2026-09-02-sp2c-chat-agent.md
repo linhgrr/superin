@@ -22,7 +22,10 @@
 - Every user-visible Android string is a resource; error text comes from `Throwable.toUserMessage(): UserMessage` (established in 2b). `tools/lint/check_composable_strings.py` will fail the build on a literal in `Text(`.
 - Plugin isolation is unchanged and enforced: `apps/*/service` may import only stdlib, third-party, and `server.sdk`. **A plugin must need zero changes to be usable from chat** — if this plan ends up editing `apps/todo` to make chat work beyond adding a card, the design is wrong.
 - Backend never returns prose; the client renders text from codes.
-- **Kotlin and Compose work goes through this repo's `kta-*` tooling** (in `.claude/`): dispatch the **`kta-compose-developer`** agent for implementation (Tasks 9-11), **`kta-unit-test`** for Kotlin tests, **`kta-code-review`** on every Kotlin diff in addition to the task review. `kta-compose-optimizer` is a good fit *here* for polishing the chat message list once it exists — it needs exactly one `@Composable` and iterates via `AskUserQuestion`, so run it interactively after Task 10 lands, not inside autonomous execution.
+- **Kotlin work goes through this repo's `kta-*` tooling** (in `.claude/`), but each tool has a scope:
+  - **`kta-compose-developer`** is a Jetpack Compose specialist and **refuses non-UI work**. Dispatch it for the `@Composable` code: Task 9's `ChatScreen` and Task 10's card view. Task 8 (the SSE client) and Task 9's `ChatViewModel` are non-UI Kotlin and go to a general implementer.
+  - **`kta-unit-test`** for Kotlin tests; **`kta-code-review`** on every Kotlin diff, in addition to the task review — it is framework-agnostic, so it applies to UI and non-UI Kotlin alike.
+  - `kta-compose-optimizer` is a good fit *here* for polishing the chat message list once it exists — it needs exactly one `@Composable` and iterates via `AskUserQuestion`, so run it interactively after Task 10 lands, not inside autonomous execution.
 - Conventional commits. Prefer an established library or framework feature over hand-rolling; name which one you used.
 
 ## Two findings from reading the existing code, before any task
