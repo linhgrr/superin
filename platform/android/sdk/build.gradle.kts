@@ -28,4 +28,5 @@ dependencies {
     implementation(libs.ktor.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.client.mock)
 }
