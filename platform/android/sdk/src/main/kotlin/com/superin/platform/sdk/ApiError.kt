@@ -3,6 +3,7 @@ package com.superin.platform.sdk
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Code used when an error response cannot be parsed as the platform envelope. */
@@ -28,7 +29,11 @@ data class ApiError(
 ) {
     fun paramInt(name: String): Int? = paramString(name)?.toIntOrNull()
 
-    fun paramString(name: String): String? = (params[name] as? JsonPrimitive)?.content
+    // JsonNull is itself a JsonPrimitive whose `content` is the literal string "null", so a
+    // plain `as? JsonPrimitive)?.content` would render a JSON null param as the text "null"
+    // instead of absent. paramInt inherits this fix rather than repeating it.
+    fun paramString(name: String): String? =
+        (params[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 }
 
 @Serializable
