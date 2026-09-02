@@ -24,7 +24,7 @@ def target_package(owner: str) -> str:
 def _target_dir(repo: Path, owner: str) -> Path:
     if owner == PLATFORM:
         return repo / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/generated"
-    return repo / f"apps/{owner}/ui/src/main/kotlin/com/superin/apps/{owner}/generated"
+    return repo / f"apps/{owner}/ui/src/main/kotlin/generated"
 
 
 def rewrite_file(
