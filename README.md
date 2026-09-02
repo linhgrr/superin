@@ -19,8 +19,14 @@ Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md
 ```
 docker compose up -d mongo      # hoặc dùng MongoDB có sẵn trên máy — bỏ qua bước này
 uv sync
+cp .env.example .env            # tuỳ chọn — chỉnh nếu cần khác giá trị mặc định
 uv run uvicorn server.main:create_app --factory --reload
 ```
+
+`server/config.py` (`Settings`, qua `pydantic-settings`) đọc `.env` ở thư mục gốc repo tự
+động nếu file đó tồn tại — xem `.env.example` để biết các biến hỗ trợ và giá trị mặc định.
+**Không commit `.env` thật** — nó đã nằm trong `.gitignore`, nhưng đừng dựa vào đó nếu file
+chứa URI Mongo có credential thật.
 
 Cấu hình qua biến môi trường (prefix `SUPERIN_`, xem `server/config.py`):
 - `SUPERIN_MONGODB_URI` — mặc định `mongodb://localhost:27017`

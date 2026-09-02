@@ -1,6 +1,8 @@
 __pycache__/
 .venv/
 *.pyc
+.env
+.env.local
 .idea/
 .gradle/
 build/
