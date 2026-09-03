@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug only: the emulator reaches the dev backend over plain HTTP at
+         10.0.2.2. Release builds must not allow cleartext, which is the
+         default for targetSdk 28+ once this attribute is absent. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

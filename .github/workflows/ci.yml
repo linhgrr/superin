@@ -38,4 +38,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:assembleDebug testDebugUnitTest
+      - run: ./gradlew :app:assembleDebug testDebugUnitTest :app:assembleRelease
+      - name: Release APK keeps the plugin service file
+        run: |
+          service=$(unzip -p app/build/outputs/apk/release/app-release-unsigned.apk \
+            META-INF/services/com.superin.platform.sdk.AppEntry)
+          test "$service" = "com.superin.apps.todo.TodoAppEntry" || {
+            echo "expected com.superin.apps.todo.TodoAppEntry, got: $service"
+            exit 1
+          }

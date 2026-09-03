@@ -3,7 +3,6 @@
     <application
         android:name=".SuperinApp"
         android:label="Superin"
-        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
