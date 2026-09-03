@@ -38,7 +38,10 @@ async def _upsert_google_user(sub: str, email: str) -> User:
 async def sign_in_with_google(id_token: str, settings, device_id: str | None, _verifier=None) -> TokenPair:
     claims = verify_google_id_token(id_token, settings.google_client_id, _verifier=_verifier)
     user = await _upsert_google_user(claims.sub, claims.email)
-    # Task 8 inserts the device-data claim here.
+    if device_id:
+        from server.auth.claim import claim_device_data
+
+        await claim_device_data(device_id, str(user.id))
     access = issue_access_token(str(user.id), settings.jwt_secret, settings.jwt_access_ttl_seconds)
     refresh = await issue_refresh_token(str(user.id), settings.jwt_refresh_ttl_seconds)
     return TokenPair(access_token=access, refresh_token=refresh)
