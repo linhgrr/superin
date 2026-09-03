@@ -147,7 +147,20 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 
 ### Auth
 
-**Hai đường đăng nhập, chung một account model:** Google Sign-In và username/password. Cả hai phải hoạt động trên cùng một `users` document — đây là chỗ sinh ra toàn bộ edge case bên dưới, và là phần dễ làm sai nhất của sub-project 3.
+> **Phạm vi MVP (sub-project 3) — quyết định 2026-09-03: chỉ Google Sign-In.**
+> Username/password bị hoãn khỏi MVP. Hệ quả: **không cần email provider**
+> (verify/reset/thông báo), và các edge case chỉ sinh ra từ việc có *hai*
+> đường đăng nhập biến mất khỏi MVP — **Ca A, Ca B, Ca D, Ca G không áp dụng**
+> (xem chú thích tại từng ca). Phần còn lại của SP3-MVP: verify Google ID
+> token → cấp JWT (access ngắn + refresh rotate có reuse detection, **Ca E**)
+> → thay `X-Device-Id` trong `get_app_context` bằng identity từ JWT → claim
+> dữ liệu device lần đầu sign-in (**Ca F**) → xử lý Google đổi email (**Ca C**,
+> đã đơn giản vì chỉ một provider) → entitlement + quota (mục dưới, dùng lại
+> atomic quota của SP2) → subscription model với Play verification **stub sau
+> một seam** (chưa gọi Google Play Developer API thật). Thiết kế
+> username/password bên dưới giữ nguyên làm nguồn cho lần thêm sau MVP.
+
+**Hai đường đăng nhập, chung một account model (mục tiêu sau MVP):** Google Sign-In và username/password. Cả hai phải hoạt động trên cùng một `users` document — đây là chỗ sinh ra toàn bộ edge case bên dưới, và là phần dễ làm sai nhất khi thêm đường password.
 
 - Google Sign-In (Credential Manager) → `POST /v1/auth/google` với ID token → backend **verify signature với Google JWKS**, check `aud` (client id của mình), `iss`, `exp`, và claim `email_verified`. Dùng thư viện `google-auth`. **Không bao giờ tin email do client gửi lên.**
 - Password → `POST /v1/auth/register` + `POST /v1/auth/login`. Hash bằng **argon2id** (`argon2-cffi`) theo khuyến nghị OWASP hiện hành.
@@ -166,13 +179,13 @@ Chuẩn hoá email: lowercase. **Không** strip `+tag` — đó là hành vi ri�
 
 #### Edge case liên kết account — bắt buộc có test cho từng ca
 
-**Ca A — đã đăng ký password trước, sau đó sign-in Google cùng email.**
+**Ca A — [POST-MVP, không có đường password trong MVP] đã đăng ký password trước, sau đó sign-in Google cùng email.**
 Đây là ca nguy hiểm nhất, gọi là *pre-account-takeover*: kẻ tấn công đăng ký `victim@gmail.com` bằng password (email chưa verify) rồi chờ; khi chủ thật sign-in Google, nếu auto-link thì kẻ tấn công vẫn biết password và vào được account của chủ thật.
 
 - `email_verified == true` → liên kết an toàn: set `google_sub`, giữ nguyên `password_hash`. User giờ có hai đường vào.
 - `email_verified == false` → **không được liên kết trơn**. Google đã chứng minh quyền sở hữu email; account password thì chưa chứng minh gì. Xử lý: liên kết, đánh dấu `email_verified = true`, **xoá `password_hash`**, gửi email thông báo kèm link đặt lại password. Chủ thật lấy lại đường password qua reset; password mà kẻ tấn công biết trở thành vô dụng.
 
-**Ca B — đã có account Google trước, sau đó đăng ký username/password cùng email.**
+**Ca B — [POST-MVP, không có đường password trong MVP] đã có account Google trước, sau đó đăng ký username/password cùng email.**
 Hai cách xử lý sai đều phải tránh:
 - Âm thầm gắn password vào account Google → ai biết email cũng đặt được password và chiếm account.
 - Trả lỗi "email này đang dùng Google" → lộ sự tồn tại của account (**user enumeration**).
@@ -182,7 +195,7 @@ Xử lý: trả về response **không phân biệt được** với đăng ký 
 **Ca C — email trên Google đổi.**
 Vì khoá là `google_sub`, đổi email không làm mất đăng nhập. Nếu email mới đã thuộc một account khác: **không bao giờ tự merge hai account đang tồn tại**. Giữ riêng, cập nhật email của account Google nếu không xung đột, và nếu xung đột thì giữ email cũ + báo user. Merge tường minh nằm ngoài phạm vi sub-project 3 — nhưng không được crash hay ghi đè.
 
-**Ca D — unlink credential.**
+**Ca D — [POST-MVP, MVP chỉ có Google nên không có credential thứ hai để unlink] unlink credential.**
 **Không bao giờ cho xoá credential cuối cùng.** Chỉ có Google thì phải đặt password trước khi unlink Google; chỉ có password thì phải link Google trước khi xoá password. Thiếu luật này user tự khoá mình ra ngoài account.
 
 **Ca E — refresh token.**
@@ -191,9 +204,9 @@ Rotate mỗi lần dùng, lưu **hash** server-side để revoke được. Có *
 **Ca F — migrate dữ liệu `X-Device-Id` của sub-project 1.**
 Lần sign-in đầu tiên trên một device, claim dữ liệu hiện có của device đó về user vừa đăng nhập — **chỉ một lần, và chỉ khi device đó chưa bị claim**. Sau sub-project 3, `X-Device-Id` không còn được dùng để xác định identity trong bất kỳ đường nào.
 
-**Ca G — brute force.** Rate limit login theo email **và** theo IP, có backoff; dùng rate limiter Mongo làm ở sub-project 2.
+**Ca G — [POST-MVP đối với login password; MVP vẫn rate-limit endpoint /auth/google và /auth/refresh theo IP] brute force.** Rate limit login theo email **và** theo IP, có backoff; dùng rate limiter Mongo làm ở sub-project 2.
 
-#### Hệ quả hạ tầng mới
+#### Hệ quả hạ tầng mới — [POST-MVP: chỉ phát sinh khi thêm username/password]
 
 Chọn username/password kéo theo **cần một email provider** (SMTP hoặc SendGrid/Resend) cho: verify email, reset password, và thông báo ở ca A/ca B. Đây là thành phần hạ tầng mới phải cấu hình và deploy — không tránh được nếu muốn hai đường đăng nhập đúng chuẩn, vì cả ca A và ca B đều dựa vào việc gửi được mail cho chủ thật.
 
