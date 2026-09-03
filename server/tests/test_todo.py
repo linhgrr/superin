@@ -191,6 +191,48 @@ async def test_task_list_is_paginated_and_walks_without_gaps(todo_client):
     assert pages == 3  # 2 + 2 + 1
 
 
+async def test_task_list_survives_identical_created_at(todo_client):
+    # The existing pagination test creates tasks in a loop, so each gets a
+    # distinct millisecond created_at -- it never exercises the _id
+    # tiebreaker in the keyset query (apps/todo/service/api.py). Same-
+    # millisecond inserts do happen in production, and without the
+    # tiebreaker, rows with a tied created_at silently vanish across pages.
+    # Force the tie directly in Mongo, since the app always assigns created_at
+    # via a default_factory at insert time.
+    from server.sdk import utc_now
+
+    models_mod = sys.modules["superin_apps.todo.service.models"]
+    TodoTask = models_mod.TodoTask
+
+    created_ids = []
+    for i in range(5):
+        resp = await todo_client.post("/v1/apps/todo/tasks", json={"title": f"tie{i}"})
+        created_ids.append(resp.json()["id"])
+
+    fixed = utc_now()
+    async for task in TodoTask.find_all():
+        task.created_at = fixed
+        await task.save()
+
+    seen = []
+    cursor = None
+    pages = 0
+    while True:
+        params = {"limit": 2}
+        if cursor:
+            params["cursor"] = cursor
+        page = (await todo_client.get("/v1/apps/todo/tasks", params=params)).json()
+        seen.extend(item["id"] for item in page["items"])
+        pages += 1
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+        assert pages < 10, "cursor never terminated"
+
+    assert sorted(seen) == sorted(created_ids)
+    assert len(set(seen)) == 5
+
+
 async def test_last_page_reports_no_next_cursor(todo_client):
     await todo_client.post("/v1/apps/todo/tasks", json={"title": "only"})
     page = (await todo_client.get("/v1/apps/todo/tasks", params={"limit": 10})).json()
