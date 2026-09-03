@@ -11,7 +11,12 @@ from server.models import CORE_DOCUMENTS
 @asynccontextmanager
 async def db_lifespan(app: FastAPI):
     settings: Settings = app.state.settings
-    client = AsyncIOMotorClient(settings.mongodb_uri)
+    client = AsyncIOMotorClient(
+        settings.mongodb_uri,
+        serverSelectionTimeoutMS=settings.mongo_server_selection_timeout_ms,
+        connectTimeoutMS=settings.mongo_connect_timeout_ms,
+        socketTimeoutMS=settings.mongo_socket_timeout_ms,
+    )
     try:
         plugin_documents = getattr(app.state, "plugin_documents", [])
         await init_beanie(

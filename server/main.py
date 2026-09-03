@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from server import debug, health, store
 from server.config import Settings
@@ -31,6 +32,15 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     )
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
+
+    if app.state.settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=app.state.settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     registry = discover_apps(apps_dir or REPO_APPS_DIR)
     app.state.registry = registry
