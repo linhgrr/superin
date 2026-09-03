@@ -35,3 +35,22 @@ class Settings(BaseSettings):
         "Bạn là trợ lý của Superin. Dùng tool khi cần thao tác dữ liệu của user. "
         "Trả lời ngắn gọn."
     )
+
+    # Auth (sub-project 3). Blank secret is intentional: the auth service
+    # refuses to run without a real SUPERIN_JWT_SECRET, so nothing ships a
+    # baked-in signing key. Access token stays short; entitlement is re-read
+    # from the DB on every request, so a stale access token cannot retain a
+    # cancelled subscription's access.
+    jwt_secret: str = ""
+    jwt_access_ttl_seconds: int = 900          # 15 minutes
+    jwt_refresh_ttl_seconds: int = 30 * 24 * 3600
+    google_client_id: str = ""
+
+    # AI-message quota per calendar-ish month, by entitlement tier.
+    quota_free_monthly: int = 100
+    quota_premium_monthly: int = 2_000
+
+    # Dev-only: when true, POST /v1/billing/verify grants a premium
+    # entitlement without calling the real Google Play Developer API. MUST be
+    # false in any real deployment (the default enforces that).
+    billing_stub_enabled: bool = False
