@@ -43,6 +43,31 @@ SUPERIN_MONGODB_URI="mongodb://localhost:27017/?directConnection=true" \
 
 Kiểm tra nhanh: `curl http://localhost:8000/health` → `{"status":"ok"}`.
 
+## Migrations
+
+Đổi shape dữ liệu đã lưu (không phải index — index tự tạo qua `Settings.indexes` của
+từng Document khi `init_beanie` chạy) thì thêm migration mới vào `server/migrations/`,
+dùng `beanie` CLI để sinh khung sẵn:
+
+```
+uv run beanie new-migration -n <tên-migration> -p server/migrations
+```
+
+File sinh ra có tên `YYYYMMDDHHMMSS_<tên-migration>.py` với hai class `Forward` và
+`Backward` — `beanie` áp dụng migration theo thứ tự tên file, nên giữ đúng prefix
+14 số. `20260902000000_baseline.py` là migration đầu tiên, thân rỗng — nó chỉ đánh dấu
+điểm bắt đầu lịch sử migration (schema sub-project 1) trong collection
+`migrations_log` mà `beanie` tự quản lý, không tạo hay ghi gì thêm.
+
+Chạy migration:
+
+```
+uv run beanie migrate -uri "$SUPERIN_MONGODB_URI" -db superin -p server/migrations
+```
+
+Cũng cần session Mongo (nên cũng cần replica set) như phần trên — local thì thêm
+`?directConnection=true` vào URI.
+
 ## Chạy Android app
 
 Mở repo bằng Android Studio, chạy cấu hình `app` (hoặc `./gradlew :app:installDebug`
