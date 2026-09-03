@@ -282,12 +282,6 @@ Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, ch
 - **Validate tool-argument theo schema.** `ToolDef.params_schema` đã được build nhưng chưa
   có gì validate argument thực tế của một tool call theo đúng schema đó — một lệnh gọi tool
   có thể vượt qua giới hạn mà schema quảng cáo. Dispatcher ở sub-project 2 phải validate.
-- **Tab state.** Chưa có `saveState`/`restoreState` khi chuyển tab — mỗi lần chuyển tab tạo
-  lại ViewModel và bắn lại network call; cũng chưa có in-flight guard nên tap nhanh có thể
-  race nhau.
-- **Mối lo cho release build.** `usesCleartextTraffic` và base URL emulator hiện áp dụng cho
-  mọi build type, cần scope riêng cho debug. R8 sẽ cần `keep` rule cho `META-INF/services` và
-  các implementation của `AppEntry` để ServiceLoader không bị strip.
 - **Device id chỉ an toàn trong một process.** `PrefsDeviceIdStore` (platform-sdk) dùng cache +
   lock ở `companion object` để chống mint trùng `device_id` khi có nhiều instance trong cùng
   một process — nhưng cache và `synchronized` lock đều per-process, nên **không** chống được
