@@ -34,7 +34,14 @@ def configure_logging(json_logs: bool, level: str) -> None:
         wrapper_class=structlog.make_filtering_bound_logger(
             logging.getLevelNamesMapping()[level.upper()]
         ),
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stdout),
+        # No `file=` here: PrintLogger resolves `sys.stdout` itself, at each
+        # log call (cache_logger_on_first_use=False makes that per-call
+        # lookup happen), rather than freezing whatever object `sys.stdout`
+        # was at configure_logging() time. Freezing it broke every log call
+        # issued after the test whose capsys capture minted that object had
+        # already closed it -- any test not itself wrapped in an app
+        # lifespan, e.g. one that calls a service function directly.
+        logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=False,
     )
 

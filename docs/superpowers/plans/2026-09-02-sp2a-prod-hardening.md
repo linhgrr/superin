@@ -1762,7 +1762,7 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
     return updated["used"]
 ```
 
-**Note the one subtlety worth understanding:** with `upsert=True` and a filter containing `used: {"$lt": limit}`, MongoDB inserts a new document when no match exists — and the unique index makes a concurrent second insert fail rather than duplicate. When the counter has reached the limit the filter no longer matches, the upsert attempts an insert, and the unique index rejects it with a `DuplicateKeyError`. Handle that as the limit case:
+**Note the one subtlety worth understanding:** with `upsert=True` and a filter containing `used: {"$lt": limit}`, MongoDB inserts a new document when no match exists — and the unique index makes a concurrent second insert fail rather than duplicate. A `DuplicateKeyError` here has two possible causes, not one: the counter is at the limit (the filter no longer matches, so the upsert tried to insert), OR the window's document didn't exist yet and two callers both matched nothing — a cold-start race — and the unique index rejected the loser's insert even though quota remained. Conflating the two under-counts: refusing the cold-start loser is a spurious 429. Disambiguate by retrying once, without `upsert`, against the same filter — the document now exists (the winner created it, or the counter is genuinely at the limit), so a second `None` means "at limit" and nothing else:
 
 ```python
 from pymongo.errors import DuplicateKeyError
@@ -1774,9 +1774,9 @@ and wrap the call:
     try:
         updated = await collection.find_one_and_update(...)
     except DuplicateKeyError:
-        # The counter exists but no longer matches `used < limit`, so the
-        # upsert tried to insert a duplicate. That IS the limit case.
-        updated = None
+        # Retry as a plain conditional update (no upsert): the document
+        # exists now, so None here means "at limit" and nothing else.
+        updated = await collection.find_one_and_update(..., upsert=False)
 ```
 
 - [ ] **Step 6: Run to verify it passes**

@@ -26,6 +26,27 @@ async def clean_db():
 
 
 @pytest.fixture
+async def core_db(clean_db):
+    """Beanie initialised against the test database.
+
+    `clean_db` only drops the database. Tests that go through an HTTP request
+    get Beanie initialised by the app's lifespan; tests that call a Document
+    or a repo directly need this.
+    """
+    from beanie import init_beanie
+
+    from server.models import CORE_DOCUMENTS
+
+    settings = make_settings()
+    mc = AsyncIOMotorClient(settings.mongodb_uri)
+    try:
+        await init_beanie(database=mc[TEST_DB], document_models=CORE_DOCUMENTS)
+        yield
+    finally:
+        mc.close()
+
+
+@pytest.fixture
 async def client(clean_db):
     app = create_app(settings=make_settings())
     async with LifespanManager(app) as manager:
