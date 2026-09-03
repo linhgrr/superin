@@ -68,6 +68,27 @@ uv run beanie migrate -uri "$SUPERIN_MONGODB_URI" -db superin -p server/migratio
 Cũng cần session Mongo (nên cũng cần replica set) như phần trên — local thì thêm
 `?directConnection=true` vào URI.
 
+## Vận hành (health, lỗi, log, CORS)
+
+- **Health**: `GET /health` (liveness) chỉ trả `{"status":"ok"}`, không chạm Mongo — dùng
+  để orchestrator biết process còn sống, không nên kill khi DB chập chờn. `GET
+  /health/ready` (readiness) ping Mongo thật, trả 503 (`not_ready`) nếu không tới được —
+  dùng để load balancer ngưng route traffic vào instance đó.
+- **Envelope lỗi**: mọi lỗi (kể cả 404 do Starlette tự raise) đều có dạng
+  `{"error": {"code", "params", "request_id"}}`, ví dụ gọi route của app con chưa cài:
+  `{"error": {"code": "app_not_installed", "params": {"app_id": "demo"}, "request_id":
+  "..."}}`. Client luôn branch theo `code`, không parse message tiếng Anh.
+- **`X-Request-Id`**: client có thể tự gửi header này (chấp nhận nếu hợp lệ, không thì
+  server tự sinh); giá trị cuối cùng được echo lại ở response header và ở `request_id`
+  của mọi dòng log — kể cả các request khác nhau đến cùng lúc — nên dùng để nối log với
+  response khi debug.
+- **Log**: `SUPERIN_LOG_LEVEL` (mặc định `INFO`) và `SUPERIN_LOG_JSON` (mặc định `true`,
+  log JSON một dòng/log — hợp cho log aggregator). Set `SUPERIN_LOG_JSON=false` khi chạy
+  local để có output console dễ đọc hơn.
+- **CORS**: `SUPERIN_CORS_ORIGINS` mặc định rỗng — nghĩa là deny mặc định, middleware CORS
+  không được cài vào app luôn. Chỉ set khi thật sự có origin browser cần gọi thẳng API.
+- **Migration**: xem mục `## Migrations` ở trên (`uv run beanie migrate ...`).
+
 ## Chạy Android app
 
 Mở repo bằng Android Studio, chạy cấu hình `app` (hoặc `./gradlew :app:installDebug`
