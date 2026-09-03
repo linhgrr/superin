@@ -88,6 +88,13 @@ def installed_context(app_id: str):
         )
         if installed is None:
             raise AppError("app_not_installed", status_code=403, app_id=app_id)
+        # ponytail: gates on the install row only, NOT on live premium
+        # entitlement — a user who installed a premium app then downgraded
+        # keeps its routes/tools until they uninstall. Latent today (no
+        # premium app ships in the MVP; premium *quota* already drops on the
+        # next consume). Upgrade path: when the first premium app ships,
+        # re-resolve entitlement here (and at agent tool-load) for apps whose
+        # manifest is premium, and/or auto-uninstall on downgrade.
         return ctx
 
     return dep
