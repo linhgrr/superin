@@ -145,7 +145,9 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(onSuccessCalled.not())
-        assertEquals("Máy chủ đang gặp sự cố.", vm.error.value)
+        // A plain JVM unit test cannot render string resources, so this compares the resource
+        // id the "internal_error" code maps to, never rendered text.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value!!.res)
     }
 
     @Test
@@ -224,8 +226,8 @@ class TodoViewModelTest {
 
         // PlatformHttp's response validator turns the 403 into an ApiException carrying the
         // parsed error code, rather than the response being silently swallowed and treated as
-        // an empty task list.
-        assertEquals("Ứng dụng chưa được cài đặt.", vm.error.value)
+        // an empty task list. Assert the resource id, not rendered text — see above.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_app_not_installed, vm.error.value!!.res)
         assertEquals(0, vm.tasks.value.size)
     }
 
@@ -247,9 +249,10 @@ class TodoViewModelTest {
         vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
-        // Asserts the mapped Vietnamese message from ErrorMessages.kt, not the raw
-        // ApiException text — that's the whole point of the shared mapping.
-        assertEquals("Không tìm thấy.", vm.error.value)
+        // Asserts the resource id the mapping in ErrorMessages.kt resolves "task_not_found" to,
+        // not the raw ApiException text — that's the whole point of the shared mapping. A plain
+        // JVM unit test cannot render string resources, so this compares the id, never text.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_not_found, vm.error.value!!.res)
     }
 
     @Test

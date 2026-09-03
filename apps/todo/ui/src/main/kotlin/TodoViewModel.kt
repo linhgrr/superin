@@ -3,6 +3,7 @@ package com.superin.apps.todo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,8 +22,8 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     val hasMore: StateFlow<Boolean> = _nextCursor.map { it != null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error
+    private val _error = MutableStateFlow<UserMessage?>(null)
+    val error: StateFlow<UserMessage?> = _error
 
     // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
     // function inside this class. `onSuccess` runs only after both `block()` and the reload

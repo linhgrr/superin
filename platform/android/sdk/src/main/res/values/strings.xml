@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Platform SDK error messages. Prefixed superin_ so they cannot collide
+     with a plugin's or the shell's resources when AGP merges them. -->
+<resources>
+    <string name="superin_error_device">Could not identify this device.</string>
+    <string name="superin_error_app_not_installed">This app is not installed.</string>
+    <string name="superin_error_forbidden">You do not have access to this.</string>
+    <string name="superin_error_unknown_app">App not found.</string>
+    <string name="superin_error_not_found">Not found.</string>
+    <string name="superin_error_rate_limited">You have used up your quota. Try again later.</string>
+    <string name="superin_error_invalid_cursor">The list changed — please reload.</string>
+    <string name="superin_error_invalid_input">Invalid input.</string>
+    <string name="superin_error_server_down">The server is having trouble.</string>
+    <string name="superin_error_server">Server error (%1$d).</string>
+    <string name="superin_error_parse">Could not read the server\'s response.</string>
+    <string name="superin_error_network">Connection error.</string>
+</resources>

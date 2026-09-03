@@ -158,26 +158,4 @@ class ApiErrorTest {
 
         assertEquals(200, status)
     }
-
-    @Test
-    fun `messages are chosen by code, not by http status`() {
-        // The bug this task fixes: 403 used to mean "app not installed" and
-        // nothing else, so any other 403 showed a wrong message.
-        assertEquals(
-            "Ứng dụng chưa được cài đặt.",
-            ApiException(ApiError("app_not_installed"), 403).toUserMessage(),
-        )
-        assertEquals(
-            "Không có quyền truy cập.",
-            ApiException(ApiError("forbidden"), 403).toUserMessage(),
-        )
-    }
-
-    @Test
-    fun `an unmapped code falls back to the status without crashing`() {
-        assertEquals(
-            "Lỗi máy chủ (418).",
-            ApiException(ApiError("some_future_code"), 418).toUserMessage(),
-        )
-    }
 }

@@ -2,18 +2,20 @@ package com.superin.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface StoreState {
     data object Loading : StoreState
     data class Data(val apps: List<StoreAppOut>) : StoreState
-    data class Error(val message: String) : StoreState
+    data class Error(val message: UserMessage) : StoreState
 }
 
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
@@ -43,7 +45,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // installing Notes. A repeated tap on the same app is dropped, which
         // is what stops two responses racing to set the list.
         if (appId in _pending.value) return
-        _pending.value = _pending.value + appId
+        _pending.update { it + appId }
         viewModelScope.launch {
             try {
                 block()
@@ -57,7 +59,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
             } finally {
                 // finally, not after the try: a cancelled ViewModel scope must
                 // not leave the id stuck in `pending` forever.
-                _pending.value = _pending.value - appId
+                _pending.update { it - appId }
             }
         }
     }

@@ -2,8 +2,12 @@ package com.superin.platform.sdk
 
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+// Uses org.junit (JUnit 4.13.2), matching every other test in this module (see ApiErrorTest.kt):
+// kotlin.test is not on this project's classpath.
+//
 // Code-branch coverage of toUserMessage() for ApiException — including the "same status,
 // different code" cases the mapping exists to distinguish — lives partly in ApiErrorTest.kt,
 // exercised against the real PlatformHttp response validator. This file owns the complete,
@@ -12,55 +16,70 @@ import org.junit.Test
 // PlatformHttp at all, and a body that fails to deserialize into the expected DTO shape.
 class ErrorMessagesTest {
     @Test
-    fun `every mapped error code renders its associated Vietnamese message`() {
+    fun `every mapped error code resolves to its own resource id`() {
         // One entry per code the `when` in ErrorMessages.kt matches on — including both aliases
         // of a shared message (missing_device_id/unauthorized, task_not_found/not_found,
         // internal_error/not_ready, validation_error/bad_request) — so renaming, removing, or
         // merging any single arm fails here instead of silently regressing to the `else`
         // fallback for one specific code.
-        val expectedMessageByCode = mapOf(
-            "missing_device_id" to "Chưa xác định được thiết bị.",
-            "unauthorized" to "Chưa xác định được thiết bị.",
-            "app_not_installed" to "Ứng dụng chưa được cài đặt.",
-            "forbidden" to "Không có quyền truy cập.",
-            "unknown_app" to "Không tìm thấy ứng dụng.",
-            "task_not_found" to "Không tìm thấy.",
-            "not_found" to "Không tìm thấy.",
-            "rate_limited" to "Bạn đã dùng hết lượt, thử lại sau.",
-            "invalid_cursor" to "Danh sách đã thay đổi, hãy tải lại.",
-            "validation_error" to "Dữ liệu không hợp lệ.",
-            "bad_request" to "Dữ liệu không hợp lệ.",
-            "internal_error" to "Máy chủ đang gặp sự cố.",
-            "not_ready" to "Máy chủ đang gặp sự cố.",
+        val expectedResByCode = mapOf(
+            "missing_device_id" to R.string.superin_error_device,
+            "unauthorized" to R.string.superin_error_device,
+            "app_not_installed" to R.string.superin_error_app_not_installed,
+            "forbidden" to R.string.superin_error_forbidden,
+            "unknown_app" to R.string.superin_error_unknown_app,
+            "task_not_found" to R.string.superin_error_not_found,
+            "not_found" to R.string.superin_error_not_found,
+            "rate_limited" to R.string.superin_error_rate_limited,
+            "invalid_cursor" to R.string.superin_error_invalid_cursor,
+            "validation_error" to R.string.superin_error_invalid_input,
+            "bad_request" to R.string.superin_error_invalid_input,
+            "internal_error" to R.string.superin_error_server_down,
+            "not_ready" to R.string.superin_error_server_down,
         )
 
-        expectedMessageByCode.forEach { (code, expectedMessage) ->
+        expectedResByCode.forEach { (code, expectedRes) ->
             assertEquals(
                 "code '$code'",
-                expectedMessage,
-                ApiException(ApiError(code), 500).toUserMessage(),
+                expectedRes,
+                ApiException(ApiError(code), 500).toUserMessage().res,
             )
         }
     }
 
     @Test
-    fun `an unmapped code falls back to the status without crashing`() {
-        assertEquals(
-            "Lỗi máy chủ (418).",
-            ApiException(ApiError("some_future_code"), 418).toUserMessage(),
-        )
+    fun `distinct codes on the same status map to distinct resources`() {
+        // The whole reason 2a made the client parse the body.
+        val notInstalled = ApiException(ApiError("app_not_installed"), 403).toUserMessage()
+        val forbidden = ApiException(ApiError("forbidden"), 403).toUserMessage()
+        assertTrue(notInstalled.res != forbidden.res)
+    }
+
+    @Test
+    fun `an unmapped code falls back and carries the status as an argument`() {
+        val message = ApiException(ApiError("some_future_code"), 418).toUserMessage()
+        assertEquals(R.string.superin_error_server, message.res)
+        assertEquals(listOf<Any>(418), message.args)
     }
 
     @Test
     fun `a non-response throwable maps to a generic connection error`() {
-        assertEquals("Lỗi kết nối.", RuntimeException("boom").toUserMessage())
+        assertEquals(R.string.superin_error_network, RuntimeException("boom").toUserMessage().res)
     }
 
     @Test
-    fun `a serialization failure maps to its own message instead of a generic connection error`() {
+    fun `a serialization failure keeps its own bucket`() {
         assertEquals(
-            "Lỗi xử lý dữ liệu từ máy chủ.",
-            SerializationException("unexpected JSON shape").toUserMessage(),
+            R.string.superin_error_parse,
+            SerializationException("unexpected JSON shape").toUserMessage().res,
         )
+    }
+
+    @Test
+    fun `no message carries prose from the SDK`() {
+        // Guards the R47 reversal: a String return type is how Vietnamese
+        // prose got into the SDK in the first place.
+        val message = ApiException(ApiError("rate_limited"), 429).toUserMessage()
+        assertTrue(message.res != 0)
     }
 }

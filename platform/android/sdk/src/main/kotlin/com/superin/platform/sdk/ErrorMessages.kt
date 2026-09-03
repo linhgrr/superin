@@ -1,38 +1,53 @@
 package com.superin.platform.sdk
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import kotlinx.serialization.SerializationException
 
 /**
- * Maps a Throwable caught around a PlatformHttp call to a short, user-facing
- * Vietnamese message.
+ * A user-facing message as a string resource plus its format arguments.
+ *
+ * Not a `String`: the SDK has no business holding prose in one language
+ * (this reverses sub-project 1's ruling R47, which was right for a
+ * single-language app and wrong once i18n exists). Not a bare
+ * `@StringRes Int` either, because the fallback message carries the HTTP
+ * status and a resource id alone cannot express an argument.
+ */
+data class UserMessage(
+    @StringRes val res: Int,
+    val args: List<Any> = emptyList(),
+)
+
+@Composable
+fun UserMessage.resolve(): String = stringResource(res, *args.toTypedArray())
+
+/**
+ * Maps a Throwable caught around a PlatformHttp call to a [UserMessage].
  *
  * Branching is on the backend's error `code`, not the HTTP status: one status
  * covers several distinct failures (403 is both "app not installed" and a
- * genuine permission denial; 429 is a rate limit or an exhausted plan quota),
- * so a status-based mapping is guaranteed to show a wrong message eventually.
+ * genuine permission denial; 429 is a rate limit or an exhausted quota), so a
+ * status-based mapping is guaranteed to show a wrong message eventually.
  *
- * A SerializationException (Ktor's JsonConvertException extends it) stays its
- * own branch: in a Pydantic -> OpenAPI -> Kotlin codegen pipeline, a response
- * that doesn't match the generated DTO is a distinct and likely failure, not a
+ * A SerializationException (Ktor's JsonConvertException extends it) keeps its
+ * own branch: in a Pydantic -> OpenAPI -> Kotlin pipeline, a response that
+ * does not match the generated DTO is a distinct and likely failure, not a
  * dropped connection.
- *
- * The strings here are hardcoded Vietnamese. Sub-project 2b replaces them with
- * string resources; the `when (code)` structure is what makes that a mechanical
- * change rather than a rewrite.
  */
-fun Throwable.toUserMessage(): String = when (this) {
+fun Throwable.toUserMessage(): UserMessage = when (this) {
     is ApiException -> when (error.code) {
-        "missing_device_id", "unauthorized" -> "Chưa xác định được thiết bị."
-        "app_not_installed" -> "Ứng dụng chưa được cài đặt."
-        "forbidden" -> "Không có quyền truy cập."
-        "unknown_app" -> "Không tìm thấy ứng dụng."
-        "task_not_found", "not_found" -> "Không tìm thấy."
-        "rate_limited" -> "Bạn đã dùng hết lượt, thử lại sau."
-        "invalid_cursor" -> "Danh sách đã thay đổi, hãy tải lại."
-        "validation_error", "bad_request" -> "Dữ liệu không hợp lệ."
-        "internal_error", "not_ready" -> "Máy chủ đang gặp sự cố."
-        else -> "Lỗi máy chủ ($httpStatus)."
+        "missing_device_id", "unauthorized" -> UserMessage(R.string.superin_error_device)
+        "app_not_installed" -> UserMessage(R.string.superin_error_app_not_installed)
+        "forbidden" -> UserMessage(R.string.superin_error_forbidden)
+        "unknown_app" -> UserMessage(R.string.superin_error_unknown_app)
+        "task_not_found", "not_found" -> UserMessage(R.string.superin_error_not_found)
+        "rate_limited" -> UserMessage(R.string.superin_error_rate_limited)
+        "invalid_cursor" -> UserMessage(R.string.superin_error_invalid_cursor)
+        "validation_error", "bad_request" -> UserMessage(R.string.superin_error_invalid_input)
+        "internal_error", "not_ready" -> UserMessage(R.string.superin_error_server_down)
+        else -> UserMessage(R.string.superin_error_server, listOf(httpStatus))
     }
-    is SerializationException -> "Lỗi xử lý dữ liệu từ máy chủ."
-    else -> "Lỗi kết nối."
+    is SerializationException -> UserMessage(R.string.superin_error_parse)
+    else -> UserMessage(R.string.superin_error_network)
 }

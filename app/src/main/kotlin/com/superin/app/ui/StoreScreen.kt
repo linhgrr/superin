@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.superin.app.StoreState
 import com.superin.app.StoreViewModel
+import com.superin.platform.sdk.resolve
 
 @Composable
 fun StoreScreen(vm: StoreViewModel) {
@@ -24,7 +25,7 @@ fun StoreScreen(vm: StoreViewModel) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Lỗi: ${state.message}")
+            Text("Lỗi: ${state.message.resolve()}")
             Button(onClick = { vm.refresh() }) { Text("Thử lại") }
         }
         is StoreState.Data -> LazyColumn(contentPadding = PaddingValues(16.dp)) {

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import com.superin.platform.sdk.resolve
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,7 +37,7 @@ fun TodoScreen(vm: TodoViewModel) {
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("✅ Todo", style = MaterialTheme.typography.headlineSmall)
-        error?.let { Text("Lỗi: $it", color = MaterialTheme.colorScheme.error) }
+        error?.let { Text("Lỗi: ${it.resolve()}", color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input,

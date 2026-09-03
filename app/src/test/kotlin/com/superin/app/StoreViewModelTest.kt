@@ -112,8 +112,13 @@ class StoreViewModelTest {
         val state = vm.state.value
         assertTrue("expected StoreState.Error but was $state", state is StoreState.Error)
         // The fixture above carries a real `unknown_app` envelope, not just a bare 404 — assert
-        // the message toUserMessage() maps it to, so that fixture is actually load-bearing.
-        assertEquals("Không tìm thấy ứng dụng.", (state as StoreState.Error).message)
+        // the resource id toUserMessage() maps it to, so that fixture is actually load-bearing.
+        // A plain JVM unit test cannot render string resources, so this compares the id, never
+        // rendered text.
+        assertEquals(
+            com.superin.platform.sdk.R.string.superin_error_unknown_app,
+            (state as StoreState.Error).message.res,
+        )
     }
 
     @Test
