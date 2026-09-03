@@ -13,6 +13,9 @@ read path emits an offset too.
 """
 
 from datetime import datetime, timezone
+from typing import Annotated
+
+from pydantic import AfterValidator
 
 
 def utc_now() -> datetime:
@@ -39,3 +42,21 @@ def as_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+def _to_utc_millis(value: datetime) -> datetime:
+    """Normalize a datetime onto tz-aware UTC at millisecond precision."""
+    aware = as_utc(value)
+    return aware.replace(microsecond=(aware.microsecond // 1000) * 1000)
+
+
+UtcMillis = Annotated[datetime, AfterValidator(_to_utc_millis)]
+"""A UTC datetime at BSON's millisecond precision.
+
+Use this as the field type wherever a datetime crosses the API boundary.
+Unlike relying on `utc_now()` at write time plus `as_utc()` at read time,
+this holds regardless of how the value got into the document — a value read
+back from Mongo (naive), one a plugin sets by hand, or a string parsed from
+a request body — all normalize to the same tz-aware, millisecond-precision
+UTC instant.
+"""

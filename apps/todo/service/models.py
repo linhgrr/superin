@@ -5,7 +5,7 @@ from beanie import Document
 from pydantic import BaseModel, Field
 from pymongo import IndexModel
 
-from server.sdk import as_utc, utc_now
+from server.sdk import UtcMillis, utc_now
 
 # Single source of truth for what a valid task title looks like. Both the
 # REST create path (TodoTaskCreate) and the todo.add AI tool accept a title,
@@ -18,7 +18,7 @@ class TodoTask(Document):
     user_id: str
     title: str
     done: bool = False
-    created_at: datetime = Field(default_factory=utc_now)
+    created_at: UtcMillis = Field(default_factory=utc_now)
 
     class Settings:
         name = "todo.tasks"
@@ -34,7 +34,7 @@ class TodoTaskOut(BaseModel):
     id: str
     title: str
     done: bool
-    created_at: datetime
+    created_at: UtcMillis
 
 
 class TodoTaskCreate(BaseModel):
@@ -51,7 +51,7 @@ def to_out(task: TodoTask) -> TodoTaskOut:
         id=str(task.id),
         title=task.title,
         done=task.done,
-        created_at=as_utc(task.created_at),
+        created_at=task.created_at,
     )
 
 
