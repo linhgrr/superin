@@ -9,6 +9,10 @@ from pydantic import create_model
 class ToolDef:
     name: str
     description: str
+    # The callable the tool-execution engine invokes. Unread today — the only
+    # current consumer (server/debug.py) lists name/description/params_schema —
+    # but consumed by 2c's chat agent, which dispatches tool calls to `fn`.
+    # Kept rather than cut so 2c need not re-wire every @tool decorator.
     fn: Callable
     params_schema: dict[str, Any]
 

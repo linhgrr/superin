@@ -25,7 +25,6 @@ sandbox. It is meant to catch the mistakes a plugin author makes by not
 noticing they've reached outside their folder — not a determined attempt to
 bypass isolation.
 """
-import argparse
 import ast
 import re
 import sys
@@ -208,13 +207,8 @@ def main() -> None:
     # cannot encode all Vietnamese diacritics used in violation messages.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--apps-dir", default="apps")
-    parser.add_argument("--repo-root", default=".")
-    args = parser.parse_args()
-    repo_root = Path(args.repo_root)
-    violations = check_apps_dir(Path(args.apps_dir))
-    violations += check_non_plugin_build_files(repo_root)
+    violations = check_apps_dir(Path("apps"))
+    violations += check_non_plugin_build_files(Path("."))
     for v in violations:
         print(f"ISOLATION VIOLATION: {v}")
     sys.exit(1 if violations else 0)

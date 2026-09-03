@@ -9,6 +9,14 @@ class AppManifest(BaseModel):
     name: str
     description: str
     icon: str = "📦"
+    # App-side half of the two-part entitlement model (spec §5, "Entitlement
+    # — chuẩn production, chống vượt quyền"): premium = higher chat quota +
+    # premium mini-apps. Inert until SP3, which gates it server-side —
+    # POST /store/apps/{id}/install and a premium app's own routes must check
+    # `manifest.premium and not entitlements.premium_apps → 403`, with a
+    # mandatory privilege-escalation test. The client-side value is display-
+    # only (routes to the purchase screen); never trusted without the server
+    # check. Lives here, not in the DB, because apps are file-declared plugins.
     premium: bool = False
 
 
