@@ -53,7 +53,7 @@ từng Document khi `init_beanie` chạy) thì thêm migration mới vào `serve
 dùng `beanie` CLI để sinh khung sẵn:
 
 ```
-uv run beanie new-migration -n <tên-migration> -p server/migrations
+uv run python -m beanie.executors.migrate new-migration -n <tên-migration> -p server/migrations
 ```
 
 File sinh ra có tên `YYYYMMDDHHMMSS_<tên-migration>.py` với hai class `Forward` và
@@ -65,8 +65,13 @@ File sinh ra có tên `YYYYMMDDHHMMSS_<tên-migration>.py` với hai class `Forw
 Chạy migration:
 
 ```
-uv run beanie migrate -uri "$SUPERIN_MONGODB_URI" -db superin -p server/migrations
+uv run python -m beanie.executors.migrate migrate -uri "$SUPERIN_MONGODB_URI" -db superin -p server/migrations
 ```
+
+Dùng `python -m beanie.executors.migrate` chứ không phải console-script `beanie` trực
+tiếp: một migration có thể `import server.*` (ví dụ `20260903000000_chat_indexes.py`
+import `server.agent.models`), và chỉ dạng `python -m` mới đặt repo root vào `sys.path`
+— chạy `beanie migrate` thẳng sẽ `ModuleNotFoundError: No module named 'server'`.
 
 Cũng cần session Mongo (nên cũng cần replica set) như phần trên — local thì thêm
 `?directConnection=true` vào URI.
@@ -90,7 +95,7 @@ Cũng cần session Mongo (nên cũng cần replica set) như phần trên — l
   local để có output console dễ đọc hơn.
 - **CORS**: `SUPERIN_CORS_ORIGINS` mặc định rỗng — nghĩa là deny mặc định, middleware CORS
   không được cài vào app luôn. Chỉ set khi thật sự có origin browser cần gọi thẳng API.
-- **Migration**: xem mục `## Migrations` ở trên (`uv run beanie migrate ...`).
+- **Migration**: xem mục `## Migrations` ở trên (`uv run python -m beanie.executors.migrate migrate ...`).
 
 ## Chạy Android app
 
