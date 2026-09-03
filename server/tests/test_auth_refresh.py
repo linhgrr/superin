@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from server.auth.refresh import issue_refresh_token, rotate_refresh_token
@@ -29,3 +31,19 @@ async def test_unknown_token_is_invalid(core_db):
     with pytest.raises(AppError) as ei:
         await rotate_refresh_token("never-issued")
     assert ei.value.code == "invalid_token"
+
+
+async def test_concurrent_rotation_only_one_wins(core_db):
+    # An attacker who stole `raw` can replay it in parallel with the legit
+    # client's own rotation. Exactly one caller may claim the token; every
+    # other concurrent caller must be refused (reuse or invalid), never
+    # silently issued a second child token in the same family.
+    raw = await issue_refresh_token("user-1", ttl_seconds=3600)
+    results = await asyncio.gather(
+        *(rotate_refresh_token(raw) for _ in range(10)),
+        return_exceptions=True,
+    )
+    succeeded = [r for r in results if not isinstance(r, Exception)]
+    failed = [r for r in results if isinstance(r, AppError)]
+    assert len(succeeded) == 1
+    assert len(failed) == 9
