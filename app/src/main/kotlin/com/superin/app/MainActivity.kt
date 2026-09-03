@@ -2,6 +2,7 @@ package com.superin.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
@@ -9,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -20,12 +22,12 @@ import com.superin.app.ui.ChatPlaceholderScreen
 import com.superin.app.ui.StoreScreen
 import com.superin.platform.sdk.AppRegistry
 
-private data class Tab(val route: String, val label: String, val icon: String)
+private data class Tab(val route: String, @StringRes val label: Int, val icon: String)
 
 private val TABS = listOf(
-    Tab("chat", "Chat", "💬"),
-    Tab("store", "Store", "🛍️"),
-    Tab("apps", "Apps", "📱"),
+    Tab("chat", R.string.tab_chat, "💬"),
+    Tab("store", R.string.tab_store, "🛍️"),
+    Tab("apps", R.string.tab_apps, "📱"),
 )
 
 class MainActivity : ComponentActivity() {
@@ -63,7 +65,7 @@ private fun Shell(app: SuperinApp) {
                         }
                     },
                     icon = { Text(tab.icon) },
-                    label = { Text(tab.label) },
+                    label = { Text(stringResource(tab.label)) },
                 )
             }
         }
