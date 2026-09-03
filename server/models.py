@@ -82,4 +82,15 @@ class RefreshToken(Document):
         ]
 
 
-CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken]
+class Entitlement(Document):
+    user_id: str
+    ai_quota_tier: str = "free"
+    premium_apps: bool = False
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+    class Settings:
+        name = "entitlements"
+        indexes = [IndexModel([("user_id", 1)], unique=True)]
+
+
+CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement]
