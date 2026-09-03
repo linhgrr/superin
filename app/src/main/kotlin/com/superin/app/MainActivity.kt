@@ -6,9 +6,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -40,6 +42,8 @@ private fun Shell(app: SuperinApp) {
     val entries = remember { AppRegistry.load() }
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    val storeViewModel: StoreViewModel = viewModel { StoreViewModel(app.storeApi) }
+    LaunchedEffect(Unit) { storeViewModel.refresh() }
 
     Scaffold(bottomBar = {
         NavigationBar {
@@ -48,7 +52,14 @@ private fun Shell(app: SuperinApp) {
                     selected = currentRoute == tab.route,
                     onClick = {
                         navController.navigate(tab.route) {
-                            popUpTo("chat"); launchSingleTop = true
+                            // saveState/restoreState keep each tab's back stack and
+                            // ViewModel alive across switches, so returning to a tab
+                            // does not recreate its screen and refire its network call.
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
                     },
                     icon = { Text(tab.icon) },
@@ -63,10 +74,10 @@ private fun Shell(app: SuperinApp) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") { ChatPlaceholderScreen() }
                 composable("store") {
-                    StoreScreen(viewModel { StoreViewModel(app.storeApi) })
+                    StoreScreen(storeViewModel)
                 }
                 composable("apps") {
-                    AppsScreen(viewModel { StoreViewModel(app.storeApi) }) { appId ->
+                    AppsScreen(storeViewModel) { appId ->
                         navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }

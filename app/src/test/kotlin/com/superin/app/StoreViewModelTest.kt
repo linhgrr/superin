@@ -142,4 +142,95 @@ class StoreViewModelTest {
         val state = vm.state.value as StoreState.Data
         assertEquals(true, state.apps.single().installed)
     }
+
+    @Test
+    fun `a second install of the same app while one is in flight is ignored`() = runTest(dispatcher) {
+        var installCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.url.encodedPath == "/v1/store/apps/todo/install" -> {
+                    installCalls++
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = StoreViewModel(StoreApiImpl(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.install("todo")
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Two taps, one request: otherwise the two responses race and the
+        // list can settle on the pre-install state.
+        assertEquals(1, installCalls)
+    }
+
+    @Test
+    fun `installing one app does not block installing another`() = runTest(dispatcher) {
+        // The guard must be per app id, not a global lock, or the UI feels broken.
+        val installs = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath.endsWith("/install")) {
+                installs += request.url.encodedPath
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(
+                    """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":false},{"id":"notes","name":"notes","description":"","icon":"x","premium":false,"installed":false}]""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = StoreViewModel(StoreApiImpl(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.install("todo")
+        vm.install("notes")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, installs.size)
+    }
+
+    @Test
+    fun `pending exposes the app id while its install is in flight`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath.endsWith("/install")) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond("[]", HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = StoreViewModel(StoreApiImpl(http))
+
+        vm.install("todo")
+        // Before the coroutine completes, the UI needs to know to disable the button.
+        assertTrue("todo" in vm.pending.value)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.pending.value.isEmpty())
+    }
+
+    @Test
+    fun `overlapping refreshes do not stack`() = runTest(dispatcher) {
+        var listCalls = 0
+        val http = platformHttp(dispatcher) {
+            listCalls++
+            respond("[]", HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = StoreViewModel(StoreApiImpl(http))
+
+        vm.refresh()
+        vm.refresh()
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // The newest refresh wins; the earlier ones are cancelled rather
+        // than all three landing in an arbitrary order.
+        assertEquals(1, listCalls)
+    }
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -19,41 +20,55 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
     private val _state = MutableStateFlow<StoreState>(StoreState.Loading)
     val state: StateFlow<StoreState> = _state
 
+    /** App ids with an install/uninstall in flight, so the UI can disable those buttons. */
+    private val _pending = MutableStateFlow<Set<String>>(emptySet())
+    val pending: StateFlow<Set<String>> = _pending
+
+    private var refreshJob: Job? = null
+
     fun refresh() {
+        // Cancel rather than skip: the caller asking again means the caller
+        // wants current data, and a stale in-flight response landing after a
+        // newer one would show older state.
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch { loadInto(_state) }
+    }
+
+    fun install(appId: String) = mutate(appId) { api.install(appId) }
+
+    fun uninstall(appId: String) = mutate(appId) { api.uninstall(appId) }
+
+    private inline fun mutate(appId: String, crossinline block: suspend () -> Unit) {
+        // Per-app-id guard, not a global lock: installing Todo must not block
+        // installing Notes. A repeated tap on the same app is dropped, which
+        // is what stops two responses racing to set the list.
+        if (appId in _pending.value) return
+        _pending.value = _pending.value + appId
         viewModelScope.launch {
-            _state.value = try {
-                StoreState.Data(api.listApps())
+            try {
+                block()
+                loadInto(_state)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                StoreState.Error(e.toUserMessage())
+                // block() (install/uninstall) failed: surface it rather than
+                // falling through to loadInto with a stale list.
+                _state.value = StoreState.Error(e.toUserMessage())
+            } finally {
+                // finally, not after the try: a cancelled ViewModel scope must
+                // not leave the id stuck in `pending` forever.
+                _pending.value = _pending.value - appId
             }
         }
     }
 
-    fun install(appId: String) {
-        viewModelScope.launch {
-            try {
-                api.install(appId)
-                _state.value = StoreState.Data(api.listApps())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value = StoreState.Error(e.toUserMessage())
-            }
-        }
-    }
-
-    fun uninstall(appId: String) {
-        viewModelScope.launch {
-            try {
-                api.uninstall(appId)
-                _state.value = StoreState.Data(api.listApps())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value = StoreState.Error(e.toUserMessage())
-            }
+    private suspend fun loadInto(target: MutableStateFlow<StoreState>) {
+        target.value = try {
+            StoreState.Data(api.listApps())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            StoreState.Error(e.toUserMessage())
         }
     }
 }
