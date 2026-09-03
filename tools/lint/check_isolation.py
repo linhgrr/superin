@@ -35,6 +35,16 @@ from pygments.token import Comment, String
 
 ALLOWED_SERVER_PREFIX = "server.sdk"
 
+# A plugin must reach its own collections only through `ctx.repo(Model)`
+# (server/sdk/context.py's ScopedRepo), which always filters by user_id — a
+# direct `SomeDocument.find(...)`/`.get(...)` call is a forgotten filter away
+# from a cross-user data leak. Detected on the AST (not raw source text) so a
+# mention inside a comment or string literal is never a real ast.Call node
+# and is never flagged — matching the Kotlin checks' use of a real tokeniser
+# for the same reason (see _kt_code_text above). `aggregate` and friends are
+# out of scope: this is a best-effort accident-catching lint, not a sandbox.
+_BANNED_QUERY_METHODS = {"find", "find_one", "find_all", "get"}
+
 
 def _py_violations(app_id: str, service_dir: Path) -> list[str]:
     out: list[str] = []
@@ -59,6 +69,19 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
                         and not (name == own or name.startswith(own + "."))
                     ):
                         out.append(f"{py}: import chéo app '{name}'")
+
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _BANNED_QUERY_METHODS
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id[:1].isupper()
+            ):
+                doc_name = node.func.value.id
+                out.append(
+                    f"{py}: truy vấn thẳng {doc_name}.{node.func.attr}() — "
+                    f"phải đi qua ctx.repo({doc_name}) để luôn scope theo user_id"
+                )
     return out
 
 
