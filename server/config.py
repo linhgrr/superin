@@ -24,3 +24,14 @@ class Settings(BaseSettings):
     # context (server/agent/dispatch.py). A tool can return an unbounded
     # list; feeding it all to the model costs money and can blow the window.
     tool_max_result_chars: int = 8_000
+
+    # One cheap model for every user — premium buys more messages, not a
+    # better model (spec section 5). Provider-prefixed so switching provider
+    # is a config change: "openai:gpt-4o-mini", "groq:llama-3.1-8b-instant", …
+    llm_model: str = "openai:gpt-4o-mini"
+    llm_api_key: str = ""
+    agent_max_rounds: int = 10
+    agent_system_prompt: str = (
+        "Bạn là trợ lý của Superin. Dùng tool khi cần thao tác dữ liệu của user. "
+        "Trả lời ngắn gọn."
+    )
