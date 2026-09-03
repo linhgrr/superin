@@ -37,8 +37,10 @@ async def test_plugin_route_requires_install(demo_client):
     assert resp.json()["error"]["code"] == "app_not_installed"
 
 
-async def test_missing_device_id_is_401(demo_client):
-    resp = await demo_client.get("/v1/apps/demo/echo", headers={"X-Device-Id": ""})
+async def test_missing_bearer_is_401(demo_client):
+    # demo_client sends a valid Authorization by default (see conftest.py);
+    # override it to blank to hit the missing-token path.
+    resp = await demo_client.get("/v1/apps/demo/echo", headers={"Authorization": ""})
     assert resp.status_code == 401
 
 

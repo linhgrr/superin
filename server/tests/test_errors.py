@@ -105,19 +105,21 @@ async def test_every_error_code_is_a_machine_token(clean_db):
     # Spec section 4b: the backend never returns text for a user to read.
     from server.config import Settings
     from server.main import create_app
-    from server.tests.conftest import FIXTURE_APPS, TEST_DB
+    from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers
 
-    app = create_app(settings=Settings(mongo_db=TEST_DB), apps_dir=FIXTURE_APPS)
+    app = create_app(
+        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS
+    )
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             unauthorized = await c.get("/v1/apps/demo/echo")
-            forbidden = await c.get("/v1/apps/demo/echo", headers={"X-Device-Id": "d1"})
+            forbidden = await c.get("/v1/apps/demo/echo", headers=auth_headers("d1"))
             # POST .../install, not GET .../{app_id}: there is no such GET
             # route, so a GET would return the framework's not_found and this
             # test would pass without ever exercising `unknown_app`.
             missing = await c.post(
-                "/v1/store/apps/nope/install", headers={"X-Device-Id": "d1"}
+                "/v1/store/apps/nope/install", headers=auth_headers("d1")
             )
             unmatched = await c.get("/v1/nope")
 
@@ -129,15 +131,17 @@ async def test_every_error_code_is_a_machine_token(clean_db):
 async def test_request_id_is_echoed_into_the_error_body(clean_db):
     from server.config import Settings
     from server.main import create_app
-    from server.tests.conftest import FIXTURE_APPS, TEST_DB
+    from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers
 
-    app = create_app(settings=Settings(mongo_db=TEST_DB), apps_dir=FIXTURE_APPS)
+    app = create_app(
+        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS
+    )
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             resp = await c.get(
                 "/v1/apps/demo/echo",
-                headers={"X-Device-Id": "d1", "X-Request-Id": "trace-me"},
+                headers={**auth_headers("d1"), "X-Request-Id": "trace-me"},
             )
     # Without this, a user's error report cannot be tied to a log line.
     assert resp.json()["error"]["request_id"] == "trace-me"

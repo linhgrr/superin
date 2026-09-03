@@ -1,3 +1,6 @@
+from server.tests.conftest import auth_headers
+
+
 async def test_catalog_lists_demo(demo_client):
     resp = await demo_client.get("/v1/store/apps")
     assert resp.status_code == 200
@@ -41,20 +44,20 @@ async def test_install_unknown_app_is_404(demo_client):
 async def test_install_scoped_per_user(demo_client):
     await demo_client.post("/v1/store/apps/demo/install")
     other = await demo_client.get(
-        "/v1/store/apps", headers={"X-Device-Id": "dev-other"}
+        "/v1/store/apps", headers=auth_headers(user_id="dev-other")
     )
     assert next(a for a in other.json() if a["id"] == "demo")["installed"] is False
 
 
 async def test_uninstall_cannot_remove_another_users_install(demo_client):
-    # device A (demo_client's default X-Device-Id: dev-loader) installs demo.
+    # device A (demo_client's default identity: user_id "dev-loader") installs demo.
     assert (await demo_client.post("/v1/store/apps/demo/install")).status_code == 204
 
     # device B tries to delete A's install row. This is expected to
     # succeed (204) for B — uninstall is idempotent, and B has nothing
     # installed either way — but it must not touch A's row.
     resp = await demo_client.delete(
-        "/v1/store/apps/demo/install", headers={"X-Device-Id": "dev-other"}
+        "/v1/store/apps/demo/install", headers=auth_headers(user_id="dev-other")
     )
     assert resp.status_code == 204
 

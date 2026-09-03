@@ -5,16 +5,23 @@ from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
 
+from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
 
 TEST_DB = "superin_test"
+JWT_SECRET = "test-secret-not-for-prod"
 
 FIXTURE_APPS = Path(__file__).parent / "fixtures" / "apps"
 
 
 def make_settings() -> Settings:
-    return Settings(mongo_db=TEST_DB, debug_endpoints=True)
+    return Settings(mongo_db=TEST_DB, debug_endpoints=True, jwt_secret=JWT_SECRET)
+
+
+def auth_headers(user_id: str = "u1") -> dict:
+    """Authorization header for `user_id`, signed with make_settings()'s secret."""
+    return {"Authorization": f"Bearer {issue_access_token(user_id, JWT_SECRET, 900)}"}
 
 
 @pytest.fixture
@@ -63,7 +70,7 @@ async def demo_client(clean_db):
         async with AsyncClient(
             transport=transport,
             base_url="http://test",
-            headers={"X-Device-Id": "dev-loader"},
+            headers=auth_headers(user_id="dev-loader"),
         ) as c:
             yield c
 
@@ -79,7 +86,7 @@ async def todo_client(clean_db):
         async with AsyncClient(
             transport=transport,
             base_url="http://test",
-            headers={"X-Device-Id": "dev-todo"},
+            headers=auth_headers(user_id="dev-todo"),
         ) as c:
             await c.post("/v1/store/apps/todo/install")
             yield c

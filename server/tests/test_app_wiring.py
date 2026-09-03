@@ -5,17 +5,19 @@ from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, TEST_DB
+from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers
 
 
 async def test_assembled_app_correlates_logs_and_codes_errors(clean_db, capsys):
-    app = create_app(settings=Settings(mongo_db=TEST_DB), apps_dir=FIXTURE_APPS)
+    app = create_app(
+        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS
+    )
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             # A domain failure: plugin route without installing the app.
             forbidden = await c.get(
-                "/v1/apps/demo/echo", headers={"X-Device-Id": "d1"}
+                "/v1/apps/demo/echo", headers=auth_headers("d1")
             )
             ready = await c.get("/health/ready")
 
