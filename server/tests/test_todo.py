@@ -3,6 +3,7 @@ import sys
 import pytest
 
 from server.sdk import AppContext
+from server.tests.conftest import auth_headers
 
 
 async def test_todo_crud(todo_client):
@@ -32,7 +33,7 @@ async def test_todo_crud(todo_client):
 
 async def test_todo_scoped_per_user(todo_client):
     await todo_client.post("/v1/apps/todo/tasks", json={"title": "của dev-todo"})
-    headers = {"X-Device-Id": "dev-second"}
+    headers = auth_headers(user_id="dev-second")
     await todo_client.post("/v1/store/apps/todo/install", headers=headers)
     other = await todo_client.get("/v1/apps/todo/tasks", headers=headers)
     assert other.json() == {"items": [], "next_cursor": None}
@@ -47,7 +48,7 @@ async def test_cannot_patch_or_delete_another_users_task(todo_client):
     )
     task_id = created.json()["id"]
 
-    headers = {"X-Device-Id": "dev-second"}
+    headers = auth_headers(user_id="dev-second")
     await todo_client.post("/v1/store/apps/todo/install", headers=headers)
 
     patched = await todo_client.patch(
@@ -82,7 +83,7 @@ async def test_malformed_task_id_is_404(todo_client, method):
 
 
 async def test_todo_requires_install(todo_client):
-    headers = {"X-Device-Id": "dev-not-installed"}
+    headers = auth_headers(user_id="dev-not-installed")
     resp = await todo_client.get("/v1/apps/todo/tasks", headers=headers)
     assert resp.status_code == 403
 

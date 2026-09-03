@@ -9,6 +9,8 @@ dependencies = [
     "pydantic-settings>=2.6",
     "structlog>=26.1.0",
     "pydantic-ai-slim[openai]>=2.37.0",
+    "pyjwt>=2.13.0",
+    "google-auth>=2.57.0",
 ]
 
 [dependency-groups]

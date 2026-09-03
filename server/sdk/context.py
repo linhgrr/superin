@@ -1,12 +1,10 @@
 """App-context identity for plugin requests.
 
-SECURITY (provisional, sub-project 1 only): identity here is derived solely
-from the client-supplied `X-Device-Id` header, with no proof of possession.
-Any caller can send any device id and act as that user — this is a
-deliberate placeholder, not authentication. It MUST be replaced before any
-deployment by the real auth flow (Google Sign-In + JWT) planned for
-sub-project 3; see docs/superpowers/specs/2026-09-02-superin-platform-design.md
-section 5.
+Identity comes from a verified JWT access token (`Authorization: Bearer
+<token>`), issued by the Google sign-in flow (see server/auth/). The token's
+`sub` claim is the user id; there is no other identity path. `X-Device-Id` is
+no longer trusted for identity — a caller cannot become another user by
+sending a header, only by holding a validly-signed access token.
 """
 
 from dataclasses import dataclass
@@ -14,11 +12,11 @@ from typing import Generic, TypeVar
 
 from beanie import Document, PydanticObjectId
 from bson.errors import InvalidId
-from fastapi import Depends, Header
-from pymongo.errors import DuplicateKeyError
+from fastapi import Depends, Header, Request
 
+from server.auth.tokens import verify_access_token
 from server.errors import AppError
-from server.models import User, UserApp
+from server.models import UserApp
 
 TDoc = TypeVar("TDoc", bound=Document)
 
@@ -73,30 +71,14 @@ class AppContext:
         return ScopedRepo(model, self.user_id)
 
 
-async def get_app_context(x_device_id: str = Header(default="")) -> AppContext:
-    if not x_device_id:
-        raise AppError("missing_device_id", status_code=401)
-    user = await User.find_one(User.device_id == x_device_id)
-    if user is None:
-        user = User(device_id=x_device_id)
-        try:
-            await user.insert()
-        except DuplicateKeyError:
-            # Lost a race: two concurrent first-ever requests from the same
-            # device (two StoreViewModel instances each firing a refresh
-            # from a LaunchedEffect, a double-tapped Install, a chat stream
-            # running alongside the store, ...) both saw find_one() return
-            # None and both tried to insert. The unique index on device_id
-            # (see server/models.py) rejects the loser's insert rather than
-            # creating a duplicate row — re-read the winner's row instead of
-            # letting DuplicateKeyError bubble up into an uncaught 500.
-            user = await User.find_one(User.device_id == x_device_id)
-            if user is None:
-                # Would mean the winner's row vanished between the
-                # DuplicateKeyError and this re-read (e.g. concurrently
-                # deleted) — genuinely unexpected, so don't swallow it.
-                raise
-    return AppContext(user_id=str(user.id))
+async def get_app_context(
+    request: Request, authorization: str = Header(default="")
+) -> AppContext:
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise AppError("missing_token", status_code=401)
+    user_id = verify_access_token(token, request.app.state.settings.jwt_secret)
+    return AppContext(user_id=user_id)
 
 
 def installed_context(app_id: str):
@@ -106,6 +88,13 @@ def installed_context(app_id: str):
         )
         if installed is None:
             raise AppError("app_not_installed", status_code=403, app_id=app_id)
+        # ponytail: gates on the install row only, NOT on live premium
+        # entitlement — a user who installed a premium app then downgraded
+        # keeps its routes/tools until they uninstall. Latent today (no
+        # premium app ships in the MVP; premium *quota* already drops on the
+        # next consume). Upgrade path: when the first premium app ships,
+        # re-resolve entitlement here (and at agent tool-load) for apps whose
+        # manifest is premium, and/or auto-uninstall on downgrade.
         return ctx
 
     return dep

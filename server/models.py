@@ -1,13 +1,37 @@
+from datetime import datetime, timezone
+
 from beanie import Document
+from pydantic import Field
 from pymongo import IndexModel
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class User(Document):
-    device_id: str
+    # device_id: provisional SP1 identity, now optional. Kept only as the key
+    # for the one-time device-data claim (SP3 Ca F); never an identity source.
+    device_id: str | None = None
+    google_sub: str | None = None
+    email_normalized: str | None = None
+    email_original: str | None = None
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
 
     class Settings:
         name = "users"
-        indexes = [IndexModel([("device_id", 1)], unique=True)]
+        # MongoDB's sparse index only excludes documents where the field is
+        # *missing*, not ones where it's explicitly null — and Beanie writes
+        # every field, null or not, by default. With two identity paths
+        # (device_id-only, google_sub-only) each leaving the other field
+        # unset, keep_nulls=False is what actually makes both unique-sparse
+        # indexes behave sparsely instead of colliding on a shared null.
+        keep_nulls = False
+        indexes = [
+            IndexModel([("device_id", 1)], unique=True, sparse=True),
+            IndexModel([("google_sub", 1)], unique=True, sparse=True),
+        ]
 
 
 class UserApp(Document):
@@ -41,4 +65,32 @@ class RateCounter(Document):
         ]
 
 
-CORE_DOCUMENTS = [User, UserApp, RateCounter]
+class RefreshToken(Document):
+    user_id: str
+    family_id: str
+    token_hash: str
+    used: bool = False
+    revoked: bool = False
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=_utcnow)
+
+    class Settings:
+        name = "refresh_tokens"
+        indexes = [
+            IndexModel([("token_hash", 1)], unique=True),
+            IndexModel([("family_id", 1)]),
+        ]
+
+
+class Entitlement(Document):
+    user_id: str
+    ai_quota_tier: str = "free"
+    premium_apps: bool = False
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+    class Settings:
+        name = "entitlements"
+        indexes = [IndexModel([("user_id", 1)], unique=True)]
+
+
+CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement]
