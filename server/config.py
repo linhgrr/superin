@@ -19,3 +19,8 @@ class Settings(BaseSettings):
     # Empty means deny: no CORS middleware is installed at all. Set explicit
     # origins to enable it — never "*", which with credentials is an open door.
     cors_origins: list[str] = []
+
+    # Cap on a tool result's serialized size before it goes into the model's
+    # context (server/agent/dispatch.py). A tool can return an unbounded
+    # list; feeding it all to the model costs money and can blow the window.
+    tool_max_result_chars: int = 8_000

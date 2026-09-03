@@ -1,0 +1,88 @@
+import pytest
+
+from server.agent.dispatch import dispatch
+from server.sdk import AppContext, tool
+
+
+@tool("t.echo", "echo a bounded string")
+async def echo(ctx: AppContext, text: str, times: int = 1) -> dict:
+    return {"text": text * times}
+
+
+@tool("t.card", "return a display card")
+async def with_card(ctx: AppContext) -> dict:
+    return {"value": 1, "display": {"app_id": "todo", "title": "Card title"}}
+
+
+@tool("t.boom", "always fails")
+async def boom(ctx: AppContext) -> dict:
+    raise LookupError("no such thing")
+
+
+@tool("t.big", "returns a lot")
+async def big(ctx: AppContext) -> list[dict]:
+    return [{"i": i, "pad": "x" * 200} for i in range(500)]
+
+
+CTX = AppContext(user_id="u1")
+
+
+async def test_valid_arguments_reach_the_tool():
+    result = await dispatch(echo.__tool__, CTX, {"text": "ab", "times": 2})
+    assert result.ok
+    assert result.payload == {"text": "abab"}
+
+
+async def test_a_missing_required_argument_is_refused_before_the_tool_runs():
+    result = await dispatch(echo.__tool__, CTX, {})
+    assert not result.ok
+    assert result.error_code == "tool_invalid_arguments"
+    # The tool must not have been entered at all.
+    assert result.payload is None
+
+
+async def test_a_wrong_typed_argument_is_coerced_or_refused_not_passed_through():
+    # The concrete hole: nothing checked the LLM's arguments against the
+    # schema the tool advertised.
+    result = await dispatch(echo.__tool__, CTX, {"text": "a", "times": "not-an-int"})
+    assert not result.ok
+    assert result.error_code == "tool_invalid_arguments"
+
+
+async def test_an_unexpected_argument_does_not_reach_the_tool():
+    result = await dispatch(echo.__tool__, CTX, {"text": "a", "nonsense": True})
+    # Either refused or dropped — but never forwarded as a kwarg, which
+    # would be a TypeError surfacing as an opaque 500.
+    if result.ok:
+        assert result.payload == {"text": "a"}
+    else:
+        assert result.error_code == "tool_invalid_arguments"
+
+
+async def test_a_display_key_becomes_a_card_and_leaves_the_payload():
+    result = await dispatch(with_card.__tool__, CTX, {})
+    assert result.card is not None
+    assert result.card.title == "Card title"
+    # The model must not see the card: it is UI, not information.
+    assert result.payload == {"value": 1}
+
+
+async def test_a_tool_exception_is_a_structured_failure_not_a_crash():
+    # Spec section 4: a tool raising must not kill the chat turn; the model
+    # gets a structured error and decides what to do.
+    result = await dispatch(boom.__tool__, CTX, {})
+    assert not result.ok
+    assert result.error_code == "tool_failed"
+    assert "no such thing" not in str(result.payload or "")
+
+
+async def test_an_oversized_result_is_capped():
+    result = await dispatch(big.__tool__, CTX, {}, max_result_chars=2_000)
+    assert result.ok
+    assert result.truncated
+    assert len(result.serialized) <= 2_000 + 200  # cap plus the notice
+
+
+async def test_a_result_within_the_cap_is_not_marked_truncated():
+    result = await dispatch(echo.__tool__, CTX, {"text": "a"}, max_result_chars=2_000)
+    assert not result.truncated
