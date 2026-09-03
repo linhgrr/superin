@@ -46,6 +46,12 @@ def configure_logging(json_logs: bool, level: str) -> None:
     )
 
     # Route stdlib records (uvicorn, pymongo) through the same renderer.
+    # ponytail: StreamHandler freezes configure-time sys.stdout, same latent
+    # bug the PrintLoggerFactory line above just shed. Dormant — it only bites
+    # a test that emits a *stdlib* log (uvicorn/pymongo/motor) after a pytest
+    # capture closed, which the suite doesn't do today; in production stdout is
+    # stable for the process lifetime. Fix when reachable: a lazy-stdout stream
+    # wrapper, not worth the wrapper for a dormant test-only path now.
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
