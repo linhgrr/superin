@@ -65,4 +65,21 @@ class RateCounter(Document):
         ]
 
 
-CORE_DOCUMENTS = [User, UserApp, RateCounter]
+class RefreshToken(Document):
+    user_id: str
+    family_id: str
+    token_hash: str
+    used: bool = False
+    revoked: bool = False
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=_utcnow)
+
+    class Settings:
+        name = "refresh_tokens"
+        indexes = [
+            IndexModel([("token_hash", 1)], unique=True),
+            IndexModel([("family_id", 1)]),
+        ]
+
+
+CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken]
