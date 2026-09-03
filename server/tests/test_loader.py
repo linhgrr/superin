@@ -53,7 +53,7 @@ async def test_debug_tools_404_when_flag_disabled(clean_db):
 
 
 async def test_demo_document_round_trips_through_plugin_documents(demo_client):
-    # DemoThing is registered via DOCUMENTS -> app.state.plugin_documents ->
+    # DemoThing is registered via DOCUMENTS -> app.state.extra_documents ->
     # init_beanie (Task 2's lifespan). Reaching it through sys.modules (rather
     # than a normal import) mirrors how the loader actually exposes it: the
     # fixtures tree is not itself an importable package.

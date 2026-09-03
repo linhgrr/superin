@@ -18,10 +18,10 @@ async def db_lifespan(app: FastAPI):
         socketTimeoutMS=settings.mongo_socket_timeout_ms,
     )
     try:
-        plugin_documents = getattr(app.state, "plugin_documents", [])
+        extra_documents = getattr(app.state, "extra_documents", [])
         await init_beanie(
             database=client[settings.mongo_db],
-            document_models=CORE_DOCUMENTS + plugin_documents,
+            document_models=CORE_DOCUMENTS + extra_documents,
         )
     except Exception:
         client.close()

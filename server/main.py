@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from server import debug, health, store
+from server.agent.models import AGENT_DOCUMENTS
 from server.config import Settings
 from server.db import db_lifespan
 from server.errors import ErrorEnvelope, register_exception_handlers
@@ -44,7 +45,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
 
     registry = discover_apps(apps_dir or REPO_APPS_DIR)
     app.state.registry = registry
-    app.state.plugin_documents = registry.all_documents()
+    app.state.extra_documents = registry.all_documents() + AGENT_DOCUMENTS
 
     app.include_router(health.router)
 
