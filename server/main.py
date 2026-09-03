@@ -1,26 +1,53 @@
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-from server import debug, store
+from server import debug, health, store
+from server.agent.models import AGENT_DOCUMENTS
 from server.config import Settings
 from server.db import db_lifespan
+from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
+from server.logging_config import configure_logging
+from server.middleware import RequestContextMiddleware
 
 REPO_APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 
 
 def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -> FastAPI:
-    app = FastAPI(title="Superin", version="0.1.0", lifespan=db_lifespan)
+    app = FastAPI(
+        title="Superin",
+        version="0.1.0",
+        lifespan=db_lifespan,
+        responses={
+            "4XX": {"model": ErrorEnvelope, "description": "Coded client error"},
+            "5XX": {"model": ErrorEnvelope, "description": "Coded server error"},
+        },
+    )
     app.state.settings = settings or Settings()
+
+    configure_logging(
+        json_logs=app.state.settings.log_json,
+        level=app.state.settings.log_level,
+    )
+    app.add_middleware(RequestContextMiddleware)
+    register_exception_handlers(app)
+
+    if app.state.settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=app.state.settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     registry = discover_apps(apps_dir or REPO_APPS_DIR)
     app.state.registry = registry
-    app.state.plugin_documents = registry.all_documents()
+    app.state.extra_documents = registry.all_documents() + AGENT_DOCUMENTS
 
-    @app.get("/health")
-    async def health() -> dict:
-        return {"status": "ok"}
+    app.include_router(health.router)
 
     if app.state.settings.debug_endpoints:
         app.include_router(debug.router)

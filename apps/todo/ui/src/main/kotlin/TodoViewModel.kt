@@ -3,28 +3,39 @@ package com.superin.apps.todo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private val _tasks = MutableStateFlow<List<TodoTaskOut>>(emptyList())
     val tasks: StateFlow<List<TodoTaskOut>> = _tasks
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error
+    private val _nextCursor = MutableStateFlow<String?>(null)
+    /** True while the server has more tasks than the client has loaded. */
+    val hasMore: StateFlow<Boolean> = _nextCursor.map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _error = MutableStateFlow<UserMessage?>(null)
+    val error: StateFlow<UserMessage?> = _error
 
     // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
     // function inside this class. `onSuccess` runs only after both `block()` and the reload
     // succeed, so a caller (e.g. TodoScreen clearing its text input) can rely on it never
     // firing for a failed operation.
-    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
+    private inline fun launchGuarded(
+        crossinline onSuccess: () -> Unit = {},
+        crossinline block: suspend () -> Unit,
+    ) {
         viewModelScope.launch {
             try {
                 block()
-                _tasks.value = api.list()
                 _error.value = null
                 onSuccess()
             } catch (e: CancellationException) {
@@ -38,8 +49,33 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         }
     }
 
-    fun refresh() = launchGuarded {}
-    fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) { api.create(title) }
-    fun toggle(task: TodoTaskOut) = launchGuarded { api.setDone(task.id, !task.done) }
-    fun remove(task: TodoTaskOut) = launchGuarded { api.delete(task.id) }
+    /** Replaces the list with the first page. Any mutation ends here, which is
+     *  why a mutation returns the user to the top of a paged list. */
+    private suspend fun reload() {
+        val page = api.list(cursor = null)
+        _tasks.value = page.items
+        _nextCursor.value = page.nextCursor
+    }
+
+    fun refresh() = launchGuarded { reload() }
+
+    fun loadMore() {
+        val cursor = _nextCursor.value ?: return
+        launchGuarded {
+            val page = api.list(cursor = cursor)
+            // Append rather than replace, and guard against a double-tap
+            // appending the same page twice.
+            val known = _tasks.value.mapTo(mutableSetOf()) { it.id }
+            _tasks.value = _tasks.value + page.items.filterNot { it.id in known }
+            _nextCursor.value = page.nextCursor
+        }
+    }
+
+    fun add(title: String, onSuccess: () -> Unit = {}) =
+        launchGuarded(onSuccess) { api.create(title); reload() }
+
+    fun toggle(task: TodoTaskOut) =
+        launchGuarded { api.setDone(task.id, !task.done); reload() }
+
+    fun remove(task: TodoTaskOut) = launchGuarded { api.delete(task.id); reload() }
 }

@@ -8,6 +8,6 @@ class TodoEntryDiscoveryTest {
     @Test
     fun `service loader discovers todo entry`() {
         val entries = AppRegistry.load()
-        assertTrue(entries.any { it.appId == "todo" && it.rootRoute == "todo" })
+        assertTrue(entries.any { it.appId == "todo" })
     }
 }

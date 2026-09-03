@@ -25,7 +25,6 @@ sandbox. It is meant to catch the mistakes a plugin author makes by not
 noticing they've reached outside their folder — not a determined attempt to
 bypass isolation.
 """
-import argparse
 import ast
 import re
 import sys
@@ -35,6 +34,16 @@ from pygments.lexers.jvm import KotlinLexer
 from pygments.token import Comment, String
 
 ALLOWED_SERVER_PREFIX = "server.sdk"
+
+# A plugin must reach its own collections only through `ctx.repo(Model)`
+# (server/sdk/context.py's ScopedRepo), which always filters by user_id — a
+# direct `SomeDocument.find(...)`/`.get(...)` call is a forgotten filter away
+# from a cross-user data leak. Detected on the AST (not raw source text) so a
+# mention inside a comment or string literal is never a real ast.Call node
+# and is never flagged — matching the Kotlin checks' use of a real tokeniser
+# for the same reason (see _kt_code_text above). `aggregate` and friends are
+# out of scope: this is a best-effort accident-catching lint, not a sandbox.
+_BANNED_QUERY_METHODS = {"find", "find_one", "find_all", "get"}
 
 
 def _py_violations(app_id: str, service_dir: Path) -> list[str]:
@@ -60,6 +69,19 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
                         and not (name == own or name.startswith(own + "."))
                     ):
                         out.append(f"{py}: import chéo app '{name}'")
+
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _BANNED_QUERY_METHODS
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id[:1].isupper()
+            ):
+                doc_name = node.func.value.id
+                out.append(
+                    f"{py}: truy vấn thẳng {doc_name}.{node.func.attr}() — "
+                    f"phải đi qua ctx.repo({doc_name}) để luôn scope theo user_id"
+                )
     return out
 
 
@@ -208,13 +230,8 @@ def main() -> None:
     # cannot encode all Vietnamese diacritics used in violation messages.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--apps-dir", default="apps")
-    parser.add_argument("--repo-root", default=".")
-    args = parser.parse_args()
-    repo_root = Path(args.repo_root)
-    violations = check_apps_dir(Path(args.apps_dir))
-    violations += check_non_plugin_build_files(repo_root)
+    violations = check_apps_dir(Path("apps"))
+    violations += check_non_plugin_build_files(Path("."))
     for v in violations:
         print(f"ISOLATION VIOLATION: {v}")
     sys.exit(1 if violations else 0)

@@ -26,7 +26,7 @@ import org.junit.Before
 import org.junit.Test
 
 // Real serialization + real HTTP wire format, driven by a Ktor MockEngine through the real
-// PlatformHttp/TodoApiImpl (see StoreViewModelTest.kt in :app, which this mirrors) instead of a
+// PlatformHttp/TodoApi (see StoreViewModelTest.kt in :app, which this mirrors) instead of a
 // hand-built client that only claimed to mirror PlatformHttp's config.
 private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
 
@@ -57,12 +57,12 @@ class TodoViewModelTest {
             assertEquals(HttpMethod.Get, request.method)
             assertEquals("/v1/apps/todo/tasks", request.url.encodedPath)
             respond(
-                """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
+                """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
                 HttpStatusCode.OK,
                 JSON_HEADERS,
             )
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -87,9 +87,9 @@ class TodoViewModelTest {
                 }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
                     if (created) {
-                        """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]"""
+                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
                     } else {
-                        "[]"
+                        """{"items":[],"next_cursor":null}"""
                     },
                     HttpStatusCode.OK,
                     JSON_HEADERS,
@@ -97,7 +97,7 @@ class TodoViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
 
         vm.add("Mua sua")
         dispatcher.scheduler.advanceUntilIdle()
@@ -117,14 +117,14 @@ class TodoViewModelTest {
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
         var onSuccessCalled = false
 
         vm.add("Mua sua") { onSuccessCalled = true }
@@ -136,16 +136,18 @@ class TodoViewModelTest {
     @Test
     fun `add does not invoke onSuccess when create fails`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) {
-            respond("""{"detail":"boom"}""", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            respond("""{"error":{"code":"internal_error","params":{}}}""", HttpStatusCode.InternalServerError, JSON_HEADERS)
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
         var onSuccessCalled = false
 
         vm.add("Mua sua") { onSuccessCalled = true }
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(onSuccessCalled.not())
-        assertEquals("Lỗi máy chủ (500).", vm.error.value)
+        // A plain JVM unit test cannot render string resources, so this compares the resource
+        // id the "internal_error" code maps to, never rendered text.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value!!.res)
     }
 
     @Test
@@ -162,14 +164,14 @@ class TodoViewModelTest {
                     )
                 }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """[{"id":"1","title":"Mua sua","done":$done,"created_at":"now"}]""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":$done,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
 
         vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
@@ -188,14 +190,18 @@ class TodoViewModelTest {
                     respond("", HttpStatusCode.NoContent)
                 }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    if (deleted) "[]" else """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
+                    if (deleted) {
+                        """{"items":[],"next_cursor":null}"""
+                    } else {
+                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
+                    },
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
 
         vm.remove(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
@@ -208,19 +214,20 @@ class TodoViewModelTest {
     fun `refresh surfaces a 403 app_not_installed as an error`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) {
             respond(
-                """{"detail":{"code":"app_not_installed"}}""",
+                """{"error":{"code":"app_not_installed","params":{"app_id":"todo"}}}""",
                 HttpStatusCode.Forbidden,
                 JSON_HEADERS,
             )
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        // With expectSuccess = true (PlatformHttp), a 403 raises a Ktor ResponseException
-        // rather than being silently swallowed and treated as an empty task list.
-        assertEquals("Ứng dụng chưa được cài đặt.", vm.error.value)
+        // PlatformHttp's response validator turns the 403 into an ApiException carrying the
+        // parsed error code, rather than the response being silently swallowed and treated as
+        // an empty task list. Assert the resource id, not rendered text — see above.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_app_not_installed, vm.error.value!!.res)
         assertEquals(0, vm.tasks.value.size)
     }
 
@@ -230,20 +237,60 @@ class TodoViewModelTest {
             when {
                 request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/missing" ->
                     respond(
-                        """{"detail":"task_not_found"}""",
+                        """{"error":{"code":"task_not_found","params":{}}}""",
                         HttpStatusCode.NotFound,
                         JSON_HEADERS,
                     )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApiImpl(http))
+        val vm = TodoViewModel(TodoApi(http))
 
         vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
-        // Asserts the mapped Vietnamese message from ErrorMessages.kt, not the raw
-        // ResponseException text — that's the whole point of the shared mapping.
-        assertEquals("Không tìm thấy.", vm.error.value)
+        // Asserts the resource id the mapping in ErrorMessages.kt resolves "task_not_found" to,
+        // not the raw ApiException text — that's the whole point of the shared mapping. A plain
+        // JVM unit test cannot render string resources, so this compares the id, never text.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_not_found, vm.error.value!!.res)
+    }
+
+    @Test
+    fun `loadMore appends the next page and stops when the cursor runs out`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) { request ->
+            call++
+            val cursor = request.url.parameters["cursor"]
+            when (cursor) {
+                null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"2026-09-02T10:00:02+00:00"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"2026-09-02T10:00:01+00:00"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                else -> error("unexpected cursor $cursor")
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("1"), vm.tasks.value.map { it.id })
+        assertTrue(vm.hasMore.value)
+
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        // Appended, not replaced — the bug a first-page-only client would have.
+        assertEquals(listOf("1", "2"), vm.tasks.value.map { it.id })
+        assertEquals(false, vm.hasMore.value)
+
+        // With no cursor left, loadMore is a no-op rather than a repeat request.
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, call)
     }
 }

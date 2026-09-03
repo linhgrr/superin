@@ -8,23 +8,17 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 
-interface StoreApi {
-    suspend fun listApps(): List<StoreAppOut>
-    suspend fun install(appId: String)
-    suspend fun uninstall(appId: String)
-}
-
-class StoreApiImpl(http: PlatformHttp) : StoreApi {
+class StoreApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
-    override suspend fun listApps(): List<StoreAppOut> =
+    suspend fun listApps(): List<StoreAppOut> =
         client.get("/v1/store/apps").body()
 
-    override suspend fun install(appId: String) {
+    suspend fun install(appId: String) {
         client.post("/v1/store/apps/$appId/install")
     }
 
-    override suspend fun uninstall(appId: String) {
+    suspend fun uninstall(appId: String) {
         client.delete("/v1/store/apps/$appId/install")
     }
 }

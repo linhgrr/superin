@@ -5,18 +5,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.superin.app.R
 import com.superin.app.StoreState
 import com.superin.app.StoreViewModel
+import com.superin.platform.sdk.resolve
 
 @Composable
 fun StoreScreen(vm: StoreViewModel) {
-    LaunchedEffect(Unit) { vm.refresh() }
     when (val state = vm.state.collectAsState().value) {
         is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
@@ -26,8 +27,8 @@ fun StoreScreen(vm: StoreViewModel) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Lỗi: ${state.message}")
-            Button(onClick = { vm.refresh() }) { Text("Thử lại") }
+            Text(stringResource(R.string.error_prefix, state.message.resolve()))
+            Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
         is StoreState.Data -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
             items(state.apps, key = { it.id }) { app ->
@@ -41,10 +42,15 @@ fun StoreScreen(vm: StoreViewModel) {
                             Text(app.name, style = MaterialTheme.typography.titleMedium)
                             Text(app.description, style = MaterialTheme.typography.bodySmall)
                         }
+                        val busy = app.id in vm.pending.collectAsState().value
                         if (app.installed) {
-                            OutlinedButton(onClick = { vm.uninstall(app.id) }) { Text("Gỡ") }
+                            OutlinedButton(onClick = { vm.uninstall(app.id) }, enabled = !busy) {
+                                Text(stringResource(R.string.action_uninstall))
+                            }
                         } else {
-                            Button(onClick = { vm.install(app.id) }) { Text("Install") }
+                            Button(onClick = { vm.install(app.id) }, enabled = !busy) {
+                                Text(stringResource(R.string.action_install))
+                            }
                         }
                     }
                 }

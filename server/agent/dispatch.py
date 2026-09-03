@@ -1,0 +1,99 @@
+"""Invoke a plugin tool on behalf of the model.
+
+Three jobs the agent loop must not have to think about:
+
+1. **Validate arguments** against the tool's own params model. The arguments
+   come from a language model, so a missing required field or a wildly wrong
+   type is routine. Before this existed, `ToolDef.params_schema` advertised
+   a contract nothing enforced (spec section 11).
+2. **Never let a tool failure kill the turn.** A raising tool becomes a
+   structured error the model can read and react to (spec section 4).
+3. **Bound the result.** A tool can return an unbounded list; injecting all
+   of it into the model's context costs money and can exceed the window.
+"""
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import ValidationError
+
+from server.agent.protocol import ChatCard
+from server.logging_config import get_logger
+from server.sdk import AppContext, ToolDef
+
+logger = get_logger(__name__)
+
+DEFAULT_MAX_RESULT_CHARS = 8_000
+
+
+@dataclass
+class DispatchResult:
+    ok: bool
+    payload: Any = None
+    serialized: str = ""
+    card: ChatCard | None = None
+    error_code: str | None = None
+    truncated: bool = False
+
+
+def _serialize(payload: Any, max_chars: int) -> tuple[str, bool]:
+    text = json.dumps(payload, ensure_ascii=False, default=str)
+    if len(text) <= max_chars:
+        return text, True
+    # Truncate the serialized form rather than the payload: the payload's
+    # shape is the tool's business, and a half-removed list is more
+    # confusing to a model than an explicit notice.
+    return (
+        text[:max_chars] + f"… [truncated at {max_chars} characters]",
+        False,
+    )
+
+
+async def dispatch(
+    tool_def: ToolDef,
+    ctx: AppContext,
+    raw_args: dict[str, Any],
+    max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
+) -> DispatchResult:
+    try:
+        validated = tool_def.params_model.model_validate(raw_args)
+    except ValidationError as exc:
+        # Log the detail, tell the model only that its arguments were wrong
+        # plus which fields — enough to retry, without echoing back data.
+        fields = [".".join(str(p) for p in e["loc"]) for e in exc.errors()]
+        logger.info("tool_invalid_arguments", tool=tool_def.name, fields=fields)
+        payload = {"error": "invalid_arguments", "fields": fields}
+        serialized, _ = _serialize(payload, max_result_chars)
+        return DispatchResult(
+            ok=False, error_code="tool_invalid_arguments", serialized=serialized
+        )
+
+    try:
+        result = await tool_def.fn(ctx, **validated.model_dump())
+    except Exception:
+        # Structured, and deliberately without the exception message: a
+        # tool's message can carry another user's data or internal detail,
+        # and it would go straight into the model's context and from there
+        # into the reply text.
+        logger.exception("tool_failed", tool=tool_def.name)
+        payload = {"error": "tool_failed", "tool": tool_def.name}
+        serialized, _ = _serialize(payload, max_result_chars)
+        return DispatchResult(ok=False, error_code="tool_failed", serialized=serialized)
+
+    card = None
+    if isinstance(result, dict) and "display" in result:
+        # A tool opts into a card by adding a `display` key. The platform
+        # takes it out before the model sees the result: a card is UI, and
+        # feeding it back to the model wastes context and invites it to
+        # describe the card instead of the fact.
+        raw_card = result.pop("display")
+        try:
+            card = ChatCard.model_validate(raw_card)
+        except ValidationError:
+            logger.warning("tool_bad_display", tool=tool_def.name)
+
+    serialized, fit = _serialize(result, max_result_chars)
+    return DispatchResult(
+        ok=True, payload=result, serialized=serialized, card=card, truncated=not fit
+    )

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
+from server.errors import AppError
 from server.models import UserApp
 from server.sdk import AppContext, get_app_context
 
@@ -48,7 +49,7 @@ async def install(
     app_id: str, request: Request, ctx: AppContext = Depends(get_app_context)
 ) -> Response:
     if app_id not in _registry(request).apps:
-        raise HTTPException(status_code=404, detail={"code": "unknown_app"})
+        raise AppError("unknown_app", status_code=404)
     try:
         await UserApp(user_id=ctx.user_id, app_id=app_id).insert()
     except DuplicateKeyError:

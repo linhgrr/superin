@@ -34,7 +34,7 @@ async def test_discovers_demo_app(demo_client):
 async def test_plugin_route_requires_install(demo_client):
     resp = await demo_client.get("/v1/apps/demo/echo")
     assert resp.status_code == 403
-    assert resp.json()["detail"]["code"] == "app_not_installed"
+    assert resp.json()["error"]["code"] == "app_not_installed"
 
 
 async def test_missing_device_id_is_401(demo_client):
@@ -53,7 +53,7 @@ async def test_debug_tools_404_when_flag_disabled(clean_db):
 
 
 async def test_demo_document_round_trips_through_plugin_documents(demo_client):
-    # DemoThing is registered via DOCUMENTS -> app.state.plugin_documents ->
+    # DemoThing is registered via DOCUMENTS -> app.state.extra_documents ->
     # init_beanie (Task 2's lifespan). Reaching it through sys.modules (rather
     # than a normal import) mirrors how the loader actually exposes it: the
     # fixtures tree is not itself an importable package.

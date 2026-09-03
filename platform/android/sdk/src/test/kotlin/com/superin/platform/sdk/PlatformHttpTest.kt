@@ -3,7 +3,6 @@ package com.superin.platform.sdk
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -46,8 +45,11 @@ class PlatformHttpTest {
         assertEquals("application/json", seenContentType)
     }
 
-    @Test(expected = ResponseException::class)
+    @Test(expected = ApiException::class)
     fun `raises instead of returning a non-2xx response`() {
+        // PlatformHttp's response validator (see ApiErrorTest.kt) turns a Ktor
+        // ResponseException into an ApiException carrying the parsed error code
+        // before it ever reaches a caller.
         val http = platformHttp { respond("", HttpStatusCode.InternalServerError) }
 
         runBlocking { http.client.get("/whatever") }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Superin</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_store">Store</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_settings">Settings</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_install">Install</string>
+    <string name="action_uninstall">Remove</string>
+    <string name="error_prefix">Error: %1$s</string>
+    <string name="apps_empty">No apps yet — open the Store to install one</string>
+    <string name="chat_placeholder">Chat with the AI assistant is coming in 2c</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_en" translatable="false">English</string>
+    <string name="settings_language_vi" translatable="false">Tiếng Việt</string>
+</resources>

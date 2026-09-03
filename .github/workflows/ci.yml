@@ -25,6 +25,8 @@ jobs:
         run: uv run pytest -v
       - name: Isolation lint
         run: uv run python tools/lint/check_isolation.py
+      - name: Composable string lint
+        run: uv run python tools/lint/check_composable_strings.py
       - name: Codegen drift check
         run: |
           uv run python tools/codegen/generate.py
@@ -38,4 +40,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:assembleDebug testDebugUnitTest
+      - run: ./gradlew :app:assembleDebug testDebugUnitTest lintDebug :app:assembleRelease
+      - name: Release APK keeps the plugin service file
+        run: |
+          service=$(unzip -p app/build/outputs/apk/release/app-release-unsigned.apk \
+            META-INF/services/com.superin.platform.sdk.AppEntry)
+          test "$service" = "com.superin.apps.todo.TodoAppEntry" || {
+            echo "expected com.superin.apps.todo.TodoAppEntry, got: $service"
+            exit 1
+          }

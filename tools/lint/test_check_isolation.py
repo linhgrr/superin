@@ -450,6 +450,49 @@ def test_non_plugin_build_files_missing_dirs_is_clean(tmp_path):
     assert check_non_plugin_build_files(tmp_path) == []
 
 
+# --- Task 8: a plugin must query its collections through ctx.repo() -------
+
+
+def test_raw_document_query_in_plugin_is_caught(tmp_path):
+    _write(
+        tmp_path,
+        "todo/service/api.py",
+        "from .models import TodoTask\n"
+        "async def f(ctx):\n"
+        "    return await TodoTask.find(TodoTask.user_id == ctx.user_id).to_list()\n",
+    )
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "ctx.repo(TodoTask)" in violations[0]
+
+
+def test_scoped_repo_query_passes(tmp_path):
+    # The sanctioned form must not be flagged, or the rule is unusable.
+    _write(
+        tmp_path,
+        "todo/service/api.py",
+        "from .models import TodoTask\n"
+        "async def f(ctx):\n"
+        "    return await ctx.repo(TodoTask).find().to_list()\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_query_method_in_a_comment_or_string_is_not_flagged(tmp_path):
+    # The rule is AST-based, so a Document query method that appears only in a
+    # comment or a string literal is not a real call and must not be flagged.
+    _write(
+        tmp_path,
+        "todo/service/api.py",
+        "from .models import TodoTask\n"
+        "# historically this did TodoTask.find(...) directly\n"
+        'EXAMPLE = "call TodoTask.get(x) to fetch"\n'
+        "async def f(ctx):\n"
+        "    return await ctx.repo(TodoTask).find().to_list()\n",
+    )
+    assert check_apps_dir(tmp_path) == []
+
+
 @pytest.mark.skip(
     reason="a Groovy build.gradle (non-.kts) is not scanned at all — this "
     "repo has none today; documented non-goal, see module docstring"

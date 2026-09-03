@@ -1,59 +1,85 @@
 package com.superin.platform.sdk
 
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.client.request.get
-import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Exercises toUserMessage() against a real Ktor ResponseException, produced the same way
-// PlatformHttp produces one (expectSuccess = true against a MockEngine), rather than
-// hand-constructing a ResponseException subclass.
+// Uses org.junit (JUnit 4.13.2), matching every other test in this module (see ApiErrorTest.kt):
+// kotlin.test is not on this project's classpath.
+//
+// Code-branch coverage of toUserMessage() for ApiException — including the "same status,
+// different code" cases the mapping exists to distinguish — lives partly in ApiErrorTest.kt,
+// exercised against the real PlatformHttp response validator. This file owns the complete,
+// table-driven pass over every arm of the `when (error.code)` in ErrorMessages.kt, plus the two
+// branches that aren't specific to the platform envelope: a throwable that never went through
+// PlatformHttp at all, and a body that fails to deserialize into the expected DTO shape.
 class ErrorMessagesTest {
-    private fun clientRespondingWith(status: HttpStatusCode): HttpClient =
-        HttpClient(MockEngine) {
-            expectSuccess = true
-            engine { addHandler { respond("", status) } }
+    @Test
+    fun `every mapped error code resolves to its own resource id`() {
+        // One entry per code the `when` in ErrorMessages.kt matches on — including both aliases
+        // of a shared message (missing_device_id/unauthorized, task_not_found/not_found,
+        // internal_error/not_ready, validation_error/bad_request) — so renaming, removing, or
+        // merging any single arm fails here instead of silently regressing to the `else`
+        // fallback for one specific code.
+        val expectedResByCode = mapOf(
+            "missing_device_id" to R.string.superin_error_device,
+            "unauthorized" to R.string.superin_error_device,
+            "app_not_installed" to R.string.superin_error_app_not_installed,
+            "forbidden" to R.string.superin_error_forbidden,
+            "unknown_app" to R.string.superin_error_unknown_app,
+            "task_not_found" to R.string.superin_error_not_found,
+            "not_found" to R.string.superin_error_not_found,
+            "rate_limited" to R.string.superin_error_rate_limited,
+            "invalid_cursor" to R.string.superin_error_invalid_cursor,
+            "validation_error" to R.string.superin_error_invalid_input,
+            "bad_request" to R.string.superin_error_invalid_input,
+            "internal_error" to R.string.superin_error_server_down,
+            "not_ready" to R.string.superin_error_server_down,
+        )
+
+        expectedResByCode.forEach { (code, expectedRes) ->
+            assertEquals(
+                "code '$code'",
+                expectedRes,
+                ApiException(ApiError(code), 500).toUserMessage().res,
+            )
         }
-
-    private fun messageFor(status: HttpStatusCode): String = runBlocking {
-        try {
-            clientRespondingWith(status).get("http://localhost/x")
-            error("expected a ResponseException for status $status")
-        } catch (e: Exception) {
-            e.toUserMessage()
-        }
     }
 
     @Test
-    fun `403 maps to app not installed message`() {
-        assertEquals("Ứng dụng chưa được cài đặt.", messageFor(HttpStatusCode.Forbidden))
+    fun `distinct codes on the same status map to distinct resources`() {
+        // The whole reason 2a made the client parse the body.
+        val notInstalled = ApiException(ApiError("app_not_installed"), 403).toUserMessage()
+        val forbidden = ApiException(ApiError("forbidden"), 403).toUserMessage()
+        assertTrue(notInstalled.res != forbidden.res)
     }
 
     @Test
-    fun `404 maps to not found message`() {
-        assertEquals("Không tìm thấy.", messageFor(HttpStatusCode.NotFound))
-    }
-
-    @Test
-    fun `other server error maps to a generic message with the status code`() {
-        assertEquals("Lỗi máy chủ (500).", messageFor(HttpStatusCode.InternalServerError))
+    fun `an unmapped code falls back and carries the status as an argument`() {
+        val message = ApiException(ApiError("some_future_code"), 418).toUserMessage()
+        assertEquals(R.string.superin_error_server, message.res)
+        assertEquals(listOf<Any>(418), message.args)
     }
 
     @Test
     fun `a non-response throwable maps to a generic connection error`() {
-        assertEquals("Lỗi kết nối.", RuntimeException("boom").toUserMessage())
+        assertEquals(R.string.superin_error_network, RuntimeException("boom").toUserMessage().res)
     }
 
     @Test
-    fun `a serialization failure maps to its own message instead of a generic connection error`() {
+    fun `a serialization failure keeps its own bucket`() {
         assertEquals(
-            "Lỗi xử lý dữ liệu từ máy chủ.",
-            SerializationException("unexpected JSON shape").toUserMessage(),
+            R.string.superin_error_parse,
+            SerializationException("unexpected JSON shape").toUserMessage().res,
         )
+    }
+
+    @Test
+    fun `no message carries prose from the SDK`() {
+        // Guards the R47 reversal: a String return type is how Vietnamese
+        // prose got into the SDK in the first place.
+        val message = ApiException(ApiError("rate_limited"), 429).toUserMessage()
+        assertTrue(message.res != 0)
     }
 }

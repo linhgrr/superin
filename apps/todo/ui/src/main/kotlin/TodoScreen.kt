@@ -22,26 +22,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import com.superin.platform.sdk.resolve
+import com.superin.apps.todo.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun TodoScreen(vm: TodoViewModel) {
     LaunchedEffect(Unit) { vm.refresh() }
     val tasks by vm.tasks.collectAsState()
+    val hasMore by vm.hasMore.collectAsState()
     val error by vm.error.collectAsState()
     var input by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("✅ Todo", style = MaterialTheme.typography.headlineSmall)
-        error?.let { Text("Lỗi: $it", color = MaterialTheme.colorScheme.error) }
+        val title = "✅ " + stringResource(R.string.todo_title)
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        error?.let {
+            Text(
+                stringResource(R.string.todo_error_prefix, it.resolve()),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Việc cần làm...") },
+                placeholder = { Text(stringResource(R.string.todo_input_placeholder)) },
             )
             Spacer(Modifier.width(8.dp))
             Button(
@@ -53,7 +63,7 @@ fun TodoScreen(vm: TodoViewModel) {
                         vm.add(input.trim()) { input = "" }
                     }
                 },
-            ) { Text("Thêm") }
+            ) { Text(stringResource(R.string.todo_action_add)) }
         }
         LazyColumn(Modifier.padding(top = 8.dp)) {
             items(tasks, key = { it.id }) { task ->
@@ -63,7 +73,15 @@ fun TodoScreen(vm: TodoViewModel) {
                 ) {
                     Checkbox(checked = task.done, onCheckedChange = { vm.toggle(task) })
                     Text(task.title, Modifier.weight(1f))
-                    TextButton(onClick = { vm.remove(task) }) { Text("Xóa") }
+                    TextButton(onClick = { vm.remove(task) }) { Text(stringResource(R.string.todo_action_delete)) }
+                }
+            }
+            if (hasMore) {
+                item {
+                    TextButton(
+                        onClick = { vm.loadMore() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.todo_action_load_more)) }
                 }
             }
         }

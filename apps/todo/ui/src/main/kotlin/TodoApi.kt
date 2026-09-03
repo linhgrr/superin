@@ -2,6 +2,7 @@ package com.superin.apps.todo
 
 import com.superin.apps.todo.generated.TodoTaskCreate
 import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.apps.todo.generated.TodoTaskPage
 import com.superin.apps.todo.generated.TodoTaskUpdate
 import com.superin.platform.sdk.PlatformHttp
 import io.ktor.client.HttpClient
@@ -12,37 +13,37 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 
-interface TodoApi {
-    suspend fun list(): List<TodoTaskOut>
-    suspend fun create(title: String): TodoTaskOut
-    suspend fun setDone(id: String, done: Boolean): TodoTaskOut
-    suspend fun delete(id: String)
-}
-
 // The platform's PlatformHttp allocates a single per-process HttpClient (see PlatformContext),
-// so TodoApiImpl is always constructed from the PlatformHttp handed down from AppEntry.register()
-// — never a new PlatformHttp. Unit tests drive this exact production class by constructing a
-// real PlatformHttp over a MockEngine (see TodoViewModelTest), rather than via a test-only seam.
-class TodoApiImpl(http: PlatformHttp) : TodoApi {
+// so TodoApi is always constructed from the PlatformHttp handed down via AppEntry.Content()'s
+// PlatformContext parameter — never a new PlatformHttp. Unit tests drive this exact production
+// class by constructing a real PlatformHttp over a MockEngine (see TodoViewModelTest), rather
+// than via a test-only seam.
+class TodoApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
-    // No status-code handling here: PlatformHttp's client sets expectSuccess = true, so any
-    // non-2xx response (403 app_not_installed, 404 task_not_found, ...) already raises a Ktor
-    // ResponseException before .body() would even run. Let it propagate to the ViewModel.
-    override suspend fun list(): List<TodoTaskOut> =
-        client.get("/v1/apps/todo/tasks").body()
+    // No status-code handling here: PlatformHttp's response validator turns any non-2xx into
+    // an ApiException carrying the backend's parsed error code (app_not_installed,
+    // task_not_found, ...) before .body() would run. Let it propagate to the ViewModel, which
+    // maps the code to a message via toUserMessage().
+    suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage =
+        client.get("/v1/apps/todo/tasks") {
+            url {
+                parameters.append("limit", limit.toString())
+                cursor?.let { parameters.append("cursor", it) }
+            }
+        }.body()
 
-    override suspend fun create(title: String): TodoTaskOut =
+    suspend fun create(title: String): TodoTaskOut =
         client.post("/v1/apps/todo/tasks") {
             setBody(TodoTaskCreate(title = title))
         }.body()
 
-    override suspend fun setDone(id: String, done: Boolean): TodoTaskOut =
+    suspend fun setDone(id: String, done: Boolean): TodoTaskOut =
         client.patch("/v1/apps/todo/tasks/$id") {
             setBody(TodoTaskUpdate(done = done))
         }.body()
 
-    override suspend fun delete(id: String) {
+    suspend fun delete(id: String) {
         client.delete("/v1/apps/todo/tasks/$id")
     }
 }

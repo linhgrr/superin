@@ -7,6 +7,9 @@ platform.
 
 Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md`
 
+Luật project (version pin, isolation, `ctx.repo`, string resource, envelope lỗi, kta-*
+skills, conventional commits, gate commands): `AGENTS.md` (`CLAUDE.md` trỏ sang cùng file).
+
 ## Yêu cầu
 
 - [uv](https://docs.astral.sh/uv/) — quản lý Python env/deps (project dùng Python 3.12+)
@@ -43,6 +46,57 @@ SUPERIN_MONGODB_URI="mongodb://localhost:27017/?directConnection=true" \
 
 Kiểm tra nhanh: `curl http://localhost:8000/health` → `{"status":"ok"}`.
 
+## Migrations
+
+Đổi shape dữ liệu đã lưu (không phải index — index tự tạo qua `Settings.indexes` của
+từng Document khi `init_beanie` chạy) thì thêm migration mới vào `server/migrations/`,
+dùng `beanie` CLI để sinh khung sẵn:
+
+```
+uv run python -m beanie.executors.migrate new-migration -n <tên-migration> -p server/migrations
+```
+
+File sinh ra có tên `YYYYMMDDHHMMSS_<tên-migration>.py` với hai class `Forward` và
+`Backward` — `beanie` áp dụng migration theo thứ tự tên file, nên giữ đúng prefix
+14 số. `20260902000000_baseline.py` là migration đầu tiên, thân rỗng — nó chỉ đánh dấu
+điểm bắt đầu lịch sử migration (schema sub-project 1) trong collection
+`migrations_log` mà `beanie` tự quản lý, không tạo hay ghi gì thêm.
+
+Chạy migration:
+
+```
+uv run python -m beanie.executors.migrate migrate -uri "$SUPERIN_MONGODB_URI" -db superin -p server/migrations
+```
+
+Dùng `python -m beanie.executors.migrate` chứ không phải console-script `beanie` trực
+tiếp: một migration có thể `import server.*` (ví dụ `20260903000000_chat_indexes.py`
+import `server.agent.models`), và chỉ dạng `python -m` mới đặt repo root vào `sys.path`
+— chạy `beanie migrate` thẳng sẽ `ModuleNotFoundError: No module named 'server'`.
+
+Cũng cần session Mongo (nên cũng cần replica set) như phần trên — local thì thêm
+`?directConnection=true` vào URI.
+
+## Vận hành (health, lỗi, log, CORS)
+
+- **Health**: `GET /health` (liveness) chỉ trả `{"status":"ok"}`, không chạm Mongo — dùng
+  để orchestrator biết process còn sống, không nên kill khi DB chập chờn. `GET
+  /health/ready` (readiness) ping Mongo thật, trả 503 (`not_ready`) nếu không tới được —
+  dùng để load balancer ngưng route traffic vào instance đó.
+- **Envelope lỗi**: mọi lỗi (kể cả 404 do Starlette tự raise) đều có dạng
+  `{"error": {"code", "params", "request_id"}}`, ví dụ gọi route của app con chưa cài:
+  `{"error": {"code": "app_not_installed", "params": {"app_id": "demo"}, "request_id":
+  "..."}}`. Client luôn branch theo `code`, không parse message tiếng Anh.
+- **`X-Request-Id`**: client có thể tự gửi header này (chấp nhận nếu hợp lệ, không thì
+  server tự sinh); giá trị cuối cùng được echo lại ở response header và ở `request_id`
+  của mọi dòng log — kể cả các request khác nhau đến cùng lúc — nên dùng để nối log với
+  response khi debug.
+- **Log**: `SUPERIN_LOG_LEVEL` (mặc định `INFO`) và `SUPERIN_LOG_JSON` (mặc định `true`,
+  log JSON một dòng/log — hợp cho log aggregator). Set `SUPERIN_LOG_JSON=false` khi chạy
+  local để có output console dễ đọc hơn.
+- **CORS**: `SUPERIN_CORS_ORIGINS` mặc định rỗng — nghĩa là deny mặc định, middleware CORS
+  không được cài vào app luôn. Chỉ set khi thật sự có origin browser cần gọi thẳng API.
+- **Migration**: xem mục `## Migrations` ở trên (`uv run python -m beanie.executors.migrate migrate ...`).
+
 ## Chạy Android app
 
 Mở repo bằng Android Studio, chạy cấu hình `app` (hoặc `./gradlew :app:installDebug`
@@ -69,8 +123,9 @@ test cơ chế plugin/store mà không cần chờ auth thật; nó sẽ đượ
 ## Test / gates
 
 ```
-uv run pytest                                  # backend: health, db, loader, store, todo, tools, codegen, isolation lint
-uv run python tools/lint/check_isolation.py    # luật cô lập plugin (exit 0 = sạch)
+uv run pytest                                        # backend: health, db, loader, store, todo, tools, codegen, isolation lint
+uv run python tools/lint/check_isolation.py          # luật cô lập plugin (exit 0 = sạch)
+uv run python tools/lint/check_composable_strings.py # chuỗi cứng trong Text() (exit 0 = sạch)
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest
 ```
 

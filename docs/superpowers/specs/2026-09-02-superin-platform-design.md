@@ -82,7 +82,7 @@ apps/todo/
 ### Phía Android (quét lúc build)
 
 - `settings.gradle.kts` tự include mọi `apps/*/ui`.
-- Mỗi module ui expose `AppEntry` (id + composable gốc + route) qua KSP/ServiceLoader; shell đọc registry để render "Apps đã tải" và điều hướng.
+- Mỗi module ui expose `AppEntry` (chỉ `appId` + một `@Composable Content`, không nhận `NavGraphBuilder`) qua ServiceLoader; shell tự namespace route thành `apps/<appId>` và đăng ký composable đó — plugin không có cách nào tự khai route nên không thể đụng route của shell. `AppRegistry.load()` throw khi có `appId` trùng hoặc rỗng.
 - UI app con gọi REST qua client platform cấp (đã gắn auth token).
 
 ### Codegen
@@ -123,18 +123,25 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 
 ## 4b. i18n (build ở sub-project 2b)
 
-**Trạng thái hiện tại, nói thẳng:** backend đã i18n-ready một cách tình cờ nhờ thiết kế tốt — lỗi trả về `{"detail": {"code": "app_not_installed"}}`, tức **machine code chứ không phải prose**. Android thì ngược lại: chuỗi tiếng Việt hardcode trong Compose (`"Thêm"`, `"Xóa"`, `"Chưa có app nào — vào Store để install"`), và `toUserMessage()` trong `:platform-sdk` trả về chuỗi tiếng Việt cứng.
+**Trạng thái hiện tại, nói thẳng:** backend đã i18n-ready một cách tình cờ nhờ thiết kế tốt — lỗi trả về **machine code chứ không phải prose**. Nhưng đó chỉ là một nửa: `toUserMessage()` phía Android **không hề đọc body lỗi**, nó branch thuần theo HTTP status, nên code backend trả ra bị ném đi hoàn toàn (`403` → "Ứng dụng chưa được cài đặt." và không gì khác). Android còn lại thì hardcode tiếng Việt trong Compose (`"Thêm"`, `"Xóa"`, `"Chưa có app nào — vào Store để install"`).
+
+**Sub-project 2a làm phần cấu trúc, 2b làm phần ngôn ngữ.** 2a chuẩn hoá envelope thành `{"error": {"code", "params", "request_id"}}` cho *mọi* đường lỗi kể cả 404 route không khớp, chuyển hết chỗ raise sang `AppError`, và cho client parse `code` rồi branch theo nó. Sau 2a, `toUserMessage()` vẫn trả `String` tiếng Việt cứng nhưng đã có dạng `when (error.code)` — 2b chỉ còn việc thay chuỗi bằng resource. Tách vậy vì làm ngược lại (i18n trước) thì phải sửa mọi call site hai lần.
 
 ### Luật
 
-1. **Backend không bao giờ trả prose cho user.** Mọi lỗi là một `code` ổn định + `params` có cấu trúc khi cần (`{"code": "quota_exceeded", "params": {"limit": 50}}`). Client render ra chữ. Đây đã là hình dạng hiện tại — biến nó thành contract có tài liệu, kèm một test khẳng định không có `detail` nào chứa prose. Ngoại lệ duy nhất là nội dung không thể liệt kê trước, ví dụ chính văn bản LLM sinh ra.
-2. **`toUserMessage()` phải thôi trả `String`.** Nó đang trả tiếng Việt cứng từ trong SDK. Chuyển sang trả **string resource id** (`@StringRes Int`) hoặc một sealed `UserError` để UI tự resolve theo resources. Việc này **thay thế quyết định R47 của sub-project 1** — lúc đó đặt prose tiếng Việt vào SDK là đúng trong phạm vi một ngôn ngữ, nhưng sai khi có i18n.
+1. **Backend không bao giờ trả prose cho user.** Envelope duy nhất, không ngoại lệ: `{"error": {"code": "quota_exceeded", "params": {"limit": 50}, "request_id": "…"}}`. `code` là token máy đọc, `params` là giá trị có cấu trúc, `request_id` để nối một báo lỗi của user với log. Client render ra chữ. Ngoại lệ duy nhất là nội dung không thể liệt kê trước, ví dụ chính văn bản LLM sinh ra.
+   Envelope được khai báo **một lần** bằng Pydantic model trong `server/errors.py` và có mặt trong OpenAPI. Phía Kotlin là ngoại lệ duy nhất của luật codegen: `params` là map JSON không đồng nhất, openapi-generator sinh ra `Map<String, kotlin.Any>` vốn không có serializer của kotlinx, nên `ApiError.kt` viết tay với `Map<String, JsonElement>` — và có một test pin tên field hai bên vào nhau để không lệch. Gate: một test khẳng định mọi `code` là token `[a-z0-9_]+`, không phải câu chữ.
+2. **`toUserMessage()` phải thôi trả `String`.** Nó đang trả tiếng Việt cứng từ trong SDK. Chuyển sang trả **string resource id** (`@StringRes Int`) hoặc một sealed `UserError` để UI tự resolve theo resources. Việc này **thay thế quyết định R47 của sub-project 1** — lúc đó đặt prose tiếng Việt vào SDK là đúng trong phạm vi một ngôn ngữ, nhưng sai khi có i18n. (2a đã đổi nó sang branch theo `error.code`; phần còn lại của rule này là việc của 2b.)
 3. **`values/` mặc định là English, `values-vi/` cho tiếng Việt.** Lý do: Android fallback về `values/` cho mọi locale không khớp, nên bản mặc định phải là thứ dễ hiểu rộng nhất — một user Nhật nhận tiếng Việt thì tệ hơn nhận tiếng Anh. *Đây là quyết định có thể đảo* nếu app chỉ nhắm thị trường Việt Nam; khi đó `values/` là tiếng Việt và bỏ `values-vi/`.
 4. **Mỗi plugin tự ship string resources của nó** (`apps/*/ui/src/main/res/values*/strings.xml`).
-   Rủi ro thật: **trùng tên resource giữa các plugin.** AGP merge resource của library module, và trùng tên thì một bên âm thầm thắng — cùng loại lỗi âm thầm với chuyện `META-INF/services`. Cơ chế có sẵn: **`resourcePrefix`** của AGP cho library module, set trong convention plugin `superin.plugin-ui` theo từng app id (`todo_`), và AGP tự lint khi vi phạm. Thêm một rule vào `check_isolation.py` khẳng định tên string của plugin bắt đầu bằng prefix của nó — theo đúng nếp của dự án: enforce bằng máy, không phải bằng tài liệu.
+   Rủi ro thật: **trùng tên resource giữa các plugin.** AGP merge resource của library module, và trùng tên thì một bên âm thầm thắng — cùng loại lỗi âm thầm với chuyện `META-INF/services`. Cơ chế có sẵn: **`resourcePrefix`** của AGP cho library module, set trong convention plugin `superin.plugin-ui` theo từng app id (`todo_`).
+   *Không cần viết thêm gate:* `ResourcePrefixDetector` khai báo issue `ResourceName` ở severity **`FATAL`**, nên chỉ cần set `resourcePrefix` và chạy lint là vi phạm fail build. Bản trước của mục này yêu cầu thêm một rule vào `check_isolation.py` — **thừa**, đã bỏ. Tương tự, `TranslationDetector` (`MissingTranslation`) cũng đã `FATAL`, nên "thêm string vào `values/` mà quên `values-vi/`" cũng được gate miễn phí.
 5. **Đổi ngôn ngữ dùng cơ chế của platform, không tự xây.** Android 13+ có **per-app language preferences** (`locales_config.xml` + `AppCompatDelegate.setApplicationLocales`); minSdk 26 nên cần backport qua AndroidX `appcompat`. Không viết locale store riêng.
 6. **Locale phía backend** chỉ cần cho email (verify/reset ở sub-project 3) và push (sub-project 6): client gửi `Accept-Language`, backend lưu locale ưu tiên trên user document.
-7. **Gate:** bật Android lint `HardcodedText` ở mức **error**, để chuỗi hardcode trong Compose không lọt được vào CI. Lại là cơ chế có sẵn thay vì tự viết checker.
+7. **Gate:** `tools/lint/check_composable_strings.py` — fail build khi một string literal được truyền thẳng vào `Text(`. Đây là **rule i18n duy nhất phải tự viết check**; rule 4 đã được AGP lint gate sẵn ở mức `FATAL`.
+   *Sửa so với bản trước của mục này:* ban đầu tài liệu ghi "bật Android lint `HardcodedText` ở mức error". **Không dùng được:** `HardcodedValuesDetector` khai báo `HardcodedText` ở severity `WARNING` và nó chỉ soi `android:text` trong **layout XML**, mà app này không có layout nào — toàn bộ chuỗi là Kotlin literal trong `@Composable`, và không có linter Kotlin/Compose chuẩn nào có rule tương đương. Bật nó lên error sẽ cho một build xanh và không bảo vệ gì, tệ hơn là không có gate vì nó trông giống một gate; nên **không cấu hình `HardcodedText` nữa** — cấu hình một check không bao giờ chạy được chỉ là nhiễu.
+   *Tiêu chí quyết định có viết gate hay không:* một gate cơ học đáng tồn tại khi vi phạm **vừa vô hình vừa đắt**. Chuỗi cứng thì đắt vừa phải và không hẳn vô hình (người đầu tiên đổi ngôn ngữ sẽ thấy) — lý do vẫn gate là `Text("Thêm")` là regression dễ xảy ra nhất trong một codebase Compose viết phần lớn bằng agent, còn rule trong tài liệu chỉ được tuân thủ theo xác suất. Đổi lại, check này cố ý chỉ là regex ~15 dòng, không dùng lexer như `check_isolation.py`: ở đó false negative là một vi phạm kiến trúc không ai biết, ở đây false negative là một chuỗi chưa dịch và false positive là phải sửa lại một comment.
+8. **Rule nào không cần gate thì ghi vào `AGENTS.md`** ở gốc repo (`CLAUDE.md` trỏ sang cùng file). Repo hiện chưa có file rule nào được track — `.claude/` đang untracked — nên các luật thường trực (version pin, catalog, luật cô lập, `ctx.repo`, không sửa `generated/`, envelope lỗi, conventional commits) không có chỗ nào để một contributor hay một agent mới đọc.
 
 ## 5. Auth, subscription, store & entitlement
 
@@ -221,7 +228,7 @@ Chọn username/password kéo theo **cần một email provider** (SMTP hoặc S
 
 - **MongoDB**, ODM **Beanie** (async, trên Pydantic — document model đồng thời là nguồn codegen).
 - Collections platform: `users`, `subscriptions`, `entitlements`, `user_apps`, `conversations`, `messages` (kèm tool calls), `usage_counters`.
-- Collections app con: prefix theo app id, luôn scope theo `user_id`. **Chưa đúng như dự định ban đầu**: platform hiện chỉ bơm `AppContext(user_id)` (mục 3), không bơm một DB handle đã pre-scope — mỗi app con (`apps/todo/service` đã làm đúng) tự chịu trách nhiệm filter theo `user_id` ở từng query, không có gì ở platform khiến việc quên filter trở thành bất khả thi, và chưa có gate nào kiểm tra kỷ luật này. Đây là nợ kỹ thuật thật, mang sang sub-project 2 (xem "Carried into sub-project 2" cuối tài liệu) — không implement DB handle đã scope trong sub-project 1.
+- Collections app con: prefix theo app id, luôn scope theo `user_id`. Platform bơm `AppContext.repo(Model)` (`server/sdk/context.py`'s `ScopedRepo`) — một handle mà `find`/`find_one`/`get`/`insert`/`count` đều tự gắn `user_id == ctx.user_id`, nên app con không còn tự lặp lại điều kiện filter ở từng query. `tools/lint/check_isolation.py` bổ sung một luật AST: bất kỳ `<TênClassViếtHoa>.find()/.find_one()/.find_all()/.get()` gọi thẳng trong `apps/*/service` (thay vì qua `ctx.repo(...)`) đều fail CI — quên filter không còn là lỗi âm thầm mà là build đỏ. `apps/todo/service` đã migrate hoàn toàn sang `ctx.repo(TodoTask)`.
 - Transaction đa document cần replica set → dùng Atlas (local: replica set 1 node trong docker-compose).
 - Android v1 server-driven, không xây offline sync; Room cache để sau nếu UX đòi.
 
@@ -254,8 +261,8 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
 1. **Platform core + plugin skeleton + Todo** — ✅ **XONG.** Monorepo, FastAPI khung, Android shell khung, quét plugin 2 phía, codegen + CI gate, app Todo chạy xuyên suốt. *Chưa có AI, chưa có auth thật.* Đã chứng minh end-to-end: install Todo từ store, mở UI, CRUD hoạt động; xoá `apps/todo` khỏi đĩa thì backend vẫn boot với store rỗng. Quyết định & lý lẽ: `docs/superpowers/decisions/2026-09-02-sub-project-1-rulings.md`.
 2. **Prod hardening + i18n + chat agent** — chạy làm **ba plan tuần tự**, mỗi plan ra software chạy được:
    - **2a. Prod hardening** — structlog + request-id, global exception handler + error envelope thống nhất, `/health` tách liveness/readiness (readiness ping Mongo), pagination cursor-based, CORS config qua env (default deny), rate limit + AI quota trên Mongo, timeout cho DB op, `beanie.migrations`.
-   - **2b. i18n** (mục 4b) — chuyển toàn bộ chuỗi UI sang string resources, `toUserMessage` map theo **error code** thay vì prose, `resourcePrefix` cho plugin, locale switching.
-   - **2c. Chat agent** — màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card.
+   - **2b. i18n + hardening phía Android** (mục 4b) — chuyển toàn bộ chuỗi UI sang string resources, `toUserMessage` trả string resource thay vì prose, `resourcePrefix` cho plugin, locale switching; **cộng ba món structural từ mục 11**: route namespacing (thu hẹp contract `AppEntry` để plugin không giữ `NavGraphBuilder` nữa — platform sở hữu toàn bộ route string), tab state (`saveState`/`restoreState` + in-flight guard), và release build (cleartext/base URL tách theo build type, R8 keep rule cho ServiceLoader). Ba món này đi cùng i18n vì chúng sửa đúng những file mà i18n cũng phải sửa — làm chuỗi trước rồi đổi contract sau là tự sửa hai lần.
+   - **2c. Chat agent** — màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card; kèm **validate tool-argument** (mục 11) và `MemoryProvider` no-op (mục 8).
 
    **Thứ tự này có lý do kỹ thuật, không phải tuỳ ý:** không debug được một vòng lặp tool-calling của LLM khi chưa có logging, nên 2a phải trước 2c; và xây UI chat trước khi có i18n là tự tạo việc retrofit, nên 2b trước 2c.
 3. **Auth + subscription** — **cả Google Sign-In và username/password** (mục 5, gồm 7 edge case liên kết account bắt buộc có test), Play Billing, entitlement + quota chuẩn prod, email provider cho verify/reset. Thay thế hoàn toàn `X-Device-Id` và migrate dữ liệu device sang user.
@@ -267,16 +274,6 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
 
 Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý. Đây là phần **bổ sung** cho phạm vi 2a/2b/2c ở mục 10 — mỗi món dưới đây phải được xếp vào một trong ba plan đó chứ không tự biến mất:
 
-- **Route namespacing.** `AppEntry.rootRoute` được đăng ký thẳng vào một `NavGraph` toàn cục,
-  không có guard chống trùng. `NavGraph.addDestination` xử lý route trùng bằng cách **ghi
-  đè** — một plugin khai `rootRoute = "store"` sẽ âm thầm chiếm màn hình Store của shell
-  thay vì fail rõ ràng lúc build/khởi động. Cách sửa: platform tự namespace route
-  (`apps/<appId>/<rootRoute>`) và `AppRegistry.load()` throw khi có `appId` trùng. Phải xong
-  trước khi có plugin thứ hai tồn tại (sub-project 4 thêm Notes + Expense).
-- **Scoped DB handle chưa tồn tại** (mục 3, mục 6). Platform mới bơm `AppContext(user_id)`,
-  chưa bơm DB handle đã pre-scope theo user — mỗi app con tự chịu trách nhiệm filter, không
-  có gì khiến quên filter thành bất khả thi. Cần xong trước khi sub-project 4 viết thêm
-  plugin theo đúng contract này.
 - **Một kiểu datetime UTC dùng chung, có annotate, ở ranh giới serialization.** Bất biến
   `created_at` (luôn UTC) hiện phụ thuộc hai kỷ luật không được enforce: mọi plugin gọi
   `utc_now()` khi ghi, và mọi read path đi qua một `to_out()` gọi `as_utc()`. Chưa làm ngay
@@ -285,12 +282,6 @@ Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, ch
 - **Validate tool-argument theo schema.** `ToolDef.params_schema` đã được build nhưng chưa
   có gì validate argument thực tế của một tool call theo đúng schema đó — một lệnh gọi tool
   có thể vượt qua giới hạn mà schema quảng cáo. Dispatcher ở sub-project 2 phải validate.
-- **Tab state.** Chưa có `saveState`/`restoreState` khi chuyển tab — mỗi lần chuyển tab tạo
-  lại ViewModel và bắn lại network call; cũng chưa có in-flight guard nên tap nhanh có thể
-  race nhau.
-- **Mối lo cho release build.** `usesCleartextTraffic` và base URL emulator hiện áp dụng cho
-  mọi build type, cần scope riêng cho debug. R8 sẽ cần `keep` rule cho `META-INF/services` và
-  các implementation của `AppEntry` để ServiceLoader không bị strip.
 - **Device id chỉ an toàn trong một process.** `PrefsDeviceIdStore` (platform-sdk) dùng cache +
   lock ở `companion object` để chống mint trùng `device_id` khi có nhiều instance trong cùng
   một process — nhưng cache và `synchronized` lock đều per-process, nên **không** chống được

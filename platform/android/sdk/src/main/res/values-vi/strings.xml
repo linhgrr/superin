@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="superin_error_device">Chưa xác định được thiết bị.</string>
+    <string name="superin_error_app_not_installed">Ứng dụng chưa được cài đặt.</string>
+    <string name="superin_error_forbidden">Không có quyền truy cập.</string>
+    <string name="superin_error_unknown_app">Không tìm thấy ứng dụng.</string>
+    <string name="superin_error_not_found">Không tìm thấy.</string>
+    <string name="superin_error_rate_limited">Bạn đã dùng hết lượt, thử lại sau.</string>
+    <string name="superin_error_invalid_cursor">Danh sách đã thay đổi, hãy tải lại.</string>
+    <string name="superin_error_invalid_input">Dữ liệu không hợp lệ.</string>
+    <string name="superin_error_server_down">Máy chủ đang gặp sự cố.</string>
+    <string name="superin_error_server">Lỗi máy chủ (%1$d).</string>
+    <string name="superin_error_parse">Lỗi xử lý dữ liệu từ máy chủ.</string>
+    <string name="superin_error_network">Lỗi kết nối.</string>
+</resources>

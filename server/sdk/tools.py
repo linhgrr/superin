@@ -2,18 +2,29 @@ import inspect
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from pydantic import create_model
+from pydantic import BaseModel, create_model
 
 
 @dataclass
 class ToolDef:
     name: str
     description: str
+    # The callable the tool-execution engine invokes. Unread today — the only
+    # current consumer (server/debug.py) lists name/description/params_schema —
+    # but consumed by 2c's chat agent, which dispatches tool calls to `fn`.
+    # Kept rather than cut so 2c need not re-wire every @tool decorator.
     fn: Callable
-    params_schema: dict[str, Any]
+    params_model: type[BaseModel]
+
+    @property
+    def params_schema(self) -> dict[str, Any]:
+        """JSON schema advertised to the model. Derived from params_model so
+        the schema and the validation can never disagree — they used to be
+        able to, because the model was built and then thrown away."""
+        return self.params_model.model_json_schema()
 
 
-def _params_schema(fn: Callable) -> dict[str, Any]:
+def _params_model(fn: Callable) -> type[BaseModel]:
     # eval_str=True resolves string annotations (e.g. from a plugin module
     # using `from __future__ import annotations`) against fn's own globals,
     # instead of handing pydantic a bare string it would treat as a forward
@@ -27,14 +38,13 @@ def _params_schema(fn: Callable) -> dict[str, Any]:
         annotation = param.annotation if param.annotation is not inspect.Parameter.empty else str
         default = param.default if param.default is not inspect.Parameter.empty else ...
         fields[param.name] = (annotation, default)
-    model = create_model(f"{fn.__name__}_params", **fields)
-    return model.model_json_schema()
+    return create_model(f"{fn.__name__}_params", **fields)
 
 
 def tool(name: str, description: str):
     def deco(fn: Callable) -> Callable:
         fn.__tool__ = ToolDef(
-            name=name, description=description, fn=fn, params_schema=_params_schema(fn)
+            name=name, description=description, fn=fn, params_model=_params_model(fn)
         )
         return fn
 

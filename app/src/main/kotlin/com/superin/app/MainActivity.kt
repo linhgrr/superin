@@ -1,32 +1,38 @@
 package com.superin.app
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
+import androidx.annotation.StringRes
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.superin.app.ui.AppsScreen
 import com.superin.app.ui.ChatPlaceholderScreen
+import com.superin.app.ui.SettingsScreen
 import com.superin.app.ui.StoreScreen
 import com.superin.platform.sdk.AppRegistry
 
-private data class Tab(val route: String, val label: String, val icon: String)
+private data class Tab(val route: String, @StringRes val label: Int, val icon: String)
 
 private val TABS = listOf(
-    Tab("chat", "Chat", "💬"),
-    Tab("store", "Store", "🛍️"),
-    Tab("apps", "Apps", "📱"),
+    Tab("chat", R.string.tab_chat, "💬"),
+    Tab("store", R.string.tab_store, "🛍️"),
+    Tab("apps", R.string.tab_apps, "📱"),
+    Tab("settings", R.string.tab_settings, "⚙️"),
 )
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as SuperinApp
@@ -40,6 +46,8 @@ private fun Shell(app: SuperinApp) {
     val entries = remember { AppRegistry.load() }
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    val storeViewModel: StoreViewModel = viewModel { StoreViewModel(app.storeApi) }
+    LaunchedEffect(Unit) { storeViewModel.refresh() }
 
     Scaffold(bottomBar = {
         NavigationBar {
@@ -48,11 +56,18 @@ private fun Shell(app: SuperinApp) {
                     selected = currentRoute == tab.route,
                     onClick = {
                         navController.navigate(tab.route) {
-                            popUpTo("chat"); launchSingleTop = true
+                            // saveState/restoreState keep each tab's back stack and
+                            // ViewModel alive across switches, so returning to a tab
+                            // does not recreate its screen and refire its network call.
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
                     },
                     icon = { Text(tab.icon) },
-                    label = { Text(tab.label) },
+                    label = { Text(stringResource(tab.label)) },
                 )
             }
         }
@@ -63,16 +78,18 @@ private fun Shell(app: SuperinApp) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") { ChatPlaceholderScreen() }
                 composable("store") {
-                    StoreScreen(viewModel { StoreViewModel(app.storeApi) })
+                    StoreScreen(storeViewModel)
                 }
                 composable("apps") {
-                    AppsScreen(viewModel { StoreViewModel(app.storeApi) }) { appId ->
-                        entries.firstOrNull { it.appId == appId }
-                            ?.let { navController.navigate(it.rootRoute) }
+                    AppsScreen(storeViewModel) { appId ->
+                        navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }
+                composable("settings") { SettingsScreen() }
                 entries.forEach { entry ->
-                    entry.register(this, app.platformContext)
+                    composable(AppRegistry.routeOf(entry.appId)) {
+                        entry.Content(app.platformContext)
+                    }
                 }
             }
         }
