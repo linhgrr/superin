@@ -42,3 +42,10 @@ async def sign_in_with_google(id_token: str, settings, device_id: str | None, _v
     access = issue_access_token(str(user.id), settings.jwt_secret, settings.jwt_access_ttl_seconds)
     refresh = await issue_refresh_token(str(user.id), settings.jwt_refresh_ttl_seconds)
     return TokenPair(access_token=access, refresh_token=refresh)
+
+
+async def refresh_tokens(raw_refresh: str, settings) -> TokenPair:
+    from server.auth.refresh import rotate_refresh_token
+    user_id, new_raw = await rotate_refresh_token(raw_refresh)
+    access = issue_access_token(user_id, settings.jwt_secret, settings.jwt_access_ttl_seconds)
+    return TokenPair(access_token=access, refresh_token=new_raw)
