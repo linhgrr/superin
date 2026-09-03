@@ -25,6 +25,8 @@ jobs:
         run: uv run pytest -v
       - name: Isolation lint
         run: uv run python tools/lint/check_isolation.py
+      - name: Composable string lint
+        run: uv run python tools/lint/check_composable_strings.py
       - name: Codegen drift check
         run: |
           uv run python tools/codegen/generate.py

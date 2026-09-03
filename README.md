@@ -7,6 +7,9 @@ platform.
 
 Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md`
 
+Luật project (version pin, isolation, `ctx.repo`, string resource, envelope lỗi, kta-*
+skills, conventional commits, gate commands): `AGENTS.md` (`CLAUDE.md` trỏ sang cùng file).
+
 ## Yêu cầu
 
 - [uv](https://docs.astral.sh/uv/) — quản lý Python env/deps (project dùng Python 3.12+)
@@ -115,8 +118,9 @@ test cơ chế plugin/store mà không cần chờ auth thật; nó sẽ đượ
 ## Test / gates
 
 ```
-uv run pytest                                  # backend: health, db, loader, store, todo, tools, codegen, isolation lint
-uv run python tools/lint/check_isolation.py    # luật cô lập plugin (exit 0 = sạch)
+uv run pytest                                        # backend: health, db, loader, store, todo, tools, codegen, isolation lint
+uv run python tools/lint/check_isolation.py          # luật cô lập plugin (exit 0 = sạch)
+uv run python tools/lint/check_composable_strings.py # chuỗi cứng trong Text() (exit 0 = sạch)
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest
 ```
 

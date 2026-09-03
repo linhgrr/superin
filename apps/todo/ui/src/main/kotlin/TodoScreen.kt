@@ -38,7 +38,8 @@ fun TodoScreen(vm: TodoViewModel) {
     var input by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("✅ ${stringResource(R.string.todo_title)}", style = MaterialTheme.typography.headlineSmall)
+        val title = "✅ " + stringResource(R.string.todo_title)
+        Text(title, style = MaterialTheme.typography.headlineSmall)
         error?.let {
             Text(
                 stringResource(R.string.todo_error_prefix, it.resolve()),
