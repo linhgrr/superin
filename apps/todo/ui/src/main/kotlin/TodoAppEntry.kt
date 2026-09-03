@@ -10,6 +10,6 @@ class TodoAppEntry : AppEntry {
 
     @Composable
     override fun Content(platform: PlatformContext) {
-        TodoScreen(viewModel { TodoViewModel(TodoApiImpl(platform.http)) })
+        TodoScreen(viewModel { TodoViewModel(TodoApi(platform.http)) })
     }
 }

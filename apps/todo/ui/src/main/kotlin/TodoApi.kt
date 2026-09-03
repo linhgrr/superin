@@ -13,26 +13,19 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 
-interface TodoApi {
-    suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage
-    suspend fun create(title: String): TodoTaskOut
-    suspend fun setDone(id: String, done: Boolean): TodoTaskOut
-    suspend fun delete(id: String)
-}
-
 // The platform's PlatformHttp allocates a single per-process HttpClient (see PlatformContext),
-// so TodoApiImpl is always constructed from the PlatformHttp handed down via AppEntry.Content()'s
+// so TodoApi is always constructed from the PlatformHttp handed down via AppEntry.Content()'s
 // PlatformContext parameter — never a new PlatformHttp. Unit tests drive this exact production
 // class by constructing a real PlatformHttp over a MockEngine (see TodoViewModelTest), rather
 // than via a test-only seam.
-class TodoApiImpl(http: PlatformHttp) : TodoApi {
+class TodoApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
     // No status-code handling here: PlatformHttp's response validator turns any non-2xx into
     // an ApiException carrying the backend's parsed error code (app_not_installed,
     // task_not_found, ...) before .body() would run. Let it propagate to the ViewModel, which
     // maps the code to a message via toUserMessage().
-    override suspend fun list(limit: Int, cursor: String?): TodoTaskPage =
+    suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage =
         client.get("/v1/apps/todo/tasks") {
             url {
                 parameters.append("limit", limit.toString())
@@ -40,17 +33,17 @@ class TodoApiImpl(http: PlatformHttp) : TodoApi {
             }
         }.body()
 
-    override suspend fun create(title: String): TodoTaskOut =
+    suspend fun create(title: String): TodoTaskOut =
         client.post("/v1/apps/todo/tasks") {
             setBody(TodoTaskCreate(title = title))
         }.body()
 
-    override suspend fun setDone(id: String, done: Boolean): TodoTaskOut =
+    suspend fun setDone(id: String, done: Boolean): TodoTaskOut =
         client.patch("/v1/apps/todo/tasks/$id") {
             setBody(TodoTaskUpdate(done = done))
         }.body()
 
-    override suspend fun delete(id: String) {
+    suspend fun delete(id: String) {
         client.delete("/v1/apps/todo/tasks/$id")
     }
 }

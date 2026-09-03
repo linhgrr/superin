@@ -16,6 +16,6 @@ class SuperinApp : Application() {
         val deviceId = PrefsDeviceIdStore(this).getOrCreate()
         val http = PlatformHttp(BuildConfig.SERVER_BASE_URL, deviceId)
         platformContext = PlatformContext(http)
-        storeApi = StoreApiImpl(http)
+        storeApi = StoreApi(http)
     }
 }

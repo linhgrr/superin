@@ -24,7 +24,7 @@ import org.junit.Before
 import org.junit.Test
 
 // Real serialization + real HTTP wire format, driven by a Ktor MockEngine through the real
-// PlatformHttp/StoreApiImpl (see PlatformHttp's `engine` constructor parameter) instead of a
+// PlatformHttp/StoreApi (see PlatformHttp's `engine` constructor parameter) instead of a
 // hand-built client that only claimed to mirror PlatformHttp's config.
 private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
 
@@ -60,7 +60,7 @@ class StoreViewModelTest {
             assertEquals("/v1/store/apps", request.url.encodedPath)
             respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -75,7 +75,7 @@ class StoreViewModelTest {
         val http = platformHttp(dispatcher) {
             respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -101,7 +101,7 @@ class StoreViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
@@ -138,7 +138,7 @@ class StoreViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
@@ -160,7 +160,7 @@ class StoreViewModelTest {
                 else -> respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
             }
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -190,7 +190,7 @@ class StoreViewModelTest {
                 )
             }
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -211,7 +211,7 @@ class StoreViewModelTest {
                 respond("[]", HttpStatusCode.OK, JSON_HEADERS)
             }
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.install("todo")
         // Before the coroutine completes, the UI needs to know to disable the button.
@@ -227,7 +227,7 @@ class StoreViewModelTest {
             listCalls++
             respond("[]", HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApiImpl(http))
+        val vm = StoreViewModel(StoreApi(http))
 
         vm.refresh()
         vm.refresh()
