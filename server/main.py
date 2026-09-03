@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from server import debug, health, store
 from server.agent.models import AGENT_DOCUMENTS
+from server.auth import routes as auth_routes
 from server.config import Settings
 from server.db import db_lifespan
 from server.errors import ErrorEnvelope, register_exception_handlers
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     if app.state.settings.debug_endpoints:
         app.include_router(debug.router)
     app.include_router(store.router)
+    app.include_router(auth_routes.router)
     for loaded in registry.apps.values():
         if loaded.router is not None:
             app.include_router(
