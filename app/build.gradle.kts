@@ -16,6 +16,13 @@ android {
         versionName = "0.1.0"
     }
     buildFeatures { buildConfig = true }
+    androidResources {
+        // AGP generates res/xml/_generated_res_locale_config.xml from the
+        // locales actually present in resources and points
+        // android:localeConfig at it, so the system language picker lists
+        // exactly what the app ships. Requires res/resources.properties.
+        generateLocaleConfig = true
+    }
     lint {
         abortOnError = true
     }
@@ -52,6 +59,7 @@ dependencies {
     }
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
+    implementation(libs.androidx.appcompat)
     implementation(libs.lifecycle.viewmodel.compose)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

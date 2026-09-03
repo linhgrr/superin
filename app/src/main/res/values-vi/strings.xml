@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Superin</string>
     <string name="tab_chat">Chat</string>
     <string name="tab_store">Store</string>
     <string name="tab_apps">Ứng dụng</string>
@@ -11,4 +10,6 @@
     <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Store để install</string>
     <string name="chat_placeholder">Chat AI sẽ có ở 2c</string>
+    <string name="settings_language">Ngôn ngữ</string>
+    <string name="settings_language_system">Theo hệ thống</string>
 </resources>

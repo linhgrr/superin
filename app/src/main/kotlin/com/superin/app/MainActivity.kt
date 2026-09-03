@@ -1,7 +1,7 @@
 package com.superin.app
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.annotation.StringRes
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
@@ -19,6 +19,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.superin.app.ui.AppsScreen
 import com.superin.app.ui.ChatPlaceholderScreen
+import com.superin.app.ui.SettingsScreen
 import com.superin.app.ui.StoreScreen
 import com.superin.platform.sdk.AppRegistry
 
@@ -28,9 +29,10 @@ private val TABS = listOf(
     Tab("chat", R.string.tab_chat, "💬"),
     Tab("store", R.string.tab_store, "🛍️"),
     Tab("apps", R.string.tab_apps, "📱"),
+    Tab("settings", R.string.tab_settings, "⚙️"),
 )
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as SuperinApp
@@ -83,6 +85,7 @@ private fun Shell(app: SuperinApp) {
                         navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }
+                composable("settings") { SettingsScreen() }
                 entries.forEach { entry ->
                     composable(AppRegistry.routeOf(entry.appId)) {
                         entry.Content(app.platformContext)

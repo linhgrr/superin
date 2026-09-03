@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The UI is entirely Compose, so this theme exists only because
+     AppCompatActivity requires a Theme.AppCompat descendant — and
+     AppCompatActivity is what makes AppCompatDelegate.setApplicationLocales
+     work below API 33. -->
+<resources>
+    <style name="Theme.Superin" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>
