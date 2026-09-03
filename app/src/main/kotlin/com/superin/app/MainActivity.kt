@@ -67,12 +67,13 @@ private fun Shell(app: SuperinApp) {
                 }
                 composable("apps") {
                     AppsScreen(viewModel { StoreViewModel(app.storeApi) }) { appId ->
-                        entries.firstOrNull { it.appId == appId }
-                            ?.let { navController.navigate(it.rootRoute) }
+                        navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }
                 entries.forEach { entry ->
-                    entry.register(this, app.platformContext)
+                    composable(AppRegistry.routeOf(entry.appId)) {
+                        entry.Content(app.platformContext)
+                    }
                 }
             }
         }

@@ -21,9 +21,10 @@ interface TodoApi {
 }
 
 // The platform's PlatformHttp allocates a single per-process HttpClient (see PlatformContext),
-// so TodoApiImpl is always constructed from the PlatformHttp handed down from AppEntry.register()
-// — never a new PlatformHttp. Unit tests drive this exact production class by constructing a
-// real PlatformHttp over a MockEngine (see TodoViewModelTest), rather than via a test-only seam.
+// so TodoApiImpl is always constructed from the PlatformHttp handed down via AppEntry.Content()'s
+// PlatformContext parameter — never a new PlatformHttp. Unit tests drive this exact production
+// class by constructing a real PlatformHttp over a MockEngine (see TodoViewModelTest), rather
+// than via a test-only seam.
 class TodoApiImpl(http: PlatformHttp) : TodoApi {
     private val client: HttpClient = http.client
 
