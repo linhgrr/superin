@@ -57,7 +57,7 @@ class TodoViewModelTest {
             assertEquals(HttpMethod.Get, request.method)
             assertEquals("/v1/apps/todo/tasks", request.url.encodedPath)
             respond(
-                """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
+                """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
                 HttpStatusCode.OK,
                 JSON_HEADERS,
             )
@@ -87,9 +87,9 @@ class TodoViewModelTest {
                 }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
                     if (created) {
-                        """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]"""
+                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
                     } else {
-                        "[]"
+                        """{"items":[],"next_cursor":null}"""
                     },
                     HttpStatusCode.OK,
                     JSON_HEADERS,
@@ -117,7 +117,7 @@ class TodoViewModelTest {
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -162,7 +162,7 @@ class TodoViewModelTest {
                     )
                 }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """[{"id":"1","title":"Mua sua","done":$done,"created_at":"now"}]""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":$done,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -188,7 +188,11 @@ class TodoViewModelTest {
                     respond("", HttpStatusCode.NoContent)
                 }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    if (deleted) "[]" else """[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}]""",
+                    if (deleted) {
+                        """{"items":[],"next_cursor":null}"""
+                    } else {
+                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
+                    },
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -246,5 +250,44 @@ class TodoViewModelTest {
         // Asserts the mapped Vietnamese message from ErrorMessages.kt, not the raw
         // ApiException text — that's the whole point of the shared mapping.
         assertEquals("Không tìm thấy.", vm.error.value)
+    }
+
+    @Test
+    fun `loadMore appends the next page and stops when the cursor runs out`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) { request ->
+            call++
+            val cursor = request.url.parameters["cursor"]
+            when (cursor) {
+                null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"2026-09-02T10:00:02+00:00"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"2026-09-02T10:00:01+00:00"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                else -> error("unexpected cursor $cursor")
+            }
+        }
+        val vm = TodoViewModel(TodoApiImpl(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("1"), vm.tasks.value.map { it.id })
+        assertTrue(vm.hasMore.value)
+
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        // Appended, not replaced — the bug a first-page-only client would have.
+        assertEquals(listOf("1", "2"), vm.tasks.value.map { it.id })
+        assertEquals(false, vm.hasMore.value)
+
+        // With no cursor left, loadMore is a no-op rather than a repeat request.
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, call)
     }
 }

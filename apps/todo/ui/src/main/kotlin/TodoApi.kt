@@ -2,6 +2,7 @@ package com.superin.apps.todo
 
 import com.superin.apps.todo.generated.TodoTaskCreate
 import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.apps.todo.generated.TodoTaskPage
 import com.superin.apps.todo.generated.TodoTaskUpdate
 import com.superin.platform.sdk.PlatformHttp
 import io.ktor.client.HttpClient
@@ -13,7 +14,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 
 interface TodoApi {
-    suspend fun list(): List<TodoTaskOut>
+    suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage
     suspend fun create(title: String): TodoTaskOut
     suspend fun setDone(id: String, done: Boolean): TodoTaskOut
     suspend fun delete(id: String)
@@ -30,8 +31,13 @@ class TodoApiImpl(http: PlatformHttp) : TodoApi {
     // an ApiException carrying the backend's parsed error code (app_not_installed,
     // task_not_found, ...) before .body() would run. Let it propagate to the ViewModel, which
     // maps the code to a message via toUserMessage().
-    override suspend fun list(): List<TodoTaskOut> =
-        client.get("/v1/apps/todo/tasks").body()
+    override suspend fun list(limit: Int, cursor: String?): TodoTaskPage =
+        client.get("/v1/apps/todo/tasks") {
+            url {
+                parameters.append("limit", limit.toString())
+                cursor?.let { parameters.append("cursor", it) }
+            }
+        }.body()
 
     override suspend fun create(title: String): TodoTaskOut =
         client.post("/v1/apps/todo/tasks") {

@@ -14,7 +14,7 @@ async def test_todo_crud(todo_client):
     task_id = task["id"]
 
     listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
-    assert [t["id"] for t in listed] == [task_id]
+    assert [t["id"] for t in listed["items"]] == [task_id]
 
     updated = await todo_client.patch(
         f"/v1/apps/todo/tasks/{task_id}", json={"done": True}
@@ -24,7 +24,10 @@ async def test_todo_crud(todo_client):
     assert (
         await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}")
     ).status_code == 204
-    assert (await todo_client.get("/v1/apps/todo/tasks")).json() == []
+    assert (await todo_client.get("/v1/apps/todo/tasks")).json() == {
+        "items": [],
+        "next_cursor": None,
+    }
 
 
 async def test_todo_scoped_per_user(todo_client):
@@ -32,7 +35,7 @@ async def test_todo_scoped_per_user(todo_client):
     headers = {"X-Device-Id": "dev-second"}
     await todo_client.post("/v1/store/apps/todo/install", headers=headers)
     other = await todo_client.get("/v1/apps/todo/tasks", headers=headers)
-    assert other.json() == []
+    assert other.json() == {"items": [], "next_cursor": None}
 
 
 async def test_cannot_patch_or_delete_another_users_task(todo_client):
@@ -59,12 +62,12 @@ async def test_cannot_patch_or_delete_another_users_task(todo_client):
 
     # the task is untouched and still owned by dev-todo
     listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
-    assert listed == [
+    assert listed["items"] == [
         {
             "id": task_id,
             "title": "của dev-todo",
             "done": False,
-            "created_at": listed[0]["created_at"],
+            "created_at": listed["items"][0]["created_at"],
         }
     ]
 
@@ -144,7 +147,7 @@ async def test_created_at_identical_string_between_create_and_read(todo_client):
     created_at_from_post = created.json()["created_at"]
 
     listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
-    created_at_from_get = listed[0]["created_at"]
+    created_at_from_get = listed["items"][0]["created_at"]
 
     assert created_at_from_get == created_at_from_post
     assert created_at_from_post.endswith("+00:00") or created_at_from_post.endswith("Z")
@@ -159,3 +162,43 @@ async def test_todo_complete_tool_raises_for_another_users_task(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     with pytest.raises(LookupError):
         await tools_mod.todo_complete(AppContext(user_id="someone-else"), task_id)
+
+
+async def test_task_list_is_paginated_and_walks_without_gaps(todo_client):
+    created = []
+    for i in range(5):
+        resp = await todo_client.post("/v1/apps/todo/tasks", json={"title": f"t{i}"})
+        created.append(resp.json()["id"])
+
+    seen = []
+    cursor = None
+    pages = 0
+    while True:
+        params = {"limit": 2}
+        if cursor:
+            params["cursor"] = cursor
+        page = (await todo_client.get("/v1/apps/todo/tasks", params=params)).json()
+        seen.extend(item["id"] for item in page["items"])
+        pages += 1
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+        assert pages < 10, "cursor never terminated"
+
+    # Newest first, every task exactly once, no duplicates across pages.
+    assert seen == list(reversed(created))
+    assert len(set(seen)) == 5
+    assert pages == 3  # 2 + 2 + 1
+
+
+async def test_last_page_reports_no_next_cursor(todo_client):
+    await todo_client.post("/v1/apps/todo/tasks", json={"title": "only"})
+    page = (await todo_client.get("/v1/apps/todo/tasks", params={"limit": 10})).json()
+    assert len(page["items"]) == 1
+    assert page["next_cursor"] is None
+
+
+async def test_limit_is_clamped(todo_client):
+    resp = await todo_client.get("/v1/apps/todo/tasks", params={"limit": 10_000})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "validation_error"

@@ -1,17 +1,55 @@
-from fastapi import APIRouter, Depends, Response
+from beanie import PydanticObjectId
+from fastapi import APIRouter, Depends, Query, Response
 
-from server.sdk import AppContext, AppError, installed_context
+from server.sdk import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    AppContext,
+    AppError,
+    decode_cursor,
+    encode_cursor,
+    installed_context,
+)
 
-from .models import TodoTask, TodoTaskCreate, TodoTaskOut, TodoTaskUpdate, to_out
+from .models import TodoTask, TodoTaskCreate, TodoTaskOut, TodoTaskPage, TodoTaskUpdate, to_out
 
 router = APIRouter()
 Ctx = Depends(installed_context("todo"))
 
 
-@router.get("/tasks", response_model=list[TodoTaskOut])
-async def list_tasks(ctx: AppContext = Ctx) -> list[TodoTaskOut]:
-    tasks = await ctx.repo(TodoTask).find().sort("-created_at").to_list()
-    return [to_out(t) for t in tasks]
+@router.get("/tasks", response_model=TodoTaskPage)
+async def list_tasks(
+    ctx: AppContext = Ctx,
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    cursor: str | None = Query(default=None),
+) -> TodoTaskPage:
+    repo = ctx.repo(TodoTask)
+    clauses = []
+    if cursor:
+        at, doc_id = decode_cursor(cursor)
+        # Strictly "older than the last row seen", with _id breaking ties on
+        # identical timestamps so no row is returned twice or skipped.
+        clauses.append(
+            {
+                "$or": [
+                    {"created_at": {"$lt": at}},
+                    {"created_at": at, "_id": {"$lt": PydanticObjectId(doc_id)}},
+                ]
+            }
+        )
+    # Fetch one extra to learn whether another page exists without a count().
+    rows = (
+        await repo.find(*clauses)
+        .sort("-created_at", "-_id")
+        .limit(limit + 1)
+        .to_list()
+    )
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = (
+        encode_cursor(rows[-1].created_at, str(rows[-1].id)) if has_more and rows else None
+    )
+    return TodoTaskPage(items=[to_out(t) for t in rows], next_cursor=next_cursor)
 
 
 @router.post("/tasks", response_model=TodoTaskOut, status_code=201)

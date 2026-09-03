@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 fun TodoScreen(vm: TodoViewModel) {
     LaunchedEffect(Unit) { vm.refresh() }
     val tasks by vm.tasks.collectAsState()
+    val hasMore by vm.hasMore.collectAsState()
     val error by vm.error.collectAsState()
     var input by remember { mutableStateOf("") }
 
@@ -64,6 +65,14 @@ fun TodoScreen(vm: TodoViewModel) {
                     Checkbox(checked = task.done, onCheckedChange = { vm.toggle(task) })
                     Text(task.title, Modifier.weight(1f))
                     TextButton(onClick = { vm.remove(task) }) { Text("Xóa") }
+                }
+            }
+            if (hasMore) {
+                item {
+                    TextButton(
+                        onClick = { vm.loadMore() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Tải thêm") }
                 }
             }
         }
