@@ -228,7 +228,7 @@ Chọn username/password kéo theo **cần một email provider** (SMTP hoặc S
 
 - **MongoDB**, ODM **Beanie** (async, trên Pydantic — document model đồng thời là nguồn codegen).
 - Collections platform: `users`, `subscriptions`, `entitlements`, `user_apps`, `conversations`, `messages` (kèm tool calls), `usage_counters`.
-- Collections app con: prefix theo app id, luôn scope theo `user_id`. **Chưa đúng như dự định ban đầu**: platform hiện chỉ bơm `AppContext(user_id)` (mục 3), không bơm một DB handle đã pre-scope — mỗi app con (`apps/todo/service` đã làm đúng) tự chịu trách nhiệm filter theo `user_id` ở từng query, không có gì ở platform khiến việc quên filter trở thành bất khả thi, và chưa có gate nào kiểm tra kỷ luật này. Đây là nợ kỹ thuật thật, mang sang sub-project 2 (xem "Carried into sub-project 2" cuối tài liệu) — không implement DB handle đã scope trong sub-project 1.
+- Collections app con: prefix theo app id, luôn scope theo `user_id`. Platform bơm `AppContext.repo(Model)` (`server/sdk/context.py`'s `ScopedRepo`) — một handle mà `find`/`find_one`/`get`/`insert`/`count` đều tự gắn `user_id == ctx.user_id`, nên app con không còn tự lặp lại điều kiện filter ở từng query. `tools/lint/check_isolation.py` bổ sung một luật AST: bất kỳ `<TênClassViếtHoa>.find()/.find_one()/.find_all()/.get()` gọi thẳng trong `apps/*/service` (thay vì qua `ctx.repo(...)`) đều fail CI — quên filter không còn là lỗi âm thầm mà là build đỏ. `apps/todo/service` đã migrate hoàn toàn sang `ctx.repo(TodoTask)`.
 - Transaction đa document cần replica set → dùng Atlas (local: replica set 1 node trong docker-compose).
 - Android v1 server-driven, không xây offline sync; Room cache để sau nếu UX đòi.
 
@@ -280,10 +280,6 @@ Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, ch
   thay vì fail rõ ràng lúc build/khởi động. Cách sửa: platform tự namespace route
   (`apps/<appId>/<rootRoute>`) và `AppRegistry.load()` throw khi có `appId` trùng. Phải xong
   trước khi có plugin thứ hai tồn tại (sub-project 4 thêm Notes + Expense).
-- **Scoped DB handle chưa tồn tại** (mục 3, mục 6). Platform mới bơm `AppContext(user_id)`,
-  chưa bơm DB handle đã pre-scope theo user — mỗi app con tự chịu trách nhiệm filter, không
-  có gì khiến quên filter thành bất khả thi. Cần xong trước khi sub-project 4 viết thêm
-  plugin theo đúng contract này.
 - **Một kiểu datetime UTC dùng chung, có annotate, ở ranh giới serialization.** Bất biến
   `created_at` (luôn UTC) hiện phụ thuộc hai kỷ luật không được enforce: mọi plugin gọi
   `utc_now()` khi ghi, và mọi read path đi qua một `to_out()` gọi `as_utc()`. Chưa làm ngay
