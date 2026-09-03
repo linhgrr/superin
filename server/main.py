@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from server import debug, store
+from server import debug, health, store
 from server.config import Settings
 from server.db import db_lifespan
 from server.errors import ErrorEnvelope, register_exception_handlers
@@ -36,9 +36,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.state.registry = registry
     app.state.plugin_documents = registry.all_documents()
 
-    @app.get("/health")
-    async def health() -> dict:
-        return {"status": "ok"}
+    app.include_router(health.router)
 
     if app.state.settings.debug_endpoints:
         app.include_router(debug.router)
