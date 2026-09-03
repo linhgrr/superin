@@ -20,6 +20,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from server.config import Settings
 from server.main import create_app
 from tools.codegen.postprocess import build_owner_map, distribute
 
@@ -84,7 +85,11 @@ def ensure_jar() -> Path:
 
 
 def main() -> None:
-    app = create_app()
+    # create_app() now refuses a blank jwt_secret (fail-fast against ever
+    # signing a real token with one); this tool only builds an OpenAPI
+    # schema in-process — nothing here signs anything — so a placeholder
+    # value is enough to get past the startup guard.
+    app = create_app(settings=Settings(jwt_secret="codegen-placeholder"))
     spec = app.openapi()
     BUILD.mkdir(parents=True, exist_ok=True)
     spec_file = BUILD / "openapi.json"

@@ -29,6 +29,9 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     )
     app.state.settings = settings or Settings()
 
+    if not app.state.settings.jwt_secret:
+        raise ValueError("SUPERIN_JWT_SECRET must be set; refusing to sign tokens with an empty key")
+
     configure_logging(
         json_logs=app.state.settings.log_json,
         level=app.state.settings.log_level,

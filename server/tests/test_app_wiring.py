@@ -39,7 +39,7 @@ async def test_assembled_app_correlates_logs_and_codes_errors(clean_db, capsys):
 
 
 async def test_mongo_client_uses_the_configured_timeouts(clean_db):
-    settings = Settings(mongo_db=TEST_DB, mongo_socket_timeout_ms=7777)
+    settings = Settings(mongo_db=TEST_DB, jwt_secret="s", mongo_socket_timeout_ms=7777)
     app = create_app(settings=settings, apps_dir=FIXTURE_APPS)
     async with LifespanManager(app):
         options = app.state.mongo_client.options

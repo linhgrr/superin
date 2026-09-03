@@ -109,16 +109,37 @@ hoạt động nếu backend chỉ lắng nghe `127.0.0.1` thay vì `0.0.0.0`/m�
 trên thiết bị thật (hoặc emulator không dùng NAT chuẩn), đổi giá trị này thành địa chỉ
 LAN của máy chạy backend (ví dụ `http://192.168.1.23:8000`) rồi rebuild.
 
-## Auth — CHƯA có, đọc trước khi tin tưởng bất kỳ điều gì về bảo mật
+## Auth
 
-Sub-project này **không triển khai xác thực thật**. Danh tính người dùng hiện tại chỉ
-là header `X-Device-Id` do client tự chọn và tự gửi; server tin tưởng tuyệt đối, không
-có bất kỳ bằng chứng sở hữu nào. Bất kỳ ai gửi header này với giá trị bất kỳ đều được
-server coi là chính người dùng đó — có thể đọc/sửa/xoá dữ liệu của "user" đó, cài/gỡ
-app hộ họ, v.v. Đây là placeholder tạm thời cho sub-project 1 để có thể phát triển và
-test cơ chế plugin/store mà không cần chờ auth thật; nó sẽ được thay bằng Google Sign-In
-+ JWT ở sub-project 3 (xem spec, mục 5). Thiếu header → 401 (`missing_device_id`).
-**Không dùng cấu hình này ở bất kỳ đâu có dữ liệu thật.**
+Google-only cho MVP (xem spec, mục 5). Ba endpoint:
+
+- `POST /v1/auth/google` — body `{"id_token"}` (ID token Google thật, verify qua
+  `google-auth`), trả về cặp `{access_token, refresh_token}`.
+- `POST /v1/auth/refresh` — body `{"refresh_token"}`, trả cặp token mới; refresh token
+  cũ bị revoke (rotation). Refresh token dùng lại một cái đã revoke (reuse) sẽ revoke
+  luôn cả family và trả 401 (`token_reuse_detected`).
+- `POST /v1/auth/logout` — body `{"refresh_token"}`, revoke family đó, luôn 204.
+
+Danh tính mọi request khác là **Bearer access token**: header `Authorization: Bearer
+<access_token>`, xác thực qua `get_app_context` (JWT ký bằng `SUPERIN_JWT_SECRET`, claim
+`sub` là user id — không còn đường nào khác để trở thành user khác). Access token sống
+ngắn (`SUPERIN_JWT_ACCESS_TTL_SECONDS`, mặc định 15 phút) và **không** cache entitlement
+bên trong — mọi request được gate vẫn đọc entitlement thật từ DB, nên hết hạn gói/subscription
+có hiệu lực ngay cả khi access token còn hạn. Hết hạn hoặc thiếu → 401; client tự gọi
+`/v1/auth/refresh` khi gặp 401 rồi retry, không cần người dùng đăng nhập lại mỗi 15 phút.
+
+Bắt buộc phải set (server từ chối khởi động nếu thiếu):
+- `SUPERIN_JWT_SECRET` — key ký JWT access token. Rỗng → `create_app` raise `ValueError`
+  ngay khi khởi động, không có chuyện chạy với key rỗng.
+- `SUPERIN_GOOGLE_CLIENT_ID` — audience để verify ID token Google gửi lên.
+
+`SUPERIN_BILLING_STUB_ENABLED=true` (mặc định `false`) mở `POST /v1/billing/verify` ở
+chế độ giả lập — cấp entitlement premium mà không gọi Google Play Developer API thật.
+**Chỉ dùng khi dev/test, không bao giờ bật ở deployment thật** — mặc định `false` chính
+là để không ai vô tình cấp premium miễn phí.
+
+Android sign-in client (Credential Manager, token store mã hoá, interceptor tự refresh
+khi gặp 401) là sub-project 3b, chưa nằm trong repo này.
 
 ## Test / gates
 

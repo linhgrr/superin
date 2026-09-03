@@ -45,7 +45,7 @@ async def test_missing_bearer_is_401(demo_client):
 
 
 async def test_debug_tools_404_when_flag_disabled(clean_db):
-    settings = Settings(mongo_db=TEST_DB, debug_endpoints=False)
+    settings = Settings(mongo_db=TEST_DB, jwt_secret="s", debug_endpoints=False)
     app = create_app(settings=settings, apps_dir=FIXTURE_APPS)
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)

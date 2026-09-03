@@ -18,14 +18,16 @@ def test_cors_defaults_to_deny():
 
 
 def test_cors_middleware_absent_when_no_origins_configured():
-    app = create_app(settings=Settings(mongo_db=TEST_DB), apps_dir=FIXTURE_APPS)
+    app = create_app(settings=Settings(mongo_db=TEST_DB, jwt_secret="s"), apps_dir=FIXTURE_APPS)
     names = [m.cls.__name__ for m in app.user_middleware]
     assert "CORSMiddleware" not in names
 
 
 def test_cors_middleware_present_when_origins_configured():
     app = create_app(
-        settings=Settings(mongo_db=TEST_DB, cors_origins=["https://app.example.com"]),
+        settings=Settings(
+            mongo_db=TEST_DB, jwt_secret="s", cors_origins=["https://app.example.com"]
+        ),
         apps_dir=FIXTURE_APPS,
     )
     names = [m.cls.__name__ for m in app.user_middleware]
