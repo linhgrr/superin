@@ -23,6 +23,13 @@ plugins {
 extensions.configure<LibraryExtension> {
     compileSdk = 35
     defaultConfig { minSdk = 26 }
+    // Module path is apps/<id>/ui, so the plugin's id is the parent directory.
+    // Derived rather than declared: a plugin author cannot forget it, and it
+    // cannot disagree with the module's location.
+    resourcePrefix = "${project.projectDir.parentFile.name}_"
+    lint {
+        abortOnError = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
