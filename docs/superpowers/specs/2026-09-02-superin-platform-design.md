@@ -82,7 +82,7 @@ apps/todo/
 ### Phía Android (quét lúc build)
 
 - `settings.gradle.kts` tự include mọi `apps/*/ui`.
-- Mỗi module ui expose `AppEntry` (id + composable gốc + route) qua KSP/ServiceLoader; shell đọc registry để render "Apps đã tải" và điều hướng.
+- Mỗi module ui expose `AppEntry` (chỉ `appId` + một `@Composable Content`, không nhận `NavGraphBuilder`) qua ServiceLoader; shell tự namespace route thành `apps/<appId>` và đăng ký composable đó — plugin không có cách nào tự khai route nên không thể đụng route của shell. `AppRegistry.load()` throw khi có `appId` trùng hoặc rỗng.
 - UI app con gọi REST qua client platform cấp (đã gắn auth token).
 
 ### Codegen
@@ -274,12 +274,6 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
 
 Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý. Đây là phần **bổ sung** cho phạm vi 2a/2b/2c ở mục 10 — mỗi món dưới đây phải được xếp vào một trong ba plan đó chứ không tự biến mất:
 
-- **Route namespacing.** `AppEntry.rootRoute` được đăng ký thẳng vào một `NavGraph` toàn cục,
-  không có guard chống trùng. `NavGraph.addDestination` xử lý route trùng bằng cách **ghi
-  đè** — một plugin khai `rootRoute = "store"` sẽ âm thầm chiếm màn hình Store của shell
-  thay vì fail rõ ràng lúc build/khởi động. Cách sửa: platform tự namespace route
-  (`apps/<appId>/<rootRoute>`) và `AppRegistry.load()` throw khi có `appId` trùng. Phải xong
-  trước khi có plugin thứ hai tồn tại (sub-project 4 thêm Notes + Expense).
 - **Một kiểu datetime UTC dùng chung, có annotate, ở ranh giới serialization.** Bất biến
   `created_at` (luôn UTC) hiện phụ thuộc hai kỷ luật không được enforce: mọi plugin gọi
   `utc_now()` khi ghi, và mọi read path đi qua một `to_out()` gọi `as_utc()`. Chưa làm ngay
