@@ -2,7 +2,7 @@ from server.config import Settings
 
 
 def test_auth_settings_have_safe_defaults():
-    s = Settings()
+    s = Settings(_env_file=None)  # in-code defaults, not a developer's local .env
     # A blank signing secret must never silently sign real tokens; the auth
     # service refuses to start on it (Task 3), but the default is blank so a
     # real value must be provided by env, not baked into the image.
