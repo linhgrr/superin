@@ -1,15 +1,25 @@
 package com.superin.platform.sdk
 
+import com.superin.platform.sdk.generated.RefreshIn
+import com.superin.platform.sdk.generated.TokenPair
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.ResponseException
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.providers.BearerTokens
+import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
@@ -49,23 +59,54 @@ internal suspend fun decodeApiErrorOrUnknown(decode: suspend () -> ApiError): Ap
 // factory) so tests can hand in a MockEngine whose dispatcher is pinned to their
 // StandardTestDispatcher — that pinning is what makes advanceUntilIdle() deterministic.
 // Production callers get the real OkHttp engine for free via the default.
-class PlatformHttp(baseUrl: String, deviceId: String, engine: HttpClientEngine = OkHttp.create()) {
+class PlatformHttp(
+    baseUrl: String,
+    tokenStore: TokenStore,
+    engine: HttpClientEngine = OkHttp.create(),
+) {
     val client: HttpClient = HttpClient(engine) {
         expectSuccess = true
-        install(ContentNegotiation) {
-            json(PlatformJson)
+        install(ContentNegotiation) { json(PlatformJson) }
+        install(Auth) {
+            bearer {
+                loadTokens {
+                    tokenStore.load()?.let { BearerTokens(it.accessToken, it.refreshToken) }
+                }
+                // Attach proactively — the backend gates every plugin/store call, so
+                // waiting for a 401 challenge on the first request only wastes a round trip.
+                sendWithoutRequest { true }
+                refreshTokens {
+                    val current = tokenStore.load()?.refreshToken
+                        ?: return@refreshTokens null
+                    // `client` here is the plugin's non-authenticating client; markAsRefresh…
+                    // stops this call from itself triggering another refresh. expectSuccess is
+                    // disabled for it so a 401 (reuse/expired) returns a response to inspect
+                    // rather than throwing inside the refresh callback.
+                    val resp = client.post("/v1/auth/refresh") {
+                        markAsRefreshTokenRequest()
+                        expectSuccess = false
+                        contentType(ContentType.Application.Json)
+                        setBody(RefreshIn(refreshToken = current))
+                    }
+                    if (resp.status.isSuccess()) {
+                        val pair = resp.body<TokenPair>()
+                        tokenStore.save(pair)
+                        BearerTokens(pair.accessToken, pair.refreshToken)
+                    } else {
+                        tokenStore.clear()
+                        null
+                    }
+                }
+            }
         }
         defaultRequest {
             url(baseUrl)
-            headers.append("X-Device-Id", deviceId)
             contentType(ContentType.Application.Json)
         }
         HttpResponseValidator {
             handleResponseExceptionWithRequest { cause, _ ->
                 val response = (cause as? ResponseException)?.response
                     ?: return@handleResponseExceptionWithRequest
-                // ResponseException has already cached the body text, so reading it here is
-                // safe (no second network round trip).
                 val error = decodeApiErrorOrUnknown {
                     PlatformJson.decodeFromString<ErrorEnvelope>(response.bodyAsText()).error
                 }

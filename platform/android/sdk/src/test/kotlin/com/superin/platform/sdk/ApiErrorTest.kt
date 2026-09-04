@@ -32,7 +32,7 @@ private val JSON = headersOf(HttpHeaders.ContentType, ContentType.Application.Js
 private fun httpReturning(status: HttpStatusCode, body: String): PlatformHttp =
     PlatformHttp(
         baseUrl = "http://test",
-        deviceId = "dev-1",
+        tokenStore = InMemoryTokenStore(com.superin.platform.sdk.generated.TokenPair("acc", "ref")),
         engine = MockEngine { respond(body, status, JSON) },
     )
 
@@ -150,7 +150,7 @@ class ApiErrorTest {
     fun `a successful response is untouched by the validator`() {
         val http = PlatformHttp(
             baseUrl = "http://test",
-            deviceId = "dev-1",
+            tokenStore = InMemoryTokenStore(com.superin.platform.sdk.generated.TokenPair("acc", "ref")),
             engine = MockEngine { respond("""{"ok":true}""", HttpStatusCode.OK, JSON) },
         )
 

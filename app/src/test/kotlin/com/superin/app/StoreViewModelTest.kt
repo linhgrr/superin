@@ -44,7 +44,13 @@ private fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHa
             this.dispatcher = dispatcher
         },
     )
-    return PlatformHttp(baseUrl = "http://localhost", deviceId = "test-device-id", engine = engine)
+    return PlatformHttp(
+        baseUrl = "http://localhost",
+        tokenStore = com.superin.platform.sdk.InMemoryTokenStore(
+            com.superin.platform.sdk.generated.TokenPair("test-access", "test-refresh")
+        ),
+        engine = engine,
+    )
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
