@@ -1,0 +1,75 @@
+package com.superin.app
+
+import com.superin.platform.sdk.AuthService
+import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.PlatformHttp
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+private val JSON = headersOf(HttpHeaders.ContentType, "application/json")
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AuthViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun authService(store: InMemoryTokenStore): AuthService {
+        // MockEngine's default dispatcher isn't the StandardTestDispatcher above, so a plain
+        // `MockEngine { ... }` leaves the mocked response resuming on a real thread that
+        // advanceUntilIdle() can't wait on. Pinning it here mirrors PlatformHttpTest's
+        // `platformHttp(dispatcher = StandardTestDispatcher(testScheduler))` helper.
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine(MockEngineConfig().apply {
+                addHandler { respond("""{"access_token":"a","refresh_token":"r"}""", HttpStatusCode.OK, JSON) }
+                dispatcher = this@AuthViewModelTest.dispatcher
+            }),
+        )
+        return AuthService(http, store)
+    }
+
+    @Test
+    fun `successful sign-in signs the store in`() = runTest(dispatcher) {
+        val store = InMemoryTokenStore()
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider { override suspend fun getIdToken() = "tok" },
+            authService = authService(store),
+            deviceId = "dev-1",
+        )
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+        assertTrue(store.isSignedIn.value)
+        assertEquals(SignInState.Idle, vm.state.value)
+    }
+
+    @Test
+    fun `provider failure surfaces an error state`() = runTest(dispatcher) {
+        val store = InMemoryTokenStore()
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider { override suspend fun getIdToken(): String = throw RuntimeException("boom") },
+            authService = authService(store),
+            deviceId = null,
+        )
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.state.value is SignInState.Error)
+    }
+}
