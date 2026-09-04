@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
-from server.entitlements import resolve_entitlement
+from server.entitlements import require_app_entitlement
 from server.errors import AppError
 from server.models import UserApp
 from server.sdk import AppContext, get_app_context
@@ -52,10 +52,7 @@ async def install(
     if app_id not in _registry(request).apps:
         raise AppError("unknown_app", status_code=404)
     manifest = _registry(request).apps[app_id].manifest
-    if manifest.premium:
-        ent = await resolve_entitlement(ctx.user_id)
-        if not ent.premium_apps:
-            raise AppError("premium_required", status_code=403, app_id=app_id)
+    await require_app_entitlement(manifest, ctx.user_id)
     try:
         await UserApp(user_id=ctx.user_id, app_id=app_id).insert()
     except DuplicateKeyError:

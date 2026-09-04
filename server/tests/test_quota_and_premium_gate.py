@@ -58,3 +58,27 @@ async def test_premium_app_install_blocked_without_entitlement(clean_db, monkeyp
                 UserApp.user_id == "u3", UserApp.app_id == "demo"
             )
             assert row is not None
+
+
+async def test_premium_app_use_blocked_after_downgrade(clean_db):
+    """A premium app installed while entitled must stop working the moment
+    entitlement drops — the install row alone must not keep access."""
+    app = create_app(settings=S, apps_dir=FIXTURE_APPS)
+    app.state.registry.apps["demo"].manifest.premium = True
+    async with LifespanManager(app) as m:
+        tok = issue_access_token("u4", "s", 900)
+        t = ASGITransport(app=m.app)
+        async with AsyncClient(transport=t, base_url="http://t") as c:
+            h = {"Authorization": f"Bearer {tok}"}
+            await Entitlement(user_id="u4", premium_apps=True).insert()
+            assert (await c.post("/v1/store/apps/demo/install", headers=h)).status_code == 204
+            assert (await c.get("/v1/apps/demo/echo", headers=h)).status_code == 200
+
+            # Downgrade: entitlement gone. Row still present, but use is denied.
+            await Entitlement.find(Entitlement.user_id == "u4").delete()
+            r = await c.get("/v1/apps/demo/echo", headers=h)
+            assert r.status_code == 403
+            assert r.json()["error"]["code"] == "premium_required"
+            assert await UserApp.find_one(
+                UserApp.user_id == "u4", UserApp.app_id == "demo"
+            ) is not None

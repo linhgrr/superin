@@ -15,6 +15,7 @@ from bson.errors import InvalidId
 from fastapi import Depends, Header, Request
 
 from server.auth.tokens import verify_access_token
+from server.entitlements import require_app_entitlement
 from server.errors import AppError
 from server.models import UserApp
 
@@ -82,19 +83,20 @@ async def get_app_context(
 
 
 def installed_context(app_id: str):
-    async def dep(ctx: AppContext = Depends(get_app_context)) -> AppContext:
+    async def dep(
+        request: Request, ctx: AppContext = Depends(get_app_context)
+    ) -> AppContext:
         installed = await UserApp.find_one(
             UserApp.user_id == ctx.user_id, UserApp.app_id == app_id
         )
         if installed is None:
             raise AppError("app_not_installed", status_code=403, app_id=app_id)
-        # ponytail: gates on the install row only, NOT on live premium
-        # entitlement — a user who installed a premium app then downgraded
-        # keeps its routes/tools until they uninstall. Latent today (no
-        # premium app ships in the MVP; premium *quota* already drops on the
-        # next consume). Upgrade path: when the first premium app ships,
-        # re-resolve entitlement here (and at agent tool-load) for apps whose
-        # manifest is premium, and/or auto-uninstall on downgrade.
+        # A premium app must re-check live entitlement on every call, not just
+        # at install: a user who downgrades loses access at once, the install
+        # row alone never keeps it. Fresh DB read (see require_app_entitlement).
+        app = request.app.state.registry.apps.get(app_id)
+        if app is not None:
+            await require_app_entitlement(app.manifest, ctx.user_id)
         return ctx
 
     return dep
