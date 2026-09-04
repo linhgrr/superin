@@ -8,6 +8,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +33,7 @@ private val LANGUAGES = listOf(
 )
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onSignOut: () -> Unit = {}) {
     // Read once on entry: setApplicationLocales recreates the activity, so
     // this composable is rebuilt with the new value anyway.
     var selected by remember {
@@ -51,6 +52,9 @@ fun SettingsScreen() {
                     LocaleListCompat.forLanguageTags(option.tag)
                 )
             }
+        }
+        TextButton(onClick = onSignOut) {
+            Text(stringResource(R.string.settings_sign_out))
         }
     }
 }

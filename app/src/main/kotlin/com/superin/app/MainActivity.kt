@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
@@ -20,8 +21,10 @@ import androidx.navigation.compose.rememberNavController
 import com.superin.app.ui.AppsScreen
 import com.superin.app.ui.ChatPlaceholderScreen
 import com.superin.app.ui.SettingsScreen
+import com.superin.app.ui.SignInScreen
 import com.superin.app.ui.StoreScreen
 import com.superin.platform.sdk.AppRegistry
+import kotlinx.coroutines.launch
 
 private data class Tab(val route: String, @StringRes val label: Int, val icon: String)
 
@@ -36,7 +39,25 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as SuperinApp
-        setContent { MaterialTheme { Shell(app) } }
+        setContent {
+            MaterialTheme {
+                val signedIn by app.tokenStore.isSignedIn.collectAsState()
+                if (signedIn) {
+                    Shell(app)
+                } else {
+                    val authViewModel: AuthViewModel = viewModel {
+                        AuthViewModel(
+                            provider = CredentialManagerGoogleIdTokenProvider(
+                                applicationContext, BuildConfig.GOOGLE_WEB_CLIENT_ID,
+                            ),
+                            authService = app.authService,
+                            deviceId = app.deviceId,
+                        )
+                    }
+                    SignInScreen(authViewModel)
+                }
+            }
+        }
     }
 }
 
@@ -85,7 +106,10 @@ private fun Shell(app: SuperinApp) {
                         navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }
-                composable("settings") { SettingsScreen() }
+                composable("settings") {
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    SettingsScreen(onSignOut = { scope.launch { app.authService.logout() } })
+                }
                 entries.forEach { entry ->
                     composable(AppRegistry.routeOf(entry.appId)) {
                         entry.Content(app.platformContext)
