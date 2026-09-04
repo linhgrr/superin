@@ -9,6 +9,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -71,5 +72,20 @@ class AuthViewModelTest {
         vm.signIn()
         testScheduler.advanceUntilIdle()
         assertTrue(vm.state.value is SignInState.Error)
+    }
+
+    @Test
+    fun `cancellation is rethrown, not shown as an error`() = runTest(dispatcher) {
+        // Structured-concurrency invariant (mirrors AuthService/TodoViewModel): a
+        // CancellationException must propagate, never be turned into Error state.
+        val store = InMemoryTokenStore()
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider { override suspend fun getIdToken(): String = throw CancellationException("cancelled") },
+            authService = authService(store),
+            deviceId = null,
+        )
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.state.value !is SignInState.Error)
     }
 }

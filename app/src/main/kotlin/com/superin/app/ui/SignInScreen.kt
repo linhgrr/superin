@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.AuthViewModel
 import com.superin.app.R
 import com.superin.app.SignInState
+import com.superin.platform.sdk.resolve
 
 @Composable
 fun SignInScreen(viewModel: AuthViewModel) {
@@ -44,7 +45,7 @@ fun SignInScreen(viewModel: AuthViewModel) {
         }
         if (state is SignInState.Error) {
             Text(
-                stringResource(R.string.sign_in_error, (state as SignInState.Error).message),
+                stringResource(R.string.sign_in_error, (state as SignInState.Error).message.resolve()),
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 16.dp),
             )
