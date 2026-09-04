@@ -1,4 +1,5 @@
 import pytest
+from asgi_lifespan import LifespanManager
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -42,3 +43,16 @@ async def test_device_id_header_no_longer_authenticates():
     async with AsyncClient(transport=t, base_url="http://t") as c:
         r = await c.get("/whoami", headers={"X-Device-Id": "anything"})
     assert r.status_code == 401
+
+
+async def test_401_carries_www_authenticate_bearer(core_db):
+    from server.tests.conftest import make_settings
+    from server.main import create_app
+
+    app = create_app(settings=make_settings())
+    async with LifespanManager(app) as m:
+        t = ASGITransport(app=m.app)
+        async with AsyncClient(transport=t, base_url="http://t") as c:
+            r = await c.get("/v1/store/apps", headers={"Authorization": "Bearer nope"})
+    assert r.status_code == 401
+    assert r.headers.get("WWW-Authenticate") == "Bearer"

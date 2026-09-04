@@ -227,7 +227,8 @@ def register_exception_handlers(app: FastAPI) -> None:
         # which has no `default=`-style fallback for keys — production-only,
         # since ConsoleRenderer just reprs the dict.
         logger.warning("app_error", code=exc.code, params=_json_safe(exc.params))
-        return _response(request, exc.status_code, exc.code, exc.params)
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        return _response(request, exc.status_code, exc.code, exc.params, headers=headers)
 
     # Registered on starlette.exceptions.HTTPException — the base class —
     # rather than fastapi.HTTPException (a subclass). Starlette's own router
