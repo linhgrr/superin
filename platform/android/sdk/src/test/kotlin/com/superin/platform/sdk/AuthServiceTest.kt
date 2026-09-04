@@ -56,4 +56,18 @@ class AuthServiceTest {
         assertEquals("/v1/auth/logout", seenPath)
         assertFalse(store.isSignedIn.value)
     }
+
+    @Test
+    fun `logout clears the store even when the server call fails`() = runBlocking {
+        val store = InMemoryTokenStore(com.superin.platform.sdk.generated.TokenPair("acc", "ref"))
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine { respond("", HttpStatusCode.Unauthorized) },
+        )
+        AuthService(http, store).logout()
+
+        assertFalse(store.isSignedIn.value)
+        assertEquals(null, store.load())
+    }
 }
