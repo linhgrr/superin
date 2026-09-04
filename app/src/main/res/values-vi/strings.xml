@@ -12,4 +12,7 @@
     <string name="chat_placeholder">Chat AI sẽ có ở 2c</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_system">Theo hệ thống</string>
+    <string name="sign_in_title">Đăng nhập superin</string>
+    <string name="sign_in_google_button">Đăng nhập bằng Google</string>
+    <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
 </resources>
