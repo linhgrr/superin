@@ -31,9 +31,11 @@ class ErrorMessagesTest {
             "task_not_found" to R.string.superin_error_not_found,
             "not_found" to R.string.superin_error_not_found,
             "rate_limited" to R.string.superin_error_rate_limited,
+            "quota_exceeded" to R.string.superin_error_quota_exceeded,
             "invalid_cursor" to R.string.superin_error_invalid_cursor,
             "validation_error" to R.string.superin_error_invalid_input,
             "bad_request" to R.string.superin_error_invalid_input,
+            "conflict" to R.string.superin_error_conflict,
             "internal_error" to R.string.superin_error_server_down,
             "not_ready" to R.string.superin_error_server_down,
         )

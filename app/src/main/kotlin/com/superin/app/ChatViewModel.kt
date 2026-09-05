@@ -51,6 +51,14 @@ data class ChatMessage(
 private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     "llm_unavailable" -> UserMessage(R.string.chat_error_llm_unavailable)
     "conversation_not_found" -> UserMessage(R.string.chat_error_conversation_gone)
+    // server/agent/loop.py:194-195 -- the round cap tripped because the model
+    // never stopped calling tools. Distinct from a model/provider failure.
+    "turn_limit_exceeded" -> UserMessage(R.string.chat_error_too_many_steps)
+    // server/agent/loop.py:226-227 -- the reply already streamed to this
+    // client, but the DB write that saves it to history then failed. The
+    // user must be told the reply is NOT in their history, not left to
+    // assume it saved.
+    "turn_persist_failed" -> UserMessage(R.string.chat_error_not_saved)
     // R here is com.superin.app's own generated R class (this file's package),
     // which has no superin_ prefixed entries -- those live in platform-sdk's R.
     else -> UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down)
@@ -77,12 +85,24 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
         // into the same reply bubble.
         if (_streaming.value || text.isBlank()) return
         _error.value = null
+        // R-T9a: the server is the only authority on quota. This is a cache of its
+        // last answer, not a lock -- clearing it here lets a retry (or a mid-session
+        // upgrade) reach the server again; a still-exhausted quota just re-sets it
+        // one round trip later, which is the correct cost.
+        _quotaExhausted.value = false
         _streaming.value = true
         _messages.value = _messages.value + ChatMessage(text.trim(), fromUser = true)
 
         viewModelScope.launch {
             // The reply is appended as one message whose text grows, so the
             // UI shows a single bubble filling in rather than one per token.
+            // ponytail: every text/card event rebuilds the whole message list via
+            // mapIndexed, so a long conversation costs O(n^2) over the session.
+            // Left as-is: the backend emits one full model response per `text`
+            // event, not per token (see `_stream` in server/agent/loop.py), so a
+            // turn does a handful of rebuilds, not hundreds -- not worth an
+            // id-keyed map (or holding the streaming reply outside the list)
+            // unless a real conversation length makes it show up.
             var replyIndex = -1
             try {
                 api.send(text.trim(), conversationId).collect { event ->

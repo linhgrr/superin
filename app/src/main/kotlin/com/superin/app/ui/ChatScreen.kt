@@ -77,14 +77,17 @@ fun ChatScreen(vm: ChatViewModel) {
                 onValueChange = { draft = it },
                 modifier = Modifier.weight(1f),
                 placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
-                enabled = !quotaExhausted,
+                // R-T9a: the server is the only authority on quota, and the client's
+                // cached quotaExhausted must never become a lock on the feature --
+                // only an in-flight turn disables the input.
+                enabled = !streaming,
             )
             Button(
                 onClick = {
                     vm.send(draft)
                     draft = ""
                 },
-                enabled = !streaming && !quotaExhausted && draft.isNotBlank(),
+                enabled = !streaming && draft.isNotBlank(),
                 modifier = Modifier.padding(start = 8.dp),
             ) {
                 Text(stringResource(R.string.chat_action_send))

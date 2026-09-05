@@ -143,6 +143,65 @@ class ChatViewModelTest {
         assertTrue(vm.error.value != null)
     }
 
+    // fix-1 / F2: chatErrorMessage's per-code mapping had zero coverage of *which*
+    // resource each code resolves to -- a mutation collapsing every branch into the
+    // generic fallback left the whole suite green (task-9-review.md finding T2). These
+    // three pin each branch to its own resource id, so a collapse or a swap fails here.
+    @Test
+    fun `llm_unavailable maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"))),
+        )
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(R.string.chat_error_llm_unavailable, vm.error.value?.res)
+    }
+
+    @Test
+    fun `conversation_not_found maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "conversation_not_found"))),
+        )
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(R.string.chat_error_conversation_gone, vm.error.value?.res)
+    }
+
+    @Test
+    fun `an unrecognized stream error code falls back to the generic server message`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "something_new"))),
+        )
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value?.res)
+    }
+
+    // fix-1 / F3: server/agent/loop.py:194-195 emits turn_limit_exceeded when the round
+    // cap trips (the model never stopped calling tools), and :226-227 emits
+    // turn_persist_failed when the DB write that saves the turn fails after the reply
+    // already streamed to the client -- the one case where the user must be told their
+    // history does NOT have this reply, rather than assuming it saved.
+    @Test
+    fun `turn_limit_exceeded maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "turn_limit_exceeded"))),
+        )
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(R.string.chat_error_too_many_steps, vm.error.value?.res)
+    }
+
+    @Test
+    fun `turn_persist_failed maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "turn_persist_failed"))),
+        )
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(R.string.chat_error_not_saved, vm.error.value?.res)
+    }
+
     @Test
     fun `a truncated stream ends the turn with an error, not silently`() = runTest(dispatcher) {
         // Amendment point 3: ChatApi.send() throws ChatStreamTruncatedException on a
@@ -167,6 +226,47 @@ class ChatViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.streaming.value)
         assertTrue(vm.error.value == null)
+        assertFalse(vm.quotaExhausted.value)
+    }
+
+    // fix-1 / F1 (R-T9a): the server is the only authority on quota; the client may
+    // cache its last answer but must never turn that cache into a lock.
+    @Test
+    fun `after a quota refusal, a later send still reaches the api`() = runTest(dispatcher) {
+        val api = FakeChatApi(emptyList(), ApiException(ApiError("quota_exceeded"), 429))
+        val vm = ChatViewModel(api)
+        vm.send("one")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.quotaExhausted.value)
+
+        vm.send("two")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, api.calls)
+    }
+
+    @Test
+    fun `quotaExhausted resets once a later turn succeeds`() = runTest(dispatcher) {
+        var calls = 0
+        val api = object : ChatApi {
+            override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+                calls++
+                if (calls == 1) throw ApiException(ApiError("quota_exceeded"), 429)
+                emit(done("m", "c"))
+            }
+
+            override suspend fun conversations(cursor: String?, limit: Int?) =
+                throw NotImplementedError("not exercised by ChatViewModel")
+
+            override suspend fun messages(conversationId: String) =
+                throw NotImplementedError("not exercised by ChatViewModel")
+        }
+        val vm = ChatViewModel(api)
+        vm.send("one")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.quotaExhausted.value)
+
+        vm.send("two")
+        dispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.quotaExhausted.value)
     }
 }
