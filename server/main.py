@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -54,6 +55,17 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     # are all independent of the LLM), so an unconfigured model must not take
     # the whole app down: log it and leave `app.state.model = None`. The chat
     # endpoint's `require_model` dependency turns that into a pre-stream 503.
+    # One `LLM_API_KEY` for whichever provider `llm_model` names, exported under
+    # the name that provider actually reads. Every pydantic-ai provider follows
+    # the same convention -- DeepSeekProvider reads DEEPSEEK_API_KEY,
+    # OpenAIProvider reads OPENAI_API_KEY -- so the model prefix is enough to
+    # derive it, and no provider-specific branch is needed here.
+    # `setdefault`, so a real environment variable set for that provider always
+    # wins over ours (same precedence as .env loading in server/config.py).
+    provider = app.state.settings.llm_model.partition(":")[0]
+    if app.state.settings.llm_api_key and provider:
+        os.environ.setdefault(f"{provider.upper()}_API_KEY", app.state.settings.llm_api_key)
+
     try:
         app.state.model = infer_model(app.state.settings.llm_model)
     except Exception as exc:

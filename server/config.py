@@ -1,6 +1,7 @@
 import os
 
 from dotenv import dotenv_values
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Populates os.environ from .env for code that reads the environment
@@ -67,8 +68,26 @@ class Settings(BaseSettings):
 
     # One cheap model for every user — premium buys more messages, not a
     # better model (spec section 5). Provider-prefixed so switching provider
-    # is a config change: "openai:gpt-4o-mini", "groq:llama-3.1-8b-instant", …
-    llm_model: str = "openai:gpt-4o-mini"
+    # is a config change: "deepseek:deepseek-chat", "openai:gpt-4o-mini",
+    # "groq:llama-3.1-8b-instant", …
+    llm_model: str = "deepseek:deepseek-chat"
+
+    # ONE key for whichever provider llm_model names, rather than making the
+    # operator learn that provider's own variable name. Task 7 deleted an
+    # earlier `llm_api_key` because nothing read it (R-T7e) — a config knob
+    # that lies is worse than none. This one is read: `create_app` exports it
+    # as the provider's conventional `<PROVIDER>_API_KEY` before resolving the
+    # model, which is the name every pydantic-ai provider looks for
+    # (DEEPSEEK_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, …). So the finding that
+    # killed the old field stands; only the remedy changed.
+    #
+    # Accepts the bare `LLM_API_KEY` as well as the prefixed form: it names a
+    # third party's credential rather than a superin setting, and an operator
+    # holding a DeepSeek key should not have to discover our prefix to use it.
+    llm_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("SUPERIN_LLM_API_KEY", "LLM_API_KEY"),
+    )
     agent_max_rounds: int = 10
     agent_system_prompt: str = (
         "Bạn là trợ lý của Superin. Dùng tool khi cần thao tác dữ liệu của user. "
