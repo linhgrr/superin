@@ -2331,6 +2331,48 @@ git commit -m "feat(app): SSE chat client"
 
 ### Task 9: Chat screen
 
+> **Amendment 2026-09-05 — read before the code below; parts of it will not compile.**
+> Task 8 shipped `ChatApi` and sub-project 3b shipped the i18n/auth layer, both after
+> this section was written. **Repo code wins over this plan.**
+>
+> 1. **`ChatEvent.type` is an enum, not a `String`.** The generated DTO has
+>    `ChatEvent.Type.text` / `.card` / `.done` / `.error`; `ChatEvent(type = "text", …)`
+>    does not compile. See `app/src/test/kotlin/com/superin/app/ChatApiTest.kt` for the
+>    shape that does (`it.type.value` for the wire string, `ChatEvent.Type.text` for
+>    comparisons).
+> 2. **`kotlin.test` is not on this project's classpath in any module.** Use
+>    `org.junit.Test` and `org.junit.Assert.*` (`assertThrows` to capture a thrown
+>    exception's fields), as every existing test in `:app` and `:platform-sdk` does.
+> 3. **A truncated stream throws, it does not arrive as an event.** `ChatApi.send()`
+>    throws `ChatStreamTruncatedException` when the stream reaches EOF without a
+>    terminal `done`/`error` — a dropped mobile connection, which is the common case
+>    on this client. The ViewModel's collector therefore needs a `catch`, and the test
+>    list below is missing that case: add one asserting a truncated stream ends the
+>    turn with `error` set and `streaming` false, exactly like an `error` event does.
+>    Do NOT let it fall into the same arm as a genuine `internal_error`; the user
+>    should be told the connection dropped, not that the server broke.
+> 4. **Cancellation must not become an error.** `send()` is collected in
+>    `viewModelScope`, so leaving the screen cancels it. Follow the established shape —
+>    `catch (e: CancellationException) { throw e }` before the general `catch` — the
+>    same one `AuthViewModel` and `StoreViewModel` use and that `AuthViewModelTest`
+>    pins. A test for this is also missing below; add it.
+> 5. **`toUserMessage` has no `quota_exceeded` branch yet** (`ErrorMessages.kt`), which
+>    is why `server/agent/quota.py`'s header says a refusal currently renders as the
+>    generic server-error string. `quotaExhausted` is a separate flag so the paywall
+>    does not depend on that branch — but add the branch here rather than in Task 10,
+>    together with 2b's still-open `conflict` (409) arm, since this is the task that
+>    first makes a coded error visible to a user. New strings need both
+>    `values/strings.xml` and `values-vi/strings.xml`.
+> 6. **Compose stability.** `ChatMessage` and the `List<ChatCard>` it carries cross a
+>    `@Composable` parameter boundary for the first time here, and `ChatCard` is a
+>    generated class in another module that cannot be annotated. Apply the repo's own
+>    stability rules (2b finding F2 covers `UserMessage` the same way) rather than
+>    leaving the recomposition cost to chance.
+>
+> `kta-compose-optimizer` is deliberately NOT run as part of this task: it targets a
+> single `@Composable` and blocks on questions, so it belongs to an interactive pass
+> after Task 10 lands.
+
 **Files:**
 - Create: `app/src/main/kotlin/com/superin/app/ChatViewModel.kt`
 - Create: `app/src/main/kotlin/com/superin/app/ui/ChatScreen.kt`
