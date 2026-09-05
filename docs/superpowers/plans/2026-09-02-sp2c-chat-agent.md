@@ -2061,9 +2061,77 @@ git add server pyproject.toml uv.lock platform/android/sdk/src/main/kotlin/com/s
 git commit -m "feat(agent): SSE chat endpoint and conversation history"
 ```
 
+> **Amendment 2026-09-05 (shipped as `05acd79` + `8d9611e` + `1b5efcf` + `5ed2463`).**
+> Two Criticals and one Important came out of this task's review; the shipped
+> endpoint differs from the code above in five ways that later tasks depend on.
+>
+> 1. **The toolset re-checks entitlement, not just install (R-T7a).** `_installed_tools`
+>    filtering on `UserApp` alone was the only path to a plugin's tools that skipped
+>    the live entitlement read every other surface performs, so a lapsed premium
+>    subscription kept working through chat while its REST route correctly 403'd.
+>    It now reads `resolve_entitlement` once per request — only when something
+>    installed is premium — and *filters* the offending app's tools out rather than
+>    raising, so one lapsed app cannot break the whole turn.
+> 2. **The model is resolved once in `create_app`, not per turn (R-T7b).** `Agent(...)`
+>    resolves its model eagerly, so building it inside `run_turn` meant a missing
+>    provider key raised *after* `EventSourceResponse` had committed the 200. A
+>    failed resolution logs and leaves `app.state.model = None` rather than crashing
+>    the app (this server is a monolith; auth/store/billing must survive an
+>    unconfigured LLM), and a `require_model` dependency declared **before**
+>    `chat_quota` turns that into a pre-stream 503 that burns no quota. FastAPI's
+>    parameter-declaration dependency ordering was verified to be a real guarantee,
+>    not incidental. The `app.state.test_model` hook is gone — tests set
+>    `app.state.model` like everything else.
+> 3. **`run_turn` never raises at all (R-T7c, supersedes R-T5a).** R-T5a's carve-out
+>    for failures "before the first yield" was wrong: nothing inside the generator can
+>    become an HTTP envelope once the response has committed. The whole body is now
+>    guarded; `CancelledError`/`GeneratorExit` still propagate.
+> 4. **A `BackgroundTask` closes the generator, not `aclosing` (R-T7d).** sse-starlette
+>    signals disconnect by *cancelling* the task, and when that lands in its own
+>    `await send(...)` both generators are parked at their yields, off the stack —
+>    `aclosing` in the endpoint measured as a strict no-op (21 → 22 leaked model
+>    rounds). `EventSourceResponse(..., background=BackgroundTask(_close_events))`
+>    with an **`async def`** wrapper drives it to 0. Note `BackgroundTask(events.aclose)`
+>    silently no-ops: starlette threadpools it and drops the coroutine.
+> 5. **`Settings` needs `extra="ignore"`, and pays for it.** `.env` must hold the
+>    provider's own key (`OPENAI_API_KEY`) — `SUPERIN_LLM_API_KEY` never existed as
+>    anything but dead config — and pydantic-settings rejects unknown `.env` keys by
+>    default, which would kill every entrypoint. `extra="ignore"` also silences
+>    *misspelled* `SUPERIN_` keys, so `config.unknown_dotenv_keys()` warns at startup.
+>
+> **Wire contract pinned here (R-T7f), and Tasks 9-10 code against it:** every stream
+> ends with exactly one terminal event, `done` or `error`; nothing follows it; a stream
+> reaching EOF without one is itself an error the client must synthesize locally; clients
+> ignore event `type`s they do not know. The `error` event keeps its flat `error_code`
+> rather than carrying the full `{code, params, request_id}` envelope — no stream error
+> carries params, and `request_id` already travels as the `X-Request-Id` response header.
+
 ---
 
 ### Task 8: Android SSE client
+
+> **Amendment 2026-09-05 — read before the code below; parts of it are stale.**
+> Sub-project 3b (Android Google Sign-In) landed after this task was written and
+> changed the constructor every snippet here uses. **Repo code wins over this plan.**
+>
+> - `PlatformHttp(baseUrl, deviceId, engine)` no longer exists. It is now
+>   `PlatformHttp(baseUrl: String, tokenStore: TokenStore, engine: HttpClientEngine =
+>   OkHttp.create())`, with a Ktor `Auth`/`bearer` provider that attaches the access
+>   token proactively and refreshes on 401. Every `deviceId = "d1"` in the test code
+>   below must become a `TokenStore` — use whatever fake the SP3b tests already use
+>   rather than inventing one.
+> - `PlatformJson` is `internal` to `:platform-sdk`, so `ChatApi` in `:app` cannot see
+>   it. Add a public accessor on `PlatformHttp` (not a public top-level `Json`, which
+>   invites a plugin to reconfigure the shared instance).
+> - **The wire contract is now binding (Task 7, R-T7f).** Every stream ends with
+>   exactly one terminal event, `done` or `error`. The `send()` sketch below simply
+>   completes when `incoming` ends, which silently turns a truncated stream into a
+>   successful empty turn — a dropped mobile connection would look like the assistant
+>   answering with nothing. The flow must instead track whether a terminal event
+>   arrived and, on EOF without one, emit a synthesized local error (this is what the
+>   Anthropic and OpenAI SDKs do). Skipping an unknown `type` stays correct and is
+>   required.
+> - The `error` event carries a flat `error_code`, not an envelope object.
 
 **Files:**
 - Modify: `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/PlatformHttp.kt`
