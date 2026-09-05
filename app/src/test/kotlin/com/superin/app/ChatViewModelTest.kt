@@ -177,11 +177,11 @@ class ChatViewModelTest {
         assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value?.res)
     }
 
-    // fix-1 / F3: server/agent/loop.py:194-195 emits turn_limit_exceeded when the round
-    // cap trips (the model never stopped calling tools), and :226-227 emits
-    // turn_persist_failed when the DB write that saves the turn fails after the reply
-    // already streamed to the client -- the one case where the user must be told their
-    // history does NOT have this reply, rather than assuming it saved.
+    // fix-1 / F3: server/agent/loop.py's run_turn emits turn_limit_exceeded when the
+    // round cap trips (the model never stopped calling tools), and turn_persist_failed
+    // when the DB write that saves the turn fails after the reply already streamed to
+    // the client -- the one case where the user must be told their history does NOT
+    // have this reply, rather than assuming it saved.
     @Test
     fun `turn_limit_exceeded maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
         val vm = ChatViewModel(

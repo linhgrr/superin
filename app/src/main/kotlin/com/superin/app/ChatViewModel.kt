@@ -51,13 +51,14 @@ data class ChatMessage(
 private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     "llm_unavailable" -> UserMessage(R.string.chat_error_llm_unavailable)
     "conversation_not_found" -> UserMessage(R.string.chat_error_conversation_gone)
-    // server/agent/loop.py:194-195 -- the round cap tripped because the model
-    // never stopped calling tools. Distinct from a model/provider failure.
+    // run_turn's UsageLimitExceeded handler (server/agent/loop.py) -- the round
+    // cap tripped because the model never stopped calling tools. Distinct from
+    // a model/provider failure.
     "turn_limit_exceeded" -> UserMessage(R.string.chat_error_too_many_steps)
-    // server/agent/loop.py:226-227 -- the reply already streamed to this
-    // client, but the DB write that saves it to history then failed. The
-    // user must be told the reply is NOT in their history, not left to
-    // assume it saved.
+    // run_turn's post-stream persistence except block (server/agent/loop.py) --
+    // the reply already streamed to this client, but the DB write that saves
+    // it to history then failed. The user must be told the reply is NOT in
+    // their history, not left to assume it saved.
     "turn_persist_failed" -> UserMessage(R.string.chat_error_not_saved)
     // R here is com.superin.app's own generated R class (this file's package),
     // which has no superin_ prefixed entries -- those live in platform-sdk's R.
