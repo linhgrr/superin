@@ -17,6 +17,22 @@ def test_auth_settings_have_safe_defaults():
     assert s.billing_stub_enabled is False
 
 
+def test_settings_ignores_non_superin_keys_in_env_file(tmp_path):
+    # N1 (fix round 2, blocking): a .env written exactly per .env.example's
+    # own instructions -- SUPERIN_ keys plus a bare provider key such as
+    # OPENAI_API_KEY (R-T7e) -- used to make Settings() itself raise
+    # `extra_forbidden`, since pydantic-settings reads EVERY key out of a
+    # dotenv file, not just SUPERIN_-prefixed ones, and rejects unknown keys
+    # by default. That took down every entrypoint: create_app, the test
+    # suite, codegen. It was invisible until now because the repo's own real
+    # .env happens to hold nothing but SUPERIN_ keys, so this exact path had
+    # never actually run against a real non-prefixed key.
+    env_file = tmp_path / ".env"
+    env_file.write_text("SUPERIN_MONGO_DB=isolated_test_db\nOPENAI_API_KEY=sk-fake-not-real\n")
+    s = Settings(_env_file=str(env_file))
+    assert s.mongo_db == "isolated_test_db"
+
+
 def test_auth_libs_importable():
     import jwt  # PyJWT
     from google.oauth2 import id_token  # google-auth

@@ -21,13 +21,26 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # prefix are copied, and only if nothing already set them (parity with
 # load_dotenv()'s own default override=False: a real environment variable
 # always wins over .env).
-for _key, _value in dotenv_values().items():
+#
+# The literal path ".env" (not a bare `dotenv_values()`), so this resolves
+# the same way `SettingsConfigDict(env_file=".env")` below does: relative to
+# the process cwd. `dotenv_values()`'s own default instead walks up from
+# *this module's file*, which always finds the repo-root .env regardless of
+# cwd -- the two would silently disagree (provider key loaded, SUPERIN_
+# config not, or vice versa) whenever the process cwd isn't the repo root
+# (fix round 2, C1/N2).
+for _key, _value in dotenv_values(".env").items():
     if _value is not None and not _key.startswith("SUPERIN_") and _key not in os.environ:
         os.environ[_key] = _value
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SUPERIN_", env_file=".env")
+    # extra="ignore": pydantic-settings reads EVERY key out of .env, not just
+    # SUPERIN_-prefixed ones, and rejects unknown keys by default. Without
+    # this, a .env holding a provider key (OPENAI_API_KEY, per .env.example
+    # and R-T7e) makes Settings() itself raise `extra_forbidden` -- taking
+    # down create_app, the test suite and codegen alike (fix round 2, N1).
+    model_config = SettingsConfigDict(env_prefix="SUPERIN_", env_file=".env", extra="ignore")
 
     mongodb_uri: str = "mongodb://localhost:27017"
     mongo_db: str = "superin"

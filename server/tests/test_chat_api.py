@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 from asgi_lifespan import LifespanManager
@@ -9,11 +10,13 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
+from server.agent.api import chat
+from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
-from server.config import Settings
 from server.main import create_app
 from server.models import UserApp
-from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers, make_settings
+from server.sdk import AppContext
+from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
 
 
 def _sse_events(body: str) -> list[dict]:
@@ -32,8 +35,13 @@ async def _client(app):
 
 
 def _app(**overrides):
+    # Routed through make_settings() (fix round 2, C2/N3), not a bare
+    # Settings(...): that pins llm_model to a provider name that can never
+    # resolve (see test_conftest_llm_model_can_never_resolve_a_real_provider)
+    # -- these chat tests are exactly the ones that would make a live call if
+    # a real provider key were ever present and this were forgotten.
     app = create_app(
-        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET, **overrides),
+        settings=make_settings().model_copy(update=overrides),
         apps_dir=FIXTURE_APPS,
     )
     # No test may reach a real provider (spec section 7). Tests set state
@@ -192,80 +200,89 @@ async def test_conftest_llm_model_can_never_resolve_a_real_provider():
 
 
 async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
-    # F2 / R-T7d, verified rather than assumed: sse-starlette *cancels* the
-    # task driving the response body on client disconnect, it does not
-    # aclose() it -- so without an explicit aclosing() around run_turn's
-    # iteration, the background producer task inside loop.py's _stream can
-    # keep calling the model long after the client is gone (measured in
-    # review as 21 further rounds). httpx's ASGITransport can't reproduce a
-    # real disconnect (it awaits the whole app call to completion before
-    # returning anything to the client), so this drives the ASGI app
-    # directly with a hand-built receive()/send(), the same way a real
-    # server delivers `http.disconnect`.
+    # F2 / R-T7d, fix round 2 -- see task-7-review-fix-1.md. sse-starlette
+    # signals a disconnect by CANCELLING the task driving the response, not
+    # by closing the generator. Whether that reaches loop.py's `_stream`
+    # cleanup depends on exactly where the task is suspended when the cancel
+    # lands: inside `body_iterator.__anext__()` is safe (the generator frames
+    # are on that task's own call stack); inside sse-starlette's own `await
+    # send(...)` for an already-buffered event is NOT (both `stream()` and
+    # `run_turn`'s generator are parked at their `yield`s, off the stack, and
+    # nothing runs their `finally`). Round 1's version of this test
+    # disconnected only from the always-safe window and asserted the instant
+    # the ASGI app call returned -- before the *detached* producer task
+    # inside `_stream` (a plain `asyncio.create_task`, deliberately outliving
+    # the app task so a slow tool doesn't hang the response) had any chance
+    # to leak, so it could not fail either way.
+    #
+    # This version calls `chat(...)` directly (bypassing FastAPI routing,
+    # dependency injection and RequestContextMiddleware's own BaseHTTPMiddleware
+    # relay, which turned out to interfere with hand-driving disconnect
+    # timing through the full app) and drives the returned EventSourceResponse
+    # itself, so the disconnect can be forced deterministically: `send()`
+    # parks on an `asyncio.Event` that is never set, guaranteeing whatever
+    # cancellation eventually arrives lands *inside* `send()` -- the unsafe,
+    # off-stack window -- rather than racing for it. The call count is only
+    # read after a real wall-clock window, since the producer is detached.
     calls = {"n": 0}
 
     async def respond(messages, info):
         calls["n"] += 1
-        await asyncio.sleep(0.05)  # gives the test a window to disconnect
         return ModelResponse(parts=[ToolCallPart(wire_name("demo.echo"), {"text": "x"})])
 
     app = _app(agent_max_rounds=50)
     app.state.model = FunctionModel(respond)
 
-    async with LifespanManager(app) as manager:
+    async with LifespanManager(app):
         await UserApp(user_id="d1", app_id="demo").insert()
 
-        body = json.dumps({"message": "hi"}).encode()
-        token = auth_headers("d1")["Authorization"].encode()
-        scope = {
-            "type": "http",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "method": "POST",
-            "path": "/v1/chat",
-            "raw_path": b"/v1/chat",
-            "query_string": b"",
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"authorization", token),
-                (b"content-length", str(len(body)).encode()),
-            ],
-            "server": ("test", 80),
-            "client": ("test", 123),
-            "root_path": "",
-        }
+        response = await chat(
+            body=ChatRequest(message="hi"),
+            request=SimpleNamespace(app=app),
+            _model_ok=None,
+            ctx=AppContext(user_id="d1"),
+        )
 
         recv_queue: asyncio.Queue = asyncio.Queue()
-        await recv_queue.put({"type": "http.request", "body": body, "more_body": False})
-        got_first_chunk = asyncio.Event()
+        disconnected = {"sent": False}
+        # Never set. Parking send() on this deterministically reproduces
+        # "cancellation lands in send()" instead of racing for it: once
+        # send() suspends here, `stream()`/`events`/`_stream()` have already
+        # returned control up to sse-starlette and are parked at their own
+        # `yield`s -- off this task's call stack -- so whatever cancellation
+        # eventually arrives is guaranteed to land right here, not inside one
+        # of those generators' `__anext__()`.
+        stay_parked = asyncio.Event()
 
         async def receive():
             return await recv_queue.get()
 
         async def send(message):
-            if message["type"] == "http.response.body" and message.get("body"):
-                got_first_chunk.set()
+            if (
+                not disconnected["sent"]
+                and message["type"] == "http.response.body"
+                and message.get("body")
+            ):
+                disconnected["sent"] = True
+                # Exactly what a real ASGI server delivers on a genuine TCP
+                # disconnect (see EventSourceResponse._listen_for_disconnect).
+                await recv_queue.put({"type": "http.disconnect"})
+                # Suspending here (rather than returning) gives the event
+                # loop room to run _listen_for_disconnect's task, which
+                # processes the queued disconnect and cancels the whole
+                # task group -- landing that cancellation right here.
+                await stay_parked.wait()
 
-        task = asyncio.create_task(manager.app(scope, receive, send))
+        task = asyncio.create_task(response({"type": "http"}, receive, send))
         try:
-            await asyncio.wait_for(got_first_chunk.wait(), timeout=5)
-            calls_at_disconnect = calls["n"]
-
-            # This is exactly what a real ASGI server delivers on a genuine
-            # TCP disconnect (see EventSourceResponse._listen_for_disconnect).
-            await recv_queue.put({"type": "http.disconnect"})
             await asyncio.wait_for(task, timeout=5)
+            calls_at_disconnect = calls["n"]
+            # The producer is detached from the ASGI app task on purpose
+            # (see docstring); give a leaking one real wall-clock time to
+            # keep going before reading the final count.
+            await asyncio.sleep(1.0)
         finally:
             if not task.done():
                 task.cancel()
 
-    # Measured (see report): 1 -> 1 both with and without the `aclosing`
-    # wrap in this specific reproduction -- sse-starlette's actual disconnect
-    # path (task-group cancellation, not generator .aclose()) already
-    # propagates CancelledError to the innermost await inside `_stream`'s
-    # `queue.get()`, which its own `finally` handles regardless of this
-    # wrapper. Kept anyway (R-T7d ruling; matches loop.py's own defensive
-    # pattern) as a guard against the *other* abandonment path this test does
-    # not exercise: the generator being dropped and left to a GC/asyncgen
-    # finalizer instead of being cancelled or closed explicitly.
     assert calls["n"] <= calls_at_disconnect + 1

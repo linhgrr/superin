@@ -18,6 +18,7 @@ from contextlib import aclosing
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, Query, Request
 from sse_starlette.sse import EventSourceResponse
+from starlette.background import BackgroundTask
 
 from server.agent.loop import run_turn
 from server.agent.memory import NoopMemory
@@ -119,24 +120,43 @@ async def chat(
     model = request.app.state.model
     tool_defs = await _installed_tools(request, ctx)
 
-    # `aclosing` (R-T7d) is the only guard this endpoint gets -- it is not a
-    # try/except, error handling stays at run_turn's single choke point
-    # (R-T7c). Without it, sse-starlette *cancelling* the task driving this
-    # generator (rather than closing it) leaves run_turn's own generator
-    # object referenced only by this frame's local variable; closing it is
-    # then deferred to whenever the asyncgen GC finalizer happens to run,
-    # not the moment the client disconnects -- measured as 21 further model
-    # rounds and tool executions in review. Explicit `aclosing` makes closing
-    # (and so cancelling the background producer task inside run_turn/_stream)
-    # part of this frame's own unwind, synchronous with the disconnect.
+    # Held outside `stream()` so the `background` task below can close this
+    # same generator object (R-T7d fix round 2).
+    events = run_turn(ctx, body, tool_defs, settings, NoopMemory(), model=model)
+
+    # `aclosing` here is harmless but NOT what makes closing happen on
+    # disconnect -- fix round 1 shipped it believing it was, and it measured
+    # as a strict no-op: sse-starlette signals a client disconnect by
+    # CANCELLING the task driving this response, not by closing `stream()`.
+    # Whenever that cancellation lands in sse-starlette's own `await
+    # send(...)` (reached anytime an event is already buffered -- the common
+    # case) rather than inside `stream().__anext__()`, both `stream()` and
+    # `events` are parked at their `yield`s, off that task's call stack, and
+    # this `async with` never runs its `__aexit__`. Measured: 21-22 leaked
+    # model rounds with only this guard in place.
     async def stream():
-        async with aclosing(
-            run_turn(ctx, body, tool_defs, settings, NoopMemory(), model=model)
-        ) as events:
-            async for event in events:
+        async with aclosing(events) as evs:
+            async for event in evs:
                 yield {"data": event.to_sse_data()}
 
-    return EventSourceResponse(stream())
+    # This is what actually closes `events` on disconnect: `background` runs
+    # only after EventSourceResponse's whole task group has exited (cancelled
+    # tasks included), so by the time it runs nothing is inside `__anext__`
+    # anymore and this `aclose()` is race-free -- it is what reaches
+    # `_stream`'s `finally` in loop.py and cancels the abandoned producer.
+    # Measured: 0 further rounds, closed within one event loop tick of the
+    # disconnect.
+    #
+    # Must be this `async def` wrapper, NOT `BackgroundTask(events.aclose)`:
+    # starlette's `is_async_callable()` returns False for a bound
+    # async-generator `.aclose` method, so THAT form runs it in a threadpool
+    # and drops the returned coroutine unawaited -- a silent no-op (measured:
+    # 21 leaked rounds again, with every test still green). The broken form
+    # reads more naturally than this one; do not "simplify" back to it.
+    async def _close_events() -> None:
+        await events.aclose()
+
+    return EventSourceResponse(stream(), background=BackgroundTask(_close_events))
 
 
 @router.get("/conversations", response_model=ConversationPage)
