@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -213,3 +215,104 @@ async def test_memory_recall_is_consulted_and_a_failure_does_not_break_the_turn(
     assert memory.asked
     # A memory write failing must not fail a turn the user paid quota for.
     assert events[-1].type == "done"
+
+
+# --- Fix round 1 regressions (task-5-review.md findings 1-3) ---------------
+
+
+async def test_a_persistence_failure_after_the_first_event_becomes_an_error_event(agent_db, monkeypatch):
+    # Finding 1: once the stream has started, a DB failure while persisting
+    # the assistant message must not escape run_turn as a raw exception — the
+    # client is already reading a stream and can no longer receive an
+    # envelope, only a ChatEvent{type: "error"}.
+    calls = {"n": 0}
+    original_insert = Message.insert
+
+    async def flaky_insert(self):
+        calls["n"] += 1
+        if calls["n"] == 2:  # the assistant message write
+            raise RuntimeError("mongo is down")
+        return await original_insert(self)
+
+    monkeypatch.setattr(Message, "insert", flaky_insert)
+
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hi"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=_replies(ModelResponse(parts=[TextPart("hi back")])),
+        )
+    )
+    assert events[-1].type == "error"
+
+
+async def test_a_persistence_failure_before_the_first_event_still_propagates(agent_db, monkeypatch):
+    # The inverse of the above: nothing has been yielded yet at this point
+    # (conversation resolution + the user-message insert), so a failure here
+    # must still propagate as a real exception — that is what lets Task 7
+    # turn it into a normal error envelope instead of a half-open stream.
+    async def always_fails(self):
+        raise RuntimeError("mongo is down")
+
+    monkeypatch.setattr(Message, "insert", always_fails)
+
+    with pytest.raises(RuntimeError, match="mongo is down"):
+        await _collect(
+            run_turn(
+                CTX,
+                ChatRequest(message="hi"),
+                [],
+                Settings(),
+                NoopMemory(),
+                model=_replies(ModelResponse(parts=[TextPart("hi back")])),
+            )
+        )
+
+
+async def test_the_round_cap_persists_the_turn(agent_db):
+    # Finding 2: three real tool calls already ran side effects by the time
+    # the cap trips, so the turn must still leave its record — the assistant
+    # message, its ToolCallRecords, and the conversation's title/updated_at —
+    # even though the loop never reaches a normal "done".
+    model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]))
+    settings = Settings(agent_max_rounds=3)
+    events = await _collect(
+        run_turn(
+            CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model
+        )
+    )
+    assert events[-1].type == "error"
+
+    stored = await CTX.repo(Message).find().sort("created_at").to_list()
+    assert [m.role for m in stored] == ["user", "assistant"]
+    assert len(stored[1].tool_calls) >= 1
+
+    conversation = await CTX.repo(Conversation).get(str(stored[0].conversation_id))
+    assert conversation is not None
+    assert conversation.title is not None
+
+
+async def test_abandoning_the_stream_mid_turn_leaves_no_dangling_task(agent_db):
+    # Finding 3: a mobile client disconnecting mid-reply is routine, not an
+    # edge case. Abandoning the stream must not corrupt pydantic-ai's own
+    # generator teardown (no RuntimeError from its finalisation) and must
+    # not leak the background producer task.
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]),
+        ModelResponse(parts=[TextPart("done")]),
+    )
+    before = {t for t in asyncio.all_tasks() if not t.done()}
+
+    gen = run_turn(
+        CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model
+    )
+    first = await gen.__anext__()
+    assert first.type in {"text", "tool_started"}
+    await gen.aclose()  # simulates a client disconnecting mid-stream
+
+    await asyncio.sleep(0)  # let any cancelled task finish unwinding
+    leaked = {t for t in asyncio.all_tasks() if not t.done()} - before
+    assert not leaked

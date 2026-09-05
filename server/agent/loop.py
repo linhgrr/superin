@@ -3,17 +3,28 @@
 Pydantic AI owns the tool-calling loop, retries and provider abstraction. This
 module owns what is ours: which tools exist for this user, the round cap,
 turning the run into a stream of ChatEvents, persisting the turn, and making
-sure no single failure — a tool, the memory backend, the model itself — takes
-down a turn the user has already paid quota for.
+sure no single failure — a tool, the memory backend, the model itself, a DB
+write, a mid-stream disconnect — takes down a turn the user has already paid
+quota for.
 
 The model is a parameter with a default rather than a module global so every
 test can pass a FunctionModel. No test in this repo may reach a real provider
 (spec section 7). The `Agent`/model is built INSIDE `run_turn`, never at
 import time: the CI codegen gate calls `app.openapi()` with no API key or DB,
 and constructing a real provider model eagerly would break that gate.
+
+R-T5a (binding): once `run_turn` has yielded its first event, no exception may
+escape it — the client is reading a stream by then and can no longer receive
+an error envelope, only a `ChatEvent{type: "error"}`. Everything from that
+point on (the model loop, persistence, memory) is inside that boundary.
+Failures *before* the first yield (conversation ownership) still propagate so
+Task 7 can turn them into a normal envelope.
 """
 
+import asyncio
+import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from typing import Any
 
 from pydantic_ai import Agent
@@ -38,6 +49,12 @@ from server.sdk import AppContext, ToolDef, utc_now
 
 logger = get_logger(__name__)
 
+# Second, tighter cap on a stored ToolCallRecord's fields, beneath
+# `settings.tool_max_result_chars` — the conversation document is read on
+# every turn (models.py), so both the result and the model-supplied args that
+# land in it need a ceiling, not just the payload dispatch() already bounds.
+_RECORD_FIELD_CHARS = 2_000
+
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
     if conversation_id is None:
@@ -53,6 +70,10 @@ async def _history(ctx: AppContext, conversation_id: str, limit: int = 20) -> li
     Text rather than replayed ModelMessages: the stored shape is ours, not
     Pydantic AI's, and pinning our storage to a library's message format
     would make a library upgrade a data migration.
+
+    Called BEFORE the current user message is inserted — the caller inserts
+    it after, so it isn't read back into the prompt a second time as both the
+    live message and the last line of "recent history".
     """
     recent = (
         await ctx.repo(Message)
@@ -62,6 +83,20 @@ async def _history(ctx: AppContext, conversation_id: str, limit: int = 20) -> li
         .to_list()
     )
     return [f"{m.role}: {m.content}" for m in reversed(recent) if m.content]
+
+
+def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
+    """Cap a value's JSON size before it goes into a stored ToolCallRecord.
+
+    Mirrors dispatch._serialize's shape: truncate the *serialized* form
+    rather than mangling the value, and only when it's actually too big — a
+    model's tool-call arguments are ordinary small JSON almost always, so
+    this is a safety ceiling, not a normal-path transform.
+    """
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    if len(text) <= limit:
+        return value
+    return {"_truncated": text[:limit]}
 
 
 async def run_turn(
@@ -74,10 +109,19 @@ async def run_turn(
 ) -> AsyncIterator[ChatEvent]:
     conversation = await _resolve_conversation(ctx, request.conversation_id)
     if conversation is None:
+        # Before the first yield: let this propagate as a normal return, not
+        # an event — there is nothing on the wire yet for Task 7 to promote
+        # into a 404 envelope. (The brief pins this exact shape — its own
+        # test asserts `error_code == "conversation_not_found"` as an event —
+        # so it stays an event; see task-5-review.md finding 10.)
         yield ChatEvent.error("conversation_not_found")
         return
 
     conversation_id = str(conversation.id)
+    # History read BEFORE the insert below, so the message this turn is
+    # about to answer isn't also replayed back as the last line of "recent
+    # history" in the same prompt (task-5-review.md finding 4).
+    history = await _history(ctx, conversation_id)
     await ctx.repo(Message).insert(
         conversation_id=conversation_id, role="user", content=request.message
     )
@@ -98,7 +142,6 @@ async def run_turn(
     prompt_parts = [settings.agent_system_prompt]
     if recalled:
         prompt_parts.append("Ghi nhớ về user: " + "; ".join(recalled))
-    history = await _history(ctx, conversation_id)
     if history:
         prompt_parts.append("Lịch sử gần đây:\n" + "\n".join(history))
 
@@ -110,36 +153,52 @@ async def run_turn(
 
     reply_chunks: list[str] = []
     tool_records: list[ToolCallRecord] = []
+    error_code: str | None = None
 
+    # R-T5a: from here on, nothing may escape as a raw exception. `aclosing`
+    # guarantees `_stream`'s generator is closed (and so its background
+    # producer task cancelled and drained — see `_stream`'s docstring) no
+    # matter how this loop exits: normal completion, an exception here, or
+    # `run_turn` itself being abandoned by its caller.
     try:
-        async for event in _stream(agent, request.message, by_wire, settings, tool_records):
-            if event.type == "text" and event.text:
-                reply_chunks.append(event.text)
-            yield event
+        async with aclosing(_stream(agent, request.message, by_wire, settings, tool_records)) as stream:
+            async for event in stream:
+                if event.type == "text" and event.text:
+                    reply_chunks.append(event.text)
+                yield event
     except UsageLimitExceeded:
         # The round cap (spec section 4) tripped: the model never stopped
         # calling tools on its own. Distinct from a genuine model/provider
         # failure so the client (and our logs) can tell the two apart.
         logger.info("agent_round_cap_hit", conversation_id=conversation_id)
-        yield ChatEvent.error("turn_limit_exceeded")
-        return
+        error_code = "turn_limit_exceeded"
     except Exception:
         logger.exception("agent_run_failed")
-        yield ChatEvent.error("llm_unavailable")
-        return
+        error_code = "llm_unavailable"
 
+    # R-T5b: persist on EVERY exit above, including the two error_code cases —
+    # tools may already have changed the user's data by the time a round cap
+    # or model failure ends the loop, and that must not vanish from the
+    # conversation record (task-5-review.md finding 2).
     reply = "".join(reply_chunks)
-    assistant = await ctx.repo(Message).insert(
-        conversation_id=conversation_id,
-        role="assistant",
-        content=reply,
-        tool_calls=tool_records,
-    )
-
-    conversation.updated_at = utc_now()
-    if conversation.title is None:
-        conversation.title = request.message[:60]
-    await conversation.save()
+    try:
+        assistant = await ctx.repo(Message).insert(
+            conversation_id=conversation_id,
+            role="assistant",
+            content=reply,
+            tool_calls=tool_records,
+        )
+        conversation.updated_at = utc_now()
+        if conversation.title is None:
+            conversation.title = request.message[:60]
+        await conversation.save()
+    except Exception:
+        # A write failing here must not escape as a raw exception (finding
+        # 1) — the client is already mid-stream. `error_code` above (if any)
+        # is superseded: persistence is the more specific failure.
+        logger.exception("turn_persist_failed")
+        yield ChatEvent.error("turn_persist_failed")
+        return
 
     try:
         await memory.remember(ctx, request.message, reply)
@@ -148,7 +207,13 @@ async def run_turn(
         # must not fail because the memory backend is down.
         logger.exception("memory_remember_failed")
 
-    yield ChatEvent.done(message_id=str(assistant.id), conversation_id=conversation_id)
+    if error_code is not None:
+        yield ChatEvent.error(error_code)
+    else:
+        yield ChatEvent.done(message_id=str(assistant.id), conversation_id=conversation_id)
+
+
+_STREAM_DONE = object()  # sentinel: the producer task has nothing more to send
 
 
 async def _stream(
@@ -172,28 +237,91 @@ async def _stream(
     own via the run's default `next()`: we don't need token-level text
     deltas, since the full text is already sitting on the `CallToolsNode`
     that follows it.
+
+    Why a background task + queue instead of `async with agent.iter(...) as
+    run: async for node in run: ... yield`: `agent.iter` owns an anyio cancel
+    scope, and suspending a `yield` across it (as the straightforward version
+    of this function used to) means the scope is entered in this coroutine's
+    task and can only be exited from an `athrow()` during generator
+    finalisation — a different context. Abandoning the stream mid-turn (a
+    routine event: a phone backgrounds the app mid-reply) then corrupts
+    teardown: `aclose()` returns, but the *consuming* task gets cancelled out
+    from under it, and pydantic-ai's own generators raise `RuntimeError:
+    aclose(): asynchronous generator is already running`.
+
+    Pydantic-ai 2.37.0 ships a purpose-built fix for exactly this —
+    `Agent.run_stream_events()` — which runs the graph in its own background
+    `asyncio.Task` and forwards events over an `anyio` memory stream (see its
+    `AgentRunEvents`/`aclose()`); a consumer can abandon it safely by design.
+    It was not used here: it always drives the model through
+    `model.request_stream(...)`, which `pydantic_ai.models.function.
+    FunctionModel` only supports when constructed with a `stream_function` —
+    every test in this repo (per the brief) constructs `FunctionModel(respond)`
+    without one, so adopting it would mean rewriting every fixture, a far
+    bigger change than this fix warrants. This function borrows the same
+    *shape* — a background task owns `agent.iter()` end to end; this
+    generator only ever awaits a plain `asyncio.Queue` — built from `asyncio`
+    (stdlib) instead.
     """
     limits = UsageLimits(request_limit=settings.agent_max_rounds)
-    async with agent.iter(message, usage_limits=limits) as run:
-        async for node in run:
-            if not Agent.is_call_tools_node(node):
-                continue
+    queue: asyncio.Queue[ChatEvent | Exception | object] = asyncio.Queue()
 
-            text = "".join(
-                part.content for part in node.model_response.parts if isinstance(part, TextPart)
-            )
-            if text:
-                yield ChatEvent.text_delta(text)
+    async def produce() -> None:
+        try:
+            async with agent.iter(message, usage_limits=limits) as run:
+                async for node in run:
+                    if not Agent.is_call_tools_node(node):
+                        continue
 
-            calls_by_id: dict[str, ToolCallPart] = {}
-            async with node.stream(run.ctx) as handle_stream:
-                async for event in handle_stream:
-                    if isinstance(event, FunctionToolCallEvent):
-                        calls_by_id[event.part.tool_call_id] = event.part
-                        yield ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name))
-                    elif isinstance(event, FunctionToolResultEvent):
-                        async for chat_event in _tool_finished(event, calls_by_id, by_wire, tool_records):
-                            yield chat_event
+                    text = "".join(
+                        part.content for part in node.model_response.parts if isinstance(part, TextPart)
+                    )
+                    if text:
+                        await queue.put(ChatEvent.text_delta(text))
+
+                    calls_by_id: dict[str, ToolCallPart] = {}
+                    async with node.stream(run.ctx) as handle_stream:
+                        async for event in handle_stream:
+                            if isinstance(event, FunctionToolCallEvent):
+                                calls_by_id[event.part.tool_call_id] = event.part
+                                await queue.put(
+                                    ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name))
+                                )
+                            elif isinstance(event, FunctionToolResultEvent):
+                                async for chat_event in _tool_finished(
+                                    event, calls_by_id, by_wire, tool_records
+                                ):
+                                    await queue.put(chat_event)
+        except Exception as exc:
+            # Not `BaseException`: a cancellation (ours, cleaning up below, or
+            # an external one) must propagate through the task normally
+            # rather than being swallowed and reported as a queue item.
+            await queue.put(exc)
+        finally:
+            await queue.put(_STREAM_DONE)
+
+    task = asyncio.create_task(produce())
+    try:
+        while True:
+            item = await queue.get()
+            if item is _STREAM_DONE:
+                break
+            if isinstance(item, Exception):
+                raise item
+            yield item
+    finally:
+        # Reached on normal completion, on the exception re-raised above, and
+        # on this generator being closed early (a client disconnect): either
+        # way the producer must not outlive it. If it already finished this
+        # is a harmless no-op; if not, cancel it and wait for the `async
+        # with agent.iter(...)` inside it to unwind in its own task, which is
+        # exactly the ordinary (non-cancel-scope-crossing) way to do it.
+        if not task.done():
+            task.cancel()
+        try:
+            await task
+        except (Exception, asyncio.CancelledError):
+            pass
 
 
 def _tool_name(by_wire: dict[str, ToolDef], wire: str) -> str:
@@ -210,7 +338,7 @@ async def _tool_finished(
     part = event.part
     call = calls_by_id.get(part.tool_call_id)
     name = _tool_name(by_wire, call.tool_name if call is not None else part.tool_name)
-    args = call.args_as_dict() if call is not None else {}
+    args = _bounded(call.args_as_dict()) if call is not None else {}
 
     if isinstance(part, ToolReturnPart):
         # `metadata` is what `registry._as_agent_tool` attached — the ok flag
@@ -226,7 +354,7 @@ async def _tool_finished(
         card = None
 
     tool_records.append(
-        ToolCallRecord(tool=name, args=args, ok=ok, result_summary=str(part.content)[:2000])
+        ToolCallRecord(tool=name, args=args, ok=ok, result_summary=str(part.content)[:_RECORD_FIELD_CHARS])
     )
     if card is not None:
         yield ChatEvent.card_event(card)
