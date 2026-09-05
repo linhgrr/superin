@@ -2651,6 +2651,40 @@ git commit -m "feat(app): chat screen with streaming replies"
 
 ### Task 10: Cards that open the plugin
 
+> **Amendment 2026-09-05 — read before the code below.**
+>
+> 1. **`kotlin.test` is on no module's classpath in this repo.** Use `org.junit.Test`
+>    and `org.junit.Assert.*`, like every existing test in `:app` and `:platform-sdk`.
+> 2. **Do not create `app/.../ui/ChatCard.kt`.** Task 9 already ships a `ChatCardItem`
+>    composable inside `ChatScreen.kt` that renders title and subtitle — this task adds
+>    the tap, it does not build the card. A file named `ChatCard.kt` would also collide
+>    by name with the generated `ChatCard` DTO, which is exactly the kind of confusion
+>    to avoid. Put `routeForCard` in a **non-Compose** file
+>    (`app/src/main/kotlin/com/superin/app/CardRouting.kt`) so it is unit-testable
+>    without any UI harness.
+> 3. **Keep the untestable surface to one line, deliberately.** This project has no
+>    Compose UI test infrastructure at all — no `androidTest` source sets, no
+>    Compose-UI-test or Robolectric dependency — so nothing can pin that a composable
+>    actually wires a flag to `clickable`/`enabled`. Task 9's paywall bug survived
+>    review for exactly that reason. So `routeForCard` must be a pure function carrying
+>    all the logic and all the tests, leaving the composable with nothing but
+>    `if (route != null) Modifier.clickable { onOpen(route) } else Modifier`.
+> 4. **`MainActivity` already has what you need**: `entries = remember { AppRegistry.load() }`
+>    at line ~67, and a `navController.navigate(AppRegistry.routeOf(appId))` call at
+>    line ~108 that the Store screen already uses. Thread the installed ids and an
+>    `onOpen` callback into `ChatScreen`; do not add a second way to navigate.
+> 5. **`SUPERIN_LLM_API_KEY` no longer exists.** Task 7 deleted it as dead config
+>    (R-T7e): pydantic-ai reads the provider's own variable, so a real key goes in
+>    `.env` as `OPENAI_API_KEY` and `load_dotenv()` picks it up. Step 3's command is
+>    therefore wrong as written.
+> 6. **Step 3's manual end-to-end run is BLOCKED and must not be faked.** No LLM
+>    provider key is configured in this project yet, and with `app.state.model == null`
+>    every chat request correctly returns a pre-stream 503 `service_unavailable`, so no
+>    reply can stream and no card can appear. Do the code and the unit tests, then
+>    report the four observations as **not performed, blocked on a provider key** —
+>    do not describe an emulator session that did not happen. The controller will run
+>    the end-to-end pass with the user once a key exists.
+
 **Files:**
 - Create: `app/src/main/kotlin/com/superin/app/ui/ChatCard.kt`
 - Modify: `app/src/main/kotlin/com/superin/app/ui/ChatScreen.kt`, `MainActivity.kt`
