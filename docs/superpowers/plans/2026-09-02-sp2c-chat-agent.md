@@ -2366,8 +2366,16 @@ git commit -m "feat(app): SSE chat client"
 > 6. **Compose stability.** `ChatMessage` and the `List<ChatCard>` it carries cross a
 >    `@Composable` parameter boundary for the first time here, and `ChatCard` is a
 >    generated class in another module that cannot be annotated. Apply the repo's own
->    stability rules (2b finding F2 covers `UserMessage` the same way) rather than
->    leaving the recomposition cost to chance.
+>    stability rules rather than leaving the recomposition cost to chance.
+>
+>    *(Corrected 2026-09-05, after the implementer rightly pushed back: this item
+>    originally also cited "2b finding F2" as requiring `@Immutable` on `UserMessage`.
+>    That citation pointed at sub-project 2b's SDD ledger, which was deleted when 2b
+>    closed — unciteable for anyone reading this plan, which is my error. On the
+>    substance it was over-reach too: `UserMessage` holds a `List<Any>`, so annotating
+>    it `@Immutable` would be a promise the type cannot keep, and the composables that
+>    take it are rare error leaves where skipping buys nothing measurable. `UserMessage`
+>    stays unannotated deliberately.)*
 >
 > `kta-compose-optimizer` is deliberately NOT run as part of this task: it targets a
 > single `@Composable` and blocks on questions, so it belongs to an interactive pass
