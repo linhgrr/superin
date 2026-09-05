@@ -10,7 +10,9 @@ Two things happen here:
    `^[a-zA-Z0-9_-]{1,64}$`), so the plugin-facing `todo.add` cannot go on the
    wire. It becomes `todo__add`, and a dict maps back — not string splitting,
    because both app ids and tool names may contain underscores, which makes
-   splitting ambiguous.
+   splitting ambiguous. `wire_name` is not injective (a tool literally named
+   `todo__add` collides with `todo.add`), so `build_toolset` raises loudly on
+   a collision instead of letting `by_wire` silently shadow one of the two.
 2. **Context injection.** The tool's first parameter is the platform's
    `AppContext`, carrying the authenticated user. `ToolDef.params_model`
    already excludes `ctx` (see `server/sdk/tools.py`), so the schema handed
@@ -47,6 +49,11 @@ def build_toolset(
 
     for tool_def in tool_defs:
         name = wire_name(tool_def.name)
+        if name in by_wire:
+            raise ValueError(
+                f"tool name collision on the wire: {by_wire[name].name!r} and "
+                f"{tool_def.name!r} both map to {name!r}"
+            )
         by_wire[name] = tool_def
         tools.append(_as_agent_tool(tool_def, name, ctx, max_result_chars))
 
@@ -56,11 +63,15 @@ def build_toolset(
 def _as_agent_tool(
     tool_def: ToolDef, name: str, ctx: AppContext, max_result_chars: int
 ) -> Tool:
-    async def call(run_ctx: Any, **kwargs: Any) -> str:
-        # `ctx` here is the request's AppContext, closed over above — never
-        # the model's `run_ctx` and never taken from `kwargs`. `dispatch`
-        # also turns a raising tool into a structured error so one bad tool
-        # cannot end the turn.
+    # No `RunContext` parameter here (and `takes_ctx` stays False, below):
+    # this wrapper never reads pydantic-ai's context, only the request's own
+    # `ctx`, closed over above. Keeping the wrapper free of any reserved
+    # parameter name means it cannot be broken by a plugin tool that happens
+    # to declare a same-named parameter of its own — the model's kwargs land
+    # entirely in `**kwargs`, never double-bound against a positional arg.
+    async def call(**kwargs: Any) -> str:
+        # `dispatch` also turns a raising tool into a structured error so one
+        # bad tool cannot end the turn.
         result = await dispatch(tool_def, ctx, kwargs, max_result_chars=max_result_chars)
         return result.serialized
 
@@ -71,5 +82,4 @@ def _as_agent_tool(
         name=name,
         description=tool_def.description,
         json_schema=tool_def.params_schema,
-        takes_ctx=True,
     )

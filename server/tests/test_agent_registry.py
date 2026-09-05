@@ -1,5 +1,10 @@
 import re
 
+import pytest
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
 from server.agent.registry import build_toolset, wire_name
 from server.sdk import AppContext, tool
 
@@ -12,6 +17,16 @@ async def todo_add(ctx: AppContext, title: str) -> dict:
 @tool("expense.log", "log an expense")
 async def expense_log(ctx: AppContext, amount: int, note: str = "") -> dict:
     return {"amount": amount, "note": note}
+
+
+# Finding 1 regression: a plugin tool that happens to declare a parameter
+# literally named `run_ctx` used to crash before dispatch() ever ran, because
+# the wrapper itself took a same-named `run_ctx` parameter and pydantic-ai
+# passes its RunContext positionally — a same-named model kwarg then
+# double-bound. Name chosen to match the review's own repro.
+@tool("runner.start", "start a run")
+async def runner_start(ctx: AppContext, run_ctx: str) -> dict:
+    return {"run_ctx": run_ctx, "user": ctx.user_id}
 
 
 def test_wire_names_satisfy_the_provider_pattern():
@@ -50,3 +65,53 @@ async def test_a_tool_call_receives_the_request_context_not_a_model_supplied_one
 
     result = await dispatch(by_wire[wire_name("todo.add")], AppContext(user_id="u1"), {"title": "x"})
     assert result.payload["user"] == "u1"
+
+
+async def test_a_tool_parameter_literally_named_run_ctx_is_callable_end_to_end():
+    # Finding 1 (task-4-review.md): the wrapper used to take a parameter
+    # named `run_ctx`, so a plugin tool with its own `run_ctx` parameter made
+    # the model's kwarg double-bind against it and raise a TypeError before
+    # dispatch() ever ran — a plugin doing nothing wrong, breaking the
+    # "zero changes to be usable from chat" constraint. This drives a real
+    # Agent + FunctionModel round trip, the same repro shape the review used,
+    # and must complete without raising.
+    tools, _ = build_toolset([runner_start.__tool__], AppContext(user_id="u1"), 8_000)
+
+    calls = {"n": 0}
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name=wire_name("runner.start"),
+                        args={"run_ctx": "nightly-job-42"},
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(content="done")])
+
+    agent = Agent(FunctionModel(respond), tools=tools)
+    result = await agent.run("start it")
+
+    assert result.output == "done"
+
+
+def test_duplicate_wire_names_raise_loudly_naming_both_tools():
+    # Finding 2 (task-4-review.md): wire_name is not injective — "todo.add"
+    # and "todo__add" both map to "todo__add" — so build_toolset must refuse
+    # to build a toolset that would otherwise silently shadow one ToolDef in
+    # `by_wire` and hand pydantic_ai two identically-named Tool objects.
+    @tool("todo__add", "a differently-named tool that collides on the wire")
+    async def todo_add_collision(ctx: AppContext, title: str) -> dict:
+        return {"title": title}
+
+    with pytest.raises(ValueError, match="todo.add") as exc_info:
+        build_toolset(
+            [todo_add.__tool__, todo_add_collision.__tool__],
+            AppContext(user_id="u1"),
+            8_000,
+        )
+    assert "todo.add" in str(exc_info.value)
+    assert "todo__add" in str(exc_info.value)
