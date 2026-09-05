@@ -47,6 +47,19 @@ class ChatCardRoutingTest {
     }
 
     @Test
+    fun `an entitled app this build never bundled is still not tappable`() {
+        // R-T10b: bundling is a hard precondition, not something entitlement can
+        // substitute for. MainActivity registers a nav destination only for
+        // bundledAppIds (AppRegistry.load()'s ServiceLoader entries), so a route to
+        // an app that is entitled server-side but absent from this specific build
+        // has no destination and navigate() would throw -- e.g. a staged server
+        // rollout entitles "newapp" before this client's next release bundles its UI.
+        assertNull(
+            routeForCard(ChatCard(appId = "newapp", title = "t"), entitledAppIds = setOf("newapp"), bundledAppIds = setOf("todo")),
+        )
+    }
+
+    @Test
     fun `the route matches what the registry would produce`() {
         // Does not by itself prove routeForCard delegates to AppRegistry.routeOf
         // rather than reformatting the same string inline -- today's format

@@ -18,6 +18,26 @@ sealed interface StoreState {
     data class Error(val message: UserMessage) : StoreState
 }
 
+/**
+ * The apps this user has installed (per-user `UserApp` entitlement), or null when that
+ * is not known yet.
+ *
+ * [Loading] and [Error] both yield null, never `emptyList()` -- "the Store request
+ * hasn't answered" and "the user has installed nothing" are different facts, and a
+ * caller that conflated them would treat every app as uninstalled the moment a request
+ * is merely slow or fails (see routeForCard's entitledAppIds, which relies on this
+ * distinction).
+ *
+ * One pure, tested source of truth for this translation rather than two composables
+ * (`Shell`, `AppsScreen`) each unwrapping [StoreState] the same way: the same class of
+ * gap that produced Task 9's bug and Task 10's first two fix rounds is "correct pure
+ * logic fed an untested or duplicated value," and this project has no Compose UI test
+ * infrastructure to catch a second copy silently drifting (e.g. one call site adding a
+ * premium re-check the other forgets).
+ */
+fun installedApps(state: StoreState): List<StoreAppOut>? =
+    (state as? StoreState.Data)?.apps?.filter { it.installed }
+
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
     private val _state = MutableStateFlow<StoreState>(StoreState.Loading)
     val state: StateFlow<StoreState> = _state

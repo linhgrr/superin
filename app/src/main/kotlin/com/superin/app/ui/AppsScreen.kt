@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.app.StoreState
 import com.superin.app.StoreViewModel
+import com.superin.app.installedApps
 import com.superin.platform.sdk.resolve
 
 @Composable
@@ -31,7 +32,7 @@ fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
         is StoreState.Data -> {
-            val installed = state.apps.filter { it.installed }
+            val installed = installedApps(state).orEmpty()
             if (installed.isEmpty()) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                     Text(stringResource(R.string.apps_empty))

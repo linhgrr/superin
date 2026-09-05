@@ -71,10 +71,10 @@ private fun Shell(app: SuperinApp) {
     LaunchedEffect(Unit) { storeViewModel.refresh() }
     val storeState by storeViewModel.state.collectAsState()
     // A chat card routes on the user's actual per-app entitlement, not on what merely
-    // ships in this build (see AppRegistry.load() below) -- null here means "not known
-    // yet" (Loading, or the store request failed), which routeForCard falls back from
-    // rather than treating as "nothing is installed".
-    val entitledAppIds = (storeState as? StoreState.Data)?.apps?.filter { it.installed }?.map { it.id }?.toSet()
+    // ships in this build (see AppRegistry.load() below). installedApps() is null while
+    // that isn't known yet (Loading, or the store request failed); routeForCard falls
+    // back from null rather than treating it as "nothing is installed".
+    val entitledAppIds = installedApps(storeState)?.map { it.id }?.toSet()
 
     Scaffold(bottomBar = {
         NavigationBar {
