@@ -1,0 +1,39 @@
+"""AI message quota.
+
+Deliberately checked before the SSE response begins. Inside the stream a
+refusal would be HTTP 200 plus an error event, which every client would have
+to special-case; before it, it is an ordinary 429 in the platform envelope
+that 2b's `toUserMessage` already maps to a paywall and the client already
+handles.
+
+Reuses sub-project 3's `consume_ai_quota` (server/auth/quota.py) rather than
+a flat per-endpoint limit. That function already resolves the caller's
+entitlement tier with a fresh DB read on every call — so a lapsed premium
+subscription loses the higher limit immediately, not on a cached value — and
+it is itself a thin wrapper over 2a's `ratelimit.consume`: one atomic
+`find_one_and_update`, so parallel requests at the limit cannot both slip
+through on the last remaining message (spec section 5 rule 4).
+"""
+
+from fastapi import Depends, Request
+
+from server.auth.quota import consume_ai_quota
+from server.errors import AppError
+from server.sdk import AppContext, get_app_context
+
+
+async def chat_quota(
+    request: Request,
+    ctx: AppContext = Depends(get_app_context),
+) -> AppContext:
+    try:
+        await consume_ai_quota(ctx.user_id, request.app.state.settings)
+    except AppError as exc:
+        if exc.code != "rate_limited":
+            raise
+        # Re-coded: the client shows a paywall for an exhausted plan, and a
+        # transient rate limit is a different message and a different action.
+        raise AppError(
+            "quota_exceeded", status_code=429, limit=exc.params["limit"]
+        ) from exc
+    return ctx
