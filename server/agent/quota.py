@@ -3,8 +3,12 @@
 Deliberately checked before the SSE response begins. Inside the stream a
 refusal would be HTTP 200 plus an error event, which every client would have
 to special-case; before it, it is an ordinary 429 in the platform envelope
-that 2b's `toUserMessage` already maps to a paywall and the client already
-handles.
+the client already knows how to receive.
+
+Note the client mapping is not there yet: `toUserMessage` has no
+`quota_exceeded` branch, so today a refusal renders as the generic
+server-error string rather than a paywall. Task 10 adds the branch; until it
+does, the behaviour is correct and only the wording is wrong.
 
 Reuses sub-project 3's `consume_ai_quota` (server/auth/quota.py) rather than
 a flat per-endpoint limit. That function already resolves the caller's

@@ -1696,7 +1696,38 @@ async def chat_quota(
     return ctx
 ```
 
-Sub-project 3 replaces `ai_chat_free_limit` with the entitlement-derived tier; until then every user is on the free limit, which is correct because there is no subscription yet.
+> **Amended 2026-09-04 — sub-project 3 has landed, so the "until then" above is over.**
+> This section was written expecting to ship a flat `ai_chat_free_limit` /
+> `ai_chat_window_seconds` pair and let SP3 replace it later. SP3 arrived first (its
+> own plan, `2026-09-03-sp3a-auth-backend.md:1559`, instructs that the chat endpoint
+> "must call `consume_ai_quota` before the stream opens"), so **the code blocks above
+> are historical**: what shipped in `server/agent/quota.py` reuses SP3's
+> `consume_ai_quota` (`server/auth/quota.py`) plus `server/entitlements.py`, and adds
+> no config of its own — a second pair of knobs on the same `"ai_chat"` bucket would
+> have competed with SP3's. The differences that follow from that, all verified in
+> review: the window is **monthly**, not daily, which is what spec §5 actually says
+> ("N tin nhắn AI/tháng"); the limits are SP3's already-pinned 100 (free) / 2000
+> (premium); and the entitlement tier is re-read from the DB on every call, so a
+> lapsed subscription drops to the free limit immediately rather than on a cached
+> value. Premium still varies only the message count — `entitlements.py:26` is the
+> sole tier branch and `settings.llm_model` remains one global value, because there
+> is one cheap model for everyone.
+>
+> **Failure mode, decided here rather than left to fall out of the code:** the gate
+> **fails closed**. A pymongo error is not an `AppError`, so it bypasses the `except`
+> and reaches the global handler — no grant is issued. That is deliberate: the
+> industry norm of failing rate-limit *enforcement* open (Stripe, Envoy, Kong,
+> Cloudflare, Google Service Control) rests on metering staying durable and being
+> reconciled afterwards, and this gate's single `find_one_and_update` is enforcement
+> *and* metering in one write, so a Mongo outage would lose the record, not delay it.
+> Failing open could not buy availability here anyway: the entitlement read, the
+> conversation get/insert, the history read and the user-message insert all hit Mongo
+> before the LLM is ever called, so a permissive gate would only turn a clean
+> pre-stream error into a 200 whose SSE body dies mid-stream. Deferred follow-up
+> (out of 2c's scope, needs its own review because it touches 2a's shared
+> `server/errors.py`): map `PyMongoError` to a 503 `service_unavailable` at the root
+> so DB outages stop borrowing `internal_error`, and add the matching
+> `superin_error_server_down` branch on the client.
 
 - [ ] **Step 3: Run and commit**
 
