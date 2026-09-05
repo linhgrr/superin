@@ -64,6 +64,12 @@ class PlatformHttp(
     tokenStore: TokenStore,
     engine: HttpClientEngine = OkHttp.create(),
 ) {
+    // Public accessor rather than making PlatformJson itself public: ChatApi (in :app) needs
+    // the same ignoreUnknownKeys instance to decode each SSE `data:` line, but a top-level
+    // public Json would invite some future plugin to reconfigure the shared instance out from
+    // under ContentNegotiation.
+    val json: Json get() = PlatformJson
+
     val client: HttpClient = HttpClient(engine) {
         expectSuccess = true
         install(ContentNegotiation) { json(PlatformJson) }
