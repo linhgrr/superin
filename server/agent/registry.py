@@ -23,6 +23,7 @@ Two things happen here:
 
 from typing import Any
 
+from pydantic_ai.messages import ToolReturn
 from pydantic_ai.tools import Tool
 
 from server.agent.dispatch import dispatch
@@ -69,11 +70,22 @@ def _as_agent_tool(
     # parameter name means it cannot be broken by a plugin tool that happens
     # to declare a same-named parameter of its own — the model's kwargs land
     # entirely in `**kwargs`, never double-bound against a positional arg.
-    async def call(**kwargs: Any) -> str:
+    async def call(**kwargs: Any) -> ToolReturn:
         # `dispatch` also turns a raising tool into a structured error so one
         # bad tool cannot end the turn.
         result = await dispatch(tool_def, ctx, kwargs, max_result_chars=max_result_chars)
-        return result.serialized
+        # `ToolReturn.metadata` is pydantic-ai's own channel for data the model
+        # never sees but the app needs back: `return_value` is exactly the
+        # string the model used to get, so this is a no-op for the model and
+        # the only way the agent loop learns whether the call ok'd and whether
+        # it produced a card — dispatch already popped the card out of
+        # `result.serialized`, so that information exists nowhere else once
+        # this call returns. This also keeps dispatch a single call site: the
+        # loop reads the outcome off this event instead of invoking it again.
+        return ToolReturn(
+            return_value=result.serialized,
+            metadata={"ok": result.ok, "card": result.card},
+        )
 
     # tool_def.params_model already excludes `ctx` (server/sdk/tools.py), so
     # this schema — and the tool call signature above — never mention it.
