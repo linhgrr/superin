@@ -16,7 +16,7 @@
     <string name="chat_error_llm_unavailable">Trợ lý hiện không phản hồi được. Vui lòng thử lại.</string>
     <string name="chat_error_conversation_gone">Cuộc trò chuyện này không còn tồn tại.</string>
     <string name="chat_error_too_many_steps">Trợ lý cần quá nhiều bước để hoàn thành và phải dừng giữa chừng.</string>
-    <string name="chat_error_not_saved">Không lưu được câu trả lời này — có thể bạn sẽ không thấy lại khi mở lại cuộc trò chuyện.</string>
+    <string name="chat_error_not_saved">Không lưu được câu trả lời này — có thể sẽ không còn khi bạn mở lại cuộc trò chuyện.</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_system">Theo hệ thống</string>
     <string name="sign_in_title">Đăng nhập superin</string>
