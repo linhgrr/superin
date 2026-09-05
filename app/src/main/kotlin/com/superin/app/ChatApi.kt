@@ -54,16 +54,29 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
     private val client: HttpClient = http.client
 
     // Reads the SSE body by hand (a `data:` line per event, blank lines between) rather
-    // than through ktor-client-core's own SSE plugin (`install(SSE)` / `client.sse {}`):
-    // that plugin unconditionally tags every request it sends with `SSECapability`, and
-    // `HttpClientEngine.checkExtensions` then requires the *engine* to declare that same
-    // capability -- MockEngine (a final class, fixed capability set) never does, so a
-    // client built on the SSE plugin cannot be driven by this project's established
-    // MockEngine test shape at all (a known Ktor gap: KTOR-3290, still open against
-    // 3.0.3). This backend's contract makes the by-hand version small and correct rather
-    // than a partial reimplementation of the plugin: one `data:` line per event (never
-    // multi-line -- `to_sse_data()` is a single-line `model_dump_json`), no `id:`/`retry:`/
-    // multi-field events, and no reconnection (every stream is one-shot, R-T7f).
+    // than through ktor-client-core's own SSE plugin (`install(SSE)` / `client.sse {}`).
+    // Two independent reasons, and the second is the one that matters:
+    //
+    // 1. The plugin cannot be tested here. It tags every request with `SSECapability`,
+    //    and `HttpClientEngine.checkExtensions` then requires the *engine* to declare it;
+    //    `MockEngine.supportedCapabilities` is `HttpTimeout`/`WebSocket`/
+    //    `WebSocketExtensions` and never has included SSE -- not in 3.0.3, and not in
+    //    3.5.2 or `main` either (KTOR-8177, Submitted, no fix version). So this is not a
+    //    "bump Ktor and switch back" situation: there is no version to bump to. Do NOT
+    //    cite KTOR-3290 here, which is a different, long-closed issue.
+    // 2. On 3.0.3 the plugin is also wrong for our contract. `OkHttpSSESession.onFailure`
+    //    closes the incoming channel with no cause (KTOR-7947, fixed only in 3.1.x), so a
+    //    socket timeout arrives looking exactly like a clean end of stream -- which is
+    //    precisely the case `ChatStreamTruncatedException` exists to catch, and the plugin
+    //    would hide it. Cancelling the flow also leaves the connection open (KTOR-8244 /
+    //    KTOR-8409). The plain OkHttp path used here closes the body on cancellation and
+    //    propagates IO errors, so by-hand is the better client on this version, not merely
+    //    the testable one.
+    //
+    // The backend's contract keeps the by-hand version small rather than a partial
+    // reimplementation of the plugin: one `data:` line per event (never multi-line --
+    // `to_sse_data()` is a single-line `model_dump_json`), no `id:`/`retry:`/multi-field
+    // events, and no reconnection (every stream is one-shot, R-T7f).
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         var sawTerminalEvent = false
         client.preparePost("/v1/chat") {
