@@ -215,15 +215,22 @@ async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
     # the app task so a slow tool doesn't hang the response) had any chance
     # to leak, so it could not fail either way.
     #
-    # This version calls `chat(...)` directly (bypassing FastAPI routing,
-    # dependency injection and RequestContextMiddleware's own BaseHTTPMiddleware
-    # relay, which turned out to interfere with hand-driving disconnect
-    # timing through the full app) and drives the returned EventSourceResponse
-    # itself, so the disconnect can be forced deterministically: `send()`
-    # parks on an `asyncio.Event` that is never set, guaranteeing whatever
-    # cancellation eventually arrives lands *inside* `send()` -- the unsafe,
-    # off-stack window -- rather than racing for it. The call count is only
-    # read after a real wall-clock window, since the producer is detached.
+    # This version calls `chat(...)` directly and drives the returned
+    # EventSourceResponse itself, so the disconnect can be forced
+    # DETERMINISTICALLY: `send()` parks on an `asyncio.Event` that is never
+    # set, guaranteeing whatever cancellation eventually arrives lands
+    # *inside* `send()` -- the unsafe, off-stack window -- rather than racing
+    # for it. The call count is only read after a real wall-clock window,
+    # since the producer is detached.
+    #
+    # The bypass is a deliberate trade, not a limitation of the full app: a
+    # full-app version of this test IS possible (the reviewer ran one, 0
+    # leaked rounds at this commit against 22 at the previous one) but it is
+    # a race, hitting the unsafe window only by timing. This one is the
+    # stronger guard. Its blind spot is what the bypass costs: no routing, no
+    # DI, `_model_ok` passed explicitly, so it can never catch a
+    # `require_model` regression -- that is covered by
+    # test_no_model_configured_refuses_before_any_quota_is_burned instead.
     calls = {"n": 0}
 
     async def respond(messages, info):

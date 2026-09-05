@@ -9,7 +9,7 @@ from server.agent import api as agent_api
 from server.agent.models import AGENT_DOCUMENTS
 from server.auth import routes as auth_routes
 from server.billing_routes import router as billing_router
-from server.config import Settings
+from server.config import Settings, unknown_dotenv_keys
 from server.db import db_lifespan
 from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
@@ -40,6 +40,9 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
         json_logs=app.state.settings.log_json,
         level=app.state.settings.log_level,
     )
+    if unknown := unknown_dotenv_keys():
+        logger.warning("unknown_dotenv_keys", keys=unknown)
+
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
 

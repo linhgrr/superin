@@ -29,7 +29,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # cwd -- the two would silently disagree (provider key loaded, SUPERIN_
 # config not, or vice versa) whenever the process cwd isn't the repo root
 # (fix round 2, C1/N2).
-for _key, _value in dotenv_values(".env").items():
+_DOTENV = dotenv_values(".env")
+
+for _key, _value in _DOTENV.items():
     if _value is not None and not _key.startswith("SUPERIN_") and _key not in os.environ:
         os.environ[_key] = _value
 
@@ -91,3 +93,21 @@ class Settings(BaseSettings):
     # entitlement without calling the real Google Play Developer API. MUST be
     # false in any real deployment (the default enforces that).
     billing_stub_enabled: bool = False
+
+
+def unknown_dotenv_keys() -> list[str]:
+    """`SUPERIN_`-prefixed keys in .env that match no field on Settings.
+
+    `extra="ignore"` above is what lets a provider key live in .env, but it
+    bought that at a real cost: a MISSPELLED setting of ours used to raise
+    `extra_forbidden` and now loads the default in silence. Getting
+    SUPERIN_QUOTA_PREMIUM_MONTHLY wrong would quietly meter every premium
+    user at the free limit, which is exactly the class of bug this project
+    cannot afford to discover in production. So the check comes back, scoped
+    to our own prefix -- a warning rather than a hard failure, because
+    unlike the old behaviour it must never be able to stop a server booting
+    over a stale line in someone's local .env. Only .env is checked; a
+    misspelled real environment variable was never caught, before or now.
+    """
+    known = {f"SUPERIN_{name.upper()}" for name in Settings.model_fields}
+    return sorted(k for k in _DOTENV if k.startswith("SUPERIN_") and k.upper() not in known)

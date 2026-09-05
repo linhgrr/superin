@@ -1,3 +1,4 @@
+from server import config
 from server.config import Settings
 
 
@@ -31,6 +32,25 @@ def test_settings_ignores_non_superin_keys_in_env_file(tmp_path):
     env_file.write_text("SUPERIN_MONGO_DB=isolated_test_db\nOPENAI_API_KEY=sk-fake-not-real\n")
     s = Settings(_env_file=str(env_file))
     assert s.mongo_db == "isolated_test_db"
+
+
+def test_misspelled_superin_key_in_env_file_is_still_reported(monkeypatch):
+    # The cost of the `extra="ignore"` above: a misspelled setting of ours no
+    # longer raises `extra_forbidden`, it loads the default in silence --
+    # SUPERIN_QUOTA_PREMIUM_MONTHLY typo'd would meter every premium user at
+    # the free limit and nothing would say so. `unknown_dotenv_keys()` puts
+    # that check back as a startup warning, scoped to our own prefix so a
+    # provider key stays legal.
+    monkeypatch.setattr(
+        config,
+        "_DOTENV",
+        {
+            "SUPERIN_MONGO_DB": "fine",
+            "SUPERIN_QUOTA_PREMIUM_MONTLY": "2000",  # typo: MONTLY
+            "OPENAI_API_KEY": "sk-fake-not-real",
+        },
+    )
+    assert config.unknown_dotenv_keys() == ["SUPERIN_QUOTA_PREMIUM_MONTLY"]
 
 
 def test_auth_libs_importable():
