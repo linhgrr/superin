@@ -43,8 +43,10 @@ fun Throwable.toUserMessage(): UserMessage = when (this) {
         "unknown_app" -> UserMessage(R.string.superin_error_unknown_app)
         "task_not_found", "not_found" -> UserMessage(R.string.superin_error_not_found)
         "rate_limited" -> UserMessage(R.string.superin_error_rate_limited)
+        "quota_exceeded" -> UserMessage(R.string.superin_error_quota_exceeded)
         "invalid_cursor" -> UserMessage(R.string.superin_error_invalid_cursor)
         "validation_error", "bad_request" -> UserMessage(R.string.superin_error_invalid_input)
+        "conflict" -> UserMessage(R.string.superin_error_conflict)
         "internal_error", "not_ready" -> UserMessage(R.string.superin_error_server_down)
         else -> UserMessage(R.string.superin_error_server, listOf(httpStatus))
     }

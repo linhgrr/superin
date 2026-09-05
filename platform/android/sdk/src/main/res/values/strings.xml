@@ -8,8 +8,10 @@
     <string name="superin_error_unknown_app">App not found.</string>
     <string name="superin_error_not_found">Not found.</string>
     <string name="superin_error_rate_limited">You have used up your quota. Try again later.</string>
+    <string name="superin_error_quota_exceeded">You\'ve used all your messages for this plan.</string>
     <string name="superin_error_invalid_cursor">The list changed — please reload.</string>
     <string name="superin_error_invalid_input">Invalid input.</string>
+    <string name="superin_error_conflict">This was already changed elsewhere — please reload.</string>
     <string name="superin_error_server_down">The server is having trouble.</string>
     <string name="superin_error_server">Server error (%1$d).</string>
     <string name="superin_error_parse">Could not read the server\'s response.</string>

@@ -6,8 +6,10 @@
     <string name="superin_error_unknown_app">Không tìm thấy ứng dụng.</string>
     <string name="superin_error_not_found">Không tìm thấy.</string>
     <string name="superin_error_rate_limited">Bạn đã dùng hết lượt, thử lại sau.</string>
+    <string name="superin_error_quota_exceeded">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
     <string name="superin_error_invalid_cursor">Danh sách đã thay đổi, hãy tải lại.</string>
     <string name="superin_error_invalid_input">Dữ liệu không hợp lệ.</string>
+    <string name="superin_error_conflict">Dữ liệu đã bị thay đổi ở nơi khác — hãy tải lại.</string>
     <string name="superin_error_server_down">Máy chủ đang gặp sự cố.</string>
     <string name="superin_error_server">Lỗi máy chủ (%1$d).</string>
     <string name="superin_error_parse">Lỗi xử lý dữ liệu từ máy chủ.</string>

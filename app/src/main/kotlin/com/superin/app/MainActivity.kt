@@ -19,7 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.superin.app.ui.AppsScreen
-import com.superin.app.ui.ChatPlaceholderScreen
+import com.superin.app.ui.ChatScreen
 import com.superin.app.ui.SettingsScreen
 import com.superin.app.ui.SignInScreen
 import com.superin.app.ui.StoreScreen
@@ -97,7 +97,9 @@ private fun Shell(app: SuperinApp) {
             androidx.compose.ui.Modifier.padding(padding)
         ) {
             NavHost(navController, startDestination = "chat") {
-                composable("chat") { ChatPlaceholderScreen() }
+                composable("chat") {
+                    ChatScreen(viewModel { ChatViewModel(app.chatApi) })
+                }
                 composable("store") {
                     StoreScreen(storeViewModel)
                 }

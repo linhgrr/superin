@@ -13,6 +13,8 @@ class SuperinApp : Application() {
         private set
     lateinit var storeApi: StoreApi
         private set
+    lateinit var chatApi: ChatApi
+        private set
     lateinit var tokenStore: TokenStore
         private set
     lateinit var authService: AuthService
@@ -32,5 +34,6 @@ class SuperinApp : Application() {
         authService = AuthService(http, tokenStore)
         platformContext = PlatformContext(http)
         storeApi = StoreApi(http)
+        chatApi = ChatApiImpl(http)
     }
 }

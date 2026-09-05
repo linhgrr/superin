@@ -10,7 +10,12 @@
     <string name="action_uninstall">Remove</string>
     <string name="error_prefix">Error: %1$s</string>
     <string name="apps_empty">No apps yet — open the Store to install one</string>
-    <string name="chat_placeholder">Chat with the AI assistant is coming in 2c</string>
+    <string name="chat_input_placeholder">Message the assistant…</string>
+    <string name="chat_action_send">Send</string>
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_quota_exhausted">You\'ve used all your messages for this plan.</string>
+    <string name="chat_error_llm_unavailable">The assistant is unavailable right now. Please try again.</string>
+    <string name="chat_error_conversation_gone">This conversation is no longer available.</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_system">System default</string>
     <string name="settings_language_en" translatable="false">English</string>
