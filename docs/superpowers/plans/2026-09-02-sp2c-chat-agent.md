@@ -1066,6 +1066,15 @@ def build_toolset(
 
     for tool_def in tool_defs:
         name = wire_name(tool_def.name)
+        if name in by_wire:
+            # wire_name is not injective ("todo.add" and "todo__add" both map
+            # to "todo__add"). Silently overwriting would hand Agent two
+            # identically-named tools and break every tool call for that user,
+            # so fail loudly at build time naming both sides.
+            raise ValueError(
+                f"tool name collision on the wire: {by_wire[name].name!r} and "
+                f"{tool_def.name!r} both map to {name!r}"
+            )
         by_wire[name] = tool_def
         tools.append(_as_agent_tool(tool_def, name, ctx, max_result_chars))
 
@@ -1075,7 +1084,12 @@ def build_toolset(
 def _as_agent_tool(
     tool_def: ToolDef, name: str, ctx: AppContext, max_result_chars: int
 ) -> Tool:
-    async def call(run_ctx: RunContext[Any], **kwargs) -> str:
+    # No `RunContext` parameter, and `takes_ctx` stays False below: this
+    # wrapper never reads pydantic-ai's context, only the request's own `ctx`,
+    # closed over above. A wrapper with zero named parameters cannot be broken
+    # by a plugin tool that declares a same-named parameter of its own — every
+    # model kwarg lands in `**kwargs` and can never double-bind.
+    async def call(**kwargs: Any) -> str:
         # Returns the serialized form, capped: this string goes into the
         # model's context, so its size is a cost and a context-window
         # concern, not a formatting detail. dispatch() also turns a raising
@@ -1083,29 +1097,27 @@ def _as_agent_tool(
         result = await dispatch(tool_def, ctx, kwargs, max_result_chars=max_result_chars)
         return result.serialized
 
-    call.__name__ = name
-    call.__doc__ = tool_def.description
-
-    # Pydantic AI derives a tool's schema from the function signature. Give
-    # it the plugin's own signature with `ctx` replaced by RunContext, so the
-    # advertised schema is exactly the tool's declared parameters.
-    original = inspect.signature(tool_def.fn, eval_str=True)
-    params = [p for p in original.parameters.values() if p.name != "ctx"]
-    call.__signature__ = inspect.Signature(
-        [
-            inspect.Parameter(
-                "run_ctx",
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                annotation=RunContext[Any],
-            ),
-            *params,
-        ]
+    # `tool_def.params_model` already excludes `ctx` (server/sdk/tools.py), so
+    # the advertised schema is exactly the tool's declared parameters.
+    return Tool.from_schema(
+        call, name=name, description=tool_def.description,
+        json_schema=tool_def.params_schema,
     )
-
-    return Tool(call, name=name, description=tool_def.description, takes_ctx=True)
 ```
 
-If Step 1 found `Tool.from_schema`, replace the signature patching with it and pass `tool_def.params_schema` — the wrapper stays the same. Say in the report which form you used.
+> **Amended 2026-09-04, after Task 4's review (fix `d73e8bd`).** As first written this
+> block patched `__signature__` with a leading `run_ctx: RunContext[Any]` parameter and
+> passed `takes_ctx=True`. That shipped, and the late review found it **Critical**: a
+> plugin tool legitimately declaring its own parameter named `run_ctx` made the model
+> send `run_ctx=...`, which double-bound and raised an unhandled `TypeError` before
+> `dispatch()`'s error isolation could run — breaking the global constraint that *a
+> plugin must need zero changes to be usable from chat*. Picking a rarer parameter name
+> would only have narrowed the window, so the parameter is gone entirely: pydantic-ai
+> passes `RunContext` positionally and `takes_ctx` only controls whether it is prepended
+> (verified in `pydantic_ai/_function_schema.py`, 2.37.0), so with `takes_ctx` unset the
+> wrapper is invoked as `call(**kwargs)` and the collision is impossible by construction.
+> `Tool.from_schema` (the Step 1 probe confirmed it exists) replaces the signature
+> patching, which is why `inspect` and `RunContext` are no longer needed here.
 
 - [ ] **Step 4: Add the model config**
 
@@ -1912,6 +1924,13 @@ async def chat(
     # falls back to settings.llm_model.
     model = getattr(request.app.state, "test_model", None)
 
+    # No try/except here on purpose, and that is load-bearing rather than an
+    # omission: `run_turn` guarantees it never raises after its first yield
+    # (ruling R-T5a), turning any later failure — model, tool, or persistence —
+    # into a `ChatEvent{type:"error"}` itself. The guard lives at that single
+    # choke point instead of being re-implemented per caller. Do not "simplify"
+    # that guard away in `loop.py`: without it this wrapper ends the stream with
+    # neither `done` nor `error` and the client waits forever.
     async def stream():
         async for event in run_turn(
             ctx, body, tool_defs, settings, NoopMemory(), model=model
