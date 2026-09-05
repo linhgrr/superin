@@ -320,7 +320,19 @@ async def _stream(
             task.cancel()
         try:
             await task
-        except (Exception, asyncio.CancelledError):
+        except asyncio.CancelledError:
+            # R-T5d: when the producer isn't already done, this await
+            # genuinely suspends — and a cancellation aimed at the task
+            # *driving this generator* (not the producer) can land right
+            # here. `Task.cancelling()` (3.11+; repo requires >=3.12) is the
+            # documented way to tell "my own pending cancellation" from "a
+            # CancelledError that just happens to surface here": it's
+            # nonzero only when someone called `.cancel()` on the current
+            # task itself, which is exactly the case that must keep
+            # propagating rather than being read as the producer's own.
+            if (current := asyncio.current_task()) is not None and current.cancelling():
+                raise
+        except Exception:
             pass
 
 

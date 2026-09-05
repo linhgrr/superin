@@ -1,4 +1,5 @@
 import asyncio
+import gc
 
 import pytest
 from beanie import init_beanie
@@ -26,6 +27,16 @@ async def todo_add(ctx: AppContext, title: str) -> dict:
 @tool("todo.boom", "always fails")
 async def todo_boom(ctx: AppContext) -> dict:
     raise RuntimeError("kaboom")
+
+
+@tool("todo.slow", "add a task slowly")
+async def todo_slow(ctx: AppContext, title: str) -> dict:
+    # A brief real await so a cancellation lands while the producer task is
+    # genuinely mid-teardown (agent.iter()'s own nested `async with` layers),
+    # not resolved on the same tick — see
+    # test_cancelling_while_the_producer_drains_still_propagates.
+    await asyncio.sleep(0.05)
+    return {"id": "t1", "title": title}
 
 
 @pytest.fixture
@@ -316,3 +327,46 @@ async def test_abandoning_the_stream_mid_turn_leaves_no_dangling_task(agent_db):
     await asyncio.sleep(0)  # let any cancelled task finish unwinding
     leaked = {t for t in asyncio.all_tasks() if not t.done()} - before
     assert not leaked
+
+
+async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, caplog):
+    # Ruling R-T5d (fix round 2): _stream's cleanup cancels its producer task
+    # and awaits it to drain. If a cancellation aimed at the *enclosing* task
+    # (whatever task is actually driving run_turn/aclose()) lands on that
+    # very `await` -- which it can, since draining a genuinely mid-teardown
+    # producer (agent.iter()'s own nested `async with` layers) doesn't
+    # resolve on the same tick -- a naive `except CancelledError: pass` there
+    # swallows it, and the enclosing task completes normally instead of
+    # ending up cancelled. That's invisible to a slow-model log line and
+    # would silently defeat an asyncio.wait_for/timeout wrapped around a
+    # turn. `todo.slow`'s real `asyncio.sleep` is what opens that window;
+    # every other test's tools return instantly, which is exactly why this
+    # needs its own tool and doesn't reproduce with `todo.add`.
+    model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.slow"), {"title": "x"})]))
+    gen = run_turn(
+        CTX, ChatRequest(message="x"), [todo_slow.__tool__], Settings(), NoopMemory(), model=model
+    )
+    first = await gen.__anext__()
+    assert first.type == "tool_started"
+
+    before = {t for t in asyncio.all_tasks() if not t.done()}
+
+    async def closer():
+        await gen.aclose()  # enters _stream's finally while the producer is mid-sleep
+
+    closer_task = asyncio.create_task(closer())
+    await asyncio.sleep(0)  # let closer_task cancel the producer and reach `await task`
+    assert not closer_task.done()
+
+    closer_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await closer_task
+    assert closer_task.cancelled()
+
+    await asyncio.sleep(0)  # let the producer finish unwinding
+    leaked = {t for t in asyncio.all_tasks() if not t.done()} - before
+    assert not leaked
+
+    del closer_task
+    gc.collect()
+    assert "never retrieved" not in caplog.text
