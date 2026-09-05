@@ -77,7 +77,21 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
     // reimplementation of the plugin: one `data:` line per event (never multi-line --
     // `to_sse_data()` is a single-line `model_dump_json`), no `id:`/`retry:`/multi-field
     // events, and no reconnection (every stream is one-shot, R-T7f).
+    //
+    // UPGRADE LANDMINE: `emit()` below runs inside `execute {}`, which is legal only because
+    // Ktor 3.0.3's `HttpStatement.execute` invokes its block with no `withContext` and so no
+    // dispatcher switch -- verified in the 3.0.3 bytecode. Ktor 3.4.0's `execute` DOES wrap
+    // the block in `withContext(...)`, which turns this into a "flow invariant is violated"
+    // crash the moment anyone bumps the version. If Ktor moves, restructure to produce into a
+    // channel and emit outside `execute {}` (`channelFlow`) -- and do not expect the tests to
+    // catch it, since they only ever run the version in the catalog.
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+        // The loop deliberately reads on past a terminal event instead of breaking: R-T7f
+        // only obligates the client to notice EOF *without* a terminal event, and breaking
+        // early would race `execute`'s unconditional `rawContent.cancel()` against OkHttp
+        // returning the connection to its pool -- forfeiting connection reuse on every turn
+        // to guard against a backend misbehaviour that does not exist (`server/agent/api.py`
+        // sends nothing after `done`/`error`).
         var sawTerminalEvent = false
         client.preparePost("/v1/chat") {
             accept(ContentType.Text.EventStream)

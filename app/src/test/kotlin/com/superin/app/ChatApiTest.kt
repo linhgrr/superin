@@ -125,6 +125,51 @@ class ChatApiTest {
     }
 
     @Test
+    fun `a stream terminated by error is complete, not truncated`() = runTest {
+        // `error` is a terminal event just as much as `done` (R-T7f), and every code path in
+        // loop.py that ends a turn badly -- round cap, model failure, persistence failure --
+        // ends it this way. Without this test, dropping `|| type == error` from the terminal
+        // check leaves the whole suite green while every real failed turn gains a spurious
+        // ChatStreamTruncatedException on top of the error the user should be shown.
+        val events = chatApi(
+            """data: {"type":"text","text":"partial"}""" + "\n\n" +
+                """data: {"type":"error","error_code":"llm_unavailable"}""" + "\n\n",
+        ).send("x", null).toList()
+
+        assertEquals(listOf(ChatEvent.Type.text, ChatEvent.Type.error), events.map { it.type })
+        assertEquals("llm_unavailable", events.last().errorCode)
+    }
+
+    @Test
+    fun `a keep-alive comment line is skipped, not parsed as an event`() = runTest {
+        // sse-starlette pings an idle stream with SSE comment lines while the model is
+        // thinking. They are not `data:` lines and must never reach the decoder.
+        val events = chatApi(
+            ": ping - 2026-09-05 10:00:00" + "\n\n" +
+                """data: {"type":"text","text":"hi"}""" + "\n\n" +
+                ": ping - 2026-09-05 10:00:15" + "\n\n" +
+                """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+        ).send("x", null).toList()
+
+        assertEquals(listOf(ChatEvent.Type.text, ChatEvent.Type.done), events.map { it.type })
+    }
+
+    @Test
+    fun `an event arriving after the terminal one does not turn the turn into a failure`() = runTest {
+        // Pins the deliberate choice not to `break` at the terminal event (see ChatApi.kt):
+        // the client reads to EOF, so a backend that wrongly kept talking after `done` is
+        // tolerated rather than crashing the turn. The guarantee being locked in is "no
+        // exception", not "the extra event is delivered" -- if a future version does break
+        // early, this test must still pass.
+        val events = chatApi(
+            """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n" +
+                """data: {"type":"text","text":"should not be here"}""" + "\n\n",
+        ).send("x", null).toList()
+
+        assertEquals(ChatEvent.Type.done, events.first { it.type == ChatEvent.Type.done }.type)
+    }
+
+    @Test
     fun `conversations sends cursor and limit as query params and decodes the page`() = runTest {
         var seenCursor: String? = null
         var seenLimit: String? = null

@@ -65,9 +65,12 @@ class PlatformHttp(
     engine: HttpClientEngine = OkHttp.create(),
 ) {
     // Public accessor rather than making PlatformJson itself public: ChatApi (in :app) needs
-    // the same ignoreUnknownKeys instance to decode each SSE `data:` line, but a top-level
-    // public Json would invite some future plugin to reconfigure the shared instance out from
-    // under ContentNegotiation.
+    // the same ignoreUnknownKeys instance to decode each SSE `data:` line, and reusing it is
+    // what stops that setting from being configured in one place and not the other. Not a
+    // mutation guard -- a kotlinx Json is immutable once built, so nothing could reconfigure
+    // it. The point is API surface: a public top-level PlatformJson is something every plugin
+    // may then depend on, which turns its configuration into a compatibility promise to them.
+    // Behind an accessor it stays an implementation detail of this client.
     val json: Json get() = PlatformJson
 
     val client: HttpClient = HttpClient(engine) {
