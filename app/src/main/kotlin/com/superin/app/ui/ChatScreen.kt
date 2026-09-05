@@ -26,7 +26,12 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.resolve
 
 @Composable
-fun ChatScreen(vm: ChatViewModel, installedAppIds: Set<String>, onOpen: (route: String) -> Unit) {
+fun ChatScreen(
+    vm: ChatViewModel,
+    entitledAppIds: Set<String>?,
+    bundledAppIds: Set<String>,
+    onOpen: (route: String) -> Unit,
+) {
     val messages by vm.messages.collectAsState()
     val streaming by vm.streaming.collectAsState()
     val error by vm.error.collectAsState()
@@ -46,7 +51,7 @@ fun ChatScreen(vm: ChatViewModel, installedAppIds: Set<String>, onOpen: (route: 
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(messages) { message -> ChatBubble(message, installedAppIds, onOpen) }
+            items(messages) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, onOpen) }
             if (streaming) {
                 item { TypingIndicator() }
             }
@@ -99,7 +104,12 @@ fun ChatScreen(vm: ChatViewModel, installedAppIds: Set<String>, onOpen: (route: 
 }
 
 @Composable
-private fun ChatBubble(message: ChatMessage, installedAppIds: Set<String>, onOpen: (route: String) -> Unit) {
+private fun ChatBubble(
+    message: ChatMessage,
+    entitledAppIds: Set<String>?,
+    bundledAppIds: Set<String>,
+    onOpen: (route: String) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start,
@@ -117,7 +127,7 @@ private fun ChatBubble(message: ChatMessage, installedAppIds: Set<String>, onOpe
                 Text(message.text, modifier = Modifier.padding(12.dp))
             }
             message.cards.forEach { card ->
-                ChatCardItem(card, routeForCard(card, installedAppIds), onOpen)
+                ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), onOpen)
             }
         }
     }

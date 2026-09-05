@@ -69,6 +69,12 @@ private fun Shell(app: SuperinApp) {
     val currentRoute = backStack?.destination?.route
     val storeViewModel: StoreViewModel = viewModel { StoreViewModel(app.storeApi) }
     LaunchedEffect(Unit) { storeViewModel.refresh() }
+    val storeState by storeViewModel.state.collectAsState()
+    // A chat card routes on the user's actual per-app entitlement, not on what merely
+    // ships in this build (see AppRegistry.load() below) -- null here means "not known
+    // yet" (Loading, or the store request failed), which routeForCard falls back from
+    // rather than treating as "nothing is installed".
+    val entitledAppIds = (storeState as? StoreState.Data)?.apps?.filter { it.installed }?.map { it.id }?.toSet()
 
     Scaffold(bottomBar = {
         NavigationBar {
@@ -100,7 +106,8 @@ private fun Shell(app: SuperinApp) {
                 composable("chat") {
                     ChatScreen(
                         viewModel { ChatViewModel(app.chatApi) },
-                        installedAppIds = entries.map { it.appId }.toSet(),
+                        entitledAppIds = entitledAppIds,
+                        bundledAppIds = entries.map { it.appId }.toSet(),
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
