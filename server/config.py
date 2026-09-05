@@ -1,4 +1,29 @@
+import os
+
+from dotenv import dotenv_values
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Populates os.environ from .env for code that reads the environment
+# directly rather than through this class -- pydantic-ai's provider auth
+# (OPENAI_API_KEY, GROQ_API_KEY, ...) is exactly that case (R-T7e). Runs
+# once at import time, before Settings() is ever constructed.
+#
+# Deliberately NOT a bare `load_dotenv()`: that copies every key from .env
+# into os.environ, including our own SUPERIN_-prefixed ones -- but pydantic-
+# settings already loads those for Settings' own fields via
+# `SettingsConfigDict(env_file=".env")` below, and it reads os.environ
+# *first*, ahead of that file, regardless of the `_env_file` override a test
+# uses to opt out of .env (see test_auth_config.py's
+# `Settings(_env_file=None)`). A bare `load_dotenv()` would have promoted a
+# local .env's SUPERIN_JWT_SECRET into a real environment variable and that
+# test would start observing a developer's own local secret instead of the
+# in-code default -- not what this fix was for. So only keys OUTSIDE our own
+# prefix are copied, and only if nothing already set them (parity with
+# load_dotenv()'s own default override=False: a real environment variable
+# always wins over .env).
+for _key, _value in dotenv_values().items():
+    if _value is not None and not _key.startswith("SUPERIN_") and _key not in os.environ:
+        os.environ[_key] = _value
 
 
 class Settings(BaseSettings):
@@ -29,7 +54,6 @@ class Settings(BaseSettings):
     # better model (spec section 5). Provider-prefixed so switching provider
     # is a config change: "openai:gpt-4o-mini", "groq:llama-3.1-8b-instant", …
     llm_model: str = "openai:gpt-4o-mini"
-    llm_api_key: str = ""
     agent_max_rounds: int = 10
     agent_system_prompt: str = (
         "Bạn là trợ lý của Superin. Dùng tool khi cần thao tác dữ liệu của user. "

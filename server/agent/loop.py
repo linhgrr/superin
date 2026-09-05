@@ -13,12 +13,21 @@ test can pass a FunctionModel. No test in this repo may reach a real provider
 import time: the CI codegen gate calls `app.openapi()` with no API key or DB,
 and constructing a real provider model eagerly would break that gate.
 
-R-T5a (binding): once `run_turn` has yielded its first event, no exception may
-escape it — the client is reading a stream by then and can no longer receive
-an error envelope, only a `ChatEvent{type: "error"}`. Everything from that
-point on (the model loop, persistence, memory) is inside that boundary.
-Failures *before* the first yield (conversation ownership) still propagate so
-Task 7 can turn them into a normal envelope.
+R-T7c (binding; supersedes R-T5a): no exception may escape `run_turn` at all,
+not merely after its first yield. `EventSourceResponse` commits the response
+status line before this generator is ever iterated (Task 7 fix round 1
+finding F2), so by the time `chat()` even calls `run_turn(...)`, there is no
+longer any HTTP envelope left to turn a pre-first-yield failure into either —
+R-T5a's carve-out ("failures before the first yield still propagate so Task 7
+can turn them into a normal envelope") is withdrawn; it described a state
+Task 7 never actually reached; `chat()` had no `try` to catch that
+propagation. Every exit from this function, whatever failed and whenever, is
+a `ChatEvent{type: "error"}` yielded and a clean return — never a raised
+exception. The one exception to "no exception" is exactly that: an actual
+`BaseException` that is not an `Exception` (`CancelledError`, `GeneratorExit`)
+must keep propagating, never be caught here — that is what lets a client
+disconnect or a task cancellation actually stop the turn (R-T5c/R-T5d) rather
+than being swallowed and reported as a normal completion.
 """
 
 import asyncio
@@ -107,59 +116,71 @@ async def run_turn(
     memory: MemoryProvider,
     model: Model | str | None = None,
 ) -> AsyncIterator[ChatEvent]:
-    conversation = await _resolve_conversation(ctx, request.conversation_id)
-    if conversation is None:
-        # Before the first yield: let this propagate as a normal return, not
-        # an event — there is nothing on the wire yet for Task 7 to promote
-        # into a 404 envelope. (The brief pins this exact shape — its own
-        # test asserts `error_code == "conversation_not_found"` as an event —
-        # so it stays an event; see task-5-review.md finding 10.)
-        yield ChatEvent.error("conversation_not_found")
-        return
-
-    conversation_id = str(conversation.id)
-    # History read BEFORE the insert below, so the message this turn is
-    # about to answer isn't also replayed back as the last line of "recent
-    # history" in the same prompt (task-5-review.md finding 4).
-    history = await _history(ctx, conversation_id)
-    await ctx.repo(Message).insert(
-        conversation_id=conversation_id, role="user", content=request.message
-    )
-
-    # `build_toolset` is per-request and only ever sees `tool_defs` — the
-    # caller's own toolset. The model can never widen it (R112): a
-    # ToolCallPart naming anything else is unknown to pydantic-ai and never
-    # reaches `dispatch`.
-    tools, by_wire = build_toolset(tool_defs, ctx, settings.tool_max_result_chars)
-
+    # R-T7c: everything through building `agent` used to be able to raise a
+    # raw exception "before the first yield" — fine under the withdrawn R-T5a
+    # (Task 7 had a `try` to catch it), a live bug now that it does not: a
+    # Mongo hiccup resolving/reading the conversation, or a wire-name
+    # collision in `build_toolset`, would otherwise escape `run_turn` after
+    # `EventSourceResponse` already committed the 200 (F2). Only `Exception`:
+    # a cancellation (`CancelledError`/`GeneratorExit`, both `BaseException`)
+    # must keep propagating (R-T5c/R-T5d), not be caught here.
     try:
-        recalled = await memory.recall(ctx, request.message)
+        conversation = await _resolve_conversation(ctx, request.conversation_id)
+        if conversation is None:
+            # Not an exception, so unaffected by the `except` below — this
+            # was already an event, not a raised error (task-5-review.md
+            # finding 10), and stays one.
+            yield ChatEvent.error("conversation_not_found")
+            return
+
+        conversation_id = str(conversation.id)
+        # History read BEFORE the insert below, so the message this turn is
+        # about to answer isn't also replayed back as the last line of
+        # "recent history" in the same prompt (task-5-review.md finding 4).
+        history = await _history(ctx, conversation_id)
+        await ctx.repo(Message).insert(
+            conversation_id=conversation_id, role="user", content=request.message
+        )
+
+        # `build_toolset` is per-request and only ever sees `tool_defs` — the
+        # caller's own toolset. The model can never widen it (R112): a
+        # ToolCallPart naming anything else is unknown to pydantic-ai and
+        # never reaches `dispatch`.
+        tools, by_wire = build_toolset(tool_defs, ctx, settings.tool_max_result_chars)
+
+        try:
+            recalled = await memory.recall(ctx, request.message)
+        except Exception:
+            # Memory is an enhancement; its failure is not the user's problem.
+            logger.exception("memory_recall_failed")
+            recalled = []
+
+        prompt_parts = [settings.agent_system_prompt]
+        if recalled:
+            prompt_parts.append("Ghi nhớ về user: " + "; ".join(recalled))
+        if history:
+            prompt_parts.append("Lịch sử gần đây:\n" + "\n".join(history))
+
+        agent = Agent(
+            model or settings.llm_model,
+            tools=tools,
+            system_prompt="\n\n".join(prompt_parts),
+        )
     except Exception:
-        # Memory is an enhancement; its failure is not the user's problem.
-        logger.exception("memory_recall_failed")
-        recalled = []
-
-    prompt_parts = [settings.agent_system_prompt]
-    if recalled:
-        prompt_parts.append("Ghi nhớ về user: " + "; ".join(recalled))
-    if history:
-        prompt_parts.append("Lịch sử gần đây:\n" + "\n".join(history))
-
-    agent = Agent(
-        model or settings.llm_model,
-        tools=tools,
-        system_prompt="\n\n".join(prompt_parts),
-    )
+        logger.exception("agent_setup_failed")
+        yield ChatEvent.error("internal_error")
+        return
 
     reply_chunks: list[str] = []
     tool_records: list[ToolCallRecord] = []
     error_code: str | None = None
 
-    # R-T5a: from here on, nothing may escape as a raw exception. `aclosing`
-    # guarantees `_stream`'s generator is closed (and so its background
-    # producer task cancelled and drained — see `_stream`'s docstring) no
-    # matter how this loop exits: normal completion, an exception here, or
-    # `run_turn` itself being abandoned by its caller.
+    # From here on, same invariant as above (R-T7c): nothing may escape as a
+    # raw exception. `aclosing` guarantees `_stream`'s generator is closed
+    # (and so its background producer task cancelled and drained — see
+    # `_stream`'s docstring) no matter how this loop exits: normal
+    # completion, an exception here, or `run_turn` itself being abandoned by
+    # its caller.
     try:
         async with aclosing(_stream(agent, request.message, by_wire, settings, tool_records)) as stream:
             async for event in stream:
@@ -175,6 +196,12 @@ async def run_turn(
     except Exception:
         logger.exception("agent_run_failed")
         error_code = "llm_unavailable"
+        # ponytail: no refund for the quota unit this turn already burned
+        # (R-T7g -- industry meters the attempt, not just the success: OpenAI
+        # counts an unsuccessful request against the per-minute limit too).
+        # Ceiling: if `llm_unavailable` with an empty reply shows up in
+        # metrics as a real user complaint, the upgrade is one `$inc: -1` on
+        # the same ai_chat RateCounter bucket, right here in this except.
 
     # R-T5b: persist on EVERY exit above, including the two error_code cases —
     # tools may already have changed the user's data by the time a round cap

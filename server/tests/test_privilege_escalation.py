@@ -19,10 +19,13 @@ import time
 import jwt
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
 
 from server.auth.quota import consume_ai_quota
 from server.auth.tokens import issue_access_token
 from server.config import Settings
+from server.entitlements import Entitlement
 from server.errors import AppError
 from server.main import create_app
 from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers, make_settings
@@ -72,6 +75,55 @@ async def test_premium_route_and_install_both_refuse_without_entitlement(clean_d
             )
             assert install.status_code == 403
             assert install.json()["error"]["code"] == "premium_required"
+
+
+async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_db):
+    # F1 (Critical, task-7-fix-1.md): a premium app's own REST route (test
+    # above) and its install route both re-check live entitlement on every
+    # call -- chat's toolset was the one hole, built from `UserApp`
+    # (installed) alone, so a lapsed subscription kept its tools reachable
+    # through chat even though the same app's REST route already 403s
+    # premium_required. Ruling R-T7a: chat re-checks too, but FILTERS the
+    # toolset instead of raising -- one lapsed app must not break the rest
+    # of the turn.
+    seen = {}
+
+    def record(messages, info):
+        seen["tools"] = [t.name for t in info.function_tools]
+        return ModelResponse(parts=[TextPart("ok")])
+
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    # Registry is built synchronously in create_app, before the lifespan
+    # starts (same pattern as the test above).
+    app.state.registry.apps["demo"].manifest.premium = True
+    app.state.model = FunctionModel(record)
+
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            headers = auth_headers("u-priv")
+            await Entitlement(user_id="u-priv", premium_apps=True).insert()
+            install = await c.post("/v1/store/apps/demo/install", headers=headers)
+            assert install.status_code == 204
+
+            entitled_turn = await c.post(
+                "/v1/chat", json={"message": "hi"}, headers=headers
+            )
+            assert entitled_turn.status_code == 200
+            assert "demo__echo" in seen["tools"]
+
+            # Downgrade: entitlement gone, install row (UserApp) untouched --
+            # exactly server/store.py:55's own scenario, just reached through
+            # chat instead of the app's REST route.
+            await Entitlement.find(Entitlement.user_id == "u-priv").delete()
+
+            lapsed_turn = await c.post(
+                "/v1/chat", json={"message": "hi"}, headers=headers
+            )
+            # The whole turn still works (R-T7a: filter, don't 403 the chat)
+            # -- only the lapsed app's tool disappears from the toolset.
+            assert lapsed_turn.status_code == 200
+            assert "demo__echo" not in seen["tools"]
 
 
 async def test_parallel_quota_cannot_exceed_limit(core_db):

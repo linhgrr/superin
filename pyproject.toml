@@ -12,6 +12,7 @@ dependencies = [
     "pyjwt>=2.13.0",
     "google-auth>=2.57.0",
     "sse-starlette>=3.4.10",
+    "python-dotenv>=1.2.3",
 ]
 
 [dependency-groups]

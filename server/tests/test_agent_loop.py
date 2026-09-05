@@ -260,27 +260,34 @@ async def test_a_persistence_failure_after_the_first_event_becomes_an_error_even
     assert events[-1].type == "error"
 
 
-async def test_a_persistence_failure_before_the_first_event_still_propagates(agent_db, monkeypatch):
-    # The inverse of the above: nothing has been yielded yet at this point
-    # (conversation resolution + the user-message insert), so a failure here
-    # must still propagate as a real exception — that is what lets Task 7
-    # turn it into a normal error envelope instead of a half-open stream.
+async def test_a_persistence_failure_before_the_first_event_also_becomes_an_error_event(
+    agent_db, monkeypatch
+):
+    # Task 7 fix round 1, ruling R-T7c (supersedes this test's old name and
+    # assertion): a failure before the first event used to propagate as a
+    # real exception, on the theory that Task 7's endpoint had a `try` to
+    # turn it into a normal envelope. It never did — `EventSourceResponse`
+    # commits the 200 status line before `run_turn` is ever iterated, so by
+    # the time this failure happens there is no HTTP envelope left to become.
+    # It must now be a terminal `ChatEvent{type: "error"}` exactly like a
+    # post-first-event failure, and `run_turn` must not raise.
     async def always_fails(self):
         raise RuntimeError("mongo is down")
 
     monkeypatch.setattr(Message, "insert", always_fails)
 
-    with pytest.raises(RuntimeError, match="mongo is down"):
-        await _collect(
-            run_turn(
-                CTX,
-                ChatRequest(message="hi"),
-                [],
-                Settings(),
-                NoopMemory(),
-                model=_replies(ModelResponse(parts=[TextPart("hi back")])),
-            )
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hi"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=_replies(ModelResponse(parts=[TextPart("hi back")])),
         )
+    )
+    assert events[-1].type == "error"
+    assert events[-1].error_code == "internal_error"
 
 
 async def test_the_round_cap_persists_the_turn(agent_db):

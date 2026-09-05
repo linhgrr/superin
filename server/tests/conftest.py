@@ -15,8 +15,26 @@ JWT_SECRET = "test-secret-not-for-prod"
 FIXTURE_APPS = Path(__file__).parent / "fixtures" / "apps"
 
 
+# Spec section 7: no test may reach a real provider. `create_app` now
+# resolves `settings.llm_model` into `app.state.model` eagerly at startup
+# (R-T7b) and, once a real provider key exists in `.env` (load_dotenv(),
+# R-T7e), that resolution would succeed for the real default
+# ("openai:gpt-4o-mini") -- any test that forgot to override
+# `app.state.model` with a FunctionModel would then be one un-mocked chat
+# turn away from a live network call. Pinning an unknown provider prefix
+# here makes `infer_model` fail closed (a caught UserError -> `app.state.model
+# = None`) regardless of what keys happen to be configured in the
+# environment the tests run in.
+_NEVER_A_REAL_PROVIDER = "test-never-real:not-a-provider"
+
+
 def make_settings() -> Settings:
-    return Settings(mongo_db=TEST_DB, debug_endpoints=True, jwt_secret=JWT_SECRET)
+    return Settings(
+        mongo_db=TEST_DB,
+        debug_endpoints=True,
+        jwt_secret=JWT_SECRET,
+        llm_model=_NEVER_A_REAL_PROVIDER,
+    )
 
 
 def auth_headers(user_id: str = "u1") -> dict:

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic_ai.models import infer_model
 
 from server import debug, health, store
 from server.agent import api as agent_api
@@ -12,8 +13,10 @@ from server.config import Settings
 from server.db import db_lifespan
 from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
-from server.logging_config import configure_logging
+from server.logging_config import configure_logging, get_logger
 from server.middleware import RequestContextMiddleware
+
+logger = get_logger(__name__)
 
 REPO_APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 
@@ -39,6 +42,20 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     )
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
+
+    # Resolved once at startup, never per-request (R-T7b): the chat endpoint
+    # used to build `Agent(settings.llm_model, ...)` on every turn, so a
+    # missing provider key raised INSIDE `run_turn`, after `EventSourceResponse`
+    # had already committed the 200 -- the client got zero events, no `done`,
+    # no `error`. A superin server is a monolith (auth/store/billing/plugins
+    # are all independent of the LLM), so an unconfigured model must not take
+    # the whole app down: log it and leave `app.state.model = None`. The chat
+    # endpoint's `require_model` dependency turns that into a pre-stream 503.
+    try:
+        app.state.model = infer_model(app.state.settings.llm_model)
+    except Exception as exc:
+        logger.error("llm_model_unavailable", model=app.state.settings.llm_model, error=str(exc))
+        app.state.model = None
 
     if app.state.settings.cors_origins:
         app.add_middleware(
