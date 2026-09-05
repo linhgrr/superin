@@ -98,7 +98,10 @@ private fun Shell(app: SuperinApp) {
         ) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") {
-                    ChatScreen(viewModel { ChatViewModel(app.chatApi) })
+                    ChatScreen(
+                        viewModel { ChatViewModel(app.chatApi) },
+                        installedAppIds = entries.map { it.appId }.toSet(),
+                    ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
                     StoreScreen(storeViewModel)

@@ -1,6 +1,7 @@
 package com.superin.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,11 +21,12 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.ChatMessage
 import com.superin.app.ChatViewModel
 import com.superin.app.R
+import com.superin.app.routeForCard
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.resolve
 
 @Composable
-fun ChatScreen(vm: ChatViewModel) {
+fun ChatScreen(vm: ChatViewModel, installedAppIds: Set<String>, onOpen: (route: String) -> Unit) {
     val messages by vm.messages.collectAsState()
     val streaming by vm.streaming.collectAsState()
     val error by vm.error.collectAsState()
@@ -44,7 +46,7 @@ fun ChatScreen(vm: ChatViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(messages) { message -> ChatBubble(message) }
+            items(messages) { message -> ChatBubble(message, installedAppIds, onOpen) }
             if (streaming) {
                 item { TypingIndicator() }
             }
@@ -97,7 +99,7 @@ fun ChatScreen(vm: ChatViewModel) {
 }
 
 @Composable
-private fun ChatBubble(message: ChatMessage) {
+private fun ChatBubble(message: ChatMessage, installedAppIds: Set<String>, onOpen: (route: String) -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start,
@@ -114,14 +116,19 @@ private fun ChatBubble(message: ChatMessage) {
             ) {
                 Text(message.text, modifier = Modifier.padding(12.dp))
             }
-            message.cards.forEach { card -> ChatCardItem(card) }
+            message.cards.forEach { card ->
+                ChatCardItem(card, routeForCard(card, installedAppIds), onOpen)
+            }
         }
     }
 }
 
 @Composable
-private fun ChatCardItem(card: ChatCard) {
-    Card(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+private fun ChatCardItem(card: ChatCard, route: String?, onOpen: (route: String) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+            .then(if (route != null) Modifier.clickable { onOpen(route) } else Modifier),
+    ) {
         Column(Modifier.padding(12.dp)) {
             Text(card.title, style = MaterialTheme.typography.titleSmall)
             card.subtitle?.let { subtitle ->
