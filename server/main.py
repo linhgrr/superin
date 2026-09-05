@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from server import debug, health, store
+from server.agent import api as agent_api
 from server.agent.models import AGENT_DOCUMENTS
 from server.auth import routes as auth_routes
 from server.billing_routes import router as billing_router
@@ -57,6 +58,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     if app.state.settings.debug_endpoints:
         app.include_router(debug.router)
     app.include_router(store.router)
+    app.include_router(agent_api.router)
     app.include_router(auth_routes.router)
     app.include_router(billing_router)
     for loaded in registry.apps.values():

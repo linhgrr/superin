@@ -13,6 +13,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from server.agent.models import Conversation, Message
+from server.sdk import UtcMillis
+
 EventType = Literal["text", "tool_started", "tool_finished", "card", "done", "error"]
 
 
@@ -84,3 +87,52 @@ class ChatEvent(BaseModel):
     @classmethod
     def error(cls, code: str) -> "ChatEvent":
         return cls(type="error", error_code=code)
+
+
+class ToolCallOut(BaseModel):
+    tool: str
+    ok: bool
+
+
+class MessageOut(BaseModel):
+    """Public shape of a stored message.
+
+    Deliberately excludes `user_id` (the caller's own id, of no use to them
+    and a habit worth not forming) and tool arguments (they can contain the
+    user's data verbatim, and the client has no use for them).
+    """
+
+    id: str
+    role: str
+    content: str
+    tool_calls: list[ToolCallOut] = Field(default_factory=list)
+    created_at: UtcMillis
+
+
+def to_message_out(message: Message) -> MessageOut:
+    return MessageOut(
+        id=str(message.id),
+        role=message.role,
+        content=message.content,
+        tool_calls=[ToolCallOut(tool=t.tool, ok=t.ok) for t in message.tool_calls],
+        created_at=message.created_at,
+    )
+
+
+class ConversationOut(BaseModel):
+    """Public shape of a stored conversation — excludes `user_id` for the
+    same reason MessageOut does."""
+
+    id: str
+    title: str | None = None
+    created_at: UtcMillis
+    updated_at: UtcMillis
+
+
+def to_conversation_out(conversation: Conversation) -> ConversationOut:
+    return ConversationOut(
+        id=str(conversation.id),
+        title=conversation.title,
+        created_at=conversation.created_at,
+        updated_at=conversation.updated_at,
+    )

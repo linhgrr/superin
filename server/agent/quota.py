@@ -17,10 +17,25 @@ subscription loses the higher limit immediately, not on a cached value — and
 it is itself a thin wrapper over 2a's `ratelimit.consume`: one atomic
 `find_one_and_update`, so parallel requests at the limit cannot both slip
 through on the last remaining message (spec section 5 rule 4).
+
+`body: ChatRequest` is declared here (unused by this function's own logic)
+so FastAPI validates the request body as part of resolving *this*
+dependency, before it is called (Task 7 finding, carried from Task 6's
+review): a sub-dependency whose own parameters fail validation is never
+invoked (see fastapi.dependencies.utils.solve_dependencies — a sub-dependant
+with errors is skipped via `continue`, not called), so a malformed body now
+short-circuits before `consume_ai_quota` runs. Without this, the dependency
+resolved (and burned a quota unit) before the body was ever checked, because
+sub-dependencies are solved before the endpoint's own parameters. Naming the
+same field ("body", typed ChatRequest) on both this dependency and the
+`chat` endpoint is safe — FastAPI dedupes body fields by name across the
+dependency tree (`_should_embed_body_fields`), so this does not turn the
+request body into a nested `{"body": {...}}` shape.
 """
 
 from fastapi import Depends, Request
 
+from server.agent.protocol import ChatRequest
 from server.auth.quota import consume_ai_quota
 from server.errors import AppError
 from server.sdk import AppContext, get_app_context
@@ -28,6 +43,7 @@ from server.sdk import AppContext, get_app_context
 
 async def chat_quota(
     request: Request,
+    body: ChatRequest,
     ctx: AppContext = Depends(get_app_context),
 ) -> AppContext:
     try:

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from server.agent.protocol import ChatRequest
 from server.agent.quota import chat_quota
 from server.config import Settings
 from server.entitlements import Entitlement
@@ -14,11 +15,13 @@ from server.sdk import AppContext
 async def _run(dep, settings, user_id):
     """Call the dependency directly, the way pytest calls it once FastAPI's
     own DI is out of the picture: a fake `Request` carrying only what
-    `chat_quota` reads (`request.app.state.settings`), and a hand-built
-    `AppContext` standing in for what `get_app_context` would have verified
-    from a bearer token."""
+    `chat_quota` reads (`request.app.state.settings`), a validated body (the
+    dependency now declares one — see quota.py's docstring — so this stands
+    in for what FastAPI would have parsed), and a hand-built `AppContext`
+    standing in for what `get_app_context` would have verified from a bearer
+    token."""
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
-    return await dep(request, AppContext(user_id=user_id))
+    return await dep(request, ChatRequest(message="hi"), AppContext(user_id=user_id))
 
 
 async def test_a_turn_within_quota_passes(core_db):
