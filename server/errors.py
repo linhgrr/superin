@@ -9,12 +9,15 @@ that will get it wrong.
 Two things sit outside that boundary — not bugs, just the edge of what an
 ASGI exception handler can do, named here so nobody has to rediscover them:
 
-- A `StreamingResponse` that fails after its first chunk: the status line and
+- A streaming response that fails after its first chunk: the status line and
   headers are already on the wire by the time the generator raises, so no
   handler can rewrite them into an envelope — the client sees a 200 with a
-  truncated body. Nothing in this repo uses `StreamingResponse` today, but
-  sub-project 2c's chat-agent SSE stream will, and it will need its own
-  mid-stream error framing; this module does not attempt to provide one.
+  truncated body. `POST /v1/chat` is exactly that case (sse-starlette's
+  `EventSourceResponse`), and sub-project 2c built the mid-stream framing this
+  module cannot provide: a stream ends with exactly one terminal event, `done`
+  or `error`, and `error` carries a flat `error_code` rather than this envelope
+  (see `server/agent/protocol.py`'s `ChatEvent`). A stream that reaches EOF
+  without a terminal event is itself a failure the client must synthesize.
 - A malformed request that never reaches ASGI at all (a bad request line, an
   invalid `Content-Length`, broken chunked encoding): uvicorn/h11 answers
   those itself, as `text/plain` prose, before the application — and this

@@ -2677,6 +2677,15 @@ git commit -m "feat(app): chat screen with streaming replies"
 >    (R-T7e): pydantic-ai reads the provider's own variable, so a real key goes in
 >    `.env` as `OPENAI_API_KEY` and `load_dotenv()` picks it up. Step 3's command is
 >    therefore wrong as written.
+>
+>    **Superseded after Task 10 shipped** (commit `9115847`): the setting exists again,
+>    and reading this note as current would be wrong. The finding that killed the
+>    original field stands — a config knob nothing reads is worse than none — but the
+>    remedy changed rather than the diagnosis: `server/config.py`'s `llm_api_key`
+>    (accepting `SUPERIN_LLM_API_KEY` or a bare `LLM_API_KEY`) is now read by
+>    `create_app`, which exports it as the provider's own `<PROVIDER>_API_KEY` before
+>    resolving the model. One knob instead of making the operator learn each provider's
+>    variable name.
 > 6. **Step 3's manual end-to-end run is BLOCKED and must not be faked.** No LLM
 >    provider key is configured in this project yet, and with `app.state.model == null`
 >    every chat request correctly returns a pre-stream 503 `service_unavailable`, so no
