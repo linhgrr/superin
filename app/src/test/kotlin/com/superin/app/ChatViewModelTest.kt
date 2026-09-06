@@ -5,6 +5,7 @@ import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +25,16 @@ import org.junit.Test
 
 // kotlin.test is not on this project's classpath in any module (see ChatApiTest.kt /
 // ApiErrorTest.kt) -- org.junit.Assert is the established way here.
-private class FakeChatApi(private val script: List<ChatEvent>, private val fail: Throwable? = null) : ChatApi {
+private class FakeChatApi(
+    private val script: List<ChatEvent>,
+    private val fail: Throwable? = null,
+    // Never completed by a test that uses it: the fake awaits it after the
+    // script, so the flow never reaches its terminal event and a turn stays
+    // legitimately in flight all the way to advanceUntilIdle()'s quiescence --
+    // matching StoreScreenTest's installNeverAnswers idiom, not a scheduler
+    // artefact of declining to advance.
+    private val hang: CompletableDeferred<Unit>? = null,
+) : ChatApi {
     var lastConversationId: String? = null
         private set
     var calls = 0
@@ -35,6 +45,7 @@ private class FakeChatApi(private val script: List<ChatEvent>, private val fail:
         lastConversationId = conversationId
         fail?.let { throw it }
         script.forEach { emit(it) }
+        hang?.await()
     }
 
     override suspend fun conversations(cursor: String?, limit: Int?) =
@@ -285,7 +296,27 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a started tool becomes an unresolved step on the reply`() = runTest(dispatcher) {
+    fun `a started tool becomes an unresolved step while the turn is still in flight`() = runTest(dispatcher) {
+        // Never completed: "tool in flight" must be a fact about the server, not an
+        // artefact of a scheduler this test declines to advance -- see FakeChatApi's
+        // `hang`, matching StoreScreenTest's installNeverAnswers.
+        val stillRunning = CompletableDeferred<Unit>()
+        val api = FakeChatApi(listOf(ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add")), hang = stillRunning)
+        val vm = ChatViewModel(api)
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        val steps = vm.state.value.messages.last().steps
+        assertEquals(listOf("todo_add"), steps.map { it.tool })
+        assertNull(steps.single().ok)
+    }
+
+    @Test
+    fun `a turn that reaches done without resolving a tool leaves that step failed`() = runTest(dispatcher) {
+        // The regression this guards: `done` ends the turn, so nothing will ever
+        // resolve this step -- "still running" past this point is a spinner that
+        // would turn forever, not an honest state.
         val api = FakeChatApi(
             listOf(
                 ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
@@ -298,9 +329,7 @@ class ChatViewModelTest {
         vm.send("thêm việc")
         advanceUntilIdle()
 
-        val steps = vm.state.value.messages.last().steps
-        assertEquals(listOf("todo_add"), steps.map { it.tool })
-        assertNull(steps.single().ok)
+        assertEquals(false, vm.state.value.messages.last().steps.single().ok)
     }
 
     @Test

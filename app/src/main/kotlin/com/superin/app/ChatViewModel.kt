@@ -210,13 +210,6 @@ class ChatViewModel(
             // Belongs to the turn, not the ViewModel: one start time per tool
             // name, keyed by name because tool_finished carries no call id.
             val startedAt = mutableMapOf<String, Long>()
-            // A clean `done` is not evidence a still-running step failed --
-            // the backend can legitimately finish a turn without ever sending
-            // that tool's `tool_finished` (e.g. it stopped mattering once the
-            // reply was written). Only a genuine failure -- a terminal
-            // `error` event, or the exception handling below -- should turn
-            // a still-running step into a failed one.
-            var endedCleanly = false
             try {
                 api.send(text.trim(), conversationId).collect { event ->
                     when (event.type) {
@@ -234,10 +227,7 @@ class ChatViewModel(
                             replyIndex = ensureReplyBubble(replyIndex)
                             updateReply(replyIndex) { m -> m.copy(cards = m.cards + card) }
                         }
-                        ChatEvent.Type.done -> {
-                            conversationId = event.conversationId ?: conversationId
-                            endedCleanly = true
-                        }
+                        ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
                         ChatEvent.Type.error ->
                             _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
                         ChatEvent.Type.tool_started -> {
@@ -284,7 +274,7 @@ class ChatViewModel(
                 _state.update { current ->
                     current.copy(
                         streaming = false,
-                        messages = if (unresolvedIn < 0 || endedCleanly) {
+                        messages = if (unresolvedIn < 0) {
                             current.messages
                         } else {
                             current.messages.mapIndexed { i, m ->
