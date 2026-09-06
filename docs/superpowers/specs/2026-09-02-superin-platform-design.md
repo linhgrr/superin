@@ -62,7 +62,8 @@ superin/
 
 ```
 apps/todo/
-├── app.toml                  # manifest: id, tên, mô tả, icon, cờ premium
+├── app.toml                  # manifest: id, tên, icon, cờ premium (KHÔNG có mô tả —
+│                             #  mô tả là prose, nằm ở string resource của ui/)
 ├── service/                  # Python package (backend quét lúc startup)
 │   ├── models.py             # Pydantic/Beanie models — SOURCE OF TRUTH
 │   ├── tools.py              # tools cho AI: typed function + docstring
@@ -74,6 +75,8 @@ apps/todo/
     ├── build.gradle.kts
     └── src/.../TodoEntry.kt  # entry point đăng ký màn hình Compose
     └── src/.../generated/    # Kotlin DTO sinh tự động — CẤM SỬA TAY
+    └── src/main/res/values*/ # string resources của plugin, prefix `<id>_`
+                              #  (gồm `<id>_store_description` cho row ở Store)
 ```
 
 ### Phía backend (quét lúc startup)
@@ -86,7 +89,7 @@ apps/todo/
 ### Phía Android (quét lúc build)
 
 - `settings.gradle.kts` tự include mọi `apps/*/ui`.
-- Mỗi module ui expose `AppEntry` (chỉ `appId` + một `@Composable Content`, không nhận `NavGraphBuilder`) qua ServiceLoader; shell tự namespace route thành `apps/<appId>` và đăng ký composable đó — plugin không có cách nào tự khai route nên không thể đụng route của shell. `AppRegistry.load()` throw khi có `appId` trùng hoặc rỗng.
+- Mỗi module ui expose `AppEntry` (`appId`, `@StringRes descriptionRes`, và một `@Composable Content`; không nhận `NavGraphBuilder`) qua ServiceLoader; shell tự namespace route thành `apps/<appId>` và đăng ký composable đó — plugin không có cách nào tự khai route nên không thể đụng route của shell. `AppRegistry.load()` throw khi có `appId` trùng hoặc rỗng.
 - UI app con gọi REST qua client platform cấp (đã gắn auth token).
 
 ### Codegen
@@ -146,9 +149,10 @@ Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do pl
 ### Luật
 
 1. **Backend không bao giờ trả prose cho user.** Envelope duy nhất, không ngoại lệ: `{"error": {"code": "quota_exceeded", "params": {"limit": 50}, "request_id": "…"}}`. `code` là token máy đọc, `params` là giá trị có cấu trúc, `request_id` để nối một báo lỗi của user với log. Client render ra chữ. Ngoại lệ duy nhất là nội dung không thể liệt kê trước, ví dụ chính văn bản LLM sinh ra.
+   *Vi phạm đã tồn tại và đã sửa (2d):* `app.toml` từng có field `description`, `AppManifest` đọc nó và `StoreAppOut` trả nó về client, nên Store hiện mô tả tiếng Việt của Todo cho mọi user ở mọi locale. Luật này ra ở 2a còn `app.toml` ra ở sub-project 1, nên không có gate nào bắt được. Nay mô tả là `<app_id>_store_description` trong `res/values*` của chính plugin, đọc qua `AppEntry.descriptionRes`, và client join catalog của backend với `AppRegistry` theo `appId`. **`name` được miễn có chủ ý:** đó là tên sản phẩm ("Todo", "Notes"), không phải prose — app store không dịch tên. Đừng "làm cho trọn" bằng cách chuyển nó đi.
    Envelope được khai báo **một lần** bằng Pydantic model trong `server/errors.py` và có mặt trong OpenAPI. Phía Kotlin là ngoại lệ duy nhất của luật codegen: `params` là map JSON không đồng nhất, openapi-generator sinh ra `Map<String, kotlin.Any>` vốn không có serializer của kotlinx, nên `ApiError.kt` viết tay với `Map<String, JsonElement>` — và có một test pin tên field hai bên vào nhau để không lệch. Gate: một test khẳng định mọi `code` là token `[a-z0-9_]+`, không phải câu chữ.
 2. **`toUserMessage()` phải thôi trả `String`.** Nó đang trả tiếng Việt cứng từ trong SDK. Chuyển sang trả **string resource id** (`@StringRes Int`) hoặc một sealed `UserError` để UI tự resolve theo resources. Việc này **thay thế quyết định R47 của sub-project 1** — lúc đó đặt prose tiếng Việt vào SDK là đúng trong phạm vi một ngôn ngữ, nhưng sai khi có i18n. (2a đã đổi nó sang branch theo `error.code`; phần còn lại của rule này là việc của 2b.)
-3. **`values/` mặc định là English, `values-vi/` cho tiếng Việt.** Lý do: Android fallback về `values/` cho mọi locale không khớp, nên bản mặc định phải là thứ dễ hiểu rộng nhất — một user Nhật nhận tiếng Việt thì tệ hơn nhận tiếng Anh. *Đây là quyết định có thể đảo* nếu app chỉ nhắm thị trường Việt Nam; khi đó `values/` là tiếng Việt và bỏ `values-vi/`.
+3. **`values/` mặc định là English, `values-vi/` cho tiếng Việt.** Lý do: Android fallback về `values/` cho mọi locale không khớp, nên bản mặc định phải là thứ dễ hiểu rộng nhất — một user Nhật nhận tiếng Việt thì tệ hơn nhận tiếng Anh. **Chốt 2026-09-06: target là thị trường nước ngoài, nên `values/` là English và không đảo.** (Bản trước của mục này ghi quyết định là *có thể đảo* nếu app chỉ nhắm thị trường Việt Nam — quyết định thị trường đã đóng nhánh đó.) Kèm theo: agent trả lời bằng đúng ngôn ngữ user gõ (`agent_system_prompt`), và text hướng tới model — tên/description của tool, system prompt — viết bằng English literal, vì nó đi cùng JSON schema tiếng Anh; text hướng tới user thì luôn là resource.
 4. **Mỗi plugin tự ship string resources của nó** (`apps/*/ui/src/main/res/values*/strings.xml`).
    Rủi ro thật: **trùng tên resource giữa các plugin.** AGP merge resource của library module, và trùng tên thì một bên âm thầm thắng — cùng loại lỗi âm thầm với chuyện `META-INF/services`. Cơ chế có sẵn: **`resourcePrefix`** của AGP cho library module, set trong convention plugin `superin.plugin-ui` theo từng app id (`todo_`).
    *Không cần viết thêm gate:* `ResourcePrefixDetector` khai báo issue `ResourceName` ở severity **`FATAL`**, nên chỉ cần set `resourcePrefix` và chạy lint là vi phạm fail build. Bản trước của mục này yêu cầu thêm một rule vào `check_isolation.py` — **thừa**, đã bỏ. Tương tự, `TranslationDetector` (`MissingTranslation`) cũng đã `FATAL`, nên "thêm string vào `values/` mà quên `values-vi/`" cũng được gate miễn phí.
@@ -245,7 +249,8 @@ Chọn username/password kéo theo **cần một email provider** (SMTP hoặc S
 
 ### Store
 
-- Catalog = danh sách plugin backend đã quét + metadata `app.toml`. Thêm app con → deploy → tự lên store.
+- Catalog = danh sách plugin backend đã quét + metadata `app.toml` (`id`, `name`, `icon`, `premium` — **không có mô tả**, xem mục 4b rule 1: client tự resolve mô tả từ string resource của plugin theo `appId`). Thêm app con → deploy → tự lên store.
+- Một app backend có mà **APK này không bundle** (backend deploy plugin trước khi user update) không install được: install sẽ cấp entitlement cho code user không có. Store hiện nó kèm "update app" thay vì ẩn, và tab Apps không cho tap — không bao giờ navigate tới route mà `MainActivity` chưa đăng ký (`routeForApp`).
 - **Install** = thêm document `user_apps{user_id, app_id}` → app hiện trong "Apps đã tải", tool nạp vào agent từ lượt chat sau. Uninstall = xóa document (data user trong app con giữ lại).
 - App premium: Install check entitlement; chưa đủ quyền → dẫn sang màn hình mua.
 
@@ -292,6 +297,7 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
    - ✅ **2a. Prod hardening** — structlog + request-id, global exception handler + error envelope thống nhất, `/health` tách liveness/readiness (readiness ping Mongo), pagination cursor-based, CORS config qua env (default deny), rate limit + AI quota trên Mongo, timeout cho DB op, `beanie.migrations`.
    - ✅ **2b. i18n + hardening phía Android** (mục 4b) — chuyển toàn bộ chuỗi UI sang string resources, `toUserMessage` trả string resource thay vì prose, `resourcePrefix` cho plugin, locale switching; **cộng ba món structural từ mục 11**: route namespacing (thu hẹp contract `AppEntry` để plugin không giữ `NavGraphBuilder` nữa — platform sở hữu toàn bộ route string), tab state (`saveState`/`restoreState` + in-flight guard), và release build (cleartext/base URL tách theo build type, R8 keep rule cho ServiceLoader). Ba món này đi cùng i18n vì chúng sửa đúng những file mà i18n cũng phải sửa — làm chuỗi trước rồi đổi contract sau là tự sửa hai lần.
    - **2c. Chat agent** — ✅ màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card; kèm **validate tool-argument** (mục 11, đã discharge) và `MemoryProvider` no-op (mục 8).
+   - ✅ **2d. English-first cho thị trường nước ngoài** (mục 4b) — sửa lại code đã ship, không thêm capability: agent trả lời bằng ngôn ngữ user gõ, tool description và system prompt sang English (text hướng tới model), mô tả plugin rời `app.toml` sang string resource của plugin qua `AppEntry.descriptionRes`, và `routeForApp` chặn tap/install vào app mà APK này không bundle. Sinh ra vì quyết định thị trường ngày 2026-09-06: 2b xây đúng *máy móc* i18n nhưng ba chỗ vẫn hardcode tiếng Việt, một trong đó là màn hình chat.
 
    **Thứ tự này có lý do kỹ thuật, không phải tuỳ ý:** không debug được một vòng lặp tool-calling của LLM khi chưa có logging, nên 2a phải trước 2c; và xây UI chat trước khi có i18n là tự tạo việc retrofit, nên 2b trước 2c.
 3. **Auth + subscription** — 🔶 **một phần đã xong, ngoài thứ tự.** Đã có: Google Sign-In (verify ID token thật qua `google-auth`), JWT access token + refresh rotation với reuse detection, `X-Device-Id` đã bị thay hoàn toàn bằng Bearer token và có migrate device→user (`test_device_claim.py`), entitlement + quota đọc thật từ DB mỗi request. **Chưa có:** username/password (7 edge case liên kết account), Play Billing thật (`server/billing.py` chỉ có `StubPlayVerifier` sau một `Protocol`, gated bằng `billing_stub_enabled`), email provider cho verify/reset. Phần còn lại vẫn là một sub-project riêng — chỗ đã làm được làm vì 2a/2c cần một danh tính thật để gate, không phải vì scope đã đóng.

@@ -33,7 +33,9 @@ same file.
   `uv run python tools/codegen/generate.py`.
 - User-visible strings are resources: `values/` is English, `values-vi/` is Vietnamese, and
   a plugin's names start with `<app_id>_`. No literal in `Text(`. `values/` being English is
-  settled by the overseas target market, not a preference.
+  settled by the overseas target market, not a preference. That includes a plugin's own
+  Store description — `<app_id>_store_description`, read through `AppEntry.descriptionRes`;
+  `app.toml` carries no prose, only `name`, which is a product name.
 - **Model-facing text is English; user-facing text is a resource.** Tool names and
   descriptions, the agent system prompt and its labels all go to the LLM alongside
   English JSON schemas, so they are written in English as literals. Anything a user reads

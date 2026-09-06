@@ -280,8 +280,10 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
 
 ## Thêm một app con (plugin) mới
 
-1. Tạo `apps/<id>/app.toml` với `id`, `name`, `description`, `icon`, `premium`. `id`
-   phải khớp tên thư mục.
+1. Tạo `apps/<id>/app.toml` với `id`, `name`, `icon`, `premium`. `id` phải khớp tên
+   thư mục. **Không có `description`:** mô tả là một câu, câu có ngôn ngữ, và backend
+   không biết locale của người gọi — nó là string resource của plugin (bước 3). `name`
+   thì ở lại: tên sản phẩm không phải prose.
 2. Tạo `apps/<id>/service/` — một package Python mà `__init__.py` export (tuỳ chọn,
    lấy bằng `getattr` nên bỏ qua cũng không sao):
    - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`.
@@ -321,9 +323,16 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
    vẫn khai báo bình thường ở đầu mỗi file. Giữ theo layout này để nhất quán với plugin
    Todo hiện có.
 
-   Implement `AppEntry` (từ `:platform-sdk`) và đăng ký nó qua `ServiceLoader`: tạo
-   file `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa
-   tên đầy đủ (fully-qualified) của class implement đó, ví dụ:
+   Chuỗi user đọc để trong `src/main/res/values/strings.xml` (English) và
+   `values-vi/strings.xml`, tên bắt đầu bằng `<id>_` — `resourcePrefix` của convention
+   plugin bắt buộc thế, và Android lint fail build nếu thiếu bản dịch. Trong đó phải có
+   `<id>_store_description`: một câu cho row ở Store.
+
+   Implement `AppEntry` (từ `:platform-sdk`) — `appId`, `descriptionRes`
+   (`R.string.<id>_store_description`), và `@Composable Content` — rồi đăng ký nó qua
+   `ServiceLoader`: tạo file
+   `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa tên
+   đầy đủ (fully-qualified) của class implement đó, ví dụ:
    ```
    com.superin.apps.<id>.<Id>AppEntry
    ```
