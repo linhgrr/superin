@@ -263,15 +263,28 @@ vary by theme, and a local would add a lookup for nothing.
 ### §4.1 Top bar
 
 Avatar circle 36dp `primary` with `superin_ic_auto_awesome`; title
-*SUPERIN Trợ lý* (`titleMedium`); beneath it a 8dp `tertiary` dot and
-*Sẵn sàng trợ giúp* (`labelSmall`, `onSurfaceVariant`). No actions — the design's
-history and new-conversation buttons are dropped (§9).
+*SUPERIN Trợ lý* (`titleMedium`); beneath it a 8dp `tertiary` dot and, per
+`state.streaming`, *Đang suy nghĩ…* or *Sẵn sàng trợ giúp* (`labelSmall`,
+`onSurfaceVariant`).
+
+Two actions, both 40dp visual inside a 48dp touch target, tinted
+`onSurfaceVariant`: `history` (*Lịch sử trò chuyện*) opens the history sheet
+(§4.6), `add_comment` (*Tạo hội thoại mới*) starts a fresh conversation. Both
+are disabled while `state.streaming` — switching or discarding a conversation
+mid-turn would strand the in-flight stream.
+
+**Revised 2026-09-06.** These two buttons were dropped in the first pass on the
+belief that no history existed to show. That was wrong: `GET
+/v1/agent/conversations`, `GET /v1/agent/conversations/{id}/messages` and a
+nullable `ChatRequest.conversation_id` were all already shipped, and
+`ChatApi.conversations()` / `ChatApi.messages()` already bind them. The design's
+re-addition of the buttons is buildable with no backend change.
 
 ### §4.2 Bubbles
 
 | | container | shape | notes |
 |---|---|---|---|
-| user | `primaryContainer` | `RoundedCornerShape(16,16,4,16)` | literal text, unchanged |
+| user | `primaryFixed` / `onPrimaryFixed` | `RoundedCornerShape(16,16,4,16)` | literal text, unchanged |
 | assistant | `surfaceContainerLow` | `RoundedCornerShape(4,16,16,16)` | Markdown, unchanged renderer |
 
 Padding `Spacing.base`; max width 85% as today. The assistant bubble is preceded
@@ -285,9 +298,23 @@ stamped where the bubble is created. Each bubble shows its time as `labelSmall`
 `onSurfaceVariant` on its own side, and a pill divider
 (`surfaceContainerHigh`, `full` shape) sits above the first bubble carrying the
 transcript's date. Formatted with `DateFormat.getTimeFormat(context)` so it
-follows the device's 12/24-hour setting. This is honest because no history is
-loaded: every bubble in the list was created in this session. If a history screen
-ever lands, the stamp must come from the server or be removed.
+follows the device's 12/24-hour setting; the divider uses
+`DateUtils.getRelativeDateTimeString`, which is correct across midnight by
+construction and follows the in-app locale (`Locale.getDefault()` tracks
+`AppCompatDelegate.setApplicationLocales` on every supported API level).
+
+**Revised 2026-09-06 — copy action.** The design's metainfo row under an
+assistant reply carries a copy button and a thumbs-up. The copy button is built
+(`ClipboardManager`, `contentDescription` *Sao chép câu trả lời*, 48dp target,
+shown only on a reply with non-blank text); the thumbs-up is dropped (§9) — there
+is no endpoint to send an opinion to, and a control that swallows the tap is
+worse than no control.
+
+**Revised 2026-09-06.** The original rule — "the stamp is honest because every
+bubble was created in this session" — expires with §4.6. A message loaded from
+history takes its `at` from `MessageOut.created_at`, which is the server's own
+timestamp; only a bubble created live in this session may use the client clock.
+`ChatViewModel.loadConversation` must map the server value in, never re-stamp.
 
 ### §4.3 Tool-trace card — the one new capability
 
@@ -307,18 +334,36 @@ It renders inside a localised frame — *Đang gọi %1$s…* / *Called %1$s*.
 Rendered as a `surfaceContainerLow` card, `medium` shape, above the reply bubble:
 
 - running — `progress_activity` spinning, `primary`; tool name; elapsed blank.
-- succeeded — row tinted `tertiaryContainer` at low alpha, `check_circle`
-  `tertiary`, tool name, elapsed on the end, trailing pill
-  `tertiaryContainer`/`onTertiaryContainer` reading *Xong*.
+- succeeded — `check_circle` `tertiary`, tool name, elapsed on the end,
+  trailing pill `tertiaryFixed`/`onTertiaryFixed` reading *Hoàn tất*.
 - failed — the same row in `errorContainer`/`onErrorContainer` with
   `superin_ic_error`, reading *Lỗi*.
 
 The design's *ID tác vụ: #TD-8942* line is dropped: no event carries a task id.
 
+**Revised 2026-09-06 — header line.** The trace gains a header above the step
+rows: a `sync` icon (spinning only while a step is unresolved) and
+*Đã gọi %1$s (%2$d ms)*, where `%1$s` is the **app's** display name and `%2$d`
+the summed elapsed of the resolved steps. The app name is derived, not invented:
+AGENTS.md requires a plugin's tool names to start with `<app_id>_`, so
+`todo_add` → app id `todo` → the name already in the Store catalogue this screen
+receives as `apps: List<StoreAppOut>`. When the prefix matches no catalogue entry
+— catalogue not loaded, or a shell tool with no app — the header falls back to
+the raw tool name, and while nothing has resolved yet the elapsed clause is
+omitted rather than shown as `0 ms`.
+
+**Revised 2026-09-06 — pill tokens.** The design moved the success pill to
+`bg-tertiary-container/20 text-tertiary`, a pale fill with dark text. That is
+rendered with the `tertiaryFixed`/`onTertiaryFixed` pair rather than by
+compositing `tertiaryContainer` at 20% alpha: the fixed roles are identical in
+both schemes by definition, so the pill reads the same in dark mode with no
+second value to tune, and the pair is already asserted at AA by
+`ColorSchemeContrastTest`. An alpha-composited colour is asserted by nothing.
+
 ### §4.4 Result card
 
 `surfaceContainer`, `medium` shape, `Spacing.base` padding. 48dp tile
-(`large` shape, `primaryContainer`) holding the app's emoji; eyebrow line — the
+(`large` shape, `primaryFixed`) holding the app's emoji; eyebrow line — the
 app's name, upper-case `labelSmall` `primary`; `card.title` as `titleMedium`;
 `card.subtitle` as `bodySmall` `onSurfaceVariant`. When the card routes, a
 trailing pill button `primaryFixed`/`onPrimaryFixed` with `open_in_new` reading
@@ -328,12 +373,47 @@ current `routeForCard` already enforces, now visible.
 ### §4.5 Composer
 
 A pill row: `surfaceContainerHigh`, `extraLarge` shape, min height 56dp, holding
-a transparent-background `TextField` and a 44dp circular `FilledIconButton`
-(`primary`) with `send`. Disabled while `state.streaming`, exactly as today —
-including the rule that a cached `quotaExhausted` never disables the input.
+a transparent-background `TextField` and a 40dp circular `FilledIconButton`
+(`primary`) with `send`, inside a 48dp touch target
+(`minimumInteractiveComponentSize()`). Disabled while `state.streaming`, exactly
+as today — including the rule that a cached `quotaExhausted` never disables the
+input.
 
 Quota and error text keep their present behaviour: inline, above the composer,
 `error` colour, over a transcript that survives.
+
+### §4.6 History sheet — added 2026-09-06
+
+A `ModalBottomSheet` opened by the top bar's `history` action, titled *Lịch sử
+trò chuyện* (`titleMedium`).
+
+`ChatApi.conversations(cursor, limit)` returns
+`ConversationPage { items: List<ConversationOut>, nextCursor: String? }`, ordered
+newest-`updatedAt` first, and `ConversationOut` is
+`(id, title: String?, createdAt, updatedAt)`. One row per conversation: `title`
+as `bodyLarge`, `updatedAt` through the same `DateUtils` formatter §4.2 uses.
+**`title` is nullable** — an untitled conversation renders the localised
+*Hội thoại chưa đặt tên*, never a blank row.
+
+Paging is by cursor, not by page number: a *Tải thêm* row appears at the tail
+only while `nextCursor != null`, matching the Todo screen's existing
+`todo_action_load_more` idiom rather than inventing a second one.
+
+Four states, all required: loading (a centred indicator), empty (*Chưa có hội
+thoại nào* — a real state, since a first-run user has none), error (the message
+and a *Thử lại*), and data.
+
+Tapping a row calls `ChatApi.messages(id)`, replaces the transcript, adopts that
+`conversationId` for the next turn, and dismisses the sheet. Message roles map
+`user` → `fromUser = true`, anything else → the assistant side; `at` comes from
+`MessageOut.createdAt` per §4.2. A 404 (`conversation_not_found`) is a normal
+outcome, not a crash: the conversation was deleted elsewhere, so the sheet shows
+the error and the current transcript is left untouched.
+
+The `add_comment` action needs no request: it clears the transcript and drops
+`conversationId` to null, and the next `send` creates a conversation server-side
+because `ChatRequest.conversation_id` is nullable. It is a no-op when the
+transcript is already empty and no conversation is loaded.
 
 ## §5 — Store
 
@@ -416,11 +496,13 @@ them means a backend change, which this sub-project excludes.
 
 | Screen | Element | Missing |
 |---|---|---|
-| Chat | suggestion chips after a reply | no such event |
-| Chat | *Hạn mức tháng này: 42/50* meter | only a `quotaExhausted` boolean exists |
+| Chat | suggestion chips after a reply (*🔔 Nhắc lúc 17:30*) | no such event; hard-coding them would put words in the assistant's mouth |
+| Chat | *Hạn mức tháng: 42/50* meter | `consume_ai_quota` counts internally and `monthly_quota` knows the limit, but **no endpoint returns either** — `GET /v1/billing/entitlement` exposes the tier only. The client sees one `quotaExhausted` boolean, which is a cliff, not a meter |
 | Chat | tool-call task id (`#TD-8942`) | no id on the event |
+| Chat | tool step as a prose sentence (*Thêm vào Việc cần làm: …*) | the event carries an identifier (`tool`), not a sentence |
 | Chat | thumbs-up feedback | no endpoint |
-| Chat | history / new-conversation buttons | no history screen yet |
+| Chat | `done_all` read receipt under the user bubble | nothing reports delivery or read; the assistant replying is the only acknowledgement, and it is already visible |
+| Chat | result card's *Hôm nay, 18:00 • Danh sách cá nhân* | `ChatCard` has `title`/`subtitle`; no due time and no list name |
 | Store | search field | no need at three apps; catalogue is fully loaded |
 | Store | category chips (*Năng suất*, *Sáng tạo*) | `StoreAppOut` has no category |
 | Store | *Trợ lý có thể:* capability block | no per-app capability list |
