@@ -15,9 +15,7 @@ from bson.errors import InvalidId
 from fastapi import Depends, Header, Request
 
 from server.auth.tokens import verify_access_token
-from server.entitlements import require_app_entitlement
 from server.errors import AppError
-from server.models import UserApp
 
 TDoc = TypeVar("TDoc", bound=Document)
 
@@ -80,23 +78,3 @@ async def get_app_context(
         raise AppError("missing_token", status_code=401)
     user_id = verify_access_token(token, request.app.state.settings.jwt_secret)
     return AppContext(user_id=user_id)
-
-
-def installed_context(app_id: str):
-    async def dep(
-        request: Request, ctx: AppContext = Depends(get_app_context)
-    ) -> AppContext:
-        installed = await UserApp.find_one(
-            UserApp.user_id == ctx.user_id, UserApp.app_id == app_id
-        )
-        if installed is None:
-            raise AppError("app_not_installed", status_code=403, app_id=app_id)
-        # A premium app must re-check live entitlement on every call, not just
-        # at install: a user who downgrades loses access at once, the install
-        # row alone never keeps it. Fresh DB read (see require_app_entitlement).
-        app = request.app.state.registry.apps.get(app_id)
-        if app is not None:
-            await require_app_entitlement(app.manifest, ctx.user_id)
-        return ctx
-
-    return dep

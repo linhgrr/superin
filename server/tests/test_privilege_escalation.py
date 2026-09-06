@@ -137,3 +137,25 @@ async def test_parallel_quota_cannot_exceed_limit(core_db):
     assert len(ok) == 5  # exactly the limit; no over-grant under concurrency
     assert len(errors) == 15
     assert all(isinstance(e, AppError) and e.code == "rate_limited" for e in errors)
+
+
+async def test_a_plugin_route_that_declares_no_dependency_is_still_gated(clean_db):
+    # The install gate is attached to the router at mount (server/main.py), so
+    # it holds for a route the plugin author forgot to protect -- the demo
+    # fixture's /open declares nothing. Before this, the gate was a per-route
+    # habit and `server.sdk` exported the ungated `get_app_context` beside it.
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            anonymous = await c.get("/v1/apps/demo/open")
+            assert anonymous.status_code == 401
+            assert anonymous.json()["error"]["code"] == "missing_token"
+
+            not_installed = await c.get("/v1/apps/demo/open", headers=auth_headers("u-open"))
+            assert not_installed.status_code == 403
+            assert not_installed.json()["error"]["code"] == "app_not_installed"
+
+            await c.post("/v1/store/apps/demo/install", headers=auth_headers("u-open"))
+            installed = await c.get("/v1/apps/demo/open", headers=auth_headers("u-open"))
+            assert installed.status_code == 200

@@ -8,13 +8,16 @@ from server.sdk import (
     AppError,
     decode_cursor,
     encode_cursor,
-    installed_context,
+    get_app_context,
 )
 
 from .models import TodoTask, TodoTaskCreate, TodoTaskOut, TodoTaskPage, TodoTaskUpdate, to_out
 
 router = APIRouter()
-Ctx = Depends(installed_context("todo"))
+# Identity only. The platform gates every route of this router on install +
+# entitlement at mount time (server/main.py); a plugin cannot skip that check
+# and has nothing to add to it.
+Ctx = Depends(get_app_context)
 
 
 @router.get("/tasks", response_model=TodoTaskPage)

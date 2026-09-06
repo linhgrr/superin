@@ -288,7 +288,10 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
    thì ở lại: tên sản phẩm không phải prose.
 2. Tạo `apps/<id>/service/` — một package Python mà `__init__.py` export (tuỳ chọn,
    lấy bằng `getattr` nên bỏ qua cũng không sao):
-   - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`.
+   - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`. Platform
+     gate **mọi** route của router này theo install + entitlement ngay ở tầng mount
+     (`server/main.py`), nên route chỉ cần `Depends(get_app_context)` để lấy `user_id` —
+     không tự check được, và cũng không bỏ qua được.
    - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), tự động
      lộ cho chat AI khi user đã cài app — xem "Thêm một tool cho plugin" ở trên.
    - `DOCUMENTS` — list các Beanie `Document` model, được đăng ký cùng Beanie ở

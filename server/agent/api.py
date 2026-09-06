@@ -49,8 +49,8 @@ async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
     """Tools of the apps this user has installed AND currently entitled to.
 
     Installed-only filtering (UserApp) is necessary but not sufficient: a
-    premium app's own REST route (`server/sdk/context.py`'s
-    `installed_context`) and its install route (`server/store.py`) both
+    premium app's own REST routes (`server/entitlements.py`'s
+    `installed_context`, attached at mount) and its install route (`server/store.py`) both
     re-check live entitlement on every call — a lapsed subscription loses
     access immediately, not just at install. Chat was the one surface that
     skipped this (R-T7a / spec section 5). Filters the toolset instead of
