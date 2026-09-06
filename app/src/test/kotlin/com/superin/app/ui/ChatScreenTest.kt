@@ -124,5 +124,8 @@ class ChatScreenTest {
         show(vm)
 
         compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
+        // Named, not anonymous: a dropped stream mid-multi-tool-turn otherwise
+        // leaves a stack of identical "Lỗi" rows with nothing to tell them apart.
+        compose.onNodeWithText("todo_add").assertIsDisplayed()
     }
 }

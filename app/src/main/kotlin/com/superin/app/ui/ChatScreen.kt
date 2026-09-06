@@ -1,6 +1,8 @@
 package com.superin.app.ui
 
 import android.text.format.DateFormat
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -364,59 +366,72 @@ private fun ToolStepRow(step: ToolStep) {
             )
         }
 
-        true -> Row(
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.2f),
-                    MaterialTheme.shapes.small,
-                )
-                .padding(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.tertiary,
-            )
-            Text(step.tool, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            step.elapsedMs?.let { elapsed ->
-                Text(
-                    stringResource(R.string.chat_tool_elapsed, elapsed),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                stringResource(R.string.chat_tool_done),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.tertiaryContainer, PillShape)
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            )
-        }
+        true -> ResolvedStepRow(
+            step,
+            icon = com.superin.platform.sdk.R.drawable.superin_ic_check_circle,
+            accent = MaterialTheme.colorScheme.tertiary,
+            container = MaterialTheme.colorScheme.tertiaryContainer,
+            onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
+            label = R.string.chat_tool_done,
+        )
 
-        false -> Row(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.small)
-                .padding(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_error),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-            )
+        false -> ResolvedStepRow(
+            step,
+            icon = com.superin.platform.sdk.R.drawable.superin_ic_error,
+            accent = MaterialTheme.colorScheme.error,
+            container = MaterialTheme.colorScheme.errorContainer,
+            onContainer = MaterialTheme.colorScheme.onErrorContainer,
+            label = R.string.chat_tool_failed,
+        )
+    }
+}
+
+/**
+ * A call that finished, whichever way it went: the same row, the same fields, one
+ * colour role apart.
+ *
+ * Written once rather than twice because the failed row had drifted into showing
+ * only the word "Lỗi" -- no tool name, no timing -- which turns a dropped stream
+ * mid-multi-tool-turn into a stack of identical anonymous rows. A shared body makes
+ * that divergence impossible rather than merely fixed.
+ *
+ * [step] carries no elapsed time when the turn ended without resolving it
+ * (failUnresolvedSteps), so the timing is omitted rather than invented.
+ */
+@Composable
+private fun ResolvedStepRow(
+    step: ToolStep,
+    @DrawableRes icon: Int,
+    accent: Color,
+    container: Color,
+    onContainer: Color,
+    @StringRes label: Int,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(container.copy(alpha = 0.2f), MaterialTheme.shapes.small)
+            .padding(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = accent)
+        Text(step.tool, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        step.elapsedMs?.let { elapsed ->
             Text(
-                stringResource(R.string.chat_tool_failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                stringResource(R.string.chat_tool_elapsed, elapsed),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.labelSmall,
+            color = onContainer,
+            modifier = Modifier
+                .background(container, PillShape)
+                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+        )
     }
 }
 
