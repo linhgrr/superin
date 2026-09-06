@@ -98,6 +98,8 @@ Everything else depends on this, so it lands first and alone.
 - Produces:
   - `com.superin.platform.sdk.ui.theme.SuperinTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit)`
   - `com.superin.platform.sdk.ui.theme.Spacing` — `xs`, `sm`, `md`, `base`, `lg`, `xl`, `xxl`, `screenMargin`, all `Dp`
+  - `com.superin.platform.sdk.ui.theme.PillShape: RoundedCornerShape` — the
+    fully rounded shape every button, chip and composer uses
   - `internal val SuperinLightColors: ColorScheme`, `internal val SuperinDarkColors: ColorScheme`
   - drawables `R.drawable.superin_ic_<name>` for: `chat`, `storefront`, `apps`,
     `account_circle`, `arrow_back`, `more_vert`, `send`, `open_in_new`,
@@ -546,6 +548,15 @@ internal val SuperinShapes = Shapes(
     large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
+
+/**
+ * The design's pill: every button, chip and composer bar in it.
+ *
+ * Outside [SuperinShapes] because M3 has five shape slots and this is a sixth
+ * thing — a fully rounded end cap, not a corner radius. Public and named here so
+ * four screens do not each spell `RoundedCornerShape(percent = 50)`.
+ */
+val PillShape = RoundedCornerShape(percent = 50)
 ```
 
 `Spacing.kt`:
@@ -826,6 +837,11 @@ may be edited directly.
 >   its own `TopAppBar` and consumes the status-bar inset itself; `NavigationBar`
 >   consumes the navigation-bar inset by default. Keep the existing
 >   `Box(Modifier.padding(padding))` around the `NavHost`.
+> - `Shell` gains `val storeState by storeViewModel.state.collectAsStateWithLifecycle()`.
+>   It sits beside the existing `entitledAppIds` collector, which stays — that is
+>   a different flow answering an entitlement question in which null means "not
+>   known yet", and `routeForCard` depends on the distinction. Task 7 reuses
+>   `storeState`; do not let a second collector of the same flow appear later.
 > - Every plugin route wraps `entry.Content(graph.platformContext)` in a
 >   `Column` under a `TopAppBar` whose title is
 >   `appTitleForRoute(currentRoute, storeState)` (render nothing when null) and
@@ -1115,7 +1131,7 @@ Expected: compilation failure — `StoreScreen` takes one argument.
 >     `onTertiaryFixed` text, `labelSmall`, `R.string.store_badge_premium`;
 >     `app.description` as `bodySmall` in `onSurfaceVariant`.
 >   - The action, 48dp tall and pill-shaped
->     (`RoundedCornerShape(percent = 50)`), disabled while
+>     (`PillShape`), disabled while
 >     `app.id in state.pending`:
 >     installed → `FilledTonalButton` with `superin_ic_open_in_new` and
 >     `R.string.action_open`, calling `onOpenApp(app.id)`;
@@ -1270,14 +1286,15 @@ class AppsScreenTest {
         compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
         compose.waitForIdle()
 
-        assertEquals("/v1/store/apps/todo", deleted)
+        assertEquals("/v1/store/apps/todo/install", deleted)
     }
 }
 ```
 
-*(Check `StoreApi.uninstall`'s method and path before running and match the
-assertion to it — the point of the test is that the menu reaches the ViewModel,
-not the exact URL.)*
+The path was checked against `StoreApi.uninstall`, which issues
+`DELETE /v1/store/apps/$appId/install` — an entitlement is deleted, not the app.
+The point of the test is that the menu reaches the ViewModel; if the API ever
+moves, update the constant rather than dropping the assertion.
 
 - [ ] **Step 3: Run it and watch it fail**
 
@@ -1708,7 +1725,7 @@ match the mockup.
 > `onSurfaceVariant`. No actions.
 >
 > **Date divider.** Above the first item, a centred pill:
-> `surfaceContainerHigh`, `RoundedCornerShape(percent = 50)`, `labelSmall` in
+> `surfaceContainerHigh`, `PillShape`, `labelSmall` in
 > `onSurfaceVariant`, text
 > `stringResource(R.string.chat_date_divider, timeOf(visible.first().at))`.
 >
@@ -1774,14 +1791,12 @@ match the mockup.
 
 - [ ] **Step 3: Pass the catalogue from the shell**
 
-In `MainActivity.kt`, the Chat destination needs the loaded catalogue. `Shell`
-already collects `storeViewModel.state` for `entitledAppIds`; hoist that read:
-
-```kotlin
-    val storeState by storeViewModel.state.collectAsStateWithLifecycle()
-```
-
-and pass it down:
+In `MainActivity.kt`, the Chat destination needs the loaded catalogue. Task 2
+already added `val storeState by storeViewModel.state.collectAsStateWithLifecycle()`
+to `Shell` for the plugin route's title — **reuse it, do not add a second
+collector**. (`entitledAppIds` is a different flow and stays as it is: it answers
+an entitlement question in which null means "not known yet", and `routeForCard`
+depends on that distinction.) Pass the catalogue down:
 
 ```kotlin
                 composable("chat") {
@@ -1906,10 +1921,14 @@ import org.junit.Test
  */
 class TodoFilterTest {
 
+    // createdAt is required: the generated DTO is id/title/done/created_at.
+    private fun task(id: String, title: String, done: Boolean) =
+        TodoTaskOut(id = id, title = title, done = done, createdAt = "2026-09-06T09:00:00Z")
+
     private val tasks = listOf(
-        TodoTaskOut(id = "1", title = "Mua sữa", done = false),
-        TodoTaskOut(id = "2", title = "Gửi báo cáo", done = true),
-        TodoTaskOut(id = "3", title = "Tập thể dục", done = false),
+        task("1", "Mua sữa", done = false),
+        task("2", "Gửi báo cáo", done = true),
+        task("3", "Tập thể dục", done = false),
     )
 
     @Test
@@ -1943,8 +1962,14 @@ class TodoFilterTest {
 }
 ```
 
-Check `TodoTaskOut`'s generated constructor before running and match the argument
-list — it is generated from the backend schema and must not be edited.
+`TodoTaskOut` is `id`, `title`, `done`, `createdAt`, all required — it is
+generated from the backend schema and must not be edited.
+
+Note what `createdAt` does *not* give the screen: it says when a task was made,
+not when it is due. The design's "Tổng quan hôm nay" and its `18:00 hôm nay`
+deadline are about a due date, and there is no due-date field — so the progress
+card counts the loaded tasks and drops the "hôm nay" framing, exactly as spec §9
+concludes. Filtering on `createdAt` would answer a question nobody asked.
 
 - [ ] **Step 3: Run it and watch it fail**
 
