@@ -6,11 +6,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.StoreState
 import com.superin.app.StoreViewModel
@@ -19,7 +19,7 @@ import com.superin.platform.sdk.resolve
 
 @Composable
 fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
-    when (val state = vm.state.collectAsState().value) {
+    when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
         }

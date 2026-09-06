@@ -1,4 +1,4 @@
-import com.android.build.gradle.LibraryExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.kotlin.dsl.getByType
 
@@ -15,13 +15,12 @@ val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-extensions.configure<LibraryExtension> {
-    compileSdk = 35
+android {
+    compileSdk = 37
     defaultConfig { minSdk = 26 }
     // Module path is apps/<id>/ui, so the plugin's id is the parent directory.
     // Derived rather than declared: a plugin author cannot forget it, and it
@@ -34,12 +33,16 @@ extensions.configure<LibraryExtension> {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
 }
 
 dependencies {
     add("implementation", project(":platform-sdk"))
     add("implementation", libs.findLibrary("lifecycle-viewmodel-compose").get())
+    add("implementation", libs.findLibrary("lifecycle-runtime-compose").get())
     add("testImplementation", libs.findLibrary("junit").get())
     add("testImplementation", libs.findLibrary("kotlinx-coroutines-test").get())
     add("testImplementation", libs.findLibrary("ktor-client-mock").get())

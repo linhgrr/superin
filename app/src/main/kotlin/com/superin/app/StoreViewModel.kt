@@ -31,9 +31,7 @@ sealed interface StoreState {
  * One pure, tested source of truth for this translation rather than two composables
  * (`Shell`, `AppsScreen`) each unwrapping [StoreState] the same way: the same class of
  * gap that produced Task 9's bug and Task 10's first two fix rounds is "correct pure
- * logic fed an untested or duplicated value," and this project has no Compose UI test
- * infrastructure to catch a second copy silently drifting (e.g. one call site adding a
- * premium re-check the other forgets).
+ * logic fed an untested or duplicated value".
  */
 fun installedApps(state: StoreState): List<StoreAppOut>? =
     (state as? StoreState.Data)?.apps?.filter { it.installed }

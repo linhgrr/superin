@@ -21,20 +21,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
-import com.superin.platform.sdk.resolve
-import com.superin.apps.todo.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.todo.R
+import com.superin.platform.sdk.resolve
 
 @Composable
 fun TodoScreen(vm: TodoViewModel) {
     LaunchedEffect(Unit) { vm.refresh() }
-    val tasks by vm.tasks.collectAsState()
-    val hasMore by vm.hasMore.collectAsState()
-    val error by vm.error.collectAsState()
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val hasMore by vm.hasMore.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {

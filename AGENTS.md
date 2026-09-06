@@ -3,8 +3,10 @@
 Project rules for every agent and contributor. `CLAUDE.md` points here so both read the
 same file.
 
-- Versions are fixed: Kotlin 2.1.0, AGP 8.7.3, Gradle 8.10.2, `minSdk 26`,
-  `compileSdk`/`targetSdk 35`, `jvmTarget 17` on JDK 21. Do not bump them incidentally.
+- Versions are fixed: Kotlin 2.4.10, AGP 9.4.0, Gradle 9.7.1, `minSdk 26`,
+  `compileSdk`/`targetSdk 37`, `jvmTarget 17` on JDK 21. Do not bump them incidentally.
+  AGP 9 has Kotlin built in: there is no `org.jetbrains.kotlin.android` plugin and no
+  `kotlinOptions` block — set the target with `kotlin { compilerOptions { jvmTarget } }`.
 - Dependency versions live in `gradle/libs.versions.toml`. Never a version literal in a
   `build.gradle.kts`.
 - Anything common to every plugin ui module goes in

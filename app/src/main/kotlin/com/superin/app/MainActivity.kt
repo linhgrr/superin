@@ -1,17 +1,17 @@
 package com.superin.app
 
 import android.os.Bundle
-import androidx.appcompat.app.AppCompatActivity
-import androidx.annotation.StringRes
 import androidx.activity.compose.setContent
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -44,7 +44,7 @@ class MainActivity : AppCompatActivity() {
         val graph = (application as SuperinApp).graph
         setContent {
             MaterialTheme {
-                val signedIn by graph.tokenStore.isSignedIn.collectAsState()
+                val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
                 if (signedIn) {
                     Shell(graph)
                 } else {
@@ -72,7 +72,7 @@ private fun Shell(graph: AppGraph) {
     val currentRoute = backStack?.destination?.route
     val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
     LaunchedEffect(Unit) { storeViewModel.refresh() }
-    val storeState by storeViewModel.state.collectAsState()
+    val storeState by storeViewModel.state.collectAsStateWithLifecycle()
     // A chat card routes on the user's actual per-app entitlement, not on what merely
     // ships in this build (see AppRegistry.load() below). installedApps() is null while
     // that isn't known yet (Loading, or the store request failed); routeForCard falls

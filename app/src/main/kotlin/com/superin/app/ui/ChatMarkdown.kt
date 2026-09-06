@@ -12,7 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,13 +44,27 @@ import org.intellij.markdown.MarkdownElementTypes
 // and three of them are actively wrong inside a coloured card: the text
 // colour, the code-block background and the heading scale. Each override says
 // what breaks without it.
+//
+// Where a colour goes is not obvious, because the library splits it in two:
+//
+// - `MarkdownColors` keeps only the *fills* plus one foreground, `text`. That
+//   one is the fallback every renderer lands on: `MarkdownBasicText` resolves
+//   `color ?: style.color ?: LocalMarkdownColors.current.text`, and none of the
+//   default `MarkdownTypography` styles specifies a colour. So setting
+//   `colors.text` alone colours paragraphs, headings, quotes, lists, tables,
+//   fenced code and inline code.
+// - Anything that must differ from the body — here, links — has to be carried
+//   by the `TextStyle` itself in `MarkdownTypography`, because there is no
+//   colour slot left for it anywhere else.
 
 /**
  * Gap the renderer leaves between two top-level blocks — and, less obviously,
  * above the first one.
  *
- * `handleElement` emits `Spacer(height = padding.block)` before *every*
- * top-level node including the first, and a blank line between two paragraphs
+ * `MarkdownElementInternal` emits `Spacer(height = padding.block)` before
+ * *every* top-level node — it now takes an `includeSpacer` flag, but it
+ * defaults to `true` and `MarkdownSuccess` leaves it at the default, so the
+ * first node still gets one too. A blank line between two paragraphs
  * is itself two `EOL` nodes at the root (the `eol` component draws nothing but
  * still gets its spacer). So "a\n\nb" pays this three times between the
  * paragraphs and once above them. 4.dp is picked for the 12.dp gap that buys
@@ -156,8 +173,15 @@ internal fun MarkdownBubbleText(content: String, modifier: Modifier = Modifier) 
  * That keeps the contrast correct against whatever the bubble is, and makes
  * the eventual dark scheme free.
  *
- * Omitted on purpose: `inlineCodeText` and `tableText` both default to the
- * `text` argument.
+ * `text` is the single foreground the library still owns, and it is the
+ * fallback for *everything*: fenced code, inline code and table cells all
+ * render through styles that specify no colour of their own, so they land here.
+ * The one foreground that must not — the link — is set on its `TextStyle` in
+ * [chatMarkdownTypography] instead.
+ *
+ * `alert` is left at the library default. GitHub alert callouts are neither
+ * asked for nor produced by the agent, and theming a block that never renders
+ * is a maintenance cost for nothing.
  *
  * `inlineCodeBackground` is only the *fill* of the chip — [chatMarkdownExtendedSpans]
  * repaints it as a rounded, outlined rect. It is deliberately no heavier than
@@ -170,11 +194,6 @@ private fun chatMarkdownColors(): MarkdownColors {
     val content = LocalContentColor.current
     return markdownColor(
         text = content,
-        codeText = content,
-        // The only colour not derived from the bubble: a link has to be
-        // *identifiably* a link, and no `on*Container` role reads as one.
-        // Bold + underline come from the typography default below.
-        linkText = MaterialTheme.colorScheme.primary,
         codeBackground = content.copy(alpha = 0.10f),
         inlineCodeBackground = content.copy(alpha = 0.10f),
         dividerColor = content.copy(alpha = 0.25f),
@@ -203,13 +222,14 @@ private fun chatMarkdownAnnotator(
     typography: MarkdownTypography,
 ): MarkdownAnnotator {
     // Exactly how the library derives codeSpanStyle, which is unreachable from
-    // out here: it reads the colours off a CompositionLocal that Markdown()
-    // only provides further down, so calling it here would silently pick up the
-    // library defaults instead of the bubble's.
-    val codeSpanStyle: SpanStyle = typography.inlineCode.copy(
-        color = colors.inlineCodeText,
-        background = colors.inlineCodeBackground,
-    ).toSpanStyle()
+    // out here: it reads the colour off a CompositionLocal that Markdown() only
+    // provides further down, so calling it here would silently pick up the
+    // library defaults instead of the bubble's. The background is now the only
+    // thing overlaid on the style — the chip's *foreground* is whatever the
+    // paragraph resolved to, which is `colors.text`.
+    val codeSpanStyle: SpanStyle = typography.inlineCode
+        .copy(background = colors.inlineCodeBackground)
+        .toSpanStyle()
     return markdownAnnotator { content, child ->
         // children are [`, <content...>, `]; anything shorter is malformed
         // (mid-stream, usually) and is better left to the library.
@@ -240,10 +260,9 @@ private fun chatMarkdownAnnotator(
  * `RoundedCornerSpanPainter` intercepts every span that carries a `background`,
  * strips it off the `SpanStyle`, and redraws it as a path in a `drawBehind`
  * keyed to the text layout. In this pipeline the only span with a background is
- * `codeSpanStyle` (`typography.inlineCode` plus `colors.inlineCodeText` /
- * `inlineCodeBackground`), so this targets inline code and nothing else —
- * a fenced block's panel is a `Box` background rather than a span and is
- * untouched.
+ * `codeSpanStyle` (`typography.inlineCode` plus `colors.inlineCodeBackground`),
+ * so this targets inline code and nothing else — a fenced block's panel is a
+ * `Box` background rather than a span and is untouched.
  *
  * Two details that are the whole reason this works:
  *
@@ -293,7 +312,8 @@ private fun chatMarkdownExtendedSpans(): MarkdownExtendedSpans {
 }
 
 /**
- * A heading scale sized for a bubble instead of a page.
+ * A heading scale sized for a bubble instead of a page — and the two styles
+ * that have to carry a colour of their own.
  *
  * The library's `h1` is `displayLarge` — 57sp, more than three times the body
  * text and wider than the bubble on its own. A chat bubble has room for one
@@ -304,6 +324,21 @@ private fun chatMarkdownExtendedSpans(): MarkdownExtendedSpans {
  * Body text is left alone on purpose: the library's `text` and `paragraph`
  * both default to `bodyLarge`, which is exactly what a bare `Text()` resolves
  * to, so a one-line reply is typographically identical to the user's bubble.
+ *
+ * [inlineCode] is the one deliberate deviation from the library, which sizes it
+ * to whatever the surrounding prose is. A monospace face is wider per character
+ * than the body face, so a chip at full body size is noticeably fatter than the
+ * words either side of it and a long identifier can push a line to wrap. Taking
+ * the whole of `bodyMedium` (14sp, i.e. ~87% — what every serious renderer
+ * does) narrows the chip without touching the line box: `toSpanStyle()` drops
+ * `lineHeight`, so the run is smaller but the line is the same height and the
+ * chip geometry in [chatMarkdownExtendedSpans] is unaffected. It is also
+ * exactly the library's own default for *fenced* `code`, so the two now match.
+ *
+ * [textLink] is where the link colour lives now that `MarkdownColors` has no
+ * foreground for it. A minimal `SpanStyle` rather than a whole `TextStyle`:
+ * everything unset inherits from the paragraph, so only the three properties
+ * that make a link a link are pinned.
  */
 @Composable
 private fun chatMarkdownTypography(): MarkdownTypography {
@@ -316,12 +351,24 @@ private fun chatMarkdownTypography(): MarkdownTypography {
         h4 = boldBody,
         h5 = boldBody,
         h6 = boldBody,
+        inlineCode = type.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        textLink = TextLinkStyles(
+            // The only colour in the file not derived from the bubble: a link
+            // has to be *identifiably* a link, and no `on*Container` role reads
+            // as one. `primary` is ~5.4:1 on `secondaryContainer`, and bold +
+            // underline mean it never leans on colour alone.
+            style = SpanStyle(
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                textDecoration = TextDecoration.Underline,
+            ),
+        ),
     )
 }
 
 // --- Previews -------------------------------------------------------------
 //
-// These stand in for the UI tests this project cannot write yet. They go
+// These cover rendering, which the Robolectric UI tests do not assert on. They go
 // through the real ChatBubble rather than MarkdownBubbleText so that the card
 // colour, the selection wrapper and the padding are all part of what is being
 // looked at — the failure modes here are contrast and spacing, and neither is

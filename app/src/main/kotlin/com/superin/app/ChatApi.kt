@@ -14,9 +14,10 @@ import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.LineEnding
+import io.ktor.utils.io.readLine
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.decodeFromString
 
 /**
@@ -54,38 +55,29 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
     private val client: HttpClient = http.client
 
     // Reads the SSE body by hand (a `data:` line per event, blank lines between) rather
-    // than through ktor-client-core's own SSE plugin (`install(SSE)` / `client.sse {}`).
-    // Two independent reasons, and the second is the one that matters:
-    //
-    // 1. The plugin cannot be tested here. It tags every request with `SSECapability`,
-    //    and `HttpClientEngine.checkExtensions` then requires the *engine* to declare it;
-    //    `MockEngine.supportedCapabilities` is `HttpTimeout`/`WebSocket`/
-    //    `WebSocketExtensions` and never has included SSE -- not in 3.0.3, and not in
-    //    3.5.2 or `main` either (KTOR-8177, Submitted, no fix version). So this is not a
-    //    "bump Ktor and switch back" situation: there is no version to bump to. Do NOT
-    //    cite KTOR-3290 here, which is a different, long-closed issue.
-    // 2. On 3.0.3 the plugin is also wrong for our contract. `OkHttpSSESession.onFailure`
-    //    closes the incoming channel with no cause (KTOR-7947, fixed only in 3.1.x), so a
-    //    socket timeout arrives looking exactly like a clean end of stream -- which is
-    //    precisely the case `ChatStreamTruncatedException` exists to catch, and the plugin
-    //    would hide it. Cancelling the flow also leaves the connection open (KTOR-8244 /
-    //    KTOR-8409). The plain OkHttp path used here closes the body on cancellation and
-    //    propagates IO errors, so by-hand is the better client on this version, not merely
-    //    the testable one.
+    // than through ktor-client-core's own SSE plugin (`install(SSE)` / `client.sse {}`),
+    // because the plugin cannot be tested here. It tags every request with
+    // `SSECapability`, and `HttpClientEngine.checkExtensions` then requires the *engine*
+    // to declare it; `MockEngine.supportedCapabilities` is
+    // `HttpTimeout`/`WebSocket`/`WebSocketExtensions` and has never included SSE, in any
+    // released version or in `main` (KTOR-8177, Submitted, no fix version). So this is
+    // not a "bump Ktor and switch back" situation -- there is no version to bump to.
     //
     // The backend's contract keeps the by-hand version small rather than a partial
     // reimplementation of the plugin: one `data:` line per event (never multi-line --
     // `to_sse_data()` is a single-line `model_dump_json`), no `id:`/`retry:`/multi-field
     // events, and no reconnection (every stream is one-shot, R-T7f).
     //
-    // UPGRADE LANDMINE: `emit()` below runs inside `execute {}`, which is legal only because
-    // Ktor 3.0.3's `HttpStatement.execute` invokes its block with no `withContext` and so no
-    // dispatcher switch -- verified in the 3.0.3 bytecode. Ktor 3.4.0's `execute` DOES wrap
-    // the block in `withContext(...)`, which turns this into a "flow invariant is violated"
-    // crash the moment anyone bumps the version. If Ktor moves, restructure to produce into a
-    // channel and emit outside `execute {}` (`channelFlow`) -- and do not expect the tests to
-    // catch it, since they only ever run the version in the catalog.
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+    // `channelFlow`, not `flow`: `HttpStatement.execute` runs its block inside
+    // `BuildersKt.withContext(...)` (verified in the 3.5.2 bytecode --
+    // `HttpStatement$execute$2$1` is the lambda handed to it), so an `emit()` from in
+    // there is a "Flow invariant is violated" crash. `channelFlow`'s `send` is
+    // context-agnostic by construction and survives whatever dispatcher Ktor picks.
+    //
+    // Do not expect the tests to defend this: MockEngine answers on whatever context the
+    // test drives it with, so the suite stays green either way. It has to be checked by
+    // reading Ktor, which is worth doing whenever Ktor moves.
+    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = channelFlow {
         // The loop deliberately reads on past a terminal event instead of breaking: R-T7f
         // only obligates the client to notice EOF *without* a terminal event, and breaking
         // early would race `execute`'s unconditional `rawContent.cancel()` against OkHttp
@@ -97,9 +89,11 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
             accept(ContentType.Text.EventStream)
             setBody(ChatRequest(message = message, conversationId = conversationId))
         }.execute { response ->
-            val channel = response.bodyAsChannel()
+            // Named `body`, not `channel`: `send` below is ProducerScope's, and having a
+            // local called `channel` next to it invites a misreading.
+            val body = response.bodyAsChannel()
             while (true) {
-                val line = channel.readUTF8Line() ?: break
+                val line = body.readLine(LineEnding.Lenient) ?: break
                 if (!line.startsWith("data:")) continue
                 val data = line.removePrefix("data:").trim()
                 // An event this app version does not understand is skipped, not
@@ -114,7 +108,7 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
                 if (event.type == ChatEvent.Type.done || event.type == ChatEvent.Type.error) {
                     sawTerminalEvent = true
                 }
-                emit(event)
+                send(event)
             }
         }
         if (!sawTerminalEvent) throw ChatStreamTruncatedException()

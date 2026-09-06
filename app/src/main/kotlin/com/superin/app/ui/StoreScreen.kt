@@ -5,12 +5,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.StoreState
 import com.superin.app.StoreViewModel
@@ -18,7 +18,7 @@ import com.superin.platform.sdk.resolve
 
 @Composable
 fun StoreScreen(vm: StoreViewModel) {
-    when (val state = vm.state.collectAsState().value) {
+    when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
         }
@@ -30,26 +30,32 @@ fun StoreScreen(vm: StoreViewModel) {
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreState.Data -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
-            items(state.apps, key = { it.id }) { app ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(
-                        Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(app.icon, style = MaterialTheme.typography.headlineMedium)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(app.name, style = MaterialTheme.typography.titleMedium)
-                            Text(app.description, style = MaterialTheme.typography.bodySmall)
-                        }
-                        val busy = app.id in vm.pending.collectAsState().value
-                        if (app.installed) {
-                            OutlinedButton(onClick = { vm.uninstall(app.id) }, enabled = !busy) {
-                                Text(stringResource(R.string.action_uninstall))
+        is StoreState.Data -> {
+            // Hoisted out of items {}: collectAsStateWithLifecycle installs a
+            // repeatOnLifecycle collector, and inside items {} that is one per visible
+            // row on a single shared StateFlow.
+            val pending by vm.pending.collectAsStateWithLifecycle()
+            LazyColumn(contentPadding = PaddingValues(16.dp)) {
+                items(state.apps, key = { it.id }) { app ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(
+                            Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(app.icon, style = MaterialTheme.typography.headlineMedium)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(app.name, style = MaterialTheme.typography.titleMedium)
+                                Text(app.description, style = MaterialTheme.typography.bodySmall)
                             }
-                        } else {
-                            Button(onClick = { vm.install(app.id) }, enabled = !busy) {
-                                Text(stringResource(R.string.action_install))
+                            val busy = app.id in pending
+                            if (app.installed) {
+                                OutlinedButton(onClick = { vm.uninstall(app.id) }, enabled = !busy) {
+                                    Text(stringResource(R.string.action_uninstall))
+                                }
+                            } else {
+                                Button(onClick = { vm.install(app.id) }, enabled = !busy) {
+                                    Text(stringResource(R.string.action_install))
+                                }
                             }
                         }
                     }
