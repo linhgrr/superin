@@ -38,20 +38,23 @@ private val TABS = listOf(
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val app = application as SuperinApp
+        // The composables below never see the Application subclass -- they take the
+        // graph. Keeps the "deps are handed down from the root" rule enforceable by
+        // signature rather than by review.
+        val graph = (application as SuperinApp).graph
         setContent {
             MaterialTheme {
-                val signedIn by app.tokenStore.isSignedIn.collectAsState()
+                val signedIn by graph.tokenStore.isSignedIn.collectAsState()
                 if (signedIn) {
-                    Shell(app)
+                    Shell(graph)
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
                             provider = CredentialManagerGoogleIdTokenProvider(
                                 applicationContext, BuildConfig.GOOGLE_WEB_CLIENT_ID,
                             ),
-                            authService = app.authService,
-                            deviceId = app.deviceId,
+                            authService = graph.authService,
+                            deviceId = graph.deviceId,
                         )
                     }
                     SignInScreen(authViewModel)
@@ -62,12 +65,12 @@ class MainActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun Shell(app: SuperinApp) {
+private fun Shell(graph: AppGraph) {
     val navController = rememberNavController()
     val entries = remember { AppRegistry.load() }
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val storeViewModel: StoreViewModel = viewModel { StoreViewModel(app.storeApi) }
+    val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
     LaunchedEffect(Unit) { storeViewModel.refresh() }
     val storeState by storeViewModel.state.collectAsState()
     // A chat card routes on the user's actual per-app entitlement, not on what merely
@@ -105,7 +108,7 @@ private fun Shell(app: SuperinApp) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") {
                     ChatScreen(
-                        viewModel { ChatViewModel(app.chatApi) },
+                        viewModel { ChatViewModel(graph.chatApi) },
                         entitledAppIds = entitledAppIds,
                         bundledAppIds = entries.map { it.appId }.toSet(),
                     ) { route -> navController.navigate(route) }
@@ -120,11 +123,11 @@ private fun Shell(app: SuperinApp) {
                 }
                 composable("settings") {
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
-                    SettingsScreen(onSignOut = { scope.launch { app.authService.logout() } })
+                    SettingsScreen(onSignOut = { scope.launch { graph.authService.logout() } })
                 }
                 entries.forEach { entry ->
                     composable(AppRegistry.routeOf(entry.appId)) {
-                        entry.Content(app.platformContext)
+                        entry.Content(graph.platformContext)
                     }
                 }
             }

@@ -1,4 +1,8 @@
-package com.superin.platform.sdk
+package com.superin.app
+
+import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.generated.TokenPair
 
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond

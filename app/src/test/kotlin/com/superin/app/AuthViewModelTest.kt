@@ -1,6 +1,5 @@
 package com.superin.app
 
-import com.superin.platform.sdk.AuthService
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformHttp
 import io.ktor.client.engine.mock.MockEngine

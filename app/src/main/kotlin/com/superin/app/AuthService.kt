@@ -1,4 +1,7 @@
-package com.superin.platform.sdk
+package com.superin.app
+
+import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.TokenStore
 
 import com.superin.platform.sdk.generated.GoogleSignInIn
 import com.superin.platform.sdk.generated.RefreshIn

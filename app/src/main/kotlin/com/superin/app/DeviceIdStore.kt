@@ -1,4 +1,4 @@
-package com.superin.platform.sdk
+package com.superin.app
 
 import android.content.Context
 import java.util.UUID
