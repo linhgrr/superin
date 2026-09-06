@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -86,34 +87,53 @@ fun joinReplyChunk(existing: String, chunk: String): String = when {
     else -> "$existing\n\n$chunk"
 }
 
-class ChatViewModel(private val api: ChatApi) : ViewModel() {
-    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
-    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
-
-    private val _streaming = MutableStateFlow(false)
-    val streaming: StateFlow<Boolean> = _streaming.asStateFlow()
-
-    private val _error = MutableStateFlow<UserMessage?>(null)
-    val error: StateFlow<UserMessage?> = _error.asStateFlow()
-
+/**
+ * Everything the chat screen renders, in one value.
+ *
+ * This replaced four independent [StateFlow]s. Each of those emitted on its own, so a
+ * recomposition could legitimately observe a combination the ViewModel never intends —
+ * `streaming = true` alongside a `quotaExhausted` that the same `send` was in the middle
+ * of clearing. One emission per change makes every render a consistent snapshot, and a
+ * screen redesign can add a field here without widening the ViewModel's public surface
+ * again.
+ *
+ * Defaults on every property so the initial state is `ChatUiState()` and no caller has
+ * to restate "empty transcript, nothing in flight, no error".
+ */
+@Immutable
+data class ChatUiState(
+    val messages: List<ChatMessage> = emptyList(),
+    val streaming: Boolean = false,
+    val error: UserMessage? = null,
     /** Separate from [error]: an exhausted plan is a paywall, not a failure. */
-    private val _quotaExhausted = MutableStateFlow(false)
-    val quotaExhausted: StateFlow<Boolean> = _quotaExhausted.asStateFlow()
+    val quotaExhausted: Boolean = false,
+)
+
+class ChatViewModel(private val api: ChatApi) : ViewModel() {
+    private val _state = MutableStateFlow(ChatUiState())
+    val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var conversationId: String? = null
 
     fun send(text: String) {
         // One turn at a time: a second stream would interleave its deltas
         // into the same reply bubble.
-        if (_streaming.value || text.isBlank()) return
-        _error.value = null
-        // R-T9a: the server is the only authority on quota. This is a cache of its
-        // last answer, not a lock -- clearing it here lets a retry (or a mid-session
-        // upgrade) reach the server again; a still-exhausted quota just re-sets it
-        // one round trip later, which is the correct cost.
-        _quotaExhausted.value = false
-        _streaming.value = true
-        _messages.value = _messages.value + ChatMessage(text.trim(), fromUser = true)
+        if (_state.value.streaming || text.isBlank()) return
+
+        // R-T9a: the server is the only authority on quota. Clearing quotaExhausted here
+        // is what keeps the client's copy a cache of the server's last answer rather than
+        // a lock -- a retry (or a mid-session upgrade) reaches the server again, and a
+        // still-exhausted quota just re-sets it one round trip later, which is the
+        // correct cost. Both it and `error` clear in the same emission that starts the
+        // turn, so the screen never shows last turn's failure under this turn's spinner.
+        _state.update {
+            it.copy(
+                messages = it.messages + ChatMessage(text.trim(), fromUser = true),
+                streaming = true,
+                error = null,
+                quotaExhausted = false,
+            )
+        }
 
         viewModelScope.launch {
             // The reply is appended as one message whose text grows, so the
@@ -130,39 +150,22 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                 api.send(text.trim(), conversationId).collect { event ->
                     when (event.type) {
                         ChatEvent.Type.text -> {
-                            if (replyIndex < 0) {
-                                _messages.value = _messages.value + ChatMessage("", fromUser = false)
-                                replyIndex = _messages.value.lastIndex
-                            }
-                            // Blank line between chunks, not bare concatenation:
-                            // the backend emits one `text` event per model
-                            // ROUND (server/agent/loop.py streams whole
-                            // responses, not token deltas), so a turn that
-                            // calls a tool produces two complete sentences.
-                            // Gluing them gave "…vào danh sách.Đã thêm việc…"
-                            // on the first real end-to-end run. If token-level
-                            // streaming is ever added upstream, this has to
-                            // become plain concatenation again.
-                            _messages.value = _messages.value.mapIndexed { i, m ->
-                                if (i != replyIndex) {
-                                    m
-                                } else {
-                                    m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
-                                }
+                            replyIndex = ensureReplyBubble(replyIndex)
+                            // Blank line between chunks, not bare concatenation --
+                            // see joinReplyChunk for why the backend makes that the
+                            // right join.
+                            updateReply(replyIndex) { m ->
+                                m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
                             }
                         }
                         ChatEvent.Type.card -> {
                             val card = event.card ?: return@collect
-                            if (replyIndex < 0) {
-                                _messages.value = _messages.value + ChatMessage("", fromUser = false)
-                                replyIndex = _messages.value.lastIndex
-                            }
-                            _messages.value = _messages.value.mapIndexed { i, m ->
-                                if (i == replyIndex) m.copy(cards = m.cards + card) else m
-                            }
+                            replyIndex = ensureReplyBubble(replyIndex)
+                            updateReply(replyIndex) { m -> m.copy(cards = m.cards + card) }
                         }
                         ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
-                        ChatEvent.Type.error -> _error.value = chatErrorMessage(event.errorCode)
+                        ChatEvent.Type.error ->
+                            _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
                         // tool_started / tool_finished are progress signals the
                         // first version does not render; ignored, not an error,
                         // and grouped under `else` so a future event type this
@@ -180,13 +183,36 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                 // the generic "connection error" message rather than
                 // conflating it with a genuine internal_error.
                 if (e is ApiException && e.error.code == "quota_exceeded") {
-                    _quotaExhausted.value = true
+                    _state.update { it.copy(quotaExhausted = true) }
                 } else {
-                    _error.value = e.toUserMessage()
+                    _state.update { it.copy(error = e.toUserMessage()) }
                 }
             } finally {
-                _streaming.value = false
+                _state.update { it.copy(streaming = false) }
             }
+        }
+    }
+
+    /**
+     * Index of the bubble this turn's reply grows in, appending it on first use.
+     *
+     * Returns the index rather than mutating a field: the caller's `replyIndex` is a
+     * local in the collector, and `text` and `card` events both need the same
+     * append-once behaviour. -1 means "not created yet".
+     */
+    private fun ensureReplyBubble(replyIndex: Int): Int {
+        if (replyIndex >= 0) return replyIndex
+        _state.update { it.copy(messages = it.messages + ChatMessage("", fromUser = false)) }
+        return _state.value.messages.lastIndex
+    }
+
+    private fun updateReply(replyIndex: Int, transform: (ChatMessage) -> ChatMessage) {
+        _state.update { current ->
+            current.copy(
+                messages = current.messages.mapIndexed { i, m ->
+                    if (i == replyIndex) transform(m) else m
+                },
+            )
         }
     }
 }

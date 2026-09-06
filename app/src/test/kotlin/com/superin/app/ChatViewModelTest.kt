@@ -77,18 +77,18 @@ class ChatViewModelTest {
 
         assertEquals(
             listOf("hi", "Đã thêm việc.\n\nCòn gì nữa không?"),
-            vm.messages.value.map { it.text },
+            vm.state.value.messages.map { it.text },
         )
-        assertEquals(listOf(true, false), vm.messages.value.map { it.fromUser })
+        assertEquals(listOf(true, false), vm.state.value.messages.map { it.fromUser })
     }
 
     @Test
     fun `streaming is true during the turn and false after`() = runTest(dispatcher) {
         val vm = ChatViewModel(FakeChatApi(listOf(text("a"), done("m", "c"))))
         vm.send("hi")
-        assertTrue(vm.streaming.value)
+        assertTrue(vm.state.value.streaming)
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.streaming.value)
+        assertFalse(vm.state.value.streaming)
     }
 
     @Test
@@ -112,7 +112,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(listOf(card), vm.messages.value.last().cards)
+        assertEquals(listOf(card), vm.state.value.messages.last().cards)
     }
 
     @Test
@@ -122,7 +122,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertTrue(vm.quotaExhausted.value)
+        assertTrue(vm.state.value.quotaExhausted)
     }
 
     @Test
@@ -130,8 +130,8 @@ class ChatViewModelTest {
         val vm = ChatViewModel(FakeChatApi(emptyList(), ApiException(ApiError("internal_error"), 500)))
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.quotaExhausted.value)
-        assertTrue(vm.error.value != null)
+        assertFalse(vm.state.value.quotaExhausted)
+        assertTrue(vm.state.value.error != null)
     }
 
     @Test
@@ -151,8 +151,8 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.streaming.value)
-        assertTrue(vm.error.value != null)
+        assertFalse(vm.state.value.streaming)
+        assertTrue(vm.state.value.error != null)
     }
 
     // fix-1 / F2: chatErrorMessage's per-code mapping had zero coverage of *which*
@@ -166,7 +166,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(R.string.chat_error_llm_unavailable, vm.error.value?.res)
+        assertEquals(R.string.chat_error_llm_unavailable, vm.state.value.error?.res)
     }
 
     @Test
@@ -176,7 +176,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(R.string.chat_error_conversation_gone, vm.error.value?.res)
+        assertEquals(R.string.chat_error_conversation_gone, vm.state.value.error?.res)
     }
 
     @Test
@@ -186,7 +186,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value?.res)
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.state.value.error?.res)
     }
 
     // fix-1 / F3: server/agent/loop.py's run_turn emits turn_limit_exceeded when the
@@ -201,7 +201,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(R.string.chat_error_too_many_steps, vm.error.value?.res)
+        assertEquals(R.string.chat_error_too_many_steps, vm.state.value.error?.res)
     }
 
     @Test
@@ -211,7 +211,7 @@ class ChatViewModelTest {
         )
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(R.string.chat_error_not_saved, vm.error.value?.res)
+        assertEquals(R.string.chat_error_not_saved, vm.state.value.error?.res)
     }
 
     @Test
@@ -223,9 +223,9 @@ class ChatViewModelTest {
         val vm = ChatViewModel(FakeChatApi(emptyList(), ChatStreamTruncatedException()))
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.streaming.value)
-        assertTrue(vm.error.value != null)
-        assertFalse(vm.quotaExhausted.value)
+        assertFalse(vm.state.value.streaming)
+        assertTrue(vm.state.value.error != null)
+        assertFalse(vm.state.value.quotaExhausted)
     }
 
     @Test
@@ -236,9 +236,9 @@ class ChatViewModelTest {
         val vm = ChatViewModel(FakeChatApi(emptyList(), CancellationException("cancelled")))
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.streaming.value)
-        assertTrue(vm.error.value == null)
-        assertFalse(vm.quotaExhausted.value)
+        assertFalse(vm.state.value.streaming)
+        assertTrue(vm.state.value.error == null)
+        assertFalse(vm.state.value.quotaExhausted)
     }
 
     // fix-1 / F1 (R-T9a): the server is the only authority on quota; the client may
@@ -249,7 +249,7 @@ class ChatViewModelTest {
         val vm = ChatViewModel(api)
         vm.send("one")
         dispatcher.scheduler.advanceUntilIdle()
-        assertTrue(vm.quotaExhausted.value)
+        assertTrue(vm.state.value.quotaExhausted)
 
         vm.send("two")
         dispatcher.scheduler.advanceUntilIdle()
@@ -275,11 +275,11 @@ class ChatViewModelTest {
         val vm = ChatViewModel(api)
         vm.send("one")
         dispatcher.scheduler.advanceUntilIdle()
-        assertTrue(vm.quotaExhausted.value)
+        assertTrue(vm.state.value.quotaExhausted)
 
         vm.send("two")
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.quotaExhausted.value)
+        assertFalse(vm.state.value.quotaExhausted)
     }
 }
 

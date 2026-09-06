@@ -33,10 +33,7 @@ fun ChatScreen(
     bundledAppIds: Set<String>,
     onOpen: (route: String) -> Unit,
 ) {
-    val messages by vm.messages.collectAsStateWithLifecycle()
-    val streaming by vm.streaming.collectAsStateWithLifecycle()
-    val error by vm.error.collectAsStateWithLifecycle()
-    val quotaExhausted by vm.quotaExhausted.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -45,14 +42,14 @@ fun ChatScreen(
     // nothing. Rendering it anyway would still cost the list's 8.dp gap, so it
     // is dropped here rather than inside the bubble -- and the scroll target
     // below has to be an index into what is actually rendered, not into
-    // `messages`. Remembered because the draft TextField recomposes this whole
+    // the transcript. Remembered because the draft TextField recomposes this whole
     // screen on every keystroke.
-    val visible = remember(messages) {
-        messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() }
+    val visible = remember(state.messages) {
+        state.messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() }
     }
 
     // Keep the newest bubble in view as the reply streams in.
-    LaunchedEffect(visible.size, streaming) {
+    LaunchedEffect(visible.size, state.streaming) {
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
@@ -64,20 +61,20 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(visible) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, onOpen) }
-            if (streaming) {
+            if (state.streaming) {
                 item { TypingIndicator() }
             }
         }
 
-        AnimatedVisibility(visible = quotaExhausted) {
+        AnimatedVisibility(visible = state.quotaExhausted) {
             Text(
                 stringResource(R.string.chat_quota_exhausted),
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
-        AnimatedVisibility(visible = error != null) {
-            val message = error
+        AnimatedVisibility(visible = state.error != null) {
+            val message = state.error
             if (message != null) {
                 Text(
                     stringResource(R.string.error_prefix, message.resolve()),
@@ -99,14 +96,14 @@ fun ChatScreen(
                 // R-T9a: the server is the only authority on quota, and the client's
                 // cached quotaExhausted must never become a lock on the feature --
                 // only an in-flight turn disables the input.
-                enabled = !streaming,
+                enabled = !state.streaming,
             )
             Button(
                 onClick = {
                     vm.send(draft)
                     draft = ""
                 },
-                enabled = !streaming && draft.isNotBlank(),
+                enabled = !state.streaming && draft.isNotBlank(),
                 modifier = Modifier.padding(start = 8.dp),
             ) {
                 Text(stringResource(R.string.chat_action_send))
