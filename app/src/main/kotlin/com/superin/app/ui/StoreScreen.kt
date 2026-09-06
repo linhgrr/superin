@@ -11,17 +11,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.StoreState
+import com.superin.app.StoreUiState
 import com.superin.app.StoreViewModel
 import com.superin.platform.sdk.resolve
 
 @Composable
 fun StoreScreen(vm: StoreViewModel) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
-        is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+        is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
         }
-        is StoreState.Error -> Column(
+        is StoreUiState.Error -> Column(
             Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -29,7 +29,7 @@ fun StoreScreen(vm: StoreViewModel) {
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreState.Data -> Column {
+        is StoreUiState.Data -> Column {
             // Inline and above the list, not instead of it: a failed install must not
             // blank a catalog the user is still reading. ChatScreen surfaces its errors
             // the same way, over a transcript that likewise survives.

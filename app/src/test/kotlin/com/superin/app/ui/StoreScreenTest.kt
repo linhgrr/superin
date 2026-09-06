@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 /**
  * The first Compose UI test in this project, and it exists for a specific reason.
  *
- * `StoreState.Data.pending` is a `Set<String>` precisely so that installing Todo does
+ * `StoreUiState.Data.pending` is a `Set<String>` precisely so that installing Todo does
  * not disable Notes, and `StoreViewModelTest` proves the set behaves. What no unit
  * test could reach is whether the *composable* wires `app.id in state.pending` to that
  * app's own button rather than to `pending.isNotEmpty()` — a mistake that leaves the

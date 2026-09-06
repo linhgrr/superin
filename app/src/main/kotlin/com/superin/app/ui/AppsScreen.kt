@@ -12,7 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.StoreState
+import com.superin.app.StoreUiState
 import com.superin.app.StoreViewModel
 import com.superin.app.installedApps
 import com.superin.platform.sdk.resolve
@@ -20,10 +20,10 @@ import com.superin.platform.sdk.resolve
 @Composable
 fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
-        is StoreState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+        is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
         }
-        is StoreState.Error -> Column(
+        is StoreUiState.Error -> Column(
             Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -31,7 +31,7 @@ fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreState.Data -> {
+        is StoreUiState.Data -> {
             val installed = installedApps(state).orEmpty()
             if (installed.isEmpty()) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {

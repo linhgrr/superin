@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-sealed interface StoreState {
-    data object Loading : StoreState
+sealed interface StoreUiState {
+    data object Loading : StoreUiState
 
     /**
      * @param pending app ids with an install/uninstall in flight, so the row's button
@@ -32,9 +32,9 @@ sealed interface StoreState {
         val apps: List<StoreAppOut>,
         val pending: Set<String> = emptySet(),
         val error: UserMessage? = null,
-    ) : StoreState
+    ) : StoreUiState
 
-    data class Error(val message: UserMessage) : StoreState
+    data class Error(val message: UserMessage) : StoreUiState
 }
 
 /**
@@ -48,21 +48,22 @@ sealed interface StoreState {
  * distinction).
  *
  * One pure, tested source of truth for this translation rather than two composables
- * (`Shell`, `AppsScreen`) each unwrapping [StoreState] the same way: the same class of
+ * (`Shell`, `AppsScreen`) each unwrapping [StoreUiState] the same way: the same class of
  * gap that produced Task 9's bug and Task 10's first two fix rounds is "correct pure
  * logic fed an untested or duplicated value".
  */
-fun installedApps(state: StoreState): List<StoreAppOut>? = (state as? StoreState.Data)?.apps?.filter { it.installed }
+fun installedApps(state: StoreUiState): List<StoreAppOut>? =
+    (state as? StoreUiState.Data)?.apps?.filter { it.installed }
 
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
-    private val catalog = MutableStateFlow<StoreState>(StoreState.Loading)
+    private val catalog = MutableStateFlow<StoreUiState>(StoreUiState.Loading)
 
     /**
      * App ids with an install/uninstall in flight.
      *
-     * Deliberately not held only inside the catalog's [StoreState.Data] value: its
+     * Deliberately not held only inside the catalog's [StoreUiState.Data] value: its
      * lifetime is the request's, not the list's. [loadCatalog] replaces the whole state
-     * on every refresh and [mutate] can replace it with [StoreState.Error], and an
+     * on every refresh and [mutate] can replace it with [StoreUiState.Error], and an
      * in-flight id has to survive both -- otherwise the re-entrancy guard in [mutate]
      * loses its memory and a second tap double-POSTs. It is joined to the list in
      * [state], which is the only place the two are ever read together.
@@ -93,9 +94,9 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * `Eagerly`, matching [entitledAppIds]: both upstreams are in-memory StateFlows, so
      * there is no subscription to release and nothing to pay for keeping it hot.
      */
-    val state: StateFlow<StoreState> = combine(catalog, inFlight) { snapshot, pending ->
-        if (snapshot is StoreState.Data) snapshot.copy(pending = pending) else snapshot
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, StoreState.Loading)
+    val state: StateFlow<StoreUiState> = combine(catalog, inFlight) { snapshot, pending ->
+        if (snapshot is StoreUiState.Data) snapshot.copy(pending = pending) else snapshot
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, StoreUiState.Loading)
 
     /**
      * Ids of the apps this user is entitled to, or null while that is not yet known.
@@ -127,7 +128,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // routing it through this job would make it fire-and-forget. That leaves an
         // install's reload able to interleave with a refresh, last write wins. Today
         // that is unreachable: the only refresh trigger besides first composition is
-        // the retry button, which renders only in [StoreState.Error], and a failed
+        // the retry button, which renders only in [StoreUiState.Error], and a failed
         // mutation clears its id in the same dispatch that publishes that error. Add a
         // pull-to-refresh and this needs a shared job with the await kept.
         refreshJob?.cancel()
@@ -147,7 +148,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // Clear the previous attempt's error in the same emission that starts this one,
         // so the screen never shows a stale failure under a fresh spinner (ChatViewModel
         // .send does the same for the same reason).
-        catalog.update { if (it is StoreState.Data) it.copy(error = null) else it }
+        catalog.update { if (it is StoreUiState.Data) it.copy(error = null) else it }
         viewModelScope.launch {
             try {
                 block()
@@ -157,7 +158,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
             } catch (e: Exception) {
                 // block() (install/uninstall) failed: surface it rather than falling
                 // through to loadCatalog with a stale list -- but keep the list. Only a
-                // load that left nothing to keep becomes StoreState.Error.
+                // load that left nothing to keep becomes StoreUiState.Error.
                 //
                 // Resolved before the update, not inside it: `update` runs its lambda in
                 // a CAS retry loop, and the no-suspension-between-writes property that
@@ -165,7 +166,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
                 // trivial.
                 val message = e.toUserMessage()
                 catalog.update { current ->
-                    if (current is StoreState.Data) current.copy(error = message) else StoreState.Error(message)
+                    if (current is StoreUiState.Data) current.copy(error = message) else StoreUiState.Error(message)
                 }
             } finally {
                 // finally, not after the try: a cancelled ViewModel scope must
@@ -177,11 +178,11 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
 
     private suspend fun loadCatalog() {
         catalog.value = try {
-            StoreState.Data(api.listApps())
+            StoreUiState.Data(api.listApps())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            StoreState.Error(e.toUserMessage())
+            StoreUiState.Error(e.toUserMessage())
         }
     }
 }

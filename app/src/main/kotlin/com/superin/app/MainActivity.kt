@@ -4,12 +4,15 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -108,9 +111,7 @@ private fun Shell(graph: AppGraph) {
             }
         }
     }) { padding ->
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.padding(padding),
-        ) {
+        Box(Modifier.padding(padding)) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") {
                     ChatScreen(
@@ -128,7 +129,7 @@ private fun Shell(graph: AppGraph) {
                     }
                 }
                 composable("settings") {
-                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val scope = rememberCoroutineScope()
                     SettingsScreen(onSignOut = { scope.launch { graph.authService.logout() } })
                 }
                 entries.forEach { entry ->

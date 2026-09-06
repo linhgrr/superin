@@ -62,7 +62,7 @@ class AuthViewModelTest {
         vm.signIn()
         testScheduler.advanceUntilIdle()
         assertTrue(store.isSignedIn.value)
-        assertEquals(SignInState.Idle, vm.state.value)
+        assertEquals(SignInUiState.Idle, vm.state.value)
     }
 
     @Test
@@ -77,7 +77,7 @@ class AuthViewModelTest {
         )
         vm.signIn()
         testScheduler.advanceUntilIdle()
-        assertTrue(vm.state.value is SignInState.Error)
+        assertTrue(vm.state.value is SignInUiState.Error)
     }
 
     @Test
@@ -94,6 +94,6 @@ class AuthViewModelTest {
         )
         vm.signIn()
         testScheduler.advanceUntilIdle()
-        assertTrue(vm.state.value !is SignInState.Error)
+        assertTrue(vm.state.value !is SignInUiState.Error)
     }
 }

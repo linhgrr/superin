@@ -2,6 +2,7 @@ package com.superin.app.ui
 
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
@@ -46,7 +47,7 @@ fun SettingsScreen(onSignOut: () -> Unit = {}) {
             style = MaterialTheme.typography.titleMedium,
         )
         LANGUAGES.forEach { option ->
-            Row(option, selected) {
+            LanguageRow(option, selected) {
                 selected = option.tag
                 AppCompatDelegate.setApplicationLocales(
                     LocaleListCompat.forLanguageTags(option.tag),
@@ -60,8 +61,8 @@ fun SettingsScreen(onSignOut: () -> Unit = {}) {
 }
 
 @Composable
-private fun Row(option: LanguageOption, selected: String, onSelect: () -> Unit) {
-    androidx.compose.foundation.layout.Row(
+private fun LanguageRow(option: LanguageOption, selected: String, onSelect: () -> Unit) {
+    Row(
         Modifier.selectable(selected = selected == option.tag, onClick = onSelect)
             .padding(vertical = 8.dp),
     ) {

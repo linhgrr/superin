@@ -11,10 +11,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-sealed interface SignInState {
-    data object Idle : SignInState
-    data object Loading : SignInState
-    data class Error(val message: UserMessage) : SignInState
+sealed interface SignInUiState {
+    data object Idle : SignInUiState
+    data object Loading : SignInUiState
+    data class Error(val message: UserMessage) : SignInUiState
 }
 
 class AuthViewModel(
@@ -22,25 +22,25 @@ class AuthViewModel(
     private val authService: AuthService,
     private val deviceId: String?,
 ) : ViewModel() {
-    private val _state = MutableStateFlow<SignInState>(SignInState.Idle)
-    val state: StateFlow<SignInState> = _state.asStateFlow()
+    private val _state = MutableStateFlow<SignInUiState>(SignInUiState.Idle)
+    val state: StateFlow<SignInUiState> = _state.asStateFlow()
 
     fun signIn() {
         viewModelScope.launch {
-            _state.value = SignInState.Loading
+            _state.value = SignInUiState.Loading
             try {
                 val idToken = provider.getIdToken()
                 authService.signInWithGoogle(idToken, deviceId)
                 // On success the token store's isSignedIn flips true, which the
                 // app root observes to leave the sign-in screen.
-                _state.value = SignInState.Idle
+                _state.value = SignInUiState.Idle
             } catch (e: GetCredentialCancellationException) {
-                _state.value = SignInState.Idle // user dismissed the sheet; not an error
+                _state.value = SignInUiState.Idle // user dismissed the sheet; not an error
             } catch (e: CancellationException) {
                 // Rethrow so structured concurrency holds (mirrors AuthService/TodoViewModel).
                 throw e
             } catch (e: Exception) {
-                _state.value = SignInState.Error(e.toUserMessage())
+                _state.value = SignInUiState.Error(e.toUserMessage())
             }
         }
     }

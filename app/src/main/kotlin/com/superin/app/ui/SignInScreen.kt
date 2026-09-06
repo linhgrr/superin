@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.AuthViewModel
 import com.superin.app.R
-import com.superin.app.SignInState
+import com.superin.app.SignInUiState
 import com.superin.platform.sdk.resolve
 
 @Composable
@@ -35,17 +35,17 @@ fun SignInScreen(viewModel: AuthViewModel) {
         )
         Button(
             onClick = { viewModel.signIn() },
-            enabled = state !is SignInState.Loading,
+            enabled = state !is SignInUiState.Loading,
             modifier = Modifier.padding(top = 16.dp),
         ) {
             Text(stringResource(R.string.sign_in_google_button))
         }
-        if (state is SignInState.Loading) {
+        if (state is SignInUiState.Loading) {
             CircularProgressIndicator(Modifier.padding(top = 16.dp))
         }
-        if (state is SignInState.Error) {
+        if (state is SignInUiState.Error) {
             Text(
-                stringResource(R.string.sign_in_error, (state as SignInState.Error).message.resolve()),
+                stringResource(R.string.sign_in_error, (state as SignInUiState.Error).message.resolve()),
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 16.dp),
             )

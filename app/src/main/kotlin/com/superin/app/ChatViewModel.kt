@@ -18,16 +18,18 @@ import kotlinx.coroutines.launch
 /**
  * One bubble in the chat transcript.
  *
- * Marked [Immutable] rather than left to the Compose compiler's structural
- * inference: [cards] is a plain `List<ChatCard>`, and `kotlin.collections.List`
- * is always treated as unstable regardless of its element type. The usual fix
- * is `kotlinx.collections.immutable.ImmutableList`, but that dependency is not
- * in this project's version catalog and this task needs no new one, and
- * [ChatCard] itself is generated (platform-sdk/generated) so it cannot carry
- * the annotation either. Marking this wrapper immutable instead is the
- * documented alternative for exactly this situation — every mutation in this
- * file replaces the list (`+`, `mapIndexed { ... m.copy(...) }`), never
- * mutates one in place, so the contract holds in practice.
+ * Marked [Immutable] even though nothing forces it. `kotlin.collections.List` is
+ * inferred unstable, but that no longer costs skippability: strong skipping is
+ * default-on from Kotlin 2.0.20 and its feature flag is deprecated for removal in
+ * 2.5, so an unstable parameter is skipped on instance equality anyway. The old
+ * remedy — `kotlinx.collections.immutable.ImmutableList` — is therefore not a
+ * dependency this project wants rather than one it merely lacks, and [ChatCard] is
+ * generated (platform-sdk/generated) so it could not carry the annotation either.
+ *
+ * What the annotation buys is the stronger promise: structural rather than instance
+ * equality, so a rebuilt-but-equal bubble also skips. Every mutation in this file
+ * replaces the list (`+`, `mapIndexed { ... m.copy(...) }`) instead of mutating one
+ * in place, so the contract is actually kept, not just asserted.
  */
 @Immutable
 data class ChatMessage(
