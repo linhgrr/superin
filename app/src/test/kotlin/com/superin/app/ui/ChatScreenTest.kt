@@ -1,12 +1,21 @@
 package com.superin.app.ui
 
+import android.text.format.DateFormat
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.superin.app.ChatApi
 import com.superin.app.ChatViewModel
 import com.superin.app.R
+import com.superin.platform.sdk.ApiError
+import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationOut
+import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -18,6 +27,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.Date
 
 /**
  * A copy of ChatViewModelTest's fake rather than a shared one: that file's is
@@ -33,22 +44,30 @@ import org.robolectric.annotation.Config
  * source or a test-fixtures source set for two fields.
  */
 private class FakeChatApi(
-    private val script: List<ChatEvent>,
+    private val script: List<ChatEvent> = emptyList(),
     // Never completed. "The tool is still running" is then a fact about the
     // stream, not an artefact of a scheduler the test declines to advance, so
     // waitForIdle() can settle the UI and the spinner is still legitimately up.
     // Same idiom as StoreScreenTest.installNeverAnswers.
     private val hang: CompletableDeferred<Unit>? = null,
+    private val page: ConversationPage? = null,
+    private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
+    private val messagesFail: Throwable? = null,
 ) : ChatApi {
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         script.forEach { emit(it) }
         hang?.await()
     }
 
+    // One page is all a screen test needs: the load-more row's *presence* is what it
+    // checks, and the paging behind the row is ChatViewModelTest's business.
     override suspend fun conversations(cursor: String?, limit: Int?) =
-        throw NotImplementedError("not exercised by ChatScreen")
+        page ?: throw NotImplementedError("no history scripted")
 
-    override suspend fun messages(conversationId: String) = throw NotImplementedError("not exercised by ChatScreen")
+    override suspend fun messages(conversationId: String): List<MessageOut> {
+        messagesFail?.let { throw it }
+        return transcripts.getValue(conversationId)
+    }
 }
 
 /** The catalogue entry the trace header derives "Viec can lam" from, via the `todo_` tool prefix. */
@@ -59,6 +78,13 @@ private val todoApp = StoreAppOut(
     icon = "",
     premium = false,
     installed = true,
+)
+
+private fun conversation(id: String, title: String?) = ConversationOut(
+    id = id,
+    createdAt = "2026-01-05T02:15:00+00:00",
+    updatedAt = "2026-01-05T02:15:00+00:00",
+    title = title,
 )
 
 /**
@@ -88,7 +114,7 @@ class ChatScreenTest {
     // test must not depend on the JVM's default locale.
     private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
 
-    private fun show(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
+    private fun render(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
         compose.setContent {
             SuperinTheme {
                 ChatScreen(
@@ -100,9 +126,23 @@ class ChatScreenTest {
                 )
             }
         }
+    }
+
+    private fun show(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
+        render(vm, apps)
         vm.send("thêm việc")
         compose.waitForIdle()
     }
+
+    private fun openHistory(vm: ChatViewModel) {
+        render(vm)
+        vm.openHistory()
+        compose.waitForIdle()
+    }
+
+    /** The system-formatted time a bubble stamped [at] must render. */
+    private fun timeText(at: Long): String =
+        DateFormat.getTimeFormat(RuntimeEnvironment.getApplication()).format(Date(at))
 
     private fun runningToolViewModel() = ChatViewModel(
         FakeChatApi(
@@ -163,5 +203,110 @@ class ChatScreenTest {
         // Named, not anonymous: a dropped stream mid-multi-tool-turn otherwise
         // leaves a stack of identical "Lỗi" rows with nothing to tell them apart.
         compose.onNodeWithText("todo_add").assertIsDisplayed()
+    }
+
+    @Test
+    fun `both top-bar actions are disabled while a turn is in flight`() {
+        // Not decoration standing in for a message: switching or discarding the
+        // conversation mid-turn would strand the stream this fake is holding open.
+        val vm = runningToolViewModel()
+        show(vm)
+
+        compose.onNodeWithContentDescription(string(R.string.chat_history_title)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(string(R.string.cd_new_conversation)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an untitled conversation gets the placeholder, never a blank row`() {
+        // ConversationOut.title is nullable and a conversation that never got a first
+        // turn has none, so this is a row a real account can have.
+        val vm = ChatViewModel(
+            FakeChatApi(page = ConversationPage(items = listOf(conversation("c1", title = null)), nextCursor = null)),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.chat_history_untitled)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the load-more row is absent when the server has no next page`() {
+        val vm = ChatViewModel(
+            FakeChatApi(page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null)),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.action_load_more)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the load-more row is present when the server has a next page`() {
+        val vm = ChatViewModel(
+            FakeChatApi(page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = "cur1")),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.action_load_more)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a loaded bubble shows the server's time, not this session's`() {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null),
+                transcripts = mapOf(
+                    "c1" to listOf(
+                        MessageOut(
+                            id = "m1",
+                            role = "user",
+                            content = "thêm việc",
+                            createdAt = "2026-01-05T02:15:00+00:00",
+                        ),
+                        MessageOut(
+                            id = "m2",
+                            role = "assistant",
+                            content = "đã thêm",
+                            createdAt = "2026-01-05T09:40:00+00:00",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        openHistory(vm)
+        compose.onNodeWithText("Danh sách").performClick()
+        compose.waitForIdle()
+
+        // Two stamps 7h25m apart, so a client re-stamp -- which would give both bubbles
+        // the same "now" -- cannot render either of these.
+        val sent = timeText(1767579300000L)
+        val replied = timeText(1767606000000L)
+        assertNotEquals(sent, replied)
+        compose.onNodeWithText(sent).assertIsDisplayed()
+        compose.onNodeWithText(replied).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a conversation deleted elsewhere leaves the transcript on screen`() {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                script = listOf(ChatEvent(type = ChatEvent.Type.done)),
+                page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null),
+                messagesFail = ApiException(ApiError("conversation_not_found"), 404),
+            ),
+        )
+        render(vm)
+        vm.send("thêm việc")
+        compose.waitForIdle()
+        vm.openHistory()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Danh sách").performClick()
+        compose.waitForIdle()
+
+        // 404 is a normal outcome here -- the conversation was deleted from another
+        // device -- so the sheet says so and the transcript underneath is untouched.
+        compose.onNodeWithText("thêm việc").assertIsDisplayed()
+        compose.onNodeWithText(
+            string(R.string.error_prefix, string(R.string.chat_error_conversation_gone)),
+        ).assertIsDisplayed()
     }
 }

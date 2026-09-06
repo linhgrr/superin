@@ -7,6 +7,7 @@ import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.OffsetDateTime
 
 /**
  * One tool call inside a turn, as the transcript shows it.
@@ -108,14 +110,58 @@ data class ChatMessage(
     val cards: List<ChatCard> = emptyList(),
     val steps: List<ToolStep> = emptyList(),
     /**
-     * When this bubble was created, by the client's clock.
+     * When this bubble happened.
      *
-     * Honest only because no history is loaded: every bubble in the list was
-     * sent or received in this session. The day a history screen lands, this has
-     * to come from the server or go away.
+     * The default is the client's clock, which is right for a bubble created live in
+     * this session and wrong for every other one. A bubble loaded from history takes
+     * [com.superin.platform.sdk.generated.MessageOut.createdAt] instead — the server's
+     * own stamp, through [serverTimeMillis] — because "when the transcript was fetched"
+     * is not when the message was sent.
      */
     val at: Long = System.currentTimeMillis(),
 )
+
+/**
+ * A server timestamp (`created_at` / `updated_at`) as epoch milliseconds.
+ *
+ * [java.time.OffsetDateTime], not `Instant.parse`: the backend's `UtcMillis` fields
+ * serialize with an explicit `+00:00` offset (server/sdk/datetime_utils.py), and API 26's
+ * `Instant.parse` accepts only the `Z` spelling of the same instant.
+ *
+ * Deliberately strict, with no fallback. A value this cannot parse is our own backend
+ * breaking its own contract, and every alternative lies: `now()` re-stamps history with
+ * the moment it was fetched — the exact bug this function exists to prevent — and epoch 0
+ * dates every bubble 1970.
+ *
+ * ponytail: a malformed stamp therefore throws. Inside [ChatViewModel.loadConversation]
+ * that is caught and shown as the load's error; in the history sheet's row it would be a
+ * crash. Give it a `Long?` and a "—" rendering if the backend ever serializes these
+ * loosely.
+ */
+fun serverTimeMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+
+/**
+ * The conversation list behind the history sheet, or null when the sheet is closed.
+ *
+ * Shaped after [StoreUiState] rather than freshly invented, down to the reason: an
+ * [error] carried *with* [Data] is a row tap or a "load more" that failed and must not
+ * blank a list the user is still reading, while [Error] is a first load that produced no
+ * list to keep. "Empty" needs no case of its own — it is [Data] with no items, which is a
+ * real state a first-run user is genuinely in.
+ */
+@Immutable
+sealed interface ChatHistory {
+    data object Loading : ChatHistory
+
+    data class Data(
+        val items: List<ConversationOut>,
+        /** Cursor for the next page, or null when the server has no more. */
+        val nextCursor: String? = null,
+        val error: UserMessage? = null,
+    ) : ChatHistory
+
+    data class Error(val message: UserMessage) : ChatHistory
+}
 
 /**
  * Maps a chat stream's terminal `error` event code to a user-facing message.
@@ -188,6 +234,17 @@ data class ChatUiState(
     val error: UserMessage? = null,
     /** Separate from [error]: an exhausted plan is a paywall, not a failure. */
     val quotaExhausted: Boolean = false,
+    /**
+     * The history sheet, or null while it is closed.
+     *
+     * Here rather than in a StateFlow of its own for the reason this class exists at all:
+     * loading a conversation replaces [messages] *and* dismisses the sheet, and as two
+     * flows nothing in the types would stop a recomposition observing the new transcript
+     * under the old sheet, or the reverse. One emission makes that combination
+     * unrepresentable. It also keeps [streaming] — which both top-bar actions read to
+     * disable themselves — in the same snapshot as the sheet those actions open.
+     */
+    val history: ChatHistory? = null,
 )
 
 class ChatViewModel(
@@ -310,6 +367,128 @@ class ChatViewModel(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Opens the history sheet on its first page.
+     *
+     * Also the retry path out of [ChatHistory.Error]: a retry is a first load that
+     * happens to be the second attempt, so it needs no entry point of its own.
+     */
+    fun openHistory() {
+        _state.update { it.copy(history = ChatHistory.Loading) }
+        viewModelScope.launch {
+            val loaded = try {
+                api.conversations().let { ChatHistory.Data(it.items, it.nextCursor) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ChatHistory.Error(e.toUserMessage())
+            }
+            _state.update { it.copy(history = loaded) }
+        }
+    }
+
+    fun closeHistory() {
+        _state.update { it.copy(history = null) }
+    }
+
+    /**
+     * Appends the next page of conversations.
+     *
+     * By cursor, not page number, and de-duplicated by id exactly as
+     * `TodoViewModel.loadMore` does it: two taps a frame apart otherwise append the same
+     * page twice. Re-reading the state inside `update` rather than trusting the value
+     * read before the request is what makes that guard hold.
+     */
+    fun loadMoreHistory() {
+        val cursor = (_state.value.history as? ChatHistory.Data)?.nextCursor ?: return
+        viewModelScope.launch {
+            try {
+                val page = api.conversations(cursor = cursor)
+                _state.update { state ->
+                    val data = state.history as? ChatHistory.Data ?: return@update state
+                    val known = data.items.mapTo(mutableSetOf()) { it.id }
+                    state.copy(
+                        history = data.copy(
+                            items = data.items + page.items.filterNot { it.id in known },
+                            nextCursor = page.nextCursor,
+                            error = null,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showHistoryError(e)
+            }
+        }
+    }
+
+    /**
+     * Replaces the transcript with a stored conversation and adopts its id for the next turn.
+     *
+     * The adoption goes through the same [conversationId] the `done` event writes, so
+     * there is one answer to "which conversation is this" rather than two that can drift.
+     */
+    fun loadConversation(id: String) {
+        viewModelScope.launch {
+            try {
+                val loaded = api.messages(id).map { message ->
+                    ChatMessage(
+                        text = message.content,
+                        // Only "user" is the user's side. The server's role vocabulary is
+                        // wider than this screen's two sides, and anything that is not the
+                        // user speaking is something the assistant put in the transcript.
+                        fromUser = message.role == "user",
+                        // The server's own stamp, never the client clock -- see ChatMessage.at.
+                        at = serverTimeMillis(message.createdAt),
+                    )
+                }
+                conversationId = id
+                _state.update { it.copy(messages = loaded, error = null, history = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The transcript on screen is left exactly as it was. A conversation
+                // deleted from another device answers 404 here, which is a normal
+                // outcome, not a reason to blank what the user is reading.
+                showHistoryError(e)
+            }
+        }
+    }
+
+    /**
+     * Starts a fresh conversation.
+     *
+     * Sends nothing: `ChatRequest.conversation_id` is nullable, so the next [send] is what
+     * creates one server-side. A no-op when there is neither a transcript to clear nor a
+     * conversation to forget, so the action cannot manufacture a "change" out of nothing.
+     */
+    fun newConversation() {
+        if (conversationId == null && _state.value.messages.isEmpty()) return
+        conversationId = null
+        _state.update { it.copy(messages = emptyList(), error = null) }
+    }
+
+    /**
+     * Surfaces a history failure inside the sheet, over the list rather than instead of it.
+     *
+     * `conversation_not_found` is mapped here rather than through [chatErrorMessage]: that
+     * one is the *stream's* error vocabulary and this is an HTTP status, and the two are
+     * kept apart on purpose. [toUserMessage] has no case for the code and would render
+     * "server error (404)" for what is really "someone deleted this conversation elsewhere".
+     */
+    private fun showHistoryError(e: Exception) {
+        val message = if (e is ApiException && e.error.code == "conversation_not_found") {
+            UserMessage(R.string.chat_error_conversation_gone)
+        } else {
+            e.toUserMessage()
+        }
+        _state.update { state ->
+            val data = state.history as? ChatHistory.Data ?: return@update state
+            state.copy(history = data.copy(error = message))
         }
     }
 

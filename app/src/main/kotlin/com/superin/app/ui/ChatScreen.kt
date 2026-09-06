@@ -37,8 +37,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.ChatHistory
 import com.superin.app.ChatMessage
 import com.superin.app.ChatViewModel
 import com.superin.app.R
@@ -46,7 +48,9 @@ import com.superin.app.ToolStep
 import com.superin.app.appNameForTool
 import com.superin.app.elapsedTotalMs
 import com.superin.app.routeForCard
+import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -86,11 +90,27 @@ fun ChatScreen(
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
+    // The sheet is a window of its own, so it sits outside the Column rather than
+    // inside the transcript's layout. Null means closed -- see ChatUiState.history.
+    state.history?.let { history ->
+        ChatHistorySheet(
+            history = history,
+            onDismiss = vm::closeHistory,
+            onRetry = vm::openHistory,
+            onSelect = vm::loadConversation,
+            onLoadMore = vm::loadMoreHistory,
+        )
+    }
+
     // imePadding on the root, not on the composer: the composer is the last child
     // of a fillMaxSize Column, so lifting the whole column is what keeps the field
     // and its send button above the keyboard instead of behind it.
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatTopBar(streaming = state.streaming)
+        ChatTopBar(
+            streaming = state.streaming,
+            onHistory = vm::openHistory,
+            onNewConversation = vm::newConversation,
+        )
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -140,16 +160,19 @@ fun ChatScreen(
 
 /**
  * Assistant identity strip: the same badge and title everywhere the assistant
- * speaks (here and in [AssistantBlock]), plus a live status line the design
- * calls for. No actions -- there is no history screen and no way to start a
- * fresh conversation yet, and a button that does nothing is a button that lies.
+ * speaks (here and in [AssistantBlock]), a live status line, and the two actions
+ * that switch or discard the conversation.
+ *
+ * Both actions are disabled while [streaming]. That is not decoration standing in
+ * for a message: switching or discarding a conversation mid-turn would strand the
+ * in-flight stream, and the turn ends on its own within seconds.
  *
  * The status line is wired to [streaming] rather than reading "Sẵn sàng trợ giúp"
  * forever -- a status that never changes is decoration, not status.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatTopBar(streaming: Boolean) {
+private fun ChatTopBar(streaming: Boolean, onHistory: () -> Unit, onNewConversation: () -> Unit) {
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -179,30 +202,50 @@ private fun ChatTopBar(streaming: Boolean) {
                 }
             }
         },
+        actions = {
+            TopBarAction(
+                icon = com.superin.platform.sdk.R.drawable.superin_ic_history,
+                // The sheet's own title doubles as this button's description: they name
+                // the same thing, and two strings for one noun drift.
+                description = R.string.chat_history_title,
+                enabled = !streaming,
+                onClick = onHistory,
+            )
+            TopBarAction(
+                icon = com.superin.platform.sdk.R.drawable.superin_ic_add_comment,
+                description = R.string.cd_new_conversation,
+                enabled = !streaming,
+                onClick = onNewConversation,
+            )
+        },
     )
 }
 
 /**
- * The "Hôm nay, 14:32" strip above the first bubble.
+ * A 40dp top-bar icon button inside a 48dp touch target.
  *
- * [DateUtils.getRelativeDateTimeString] rather than a `chat_date_divider`
- * resource fed a bare time: that resource hard-coded the word "Today", so a
- * transcript left open across midnight labelled yesterday's messages Today. The
- * platform already localises "Today"/"Yesterday"/an absolute date for every
- * locale the app ships, which is both the smaller change and the correct one.
+ * The tint is set through [IconButtonDefaults] rather than on the [Icon]: an explicit
+ * `tint` overrides the disabled content colour too, so a disabled action would still
+ * be drawn as if it were live.
  */
 @Composable
+private fun TopBarAction(@DrawableRes icon: Int, @StringRes description: Int, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        modifier = Modifier.size(40.dp).minimumInteractiveComponentSize(),
+    ) {
+        Icon(painterResource(icon), contentDescription = stringResource(description))
+    }
+}
+
+/** The "Hôm nay, 14:32" strip above the first bubble. See [relativeTimeOf] for the format. */
+@Composable
 private fun DateDivider(at: Long) {
-    val context = LocalContext.current
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(
-            DateUtils.getRelativeDateTimeString(
-                context,
-                at,
-                DateUtils.DAY_IN_MILLIS,
-                DateUtils.WEEK_IN_MILLIS,
-                0,
-            ).toString(),
+            relativeTimeOf(at),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
@@ -211,6 +254,24 @@ private fun DateDivider(at: Long) {
         )
     }
 }
+
+/**
+ * "Hôm nay, 14:32" for a moment, in the in-app locale.
+ *
+ * Shared by the transcript's date divider and the history sheet's rows so the two agree.
+ * [DateUtils.getRelativeDateTimeString] is correct across midnight by construction and
+ * localises "Today"/"Yesterday"/an absolute date itself, which a `chat_date_divider`
+ * resource fed a bare time did not: it hard-coded the word "Today", so a transcript left
+ * open across midnight labelled yesterday's messages Today.
+ */
+@Composable
+private fun relativeTimeOf(at: Long): String = DateUtils.getRelativeDateTimeString(
+    LocalContext.current,
+    at,
+    DateUtils.DAY_IN_MILLIS,
+    DateUtils.WEEK_IN_MILLIS,
+    0,
+).toString()
 
 /**
  * Formats a bubble's [ChatMessage.at] for display, following the device's
@@ -223,6 +284,120 @@ private fun timeOf(at: Long): String {
     val context = LocalContext.current
     val format = remember(context) { DateFormat.getTimeFormat(context) }
     return format.format(Date(at))
+}
+
+/**
+ * The history sheet: every conversation this account has, newest first.
+ *
+ * Four states, all reachable and all rendered: loading, empty (a first-run user genuinely
+ * has none), error over a retry, and the list. The list keeps its own inline error --
+ * [ChatHistory.Data.error] -- for a row tap or a "load more" that failed, because neither
+ * is a reason to blank a list the user is still reading.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatHistorySheet(
+    history: ChatHistory,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onSelect: (conversationId: String) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
+            Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(Spacing.sm))
+
+            when (history) {
+                is ChatHistory.Loading -> Box(
+                    Modifier.fillMaxWidth().padding(Spacing.xxl),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+
+                is ChatHistory.Error -> Column(
+                    Modifier.fillMaxWidth().padding(vertical = Spacing.base),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(R.string.error_prefix, history.message.resolve()),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                }
+
+                is ChatHistory.Data -> ChatHistoryList(history, onSelect, onLoadMore)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatHistoryList(
+    data: ChatHistory.Data,
+    onSelect: (conversationId: String) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    // Inline and above the list, not instead of it -- the same rule StoreScreen applies
+    // to a failed install.
+    data.error?.let { error ->
+        Text(
+            stringResource(R.string.error_prefix, error.resolve()),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
+        )
+    }
+
+    if (data.items.isEmpty()) {
+        Box(Modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(R.string.chat_history_empty),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxWidth()) {
+        items(data.items, key = { it.id }) { conversation ->
+            ChatHistoryRow(conversation, onSelect)
+        }
+        // Only while the server says there is another page. Cursor, not page number --
+        // same idiom as the Todo screen's todo_action_load_more row.
+        if (data.nextCursor != null) {
+            item {
+                TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.action_load_more))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatHistoryRow(conversation: ConversationOut, onSelect: (conversationId: String) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { onSelect(conversation.id) }
+            .padding(vertical = Spacing.md),
+    ) {
+        // ConversationOut.title is nullable -- the backend titles a conversation from its
+        // first turn, so one that never got that far has none. A blank row would be
+        // untappable-looking and indistinguishable from its neighbours.
+        Text(
+            conversation.title?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.chat_history_untitled),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+            relativeTimeOf(serverTimeMillis(conversation.updatedAt)),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 // internal, not private: ChatMarkdown.kt's previews render this rather than

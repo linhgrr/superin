@@ -20,6 +20,7 @@
     <string name="store_filter_installed">Installed (%1$d)</string>
     <string name="store_badge_premium">Premium</string>
     <string name="action_open">Open</string>
+    <string name="action_load_more">Load more</string>
     <string name="error_prefix">Error: %1$s</string>
     <string name="apps_empty">No apps yet — open the Store to install one</string>
     <string name="chat_input_placeholder">Message the assistant…</string>
@@ -38,8 +39,12 @@
     <string name="chat_trace_header">Called %1$s (%2$d ms)</string>
     <string name="chat_trace_header_pending">Called %1$s</string>
     <string name="chat_card_open">Open in %1$s</string>
+    <string name="chat_history_title">Chat history</string>
+    <string name="chat_history_untitled">Untitled conversation</string>
+    <string name="chat_history_empty">No conversations yet</string>
     <string name="cd_send">Send message</string>
     <string name="cd_copy_reply">Copy reply</string>
+    <string name="cd_new_conversation">New conversation</string>
     <string name="settings_language_system">System default</string>
     <string name="settings_language_en" translatable="false">English</string>
     <string name="settings_language_vi" translatable="false">Tiếng Việt</string>

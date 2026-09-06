@@ -19,6 +19,7 @@
     <string name="store_filter_installed">Đã cài (%1$d)</string>
     <string name="store_badge_premium">Nâng cao</string>
     <string name="action_open">Mở</string>
+    <string name="action_load_more">Tải thêm</string>
     <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
     <string name="chat_input_placeholder">Nhắn tin cho SUPERIN...</string>
@@ -37,8 +38,12 @@
     <string name="chat_trace_header">Đã gọi %1$s (%2$d ms)</string>
     <string name="chat_trace_header_pending">Đã gọi %1$s</string>
     <string name="chat_card_open">Mở trong %1$s</string>
+    <string name="chat_history_title">Lịch sử trò chuyện</string>
+    <string name="chat_history_untitled">Hội thoại chưa đặt tên</string>
+    <string name="chat_history_empty">Chưa có hội thoại nào</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
+    <string name="cd_new_conversation">Tạo hội thoại mới</string>
     <string name="settings_language_system">Theo hệ thống</string>
     <string name="sign_in_title">Đăng nhập superin</string>
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>

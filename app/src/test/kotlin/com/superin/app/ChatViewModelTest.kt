@@ -2,8 +2,12 @@ package com.superin.app
 
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationOut
+import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -27,7 +31,7 @@ import org.junit.Test
 // kotlin.test is not on this project's classpath in any module (see ChatApiTest.kt /
 // ApiErrorTest.kt) -- org.junit.Assert is the established way here.
 private class FakeChatApi(
-    private val script: List<ChatEvent>,
+    private val script: List<ChatEvent> = emptyList(),
     private val fail: Throwable? = null,
     // Never completed by a test that uses it: the fake awaits it after the
     // script, so the flow never reaches its terminal event and a turn stays
@@ -35,11 +39,21 @@ private class FakeChatApi(
     // matching StoreScreenTest's installNeverAnswers idiom, not a scheduler
     // artefact of declining to advance.
     private val hang: CompletableDeferred<Unit>? = null,
+    // One entry per conversations() call, in order: the history sheet's paging is
+    // by cursor, so a page's identity is "the answer to the Nth request", not a
+    // page number the client could compute.
+    private val pages: List<ConversationPage> = emptyList(),
+    private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
+    private val messagesFail: Throwable? = null,
 ) : ChatApi {
     var lastConversationId: String? = null
         private set
     var calls = 0
         private set
+    var cursors = mutableListOf<String?>()
+        private set
+
+    private var page = 0
 
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         calls++
@@ -49,11 +63,22 @@ private class FakeChatApi(
         hang?.await()
     }
 
-    override suspend fun conversations(cursor: String?, limit: Int?) =
-        throw NotImplementedError("not exercised by ChatViewModel")
+    override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage {
+        cursors += cursor
+        return pages[page++]
+    }
 
-    override suspend fun messages(conversationId: String) = throw NotImplementedError("not exercised by ChatViewModel")
+    override suspend fun messages(conversationId: String): List<MessageOut> {
+        messagesFail?.let { throw it }
+        return transcripts.getValue(conversationId)
+    }
 }
+
+private fun conversation(id: String, title: String? = null, updatedAt: String = "2026-01-05T02:15:00+00:00") =
+    ConversationOut(id = id, createdAt = updatedAt, updatedAt = updatedAt, title = title)
+
+private fun message(id: String, role: String, content: String, createdAt: String) =
+    MessageOut(id = id, role = role, content = content, createdAt = createdAt)
 
 // ChatEvent.type is a generated enum (ChatEvent.Type), not a String -- see the
 // 2026-09-05 amendment to task-9-brief.md. ChatEvent(type = "text", ...) does not compile.
@@ -397,6 +422,167 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(4242L, vm.state.value.messages.first().at)
+    }
+
+    @Test
+    fun `a loaded transcript takes its roles and its stamps from the server`() = runTest(dispatcher) {
+        // now = { 4242L } is the trap: if any of these bubbles came back stamped 4242
+        // the client re-stamped history with the moment it was fetched.
+        val api = FakeChatApi(
+            transcripts = mapOf(
+                "c1" to listOf(
+                    message("m1", "user", "thêm việc", "2026-01-05T02:15:00+00:00"),
+                    message("m2", "assistant", "đã thêm", "2026-01-05T09:40:00+00:00"),
+                    // Not a role this screen has a side for. Anything that is not the
+                    // user speaking belongs on the assistant's side.
+                    message("m3", "tool", "todo_add ok", "2026-01-05T09:41:00+00:00"),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(api, now = { 4242L })
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false, false), vm.state.value.messages.map { it.fromUser })
+        assertEquals(
+            listOf(1767579300000L, 1767606000000L, 1767606060000L),
+            vm.state.value.messages.map { it.at },
+        )
+    }
+
+    @Test
+    fun `a loaded conversation is the one the next turn continues`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            script = listOf(ChatEvent(ChatEvent.Type.done)),
+            transcripts = mapOf("c1" to listOf(message("m1", "user", "thêm việc", "2026-01-05T02:15:00+00:00"))),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+        vm.send("còn gì nữa")
+        advanceUntilIdle()
+
+        // The one conversationId the `done` event also writes -- not a second field
+        // that could disagree with it.
+        assertEquals("c1", api.lastConversationId)
+    }
+
+    @Test
+    fun `a conversation deleted elsewhere is an error, not a blanked transcript`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            script = listOf(text("Đã thêm việc."), done("m1", "c9")),
+            pages = listOf(ConversationPage(items = listOf(conversation("c1")), nextCursor = null)),
+            messagesFail = ApiException(ApiError("conversation_not_found"), 404),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("thêm việc", "Đã thêm việc."), vm.state.value.messages.map { it.text })
+        val history = vm.state.value.history as ChatHistory.Data
+        // Its own message, not toUserMessage's "server error (404)": the conversation
+        // was deleted from another device, which is a fact worth naming.
+        assertEquals(UserMessage(R.string.chat_error_conversation_gone), history.error)
+        // The list under the error survives too.
+        assertEquals(listOf("c1"), history.items.map { it.id })
+    }
+
+    @Test
+    fun `a failed first page of history is an error state, not an empty list`() = runTest(dispatcher) {
+        // Empty means "this account has no conversations" and is a real state a
+        // first-run user is in. A failed request must not be shown as that.
+        val vm = ChatViewModel(FakeChatApi())
+
+        vm.openHistory()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.history is ChatHistory.Error)
+    }
+
+    @Test
+    fun `history pages by cursor and a double tap does not duplicate a page`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            pages = listOf(
+                ConversationPage(items = listOf(conversation("c1")), nextCursor = "cur1"),
+                ConversationPage(items = listOf(conversation("c2")), nextCursor = null),
+                ConversationPage(items = listOf(conversation("c2")), nextCursor = null),
+            ),
+        )
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+
+        // Two taps before the first answer lands -- the case the id de-duplication in
+        // loadMoreHistory exists for.
+        vm.loadMoreHistory()
+        vm.loadMoreHistory()
+        advanceUntilIdle()
+
+        val history = vm.state.value.history as ChatHistory.Data
+        assertEquals(listOf("c1", "c2"), history.items.map { it.id })
+        assertNull(history.nextCursor)
+        assertEquals(listOf(null, "cur1", "cur1"), api.cursors)
+    }
+
+    @Test
+    fun `a new conversation clears the transcript and the id, without a request`() = runTest(dispatcher) {
+        val api = FakeChatApi(script = listOf(text("Đã thêm việc."), done("m1", "c9")))
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        vm.newConversation()
+
+        assertEquals(emptyList<ChatMessage>(), vm.state.value.messages)
+        // One call, from the send: starting a conversation sends nothing, because
+        // ChatRequest.conversation_id is nullable and the next send creates one.
+        assertEquals(1, api.calls)
+
+        vm.send("việc mới")
+        advanceUntilIdle()
+
+        assertNull(api.lastConversationId)
+    }
+
+    @Test
+    fun `a new conversation with nothing to clear changes nothing`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi())
+
+        vm.newConversation()
+
+        assertEquals(ChatUiState(), vm.state.value)
+    }
+}
+
+/**
+ * [serverTimeMillis] on its own. It is the whole of the "a loaded bubble is not
+ * re-stamped" rule, and it is read from a composable where a wrong answer is invisible.
+ */
+class ServerTimeMillisTest {
+    @Test
+    fun `an explicit offset parses`() {
+        // The spelling the backend actually emits: Pydantic serializes a tz-aware UTC
+        // datetime with +00:00, which API 26's Instant.parse rejects.
+        assertEquals(1767579300000L, serverTimeMillis("2026-01-05T02:15:00+00:00"))
+    }
+
+    @Test
+    fun `the Z spelling is the same instant`() {
+        assertEquals(serverTimeMillis("2026-01-05T02:15:00+00:00"), serverTimeMillis("2026-01-05T02:15:00Z"))
+    }
+
+    @Test
+    fun `milliseconds survive`() {
+        // UtcMillis truncates to BSON's millisecond precision, so this is the finest
+        // the wire ever carries -- and it must not be rounded away.
+        assertEquals(1767579300250L, serverTimeMillis("2026-01-05T02:15:00.250+00:00"))
     }
 }
 
