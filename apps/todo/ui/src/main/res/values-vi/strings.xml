@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="todo_title">Việc cần làm</string>
     <string name="todo_input_placeholder">Việc cần làm...</string>
     <string name="todo_action_load_more">Tải thêm</string>
     <string name="todo_error_prefix">Lỗi: %1$s</string>

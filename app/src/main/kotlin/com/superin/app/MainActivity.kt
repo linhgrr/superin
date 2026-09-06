@@ -161,7 +161,16 @@ private fun Shell(graph: AppGraph) {
                         Column {
                             TopAppBar(
                                 title = {
-                                    appTitleForRoute(currentRoute, storeState)?.let { Text(it) }
+                                    // The route this destination IS, not the shell's current
+                                    // route -- reading the latter titled the bar from whatever
+                                    // the back stack happened to be showing. The catalogue name
+                                    // wins so the title matches the Store listing; the entry's
+                                    // own title covers the catalogue not having loaded, or
+                                    // never loading because the request failed.
+                                    Text(
+                                        appTitleForRoute(AppRegistry.routeOf(entry.appId), storeState)
+                                            ?: stringResource(entry.titleRes),
+                                    )
                                 },
                                 navigationIcon = {
                                     IconButton(onClick = { navController.popBackStack() }) {

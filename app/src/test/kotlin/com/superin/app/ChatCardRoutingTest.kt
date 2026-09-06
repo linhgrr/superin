@@ -1,6 +1,7 @@
 package com.superin.app
 
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import org.junit.Assert.assertEquals
@@ -117,6 +118,17 @@ class ChatCardRoutingTest {
     @Test
     fun `an unloaded catalog yields no title rather than a wrong one`() {
         assertNull(appTitleForRoute("apps/todo", StoreUiState.Loading))
+    }
+
+    @Test
+    fun `a failed catalog yields no title, so the shell falls back to the entry's own`() {
+        // Loading is transient; Error is not. Whatever this returns is what the
+        // title bar shows for the rest of the session, which is why MainActivity
+        // pairs it with `?: stringResource(entry.titleRes)` rather than rendering
+        // the null.
+        assertNull(
+            appTitleForRoute("apps/todo", StoreUiState.Error(UserMessage(android.R.string.untitled))),
+        )
     }
 
     @Test

@@ -7,6 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeEntry(override val appId: String) : AppEntry {
+    // Any resource id: nothing here resolves it, and validate() has no opinion
+    // on the title -- the type system already stops a plugin omitting one.
+    override val titleRes = android.R.string.untitled
+
     @Composable
     override fun Content(platform: PlatformContext) = Unit
 }

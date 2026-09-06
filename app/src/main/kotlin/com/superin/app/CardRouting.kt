@@ -50,12 +50,14 @@ fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Se
  * none to show yet.
  *
  * Null rather than the app id: an id is a developer-facing string, and showing
- * one for the half-second before the catalogue lands is worse than showing
- * nothing. Same reason `installedApps` returns null rather than an empty list —
- * "not known yet" is not "nothing".
+ * one is worse than showing nothing. Same reason `installedApps` returns null
+ * rather than an empty list — "not known yet" is not "nothing".
  *
- * `AppEntry` deliberately carries no display name (it is a plugin contract, not
- * a copy deck), so the catalogue the Store already fetched is the only source.
+ * Null is not the end of the story for the caller. The catalogue is preferred
+ * because a plugin's title should match the Store listing the user installed
+ * from, but it is not the only source: the shell falls back to the plugin's own
+ * `AppEntry.titleRes`, so a Store request that never lands cannot leave a plugin
+ * on a blank title bar.
  */
 fun appTitleForRoute(route: String?, state: StoreUiState): String? {
     if (route == null) return null

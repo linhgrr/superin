@@ -1,5 +1,6 @@
 package com.superin.platform.sdk
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 
 class PlatformContext(val http: PlatformHttp)
@@ -20,6 +21,22 @@ class PlatformContext(val http: PlatformHttp)
 interface AppEntry {
     /** Must match the `id` in this plugin's `app.toml`. */
     val appId: String
+
+    /**
+     * The plugin's own name for itself, shown on the shell's title bar.
+     *
+     * A fallback, not the primary source: the shell prefers the name from the
+     * Store catalogue so the title matches the Store listing the user installed
+     * from, and uses this whenever that catalogue is not available -- before the
+     * Store request lands, and permanently if it failed. Without it a user who
+     * opens a plugin from a chat card while the Store is down lands on a blank
+     * title bar with no way to fix it.
+     *
+     * A resource id rather than a String because it is user-visible copy and this
+     * project keeps all of that in `values/` and `values-vi/`.
+     */
+    @get:StringRes
+    val titleRes: Int
 
     @Composable
     fun Content(platform: PlatformContext)
