@@ -23,6 +23,7 @@ import com.superin.app.ui.ChatScreen
 import com.superin.app.ui.SettingsScreen
 import com.superin.app.ui.SignInScreen
 import com.superin.app.ui.StoreScreen
+import com.superin.app.ui.theme.SuperinTheme
 import com.superin.platform.sdk.AppRegistry
 import kotlinx.coroutines.launch
 
@@ -47,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         // signature rather than by review.
         val graph = (application as SuperinApp).graph
         setContent {
-            MaterialTheme {
+            SuperinTheme {
                 val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
                 if (signedIn) {
                     Shell(graph)

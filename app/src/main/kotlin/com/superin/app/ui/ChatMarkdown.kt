@@ -1,5 +1,6 @@
 package com.superin.app.ui
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,7 @@ import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownExtendedSpans
 import com.mikepenz.markdown.model.markdownPadding
 import com.superin.app.ChatMessage
+import com.superin.app.ui.theme.SuperinTheme
 import org.intellij.markdown.MarkdownElementTypes
 
 // Markdown rendering for the assistant's chat bubbles, plus the previews that
@@ -352,8 +354,11 @@ private fun chatMarkdownTypography(): MarkdownTypography {
         textLink = TextLinkStyles(
             // The only colour in the file not derived from the bubble: a link
             // has to be *identifiably* a link, and no `on*Container` role reads
-            // as one. `primary` is ~5.4:1 on `secondaryContainer`, and bold +
-            // underline mean it never leans on colour alone.
+            // as one. `primary` on `secondaryContainer` measures 4.98:1 in the
+            // baseline light scheme and 5.45:1 in baseline dark, both clear of
+            // the 4.5:1 AA floor -- and bold + underline mean it never leans on
+            // colour alone anyway. Recheck both when the design supplies a
+            // palette; this is the one value SuperinTheme cannot keep honest.
             style = SpanStyle(
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
@@ -373,7 +378,7 @@ private fun chatMarkdownTypography(): MarkdownTypography {
 
 @Composable
 private fun BubblePreview(vararg messages: ChatMessage) {
-    MaterialTheme {
+    SuperinTheme {
         Surface {
             // Mirrors ChatScreen's LazyColumn: 16.dp inset, 8.dp between bubbles.
             Column(
@@ -504,8 +509,18 @@ private fun EmptyReplyPreview() = BubblePreview(
 /**
  * Everything the agent is asked *not* to emit, which it will emit anyway.
  * Nothing here should overflow the bubble or dwarf the body text.
+ *
+ * Rendered twice, because this is the one preview whose content exercises
+ * every colour the file decides. The chips, the code panel, the divider and
+ * the table fill are all derived from [LocalContentColor] and so follow the
+ * bubble into a dark scheme on their own; the link does not — its `primary`
+ * on `secondaryContainer` contrast is a fact about one scheme, and dark is the
+ * scheme where it can go wrong. `uiMode` rather than `darkTheme = true` so
+ * that what is under test is the same `isSystemInDarkTheme()` path the app
+ * takes.
  */
 @Preview(name = "Degradation: headings, quote, table, rule", showBackground = true, widthDp = 360)
+@Preview(name = "Degradation, dark", showBackground = true, widthDp = 360, uiMode = UI_MODE_NIGHT_YES)
 @Composable
 private fun DegradationPreview() = BubblePreview(
     ChatMessage(

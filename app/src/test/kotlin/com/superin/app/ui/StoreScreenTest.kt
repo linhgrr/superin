@@ -1,6 +1,5 @@
 package com.superin.app.ui
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -10,6 +9,7 @@ import com.superin.app.R
 import com.superin.app.StoreApi
 import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
+import com.superin.app.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -92,7 +92,7 @@ class StoreScreenTest {
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { MaterialTheme { StoreScreen(vm) } }
+        compose.setContent { SuperinTheme { StoreScreen(vm) } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -107,7 +107,7 @@ class StoreScreenTest {
     @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { MaterialTheme { StoreScreen(vm) } }
+        compose.setContent { SuperinTheme { StoreScreen(vm) } }
         vm.refresh()
         compose.waitForIdle()
 
