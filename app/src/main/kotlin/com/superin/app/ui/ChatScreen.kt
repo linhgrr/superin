@@ -525,7 +525,11 @@ private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streami
             onClick = onSend,
             enabled = !streaming && draft.isNotBlank(),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
-            modifier = Modifier.size(44.dp),
+            // The design draws this at 44dp (the mockup's w-11 h-11) -- that's
+            // the visual size, not the touch target. minimumInteractiveComponentSize()
+            // expands the target to 48dp without stretching the button itself,
+            // same treatment as the 32dp FilterChips in StoreScreen.
+            modifier = Modifier.size(44.dp).minimumInteractiveComponentSize(),
         ) {
             Icon(
                 painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
