@@ -16,4 +16,5 @@
     <string name="superin_error_server">Server error (%1$d).</string>
     <string name="superin_error_parse">Could not read the server\'s response.</string>
     <string name="superin_error_network">Connection error.</string>
+    <string name="superin_cd_back">Back</string>
 </resources>

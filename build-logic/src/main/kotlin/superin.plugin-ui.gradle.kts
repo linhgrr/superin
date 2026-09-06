@@ -43,6 +43,7 @@ dependencies {
     add("implementation", project(":platform-sdk"))
     add("implementation", libs.findLibrary("lifecycle-viewmodel-compose").get())
     add("implementation", libs.findLibrary("lifecycle-runtime-compose").get())
+    add("implementation", libs.findLibrary("compose-ui-tooling-preview").get())
     add("testImplementation", libs.findLibrary("junit").get())
     add("testImplementation", libs.findLibrary("kotlinx-coroutines-test").get())
     add("testImplementation", libs.findLibrary("ktor-client-mock").get())

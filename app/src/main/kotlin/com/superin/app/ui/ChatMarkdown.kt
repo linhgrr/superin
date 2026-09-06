@@ -34,7 +34,7 @@ import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownExtendedSpans
 import com.mikepenz.markdown.model.markdownPadding
 import com.superin.app.ChatMessage
-import com.superin.app.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.intellij.markdown.MarkdownElementTypes
 
 // Markdown rendering for the assistant's chat bubbles, plus the previews that

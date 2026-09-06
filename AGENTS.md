@@ -18,6 +18,13 @@ same file.
   excluded -- the codegen owns their formatting and the drift gate would fight ktlint.
 - Anything common to every plugin ui module goes in
   `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, not copied per plugin.
+- Design tokens come from `:platform-sdk`'s `ui.theme`: colours from
+  `MaterialTheme.colorScheme`, text from `MaterialTheme.typography`, corners from
+  `MaterialTheme.shapes`, and gaps from `Spacing`. No raw `Color(0x…)` and no
+  bare `dp` literal for a gap in a screen — the palette is checked for WCAG AA
+  by `ColorSchemeContrastTest`, and a hard-coded colour escapes that check.
+  Regenerate the fonts and icons with
+  `uv run python tools/assets/fetch_design_assets.py`.
 - `apps/*/service` may import only stdlib, third-party, and `server.sdk`. `apps/*/ui` may
   declare no `project(":` dependency. No plugin references another plugin.
 - A plugin's backend tests live in `apps/<id>/tests/`, alongside its service code — not in

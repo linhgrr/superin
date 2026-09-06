@@ -26,8 +26,8 @@ import com.superin.app.ui.ChatScreen
 import com.superin.app.ui.SettingsScreen
 import com.superin.app.ui.SignInScreen
 import com.superin.app.ui.StoreScreen
-import com.superin.app.ui.theme.SuperinTheme
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
 
 private data class Tab(

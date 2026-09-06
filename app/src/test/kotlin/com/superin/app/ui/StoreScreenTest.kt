@@ -9,7 +9,7 @@ import com.superin.app.R
 import com.superin.app.StoreApi
 import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
-import com.superin.app.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
