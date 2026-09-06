@@ -10,12 +10,14 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -280,6 +282,91 @@ class ChatViewModelTest {
         vm.send("two")
         dispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.state.value.quotaExhausted)
+    }
+
+    @Test
+    fun `a started tool becomes an unresolved step on the reply`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            listOf(
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
+                ChatEvent(ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(ChatEvent.Type.done),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        val steps = vm.state.value.messages.last().steps
+        assertEquals(listOf("todo_add"), steps.map { it.tool })
+        assertNull(steps.single().ok)
+    }
+
+    @Test
+    fun `a finished tool resolves its step and records the elapsed time`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            listOf(
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
+                ChatEvent(ChatEvent.Type.tool_finished, tool = "todo_add", ok = true),
+                ChatEvent(ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(ChatEvent.Type.done),
+            ),
+        )
+        // 1000, 1120, 1240, ... — one tick per call, so the gap is knowable.
+        var tick = 1000L
+        val vm = ChatViewModel(api) { tick.also { tick += 120 } }
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        val step = vm.state.value.messages.last().steps.single()
+        assertEquals(true, step.ok)
+        assertEquals(120L, step.elapsedMs)
+    }
+
+    @Test
+    fun `a stream that ends mid-tool does not leave a step spinning forever`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            listOf(
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
+                ChatEvent(ChatEvent.Type.error, errorCode = "llm_unavailable"),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        // false, not null: the turn is over, so "still running" is no longer true.
+        assertEquals(false, vm.state.value.messages.last().steps.single().ok)
+    }
+
+    @Test
+    fun `the same tool called twice resolves the calls in order`() {
+        val steps = listOf(ToolStep("todo_add"), ToolStep("todo_add"))
+
+        val first = resolveStep(steps, "todo_add", ok = true, elapsedMs = 10)
+
+        assertEquals(listOf(true, null), first.map { it.ok })
+        assertEquals(listOf(true, false), resolveStep(first, "todo_add", ok = false, elapsedMs = 20).map { it.ok })
+    }
+
+    @Test
+    fun `resolving an unknown tool changes nothing`() {
+        val steps = listOf(ToolStep("todo_add", ok = true, elapsedMs = 10))
+
+        assertEquals(steps, resolveStep(steps, "notes_add", ok = true, elapsedMs = 5))
+    }
+
+    @Test
+    fun `a message is stamped with the clock the view model was given`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi(listOf(ChatEvent(ChatEvent.Type.done))), now = { 4242L })
+
+        vm.send("chào")
+        advanceUntilIdle()
+
+        assertEquals(4242L, vm.state.value.messages.first().at)
     }
 }
 

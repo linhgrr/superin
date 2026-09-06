@@ -16,6 +16,51 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
+ * One tool call inside a turn, as the transcript shows it.
+ *
+ * `ok == null` means the call is still running: the stream sends `tool_started`
+ * and `tool_finished` as a pair, and everything between them is time the user is
+ * watching. [elapsedMs] is the client's own measurement of that gap — the server
+ * sends no timing, so nothing here claims to be a server-side duration.
+ *
+ * [tool] is the raw tool name (`todo_add`). The stream sends an identifier and
+ * this app has no catalogue of prose names for tools, so the screen frames the
+ * identifier rather than inventing a sentence for it.
+ */
+@Immutable
+data class ToolStep(
+    val tool: String,
+    val ok: Boolean? = null,
+    val elapsedMs: Long? = null,
+)
+
+/**
+ * Resolves the oldest still-running call of [tool], leaving every other step alone.
+ *
+ * Matched by name and by "still running" rather than just taking the last step,
+ * so a turn that interleaves two different tools cannot resolve the wrong one.
+ * Pure and top-level for the same reason as [joinReplyChunk]: it is the kind of
+ * rule that is easy to get subtly wrong and impossible to see going wrong.
+ */
+fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean, elapsedMs: Long?): List<ToolStep> {
+    val index = steps.indexOfFirst { it.tool == tool && it.ok == null }
+    if (index < 0) return steps
+    return steps.mapIndexed { i, step ->
+        if (i == index) step.copy(ok = ok, elapsedMs = elapsedMs) else step
+    }
+}
+
+/**
+ * Marks every still-running step failed, for a turn that ended without resolving them.
+ *
+ * A stream can die between `tool_started` and `tool_finished`. Without this the
+ * screen keeps a spinner turning for a call that will never report — a spinner
+ * that lies is worse than an error that does not.
+ */
+fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
+    steps.map { if (it.ok == null) it.copy(ok = false) else it }
+
+/**
  * One bubble in the chat transcript.
  *
  * Marked [Immutable] even though nothing forces it. `kotlin.collections.List` is
@@ -36,6 +81,15 @@ data class ChatMessage(
     val text: String,
     val fromUser: Boolean,
     val cards: List<ChatCard> = emptyList(),
+    val steps: List<ToolStep> = emptyList(),
+    /**
+     * When this bubble was created, by the client's clock.
+     *
+     * Honest only because no history is loaded: every bubble in the list was
+     * sent or received in this session. The day a history screen lands, this has
+     * to come from the server or go away.
+     */
+    val at: Long = System.currentTimeMillis(),
 )
 
 /**
@@ -111,7 +165,12 @@ data class ChatUiState(
     val quotaExhausted: Boolean = false,
 )
 
-class ChatViewModel(private val api: ChatApi) : ViewModel() {
+class ChatViewModel(
+    private val api: ChatApi,
+    // Injected so a test can pin both the message stamp and a tool's elapsed
+    // time; production always passes the real clock.
+    private val now: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
@@ -130,7 +189,7 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
         // turn, so the screen never shows last turn's failure under this turn's spinner.
         _state.update {
             it.copy(
-                messages = it.messages + ChatMessage(text.trim(), fromUser = true),
+                messages = it.messages + ChatMessage(text.trim(), fromUser = true, at = now()),
                 streaming = true,
                 error = null,
                 quotaExhausted = false,
@@ -148,6 +207,16 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
             // id-keyed map (or holding the streaming reply outside the list)
             // unless a real conversation length makes it show up.
             var replyIndex = -1
+            // Belongs to the turn, not the ViewModel: one start time per tool
+            // name, keyed by name because tool_finished carries no call id.
+            val startedAt = mutableMapOf<String, Long>()
+            // A clean `done` is not evidence a still-running step failed --
+            // the backend can legitimately finish a turn without ever sending
+            // that tool's `tool_finished` (e.g. it stopped mattering once the
+            // reply was written). Only a genuine failure -- a terminal
+            // `error` event, or the exception handling below -- should turn
+            // a still-running step into a failed one.
+            var endedCleanly = false
             try {
                 api.send(text.trim(), conversationId).collect { event ->
                     when (event.type) {
@@ -165,12 +234,33 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                             replyIndex = ensureReplyBubble(replyIndex)
                             updateReply(replyIndex) { m -> m.copy(cards = m.cards + card) }
                         }
-                        ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
+                        ChatEvent.Type.done -> {
+                            conversationId = event.conversationId ?: conversationId
+                            endedCleanly = true
+                        }
                         ChatEvent.Type.error ->
                             _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
-                        // tool_started / tool_finished are progress signals the
-                        // first version does not render; ignored, not an error,
-                        // and grouped under `else` so a future event type this
+                        ChatEvent.Type.tool_started -> {
+                            val tool = event.tool ?: return@collect
+                            replyIndex = ensureReplyBubble(replyIndex)
+                            // ponytail: one start time per tool name, so two
+                            // overlapping calls to the SAME tool would collide.
+                            // The agent loop calls tools one at a time
+                            // (server/agent/loop.py), so today they cannot
+                            // overlap; make this a per-call id if it ever runs
+                            // them in parallel.
+                            startedAt[tool] = now()
+                            updateReply(replyIndex) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
+                        }
+                        ChatEvent.Type.tool_finished -> {
+                            val tool = event.tool ?: return@collect
+                            if (replyIndex < 0) return@collect
+                            val elapsed = startedAt.remove(tool)?.let { now() - it }
+                            updateReply(replyIndex) { m ->
+                                m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false, elapsed))
+                            }
+                        }
+                        // Grouped under `else` so a future event type this
                         // build doesn't know about is ignored the same way.
                         else -> Unit
                     }
@@ -190,7 +280,19 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                     _state.update { it.copy(error = e.toUserMessage()) }
                 }
             } finally {
-                _state.update { it.copy(streaming = false) }
+                val unresolvedIn = replyIndex
+                _state.update { current ->
+                    current.copy(
+                        streaming = false,
+                        messages = if (unresolvedIn < 0 || endedCleanly) {
+                            current.messages
+                        } else {
+                            current.messages.mapIndexed { i, m ->
+                                if (i == unresolvedIn) m.copy(steps = failUnresolvedSteps(m.steps)) else m
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -204,7 +306,7 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
      */
     private fun ensureReplyBubble(replyIndex: Int): Int {
         if (replyIndex >= 0) return replyIndex
-        _state.update { it.copy(messages = it.messages + ChatMessage("", fromUser = false)) }
+        _state.update { it.copy(messages = it.messages + ChatMessage("", fromUser = false, at = now())) }
         return _state.value.messages.lastIndex
     }
 
