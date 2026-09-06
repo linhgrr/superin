@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="todo_input_placeholder">Something to do…</string>
-    <string name="todo_action_add">Add</string>
     <string name="todo_action_load_more">Load more</string>
     <string name="todo_error_prefix">Error: %1$s</string>
     <string name="todo_progress">%1$d / %2$d done</string>

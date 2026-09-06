@@ -22,7 +22,6 @@
     <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Store để install</string>
     <string name="chat_input_placeholder">Nhắn tin cho SUPERIN...</string>
-    <string name="chat_action_send">Gửi</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
     <string name="chat_error_llm_unavailable">Trợ lý hiện không phản hồi được. Vui lòng thử lại.</string>
@@ -38,7 +37,6 @@
     <string name="chat_tool_elapsed">%1$d ms</string>
     <string name="chat_card_open">Mở trong %1$s</string>
     <string name="cd_send">Gửi tin nhắn</string>
-    <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_system">Theo hệ thống</string>
     <string name="sign_in_title">Đăng nhập superin</string>
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
