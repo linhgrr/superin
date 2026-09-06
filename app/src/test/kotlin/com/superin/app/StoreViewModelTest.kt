@@ -1,16 +1,9 @@
 package com.superin.app
 
 import com.superin.platform.sdk.PlatformHttp
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.MockEngineConfig
-import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -23,35 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-// Real serialization + real HTTP wire format, driven by a Ktor MockEngine through the real
-// PlatformHttp/StoreApi (see PlatformHttp's `engine` constructor parameter) instead of a
-// hand-built client that only claimed to mirror PlatformHttp's config.
-private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-
 private const val LIST_BODY_NOT_INSTALLED =
     """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":false}]"""
 private const val LIST_BODY_INSTALLED =
     """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":true}]"""
 
-// MockEngine dispatches request handling on its own dispatcher by default (a real,
-// non-virtual dispatcher). Pinning it to the same TestDispatcher used by runTest keeps
-// the whole request/response round trip on virtual time, so advanceUntilIdle() is
-// deterministic instead of racing a real background thread.
-private fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp {
-    val engine = MockEngine(
-        MockEngineConfig().apply {
-            addHandler(handler)
-            this.dispatcher = dispatcher
-        },
-    )
-    return PlatformHttp(
-        baseUrl = "http://localhost",
-        tokenStore = com.superin.platform.sdk.InMemoryTokenStore(
-            com.superin.platform.sdk.generated.TokenPair("test-access", "test-refresh")
-        ),
-        engine = engine,
-    )
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreViewModelTest {

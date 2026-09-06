@@ -27,7 +27,6 @@ import org.junit.Test
 // classpath in any module (see ApiErrorTest.kt) -- org.junit.Assert.assertThrows is the
 // established way to capture a thrown exception's fields.
 private val SSE_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Text.EventStream.toString())
-private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
 
 private fun chatApi(
     body: String,
