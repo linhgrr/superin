@@ -96,6 +96,11 @@ Cũng cần session Mongo (nên cũng cần replica set) như phần trên — l
   `{"error": {"code", "params", "request_id"}}`, ví dụ gọi route của app con chưa cài:
   `{"error": {"code": "app_not_installed", "params": {"app_id": "demo"}, "request_id":
   "..."}}`. Client luôn branch theo `code`, không parse message tiếng Anh.
+- **Mongo chết giữa request**: trả 503 `service_unavailable` kèm `Retry-After`, không
+  phải 500 `internal_error` — client và load balancer xử lý hai cái này khác nhau. Chỉ
+  áp cho nhóm lỗi *khả dụng* (`ConnectionFailure` và họ hàng, `ExecutionTimeout`,
+  `WTimeoutError`); `DuplicateKeyError`/`ConfigurationError` vẫn là 500 vì chúng là bug,
+  retry bao nhiêu lần cũng hỏng y hệt.
 - **`X-Request-Id`**: client có thể tự gửi header này (chấp nhận nếu hợp lệ, không thì
   server tự sinh); giá trị cuối cùng được echo lại ở response header và ở `request_id`
   của mọi dòng log — kể cả các request khác nhau đến cùng lúc — nên dùng để nối log với

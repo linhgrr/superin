@@ -38,6 +38,7 @@ class ErrorMessagesTest {
             "conflict" to R.string.superin_error_conflict,
             "internal_error" to R.string.superin_error_server_down,
             "not_ready" to R.string.superin_error_server_down,
+            "service_unavailable" to R.string.superin_error_server_down,
         )
 
         expectedResByCode.forEach { (code, expectedRes) ->

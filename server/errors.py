@@ -39,6 +39,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from pymongo.errors import ConnectionFailure, ExecutionTimeout, WTimeoutError
 from starlette.exceptions import HTTPException
 
 from server.logging_config import get_logger
@@ -271,6 +272,33 @@ def register_exception_handlers(app: FastAPI) -> None:
         fields = [{"loc": list(e["loc"]), "type": e["type"]} for e in exc.errors()]
         logger.info("validation_error", fields=fields)
         return _response(request, 422, "validation_error", {"fields": fields})
+
+    # A database outage is not an internal error: 503 tells the client (and a load
+    # balancer) that retrying later is worth it, and `Retry-After` says roughly when.
+    #
+    # Deliberately NOT every `PyMongoError`, which is what the 2c ruling's wording
+    # said. `DuplicateKeyError` is a `PyMongoError` too, and it is a schema or logic
+    # bug, not an outage -- answering it with "try again later" is false (the retry
+    # fails identically forever) and dressing a bug as a transient blip is how it
+    # stays unfixed. Same for `InvalidOperation` and `ConfigurationError`. Those keep
+    # falling through to the 500 below, which is the honest answer.
+    #
+    # `ConnectionFailure` covers the whole availability family by MRO --
+    # `AutoReconnect`, `ServerSelectionTimeoutError`, `NetworkTimeout`,
+    # `NotPrimaryError`, `WaitQueueTimeoutError`. `ExecutionTimeout` (maxTimeMS) and
+    # `WTimeoutError` (write-concern timeout, i.e. replica lag) are availability too
+    # but sit under `OperationFailure` beside `DuplicateKeyError`, so they have to be
+    # named individually. Verified against the installed pymongo 4.17 rather than
+    # assumed; re-check if that major version moves.
+    async def _db_unavailable(request: Request, exc: Exception):
+        # warning, not exception: during an outage this fires once per request, and a
+        # traceback per request buries the one line an operator needs. The type name
+        # is the part that distinguishes "cannot reach Mongo" from "Mongo is slow".
+        logger.warning("db_unavailable", path=request.url.path, error=type(exc).__name__)
+        return _response(request, 503, "service_unavailable", {}, headers={"Retry-After": "5"})
+
+    for _db_error in (ConnectionFailure, ExecutionTimeout, WTimeoutError):
+        app.add_exception_handler(_db_error, _db_unavailable)
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):

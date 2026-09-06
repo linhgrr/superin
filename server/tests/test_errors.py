@@ -5,6 +5,13 @@ from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
+from pymongo.errors import (
+    ConfigurationError,
+    DuplicateKeyError,
+    ExecutionTimeout,
+    ServerSelectionTimeoutError,
+    WTimeoutError,
+)
 
 from server.errors import AppError, register_exception_handlers
 
@@ -33,6 +40,18 @@ def build_app() -> FastAPI:
     async def validated(body: Body):
         return {"ok": body.n}
 
+    @app.get("/db/{kind}")
+    async def db(kind: str):
+        raise {
+            # Not ConnectionFailure itself: the point is that the handler is reached
+            # through the MRO by the subclass a real outage actually raises.
+            "selection": ServerSelectionTimeoutError("no server"),
+            "maxtime": ExecutionTimeout("maxTimeMS exceeded"),
+            "wtimeout": WTimeoutError("write concern timed out", 64, None),
+            "duplicate": DuplicateKeyError("E11000 duplicate key"),
+            "config": ConfigurationError("bad option"),
+        }[kind]
+
     return app
 
 
@@ -48,6 +67,28 @@ async def _request(app, method: str, path: str, **kwargs):
         transport = ASGITransport(app=manager.app, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             return await c.request(method, path, **kwargs)
+
+
+@pytest.mark.parametrize("kind", ["selection", "maxtime", "wtimeout"])
+async def test_a_database_outage_is_a_503_not_an_internal_error(kind):
+    # A DB outage is transient: 503 plus Retry-After tells the client and any load
+    # balancer that retrying is worth it, where 500 says the request itself is broken.
+    resp = await _request(build_app(), "GET", f"/db/{kind}")
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "service_unavailable"
+    assert resp.headers["Retry-After"] == "5"
+
+
+@pytest.mark.parametrize("kind", ["duplicate", "config"])
+async def test_a_pymongo_bug_is_still_a_500_not_a_fake_outage(kind):
+    # The counterpart, and the reason the handler is not registered on PyMongoError
+    # wholesale: DuplicateKeyError and ConfigurationError are both PyMongoError, and
+    # both are bugs. Answering them with 503 would promise a retry that fails
+    # identically forever, and would hide the bug behind a transient-looking blip.
+    resp = await _request(build_app(), "GET", f"/db/{kind}")
+    assert resp.status_code == 500
+    assert resp.json()["error"]["code"] == "internal_error"
+    assert "Retry-After" not in resp.headers
 
 
 async def test_app_error_renders_code_and_nested_params():

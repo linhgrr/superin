@@ -44,7 +44,12 @@ fun Throwable.toUserMessage(): UserMessage = when (this) {
         "invalid_cursor" -> UserMessage(R.string.superin_error_invalid_cursor)
         "validation_error", "bad_request" -> UserMessage(R.string.superin_error_invalid_input)
         "conflict" -> UserMessage(R.string.superin_error_conflict)
-        "internal_error", "not_ready" -> UserMessage(R.string.superin_error_server_down)
+        // service_unavailable is a reachable-but-degraded backend: a DB outage
+        // (server/errors.py) or an unconfigured LLM provider (server/agent/api.py).
+        // Same message as internal_error/not_ready -- all three mean "not us, try
+        // again shortly" and the user has no different action to take.
+        "internal_error", "not_ready", "service_unavailable" ->
+            UserMessage(R.string.superin_error_server_down)
         else -> UserMessage(R.string.superin_error_server, listOf(httpStatus))
     }
     is SerializationException -> UserMessage(R.string.superin_error_parse)
