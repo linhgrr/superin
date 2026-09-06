@@ -22,7 +22,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * A tappable result in the chat stream.  Names an app rather than a URL: the client derives the destination with AppRegistry.routeOf(app_id). The backend does not know the client's route strings, and should not — 2b changed them.
+ * A tappable result in the chat stream.  Names an app rather than a URL: the client derives the destination with AppRegistry.routeOf(app_id). The backend does not know the client's route strings, and should not — 2b changed them.  `title` and `subtitle` carry **data** — the user's own text, a date, a count — and never a sentence the backend wrote. Spec §4b rule 1: the backend emits codes, the client renders prose, because only the client knows the locale. Todo's `todo.add` shipped `subtitle=\"Đã thêm\"` until 2d, which put untranslated Vietnamese on every user's screen; a plugin author reaching for a subtitle here should be putting a value in it, not a message.
  *
  * @param appId 
  * @param title 

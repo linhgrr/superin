@@ -4,7 +4,13 @@ import gc
 import pytest
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    SystemPromptPart,
+    TextPart,
+    ToolCallPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from server.agent.memory import NoopMemory
@@ -377,3 +383,88 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
     del closer_task
     gc.collect()
     assert "never retrieved" not in caplog.text
+
+
+# --- The prompt the model actually receives (sub-project 2d) ----------------
+
+
+def _capture_system_prompt(into: dict):
+    """FunctionModel that records the system prompt it was handed."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        into["prompt"] = "\n".join(
+            part.content
+            for part in messages[0].parts
+            if isinstance(part, SystemPromptPart)
+        )
+        return ModelResponse(parts=[TextPart("ok")])
+
+    return FunctionModel(respond)
+
+
+async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
+    """Asserted on what the model receives, not on `Settings`.
+
+    `run_turn` assembles the prompt from three sources -- the configured system
+    prompt plus a memory label and a history label built in this module -- and only
+    the first is reachable from `Settings`. Checking the assembled result is what
+    catches a Vietnamese label being reintroduced in either of the other two.
+
+    ASCII is the property under test rather than any particular wording: Vietnamese
+    cannot be written without diacritics, so `isascii()` fails the moment any part of
+    the prompt goes back to Vietnamese, and it keeps passing through every rewording
+    of the English. A test pinning the exact sentence would fail on a comma.
+    """
+    seen: dict[str, str] = {}
+    recalled = ["prefers short answers"]
+
+    class _Memory(NoopMemory):
+        async def recall(self, ctx, message):
+            return recalled
+
+    # Two prior turns, so the history label is in the prompt too. Their content is
+    # Vietnamese on purpose: the user's own words are data and must NOT be what makes
+    # this assertion fail, so they are excluded from the ASCII check below.
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    for role, content in (("user", "chào bạn"), ("assistant", "Xin chào")):
+        await Message(
+            user_id=CTX.user_id,
+            conversation_id=str(conversation.id),
+            role=role,
+            content=content,
+        ).insert()
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hello", conversation_id=str(conversation.id)),
+            [],
+            Settings(),
+            _Memory(),
+            model=_capture_system_prompt(seen),
+        )
+    )
+
+    prompt = seen["prompt"]
+    assert prompt, "no system prompt reached the model"
+    # The labels this module contributes are present, so the ASCII assertion below is
+    # actually covering them rather than passing because they were absent.
+    assert "What you know about this user" in prompt
+    assert "Recent conversation" in prompt
+
+    # The stored messages are echoed into the prompt verbatim, so strip them before
+    # asserting: the user's Vietnamese is data, the instructions around it are not.
+    instructions = prompt.replace("chào bạn", "").replace("Xin chào", "")
+    assert instructions.isascii(), f"non-ASCII instruction text in prompt: {instructions!r}"
+
+
+async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
+    # The behaviour a user in any locale depends on. Pinned on Settings rather than
+    # end-to-end because it is a property of the configured default, and a deployment
+    # that overrides SUPERIN_AGENT_SYSTEM_PROMPT owns its own instruction.
+    prompt = Settings().agent_system_prompt.lower()
+    assert "same language" in prompt
+    # The instruction this replaced. A regression would most likely reinstate a fixed
+    # output language, and naming one is how that reads.
+    assert "vietnamese" not in prompt
+    assert "in english" not in prompt

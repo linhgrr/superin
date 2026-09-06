@@ -3,19 +3,26 @@ from server.sdk import AppContext, tool
 from .models import TaskTitle, TodoTask, to_out
 
 
-@tool("todo.add", "Thêm một task mới vào danh sách việc cần làm")
+@tool("todo.add", "Add a new task to the user's to-do list.")
 async def todo_add(ctx: AppContext, title: TaskTitle) -> dict:
     task = await ctx.repo(TodoTask).insert(title=title)
     out = to_out(task).model_dump(mode="json")
     # `display` is stripped by the platform before the model sees this and
     # rendered as a card in chat; tapping it opens the Todo screen.
-    out["display"] = {"app_id": "todo", "title": task.title, "subtitle": "Đã thêm"}
+    #
+    # No `subtitle`. It used to read "Đã thêm" -- prose, from the backend, straight
+    # onto the user's screen, which spec §4b rule 1 forbids and which no locale but
+    # Vietnamese could read. It also said nothing the card did not already say by
+    # existing. A subtitle must carry data (a date, a count, the user's own text),
+    # never a sentence the backend wrote.
+    out["display"] = {"app_id": "todo", "title": task.title}
     return out
 
 
 @tool(
     "todo.list",
-    "Liệt kê các task; mặc định chỉ task chưa xong. limit tối đa 50.",
+    "List the user's tasks. Returns only unfinished tasks unless include_done is "
+    "true. limit is capped at 50.",
 )
 async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20) -> list[dict]:
     # Bounded on purpose: an unbounded list goes straight into the model's
@@ -30,8 +37,8 @@ async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20
 
 @tool(
     "todo.complete",
-    "Đánh dấu một task là đã hoàn thành theo id. task_id phải lấy từ kết quả "
-    "của một lần gọi todo.list hoặc todo.add trước đó.",
+    "Mark a task as done, by id. task_id must come from the result of an earlier "
+    "todo.list or todo.add call.",
 )
 async def todo_complete(ctx: AppContext, task_id: str) -> dict:
     task = await ctx.repo(TodoTask).get(task_id)

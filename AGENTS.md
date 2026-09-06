@@ -32,7 +32,13 @@ same file.
 - Never hand-edit anything under a `generated/` directory. Run
   `uv run python tools/codegen/generate.py`.
 - User-visible strings are resources: `values/` is English, `values-vi/` is Vietnamese, and
-  a plugin's names start with `<app_id>_`. No literal in `Text(`.
+  a plugin's names start with `<app_id>_`. No literal in `Text(`. `values/` being English is
+  settled by the overseas target market, not a preference.
+- **Model-facing text is English; user-facing text is a resource.** Tool names and
+  descriptions, the agent system prompt and its labels all go to the LLM alongside
+  English JSON schemas, so they are written in English as literals. Anything a user reads
+  is a string resource on the client. The backend never emits prose — including in a
+  `ChatCard`'s `title`/`subtitle`, which carry data, never a sentence the backend wrote.
 - Errors: raise `AppError`, never `HTTPException`. The response envelope is
   `{"error": {"code", "params", "request_id"}}`. The backend never returns prose.
 - Kotlin work goes through the `kta-*` skills: `kta-compose-developer` for `@Composable`

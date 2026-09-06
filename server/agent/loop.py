@@ -155,11 +155,14 @@ async def run_turn(
             logger.exception("memory_recall_failed")
             recalled = []
 
+        # English for the same reason as `agent_system_prompt`: these labels are
+        # model-facing, and a Vietnamese label inside an English prompt is one more
+        # signal pulling the reply away from the user's own language.
         prompt_parts = [settings.agent_system_prompt]
         if recalled:
-            prompt_parts.append("Ghi nhớ về user: " + "; ".join(recalled))
+            prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:
-            prompt_parts.append("Lịch sử gần đây:\n" + "\n".join(history))
+            prompt_parts.append("Recent conversation:\n" + "\n".join(history))
 
         agent = Agent(
             model or settings.llm_model,

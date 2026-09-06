@@ -220,6 +220,11 @@ TOOLS = [todo_add]
 - Schema tham số sinh từ type hint, nên tool và REST dùng chung model Pydantic thì dùng
   chung luôn ràng buộc (`test_todo_add_tool_schema_shares_rest_title_constraint`).
 - Kết quả bị cắt ở `SUPERIN_TOOL_MAX_RESULT_CHARS`.
+- **Tên và mô tả tool viết bằng tiếng Anh.** Chúng đi vào tool schema đưa cho model, cạnh
+  JSON Schema sinh từ type hint — cùng một đối tượng đọc, cùng một ngôn ngữ. Ngược lại, mọi
+  chuỗi *user* đọc phải là string resource phía client: backend không bao giờ trả prose
+  (spec §4b rule 1), kể cả trong `display` — `title`/`subtitle` của card chứa **dữ liệu**
+  (chữ của chính user, một ngày, một con số), không phải câu do backend viết.
 - **Test của tool nằm trong `apps/<id>/tests/`**, không phải `server/tests` — cùng chỗ với
   code của plugin. Ví dụ đầy đủ (install → tool tới model → ghi DB → đọc lại qua REST):
   `apps/todo/tests/test_todo_chat.py`. Đừng thêm `__init__.py` dưới `apps/`.

@@ -89,15 +89,28 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SUPERIN_LLM_API_KEY", "LLM_API_KEY"),
     )
     agent_max_rounds: int = 10
-    # Markdown is welcome: the client renders it (ChatScreen's assistant
-    # bubbles), so lists and emphasis are how a reply stays readable rather
-    # than noise on the screen. Kept modest deliberately — a chat bubble is
-    # narrow, so headings and tables read worse there than plain paragraphs.
+    # English, and not because the users are: this is model-facing text, like the
+    # tool names and descriptions it sits beside, and English is the language the
+    # tool schemas and every provider's own documentation are written in. What the
+    # *user* reads is decided by the next line, not by this one.
+    #
+    # Mirroring the user's own language beats sending the client's locale up: the
+    # model already has the user's message, so this needs no extra data path. The one
+    # weakness is a first message too short to identify ("hi"), which fixes itself on
+    # the following turn. If that ever matters, the upgrade is an Accept-Language
+    # header from PlatformHttp injected here -- not built until it does.
+    #
+    # Markdown is welcome: the client renders it (ChatScreen's assistant bubbles), so
+    # lists and emphasis are how a reply stays readable rather than noise on the
+    # screen. Kept modest deliberately — a chat bubble is narrow, so headings and
+    # tables read worse there than plain paragraphs.
     agent_system_prompt: str = (
-        "Bạn là trợ lý của Superin. Dùng tool khi cần thao tác dữ liệu của user. "
-        "Trả lời ngắn gọn bằng tiếng Việt. Có thể dùng Markdown nhẹ khi thật "
-        "cần cho dễ đọc (in đậm, danh sách gạch đầu dòng, code inline); "
-        "tránh tiêu đề và bảng vì bong bóng chat rất hẹp."
+        "You are Superin's assistant. Use the available tools whenever the user "
+        "wants to read or change their own data. "
+        "Always reply in the same language the user wrote to you in. "
+        "Keep answers short. Light Markdown is fine where it genuinely helps "
+        "readability (bold, bullet lists, inline code); avoid headings and tables, "
+        "because a chat bubble is narrow."
     )
 
     # Auth (sub-project 3). Blank secret is intentional: the auth service
