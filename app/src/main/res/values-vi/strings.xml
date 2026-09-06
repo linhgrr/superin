@@ -20,7 +20,7 @@
     <string name="store_badge_premium">Nâng cao</string>
     <string name="action_open">Mở</string>
     <string name="error_prefix">Lỗi: %1$s</string>
-    <string name="apps_empty">Chưa có app nào — vào Store để install</string>
+    <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
     <string name="chat_input_placeholder">Nhắn tin cho SUPERIN...</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
@@ -30,7 +30,6 @@
     <string name="chat_error_not_saved">Không lưu được câu trả lời này — nó sẽ không còn khi bạn mở lại cuộc trò chuyện.</string>
     <string name="chat_title">SUPERIN Trợ lý</string>
     <string name="chat_status_ready">Sẵn sàng trợ giúp</string>
-    <string name="chat_date_divider">Hôm nay, %1$s</string>
     <string name="chat_tool_running">Đang gọi %1$s…</string>
     <string name="chat_tool_done">Xong</string>
     <string name="chat_tool_failed">Lỗi</string>

@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,9 @@ fun TodoScreen(vm: TodoViewModel) {
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(TodoFilter.ALL) }
+    // Saveable: a rotation must not silently drop the user back to "Tất cả".
+    // TodoFilter is an enum, so the default Saver handles it.
+    var filter by rememberSaveable { mutableStateOf(TodoFilter.ALL) }
 
     // Same treatment as the chat composer: the bottom-anchored TodoComposer is the
     // last child, so the root lifts over the keyboard. foundation-layout only --

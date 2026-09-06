@@ -28,7 +28,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +66,8 @@ fun StoreScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StoreData(state: StoreUiState.Data, vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
-    var showInstalledOnly by remember { mutableStateOf(false) }
+    // Saveable: a rotation must not silently drop the user back to "All".
+    var showInstalledOnly by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text(stringResource(R.string.store_title)) })

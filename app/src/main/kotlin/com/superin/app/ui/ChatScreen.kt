@@ -1,6 +1,7 @@
 package com.superin.app.ui
 
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -82,7 +83,7 @@ fun ChatScreen(
     // of a fillMaxSize Column, so lifting the whole column is what keeps the field
     // and its send button above the keyboard instead of behind it.
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatTopBar()
+        ChatTopBar(streaming = state.streaming)
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -91,7 +92,7 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             if (visible.isNotEmpty()) {
-                item { DateDivider(timeOf(visible.first().at)) }
+                item { DateDivider(visible.first().at) }
             }
             items(visible) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, apps, onOpen) }
             if (state.streaming) {
@@ -135,10 +136,13 @@ fun ChatScreen(
  * speaks (here and in [AssistantBlock]), plus a live status line the design
  * calls for. No actions -- there is no history screen and no way to start a
  * fresh conversation yet, and a button that does nothing is a button that lies.
+ *
+ * The status line is wired to [streaming] rather than reading "Sẵn sàng trợ giúp"
+ * forever -- a status that never changes is decoration, not status.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatTopBar() {
+private fun ChatTopBar(streaming: Boolean) {
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +161,9 @@ private fun ChatTopBar() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
                         Text(
-                            stringResource(R.string.chat_status_ready),
+                            stringResource(
+                                if (streaming) R.string.chat_thinking else R.string.chat_status_ready,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = Spacing.xs),
@@ -169,11 +175,27 @@ private fun ChatTopBar() {
     )
 }
 
+/**
+ * The "Hôm nay, 14:32" strip above the first bubble.
+ *
+ * [DateUtils.getRelativeDateTimeString] rather than a `chat_date_divider`
+ * resource fed a bare time: that resource hard-coded the word "Today", so a
+ * transcript left open across midnight labelled yesterday's messages Today. The
+ * platform already localises "Today"/"Yesterday"/an absolute date for every
+ * locale the app ships, which is both the smaller change and the correct one.
+ */
 @Composable
-private fun DateDivider(time: String) {
+private fun DateDivider(at: Long) {
+    val context = LocalContext.current
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(
-            stringResource(R.string.chat_date_divider, time),
+            DateUtils.getRelativeDateTimeString(
+                context,
+                at,
+                DateUtils.DAY_IN_MILLIS,
+                DateUtils.WEEK_IN_MILLIS,
+                0,
+            ).toString(),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
