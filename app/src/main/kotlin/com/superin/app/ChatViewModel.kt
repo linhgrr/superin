@@ -7,6 +7,7 @@ import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +60,30 @@ fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean, elapsedMs: Lon
  */
 fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
     steps.map { if (it.ok == null) it.copy(ok = false) else it }
+
+/**
+ * The display name of the app a tool belongs to, or the raw tool name when no app claims it.
+ *
+ * AGENTS.md requires a plugin's tool names to start with `<app_id>_`, so the prefix names the
+ * app and the Store catalogue the chat screen already receives supplies its name. Matched with
+ * `startsWith("<id>_")` rather than `substringBefore('_')`: an app id may itself contain an
+ * underscore, and the prefix test stays right when it does.
+ *
+ * Falling back to the identifier is the honest answer, not a placeholder: a shell tool belongs
+ * to no app at all, and a catalogue that has not loaded yet knows no names.
+ */
+fun appNameForTool(tool: String, apps: List<StoreAppOut>): String =
+    apps.firstOrNull { tool.startsWith("${it.id}_") }?.name ?: tool
+
+/**
+ * The client-measured time a trace's resolved calls took, or null while none has resolved.
+ *
+ * Null rather than 0: "nothing has come back yet" and "the calls took no time" are different
+ * facts, and the trace header omits its elapsed clause entirely for the first rather than
+ * printing `0 ms`. A step the turn abandoned ([failUnresolvedSteps]) resolves without an
+ * elapsed time and so contributes nothing here, which is the same rule.
+ */
+fun elapsedTotalMs(steps: List<ToolStep>): Long? = steps.mapNotNull { it.elapsedMs }.takeIf { it.isNotEmpty() }?.sum()
 
 /**
  * One bubble in the chat transcript.

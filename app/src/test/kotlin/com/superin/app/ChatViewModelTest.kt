@@ -4,6 +4,7 @@ import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.StoreAppOut
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -396,6 +397,69 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(4242L, vm.state.value.messages.first().at)
+    }
+}
+
+/**
+ * The two pure rules behind the tool-trace header. Both are read by a composable, so a
+ * plain unit test is where a wrong answer is cheapest to see -- a Robolectric screen test
+ * would prove the same thing an order of magnitude slower.
+ */
+class ToolTraceHeaderTest {
+    private fun app(id: String, name: String) = StoreAppOut(
+        id = id,
+        name = name,
+        description = "",
+        icon = "",
+        premium = false,
+        installed = true,
+    )
+
+    @Test
+    fun `a plugin tool is named by its app, not by its identifier`() {
+        // AGENTS.md requires a plugin's tools to be prefixed with its app id, which is
+        // the whole basis of this derivation.
+        assertEquals("Viec can lam", appNameForTool("todo_add", listOf(app("todo", "Viec can lam"))))
+    }
+
+    @Test
+    fun `a tool no app claims keeps its raw name`() {
+        // Two ways to get here: a shell tool that belongs to no app, and a catalogue
+        // that has not loaded yet. Inventing a name for either would be a lie.
+        assertEquals("web_search", appNameForTool("web_search", listOf(app("todo", "Viec can lam"))))
+        assertEquals("todo_add", appNameForTool("todo_add", emptyList()))
+    }
+
+    @Test
+    fun `an app id containing an underscore still matches its own tools`() {
+        // substringBefore('_') would read the app id as "my" and fall back; the
+        // startsWith test is what keeps this right.
+        assertEquals("Ghi chu", appNameForTool("my_notes_add", listOf(app("my_notes", "Ghi chu"))))
+    }
+
+    @Test
+    fun `a prefix that is not a whole app id does not match`() {
+        assertEquals("todolist_add", appNameForTool("todolist_add", listOf(app("todo", "Viec can lam"))))
+    }
+
+    @Test
+    fun `elapsed is null until something has come back`() {
+        // Null, not 0: the header drops its "(N ms)" clause entirely rather than
+        // claim a measurement nobody has taken.
+        assertNull(elapsedTotalMs(listOf(ToolStep("todo_add"))))
+    }
+
+    @Test
+    fun `elapsed sums only the calls that reported a time`() {
+        // The abandoned step (failUnresolvedSteps) resolved without a time, so it
+        // contributes nothing rather than a zero.
+        val steps = listOf(
+            ToolStep("todo_add", ok = true, elapsedMs = 120),
+            ToolStep("todo_list", ok = true, elapsedMs = 40),
+            ToolStep("todo_sync", ok = false),
+        )
+
+        assertEquals(160L, elapsedTotalMs(steps))
     }
 }
 

@@ -31,11 +31,14 @@
     <string name="chat_title">SUPERIN Trợ lý</string>
     <string name="chat_status_ready">Sẵn sàng trợ giúp</string>
     <string name="chat_tool_running">Đang gọi %1$s…</string>
-    <string name="chat_tool_done">Xong</string>
+    <string name="chat_tool_done">Hoàn tất</string>
     <string name="chat_tool_failed">Lỗi</string>
     <string name="chat_tool_elapsed">%1$d ms</string>
+    <string name="chat_trace_header">Đã gọi %1$s (%2$d ms)</string>
+    <string name="chat_trace_header_pending">Đã gọi %1$s</string>
     <string name="chat_card_open">Mở trong %1$s</string>
     <string name="cd_send">Gửi tin nhắn</string>
+    <string name="cd_copy_reply">Sao chép câu trả lời</string>
     <string name="settings_language_system">Theo hệ thống</string>
     <string name="sign_in_title">Đăng nhập superin</string>
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>

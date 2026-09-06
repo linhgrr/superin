@@ -1,5 +1,6 @@
 package com.superin.app.ui
 
+import android.content.ClipData
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
@@ -25,11 +26,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -39,12 +43,15 @@ import com.superin.app.ChatMessage
 import com.superin.app.ChatViewModel
 import com.superin.app.R
 import com.superin.app.ToolStep
+import com.superin.app.appNameForTool
+import com.superin.app.elapsedTotalMs
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
+import kotlinx.coroutines.launch
 import java.util.Date
 
 @Composable
@@ -251,8 +258,8 @@ private fun UserBubble(message: ChatMessage) {
     Card(
         shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.primaryFixed,
+            contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
         ),
     ) {
         // Copying a reply is the single most common thing anyone does with
@@ -301,7 +308,7 @@ private fun AssistantBlock(
 
     if (message.steps.isNotEmpty()) {
         Spacer(Modifier.height(Spacing.sm))
-        ToolTraceCard(message.steps)
+        ToolTraceCard(message.steps, apps)
     }
 
     // Trimmed, not raw: a model round usually ends in a newline, which
@@ -339,16 +346,70 @@ private fun AssistantBlock(
     }
 
     Spacer(Modifier.height(Spacing.xs))
-    Text(
-        timeOf(message.at),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            timeOf(message.at),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // Only where there is prose to copy: a card-only or steps-only bubble has
+        // nothing the clipboard could carry, and a button that copies "" is a lie.
+        if (body.isNotEmpty()) CopyReplyButton(body)
+    }
 }
 
-/** The tool-call trace: one row per [ToolStep], in the order the stream reported them. */
+/**
+ * Copies a reply to the clipboard.
+ *
+ * `LocalClipboard`, not the `LocalClipboardManager` this file would have used a year ago:
+ * that one is deprecated for removal in favour of the suspending API, and the cost of
+ * following it is a `rememberCoroutineScope` and a `ClipData`.
+ *
+ * No confirmation toast: Android 13+ shows its own clipboard preview, and a second
+ * confirmation on top of the system one is noise.
+ *
+ * `IconButton`'s own default already is a 48dp target around a smaller glyph, so the
+ * accessibility rule needs no modifier here.
+ */
 @Composable
-private fun ToolTraceCard(steps: List<ToolStep>) {
+private fun CopyReplyButton(text: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val label = stringResource(R.string.chat_title)
+    IconButton(
+        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text))) } },
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+    ) {
+        Icon(
+            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_content_copy),
+            contentDescription = stringResource(R.string.cd_copy_reply),
+        )
+    }
+}
+
+/**
+ * Turns the icon it is applied to while [spinning], and leaves it still when it is not.
+ *
+ * The `if` is what stops a resolved trace animating forever: the transition is only
+ * remembered inside the taken branch, so it is discarded — not merely ignored — the moment
+ * the last call comes back.
+ */
+@Composable
+private fun Modifier.spinning(spinning: Boolean): Modifier {
+    if (!spinning) return this
+    val transition = rememberInfiniteTransition(label = "tool-spin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing)),
+        label = "tool-angle",
+    )
+    return graphicsLayer { rotationZ = angle }
+}
+
+/** The tool-call trace: a header naming the app, then one row per [ToolStep] in stream order. */
+@Composable
+private fun ToolTraceCard(steps: List<ToolStep>, apps: List<StoreAppOut>) {
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -357,8 +418,46 @@ private fun ToolTraceCard(steps: List<ToolStep>) {
             Modifier.padding(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
+            ToolTraceHeader(steps, apps)
             steps.forEach { step -> ToolStepRow(step) }
         }
+    }
+}
+
+/**
+ * The one-line summary above the steps: which app was called, and how long its finished
+ * calls took by the client's own measurement.
+ *
+ * Named from the *first* step, not from every step: the header is one sentence and a turn's
+ * calls in practice come from the app the request was about. [appNameForTool] falls back to
+ * the raw tool name when the catalogue cannot name it, so nothing here invents a name.
+ *
+ * The elapsed clause is dropped entirely while [elapsedTotalMs] is null rather than rendered
+ * as `0 ms` -- a zero would claim a measurement that has not been taken.
+ */
+@Composable
+private fun ToolTraceHeader(steps: List<ToolStep>, apps: List<StoreAppOut>) {
+    val name = appNameForTool(steps.first().tool, apps)
+    val elapsed = elapsedTotalMs(steps)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Icon(
+            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_sync),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.spinning(steps.any { it.ok == null }),
+        )
+        Text(
+            if (elapsed == null) {
+                stringResource(R.string.chat_trace_header_pending, name)
+            } else {
+                stringResource(R.string.chat_trace_header, name, elapsed)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -369,18 +468,11 @@ private fun ToolStepRow(step: ToolStep) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            val transition = rememberInfiniteTransition(label = "tool-step-spin")
-            val angle by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing)),
-                label = "tool-step-angle",
-            )
             Icon(
                 painterResource(com.superin.platform.sdk.R.drawable.superin_ic_progress_activity),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.graphicsLayer { rotationZ = angle },
+                modifier = Modifier.spinning(true),
             )
             // tool is the raw tool name the stream sent (e.g. "todo_add"); this
             // app has no catalogue of prose names for tools, so the identifier
@@ -395,8 +487,8 @@ private fun ToolStepRow(step: ToolStep) {
             step,
             icon = com.superin.platform.sdk.R.drawable.superin_ic_check_circle,
             accent = MaterialTheme.colorScheme.tertiary,
-            container = MaterialTheme.colorScheme.tertiaryContainer,
-            onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
+            container = MaterialTheme.colorScheme.tertiaryFixed,
+            onContainer = MaterialTheme.colorScheme.onTertiaryFixed,
             label = R.string.chat_tool_done,
         )
 
@@ -481,7 +573,7 @@ private fun ChatCardItem(card: ChatCard, route: String?, apps: List<StoreAppOut>
                 Box(
                     Modifier
                         .size(48.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large),
+                        .background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(app.icon, style = MaterialTheme.typography.titleMedium)
@@ -569,11 +661,11 @@ private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streami
             onClick = onSend,
             enabled = !streaming && draft.isNotBlank(),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
-            // The design draws this at 44dp (the mockup's w-11 h-11) -- that's
-            // the visual size, not the touch target. minimumInteractiveComponentSize()
-            // expands the target to 48dp without stretching the button itself,
-            // same treatment as the 32dp FilterChips in StoreScreen.
-            modifier = Modifier.size(44.dp).minimumInteractiveComponentSize(),
+            // The design draws this at 40dp -- that's the visual size, not the
+            // touch target. minimumInteractiveComponentSize() expands the target to
+            // 48dp without stretching the button itself, same treatment as the 32dp
+            // FilterChips in StoreScreen.
+            modifier = Modifier.size(40.dp).minimumInteractiveComponentSize(),
         ) {
             Icon(
                 painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),

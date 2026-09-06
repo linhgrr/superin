@@ -7,6 +7,7 @@ import com.superin.app.ChatApi
 import com.superin.app.ChatViewModel
 import com.superin.app.R
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,16 @@ private class FakeChatApi(
     override suspend fun messages(conversationId: String) = throw NotImplementedError("not exercised by ChatScreen")
 }
 
+/** The catalogue entry the trace header derives "Viec can lam" from, via the `todo_` tool prefix. */
+private val todoApp = StoreAppOut(
+    id = "todo",
+    name = "Viec can lam",
+    description = "",
+    icon = "",
+    premium = false,
+    installed = true,
+)
+
 /**
  * The tool trace is the one part of a turn that exists to be *looked* at while it
  * happens, and it is reachable by no unit test: `ChatViewModelTest` proves the
@@ -77,14 +88,14 @@ class ChatScreenTest {
     // test must not depend on the JVM's default locale.
     private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
 
-    private fun show(vm: ChatViewModel) {
+    private fun show(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
         compose.setContent {
             SuperinTheme {
                 ChatScreen(
                     vm,
                     entitledAppIds = emptySet(),
                     bundledAppIds = emptySet(),
-                    apps = emptyList(),
+                    apps = apps,
                     onOpen = {},
                 )
             }
@@ -93,20 +104,45 @@ class ChatScreenTest {
         compose.waitForIdle()
     }
 
+    private fun runningToolViewModel() = ChatViewModel(
+        FakeChatApi(
+            listOf(ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo_add")),
+            hang = toolNeverFinishes,
+        ),
+    )
+
     @Test
     fun `a running tool call is on screen while it runs`() {
-        val vm = ChatViewModel(
-            FakeChatApi(
-                listOf(ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo_add")),
-                hang = toolNeverFinishes,
-            ),
-        )
+        val vm = runningToolViewModel()
         show(vm)
 
         // The reply bubble holds a step and nothing else -- the backend emits a
         // round's text after that round's tool events, so a first-round tool call
         // has no text to carry the bubble.
         compose.onNodeWithText(string(R.string.chat_tool_running, "todo_add")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the trace header names the app, not the tool`() {
+        // The point of the derivation: `todo_add` is an identifier the server chose,
+        // "Viec can lam" is what the user installed, and the catalogue this screen
+        // already receives is the only place the second name exists.
+        val vm = runningToolViewModel()
+        show(vm, apps = listOf(todoApp))
+
+        // Pending form: nothing has resolved, so the elapsed clause is absent rather
+        // than rendered as "0 ms".
+        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "Viec can lam")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the trace header falls back to the tool name when no app claims it`() {
+        // Same screen, empty catalogue -- the state a first composition is genuinely
+        // in while the Store request is still in flight.
+        val vm = runningToolViewModel()
+        show(vm)
+
+        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "todo_add")).assertIsDisplayed()
     }
 
     @Test
