@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -124,7 +125,12 @@ private fun Shell(graph: AppGraph) {
             }
         },
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        // consumeWindowInsets, not just padding: a screen inside here applies
+        // imePadding() to lift its composer over the keyboard, and without the
+        // consume that padding counts the bottom bar's height twice and leaves a
+        // nav-bar-sized gap between the keyboard and the field. The NavigationBar
+        // itself deliberately stays put behind the keyboard.
+        Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") {
                     ChatScreen(

@@ -78,7 +78,10 @@ fun ChatScreen(
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // imePadding on the root, not on the composer: the composer is the last child
+    // of a fillMaxSize Column, so lifting the whole column is what keeps the field
+    // and its send button above the keyboard instead of behind it.
+    Column(Modifier.fillMaxSize().imePadding()) {
         ChatTopBar()
 
         LazyColumn(
