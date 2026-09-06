@@ -43,14 +43,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.ChatHistory
 import com.superin.app.ChatMessage
 import com.superin.app.ChatViewModel
+import com.superin.app.ConversationRow
 import com.superin.app.R
 import com.superin.app.ToolStep
 import com.superin.app.appNameForTool
 import com.superin.app.elapsedTotalMs
 import com.superin.app.routeForCard
-import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.generated.ChatCard
-import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -377,15 +376,15 @@ private fun ChatHistoryList(
 }
 
 @Composable
-private fun ChatHistoryRow(conversation: ConversationOut, onSelect: (conversationId: String) -> Unit) {
+private fun ChatHistoryRow(conversation: ConversationRow, onSelect: (conversationId: String) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button) { onSelect(conversation.id) }
             .padding(vertical = Spacing.md),
     ) {
-        // ConversationOut.title is nullable -- the backend titles a conversation from its
-        // first turn, so one that never got that far has none. A blank row would be
+        // The title is nullable -- the backend titles a conversation from its first turn,
+        // so one that never got that far has none. A blank row would be
         // untappable-looking and indistinguishable from its neighbours.
         Text(
             conversation.title?.takeIf { it.isNotBlank() }
@@ -393,7 +392,7 @@ private fun ChatHistoryRow(conversation: ConversationOut, onSelect: (conversatio
             style = MaterialTheme.typography.bodyLarge,
         )
         Text(
-            relativeTimeOf(serverTimeMillis(conversation.updatedAt)),
+            relativeTimeOf(conversation.updatedAtMillis),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

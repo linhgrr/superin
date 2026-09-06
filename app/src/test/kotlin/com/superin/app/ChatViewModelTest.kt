@@ -495,6 +495,25 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a stamp the client cannot parse fails the load instead of the screen`() = runTest(dispatcher) {
+        // updated_at is parsed here, inside this load's try, and not in the composable
+        // that draws the row -- so a backend that broke its own UtcMillis contract costs
+        // an error message rather than taking down the sheet mid-composition.
+        val vm = ChatViewModel(
+            FakeChatApi(
+                pages = listOf(
+                    ConversationPage(items = listOf(conversation("c1", updatedAt = "hôm qua")), nextCursor = null),
+                ),
+            ),
+        )
+
+        vm.openHistory()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.history is ChatHistory.Error)
+    }
+
+    @Test
     fun `a failed first page of history is an error state, not an empty list`() = runTest(dispatcher) {
         // Empty means "this account has no conversations" and is a real state a
         // first-run user is in. A failed request must not be shown as that.

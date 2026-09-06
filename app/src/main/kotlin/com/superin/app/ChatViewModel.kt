@@ -8,6 +8,7 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
+import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
@@ -133,12 +134,30 @@ data class ChatMessage(
  * the moment it was fetched — the exact bug this function exists to prevent — and epoch 0
  * dates every bubble 1970.
  *
- * ponytail: a malformed stamp therefore throws. Inside [ChatViewModel.loadConversation]
- * that is caught and shown as the load's error; in the history sheet's row it would be a
- * crash. Give it a `Long?` and a "—" rendering if the backend ever serializes these
- * loosely.
+ * The throw is safe because every caller is inside a load's `try`: a malformed stamp fails
+ * the request that carried it, which is a state the sheet already renders. Nothing parses
+ * a server string during composition, where a throw would take the screen down.
  */
 fun serverTimeMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+
+/**
+ * One row of the history sheet.
+ *
+ * A UI type rather than the generated [ConversationOut] it is built from, for the same
+ * boundary rule the transcript follows: the server's `updated_at` is a string, and parsing
+ * it belongs where a bad value can be reported — inside [ChatViewModel.openHistory]'s
+ * `try` — not in the composable that draws the row. [title] stays nullable because that is
+ * a real fact about a conversation, not a parsing problem; the sheet renders a placeholder.
+ */
+@Immutable
+data class ConversationRow(
+    val id: String,
+    val title: String?,
+    val updatedAtMillis: Long,
+)
+
+private fun ConversationPage.rows(): List<ConversationRow> =
+    items.map { ConversationRow(it.id, it.title, serverTimeMillis(it.updatedAt)) }
 
 /**
  * The conversation list behind the history sheet, or null when the sheet is closed.
@@ -154,7 +173,7 @@ sealed interface ChatHistory {
     data object Loading : ChatHistory
 
     data class Data(
-        val items: List<ConversationOut>,
+        val items: List<ConversationRow>,
         /** Cursor for the next page, or null when the server has no more. */
         val nextCursor: String? = null,
         val error: UserMessage? = null,
@@ -380,7 +399,7 @@ class ChatViewModel(
         _state.update { it.copy(history = ChatHistory.Loading) }
         viewModelScope.launch {
             val loaded = try {
-                api.conversations().let { ChatHistory.Data(it.items, it.nextCursor) }
+                api.conversations().let { ChatHistory.Data(it.rows(), it.nextCursor) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -407,12 +426,15 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val page = api.conversations(cursor = cursor)
+                // Parsed out here, not inside `update`: its lambda runs in a CAS retry
+                // loop, and a throw belongs to this `try`, not to a retry.
+                val fetched = page.rows()
                 _state.update { state ->
                     val data = state.history as? ChatHistory.Data ?: return@update state
                     val known = data.items.mapTo(mutableSetOf()) { it.id }
                     state.copy(
                         history = data.copy(
-                            items = data.items + page.items.filterNot { it.id in known },
+                            items = data.items + fetched.filterNot { it.id in known },
                             nextCursor = page.nextCursor,
                             error = null,
                         ),
