@@ -34,6 +34,7 @@ import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownExtendedSpans
 import com.mikepenz.markdown.model.markdownPadding
 import com.superin.app.ChatMessage
+import com.superin.app.ToolStep
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.intellij.markdown.MarkdownElementTypes
 
@@ -390,6 +391,10 @@ private fun BubblePreview(vararg messages: ChatMessage) {
                         message = message,
                         entitledAppIds = emptySet(),
                         bundledAppIds = emptySet(),
+                        // Empty, honestly: this preview has no catalogue, so it
+                        // exercises the card's "app unknown" path rather than
+                        // faking one.
+                        apps = emptyList(),
                         onOpen = {},
                     )
                 }
@@ -540,5 +545,25 @@ private fun DegradationPreview() = BubblePreview(
         Xem thêm tại [trang chủ](https://superin.app).
         """.trimIndent(),
         fromUser = false,
+    ),
+)
+
+/**
+ * The tool trace in all three states at once: a call still running, one that
+ * succeeded with an elapsed time, and one that failed -- Task 7's addition to
+ * [ChatBubble].
+ */
+@Preview(name = "Tool trace", showBackground = true, widthDp = 360)
+@Preview(name = "Tool trace, dark", showBackground = true, widthDp = 360, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun ToolTracePreview() = BubblePreview(
+    ChatMessage(
+        text = "Mình đã thêm **Mua sữa** vào danh sách.",
+        fromUser = false,
+        steps = listOf(
+            ToolStep("todo_add", ok = true, elapsedMs = 120),
+            ToolStep("todo_list", ok = false, elapsedMs = 40),
+            ToolStep("todo_sync"),
+        ),
     ),
 )

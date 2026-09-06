@@ -1,11 +1,20 @@
 package com.superin.app.ui
 
+import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -16,21 +25,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.ChatMessage
 import com.superin.app.ChatViewModel
 import com.superin.app.R
+import com.superin.app.ToolStep
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import java.util.Date
 
 @Composable
 fun ChatScreen(
     vm: ChatViewModel,
     entitledAppIds: Set<String>?,
     bundledAppIds: Set<String>,
+    apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -54,13 +73,18 @@ fun ChatScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
+        ChatTopBar()
+
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             state = listState,
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(Spacing.base),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            items(visible) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, onOpen) }
+            if (visible.isNotEmpty()) {
+                item { DateDivider(timeOf(visible.first().at)) }
+            }
+            items(visible) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, apps, onOpen) }
             if (state.streaming) {
                 item { TypingIndicator() }
             }
@@ -70,7 +94,7 @@ fun ChatScreen(
             Text(
                 stringResource(R.string.chat_quota_exhausted),
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
             )
         }
         AnimatedVisibility(visible = state.error != null) {
@@ -79,37 +103,88 @@ fun ChatScreen(
                 Text(
                     stringResource(R.string.error_prefix, message.resolve()),
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
                 )
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextField(
-                value = draft,
-                onValueChange = { draft = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
-                // R-T9a: the server is the only authority on quota, and the client's
-                // cached quotaExhausted must never become a lock on the feature --
-                // only an in-flight turn disables the input.
-                enabled = !state.streaming,
-            )
-            Button(
-                onClick = {
-                    vm.send(draft)
-                    draft = ""
-                },
-                enabled = !state.streaming && draft.isNotBlank(),
-                modifier = Modifier.padding(start = 8.dp),
-            ) {
-                Text(stringResource(R.string.chat_action_send))
-            }
-        }
+        ChatComposer(
+            draft = draft,
+            onDraftChange = { draft = it },
+            streaming = state.streaming,
+            onSend = {
+                vm.send(draft)
+                draft = ""
+            },
+        )
     }
+}
+
+/**
+ * Assistant identity strip: the same badge and title everywhere the assistant
+ * speaks (here and in [AssistantBlock]), plus a live status line the design
+ * calls for. No actions -- there is no history screen and no way to start a
+ * fresh conversation yet, and a button that does nothing is a button that lies.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatTopBar() {
+    TopAppBar(
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+                Column(Modifier.padding(start = Spacing.sm)) {
+                    Text(stringResource(R.string.chat_title), style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
+                        Text(
+                            stringResource(R.string.chat_status_ready),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = Spacing.xs),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun DateDivider(time: String) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(
+            stringResource(R.string.chat_date_divider, time),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, PillShape)
+                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        )
+    }
+}
+
+/**
+ * Formats a bubble's [ChatMessage.at] for display, following the device's
+ * 12/24-hour setting rather than a hard-coded pattern. The formatter is
+ * remembered per composition -- it is immutable once built and reading the
+ * system setting on every recomposition would be wasted work.
+ */
+@Composable
+private fun timeOf(at: Long): String {
+    val context = LocalContext.current
+    val format = remember(context) { DateFormat.getTimeFormat(context) }
+    return format.format(Date(at))
 }
 
 // internal, not private: ChatMarkdown.kt's previews render this rather than
@@ -120,63 +195,342 @@ internal fun ChatBubble(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
     bundledAppIds: Set<String>,
+    apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start,
     ) {
-        Column(Modifier.fillMaxWidth(0.85f)) {
-            // Trimmed, not raw: a model round usually ends in a newline, which
-            // Markdown parses as a top-level EOL node and charges another block
-            // spacer for at the bottom of the bubble. Trimming also collapses
-            // the card-only message (a `card` event before any `text` event) to
-            // just its cards instead of an empty 24.dp-tall card.
-            val body = message.text.trim()
-            if (body.isNotEmpty()) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (message.fromUser) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                    ),
-                ) {
-                    // Copying a reply is the single most common thing anyone
-                    // does with one. Per bubble rather than one container over
-                    // the transcript: a SelectionContainer around the LazyColumn
-                    // would also swallow the taps that open a ChatCardItem.
-                    SelectionContainer {
-                        if (message.fromUser) {
-                            // The user's own message stays literal. Rendering it
-                            // as Markdown would silently rewrite what they see
-                            // themselves having sent.
-                            Text(body, modifier = Modifier.padding(12.dp))
-                        } else {
-                            MarkdownBubbleText(body)
-                        }
-                    }
-                }
-            }
-            message.cards.forEach { card ->
-                ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), onOpen)
+        Column(
+            Modifier.fillMaxWidth(0.85f),
+            horizontalAlignment = if (message.fromUser) Alignment.End else Alignment.Start,
+        ) {
+            if (message.fromUser) {
+                UserBubble(message)
+            } else {
+                AssistantBlock(message, entitledAppIds, bundledAppIds, apps, onOpen)
             }
         }
     }
 }
 
 @Composable
-private fun ChatCardItem(card: ChatCard, route: String?, onOpen: (route: String) -> Unit) {
+private fun UserBubble(message: ChatMessage) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-            .then(if (route != null) Modifier.clickable { onOpen(route) } else Modifier),
+        shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(card.title, style = MaterialTheme.typography.titleSmall)
-            card.subtitle?.let { subtitle ->
-                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        // Copying a reply is the single most common thing anyone does with
+        // one; the user's own bubble gets the same SelectionContainer for
+        // consistency even though copying what you just typed is rarer.
+        SelectionContainer {
+            // The user's own message stays literal. Rendering it as Markdown
+            // would silently rewrite what they see themselves having sent.
+            Text(message.text.trim(), modifier = Modifier.padding(Spacing.base))
+        }
+    }
+    Text(
+        timeOf(message.at),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = Spacing.xs),
+    )
+}
+
+@Composable
+private fun AssistantBlock(
+    message: ChatMessage,
+    entitledAppIds: Set<String>?,
+    bundledAppIds: Set<String>,
+    apps: List<StoreAppOut>,
+    onOpen: (route: String) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+        Text(
+            stringResource(R.string.chat_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = Spacing.sm),
+        )
+    }
+
+    if (message.steps.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.sm))
+        ToolTraceCard(message.steps)
+    }
+
+    // Trimmed, not raw: a model round usually ends in a newline, which
+    // Markdown parses as a top-level EOL node and charges another block
+    // spacer for at the bottom of the bubble. Trimming also collapses
+    // the card-only message (a `card` event before any `text` event) to
+    // just its cards instead of an empty 24.dp-tall card.
+    val body = message.text.trim()
+    if (body.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.sm))
+        Card(
+            shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        ) {
+            // Copying a reply is the single most common thing anyone
+            // does with one. Per bubble rather than one container over
+            // the transcript: a SelectionContainer around the LazyColumn
+            // would also swallow the taps that open a ChatCardItem.
+            SelectionContainer {
+                MarkdownBubbleText(body)
             }
+        }
+    }
+
+    if (message.cards.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.sm))
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            message.cards.forEach { card ->
+                ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), apps, onOpen)
+            }
+        }
+    }
+
+    Spacer(Modifier.height(Spacing.xs))
+    Text(
+        timeOf(message.at),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** The tool-call trace: one row per [ToolStep], in the order the stream reported them. */
+@Composable
+private fun ToolTraceCard(steps: List<ToolStep>) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            Modifier.padding(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            steps.forEach { step -> ToolStepRow(step) }
+        }
+    }
+}
+
+@Composable
+private fun ToolStepRow(step: ToolStep) {
+    when (step.ok) {
+        null -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            val transition = rememberInfiniteTransition(label = "tool-step-spin")
+            val angle by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing)),
+                label = "tool-step-angle",
+            )
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_progress_activity),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.graphicsLayer { rotationZ = angle },
+            )
+            // tool is the raw tool name the stream sent (e.g. "todo_add"); this
+            // app has no catalogue of prose names for tools, so the identifier
+            // is framed rather than prettified -- see ToolStep's own doc.
+            Text(
+                stringResource(R.string.chat_tool_running, step.tool),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        true -> Row(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.2f),
+                    MaterialTheme.shapes.small,
+                )
+                .padding(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary,
+            )
+            Text(step.tool, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            step.elapsedMs?.let { elapsed ->
+                Text(
+                    stringResource(R.string.chat_tool_elapsed, elapsed),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                stringResource(R.string.chat_tool_done),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.tertiaryContainer, PillShape)
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+            )
+        }
+
+        false -> Row(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.small)
+                .padding(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_error),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                stringResource(R.string.chat_tool_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatCardItem(card: ChatCard, route: String?, apps: List<StoreAppOut>, onOpen: (route: String) -> Unit) {
+    val app = apps.firstOrNull { it.id == card.appId }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (route != null) Modifier.clickable { onOpen(route) } else Modifier),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(
+            Modifier.padding(Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // No tile when the app is unknown: the catalogue may not have
+            // loaded yet, and an invented glyph would claim knowledge the
+            // screen does not have.
+            if (app != null) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(app.icon, style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.width(Spacing.base))
+            }
+
+            Column(Modifier.weight(1f)) {
+                app?.name?.uppercase()?.let { name ->
+                    Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Text(card.title, style = MaterialTheme.typography.titleMedium)
+                card.subtitle?.let { subtitle ->
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // No button, and the card above is not clickable, when route is
+            // null -- the rule routeForCard already enforces, now made visible.
+            if (route != null) {
+                Spacer(Modifier.width(Spacing.base))
+                FilledTonalButton(
+                    onClick = { onOpen(route) },
+                    shape = PillShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryFixed,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
+                    ),
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
+                        contentDescription = null,
+                    )
+                    Text(
+                        if (app != null) {
+                            stringResource(R.string.chat_card_open, app.name)
+                        } else {
+                            stringResource(R.string.action_open)
+                        },
+                        modifier = Modifier.padding(start = Spacing.sm),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streaming: Boolean, onSend: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(Spacing.screenMargin),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.extraLarge,
+        ) {
+            TextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
+                // R-T9a: the server is the only authority on quota, and the client's
+                // cached quotaExhausted must never become a lock on the feature --
+                // only an in-flight turn disables the input.
+                enabled = !streaming,
+            )
+        }
+        FilledIconButton(
+            onClick = onSend,
+            enabled = !streaming && draft.isNotBlank(),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
+            modifier = Modifier.size(44.dp),
+        ) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
+                contentDescription = stringResource(R.string.cd_send),
+            )
         }
     }
 }
@@ -185,16 +539,20 @@ private fun ChatCardItem(card: ChatCard, route: String?, onOpen: (route: String)
 private fun TypingIndicator() {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
         ) {
             Row(
-                Modifier.padding(12.dp),
+                Modifier.padding(Spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
                     stringResource(R.string.chat_thinking),
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = Spacing.sm),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

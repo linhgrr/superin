@@ -21,7 +21,7 @@
     <string name="action_open">Mở</string>
     <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Store để install</string>
-    <string name="chat_input_placeholder">Nhắn cho trợ lý…</string>
+    <string name="chat_input_placeholder">Nhắn tin cho SUPERIN...</string>
     <string name="chat_action_send">Gửi</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
@@ -29,6 +29,15 @@
     <string name="chat_error_conversation_gone">Cuộc trò chuyện này không còn tồn tại.</string>
     <string name="chat_error_too_many_steps">Trợ lý cần quá nhiều bước để hoàn thành và phải dừng giữa chừng.</string>
     <string name="chat_error_not_saved">Không lưu được câu trả lời này — nó sẽ không còn khi bạn mở lại cuộc trò chuyện.</string>
+    <string name="chat_title">SUPERIN Trợ lý</string>
+    <string name="chat_status_ready">Sẵn sàng trợ giúp</string>
+    <string name="chat_date_divider">Hôm nay, %1$s</string>
+    <string name="chat_tool_running">Đang gọi %1$s…</string>
+    <string name="chat_tool_done">Xong</string>
+    <string name="chat_tool_failed">Lỗi</string>
+    <string name="chat_tool_elapsed">%1$d ms</string>
+    <string name="chat_card_open">Mở trong %1$s</string>
+    <string name="cd_send">Gửi tin nhắn</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_system">Theo hệ thống</string>
     <string name="sign_in_title">Đăng nhập superin</string>

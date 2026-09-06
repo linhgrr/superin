@@ -131,6 +131,7 @@ private fun Shell(graph: AppGraph) {
                         viewModel { ChatViewModel(graph.chatApi) },
                         entitledAppIds = entitledAppIds,
                         bundledAppIds = entries.map { it.appId }.toSet(),
+                        apps = (storeState as? StoreUiState.Data)?.apps.orEmpty(),
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
