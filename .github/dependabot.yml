@@ -1,0 +1,36 @@
+# The toolchain in this repo went 18 months without an update once; closing that gap
+# took a day of work and turned up three AGP breaking changes at once. Weekly PRs keep
+# the next one small.
+version: 2
+updates:
+  # Reads gradle/libs.versions.toml, which is the single source of versions.
+  - package-ecosystem: gradle
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+    groups:
+      # 30 libraries in the catalog: without grouping, one androidx release train is a
+      # dozen PRs that all have to be merged together anyway.
+      androidx-compose:
+        patterns: ["androidx.compose*", "androidx.activity*", "androidx.lifecycle*", "androidx.navigation*"]
+      kotlin-toolchain:
+        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*", "com.android.tools.build*"]
+      ktor:
+        patterns: ["io.ktor*"]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+
+  # docker-compose.yml pins mongo, and the backend image is built from Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
