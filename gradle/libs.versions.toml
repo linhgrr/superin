@@ -14,7 +14,7 @@ coroutines = "1.11.0"
 junit = "4.13.2"
 robolectric = "4.16.1"
 # Robolectric ships no android-all for API 37 yet; 36 runs the same bytecode.
-robolectricAndroidAll = "16-robolectric-13921718-i7"
+robolectricAndroidAll = "17-robolectric-15733970-i7"
 credentials = "1.6.0"
 googleid = "1.2.0"
 securityCrypto = "1.1.0"
