@@ -5,7 +5,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,10 +30,6 @@ fun StoreScreen(vm: StoreViewModel) {
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
         is StoreState.Data -> {
-            // Hoisted out of items {}: collectAsStateWithLifecycle installs a
-            // repeatOnLifecycle collector, and inside items {} that is one per visible
-            // row on a single shared StateFlow.
-            val pending by vm.pending.collectAsStateWithLifecycle()
             LazyColumn(contentPadding = PaddingValues(16.dp)) {
                 items(state.apps, key = { it.id }) { app ->
                     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -47,7 +42,7 @@ fun StoreScreen(vm: StoreViewModel) {
                                 Text(app.name, style = MaterialTheme.typography.titleMedium)
                                 Text(app.description, style = MaterialTheme.typography.bodySmall)
                             }
-                            val busy = app.id in pending
+                            val busy = app.id in state.pending
                             if (app.installed) {
                                 OutlinedButton(onClick = { vm.uninstall(app.id) }, enabled = !busy) {
                                     Text(stringResource(R.string.action_uninstall))

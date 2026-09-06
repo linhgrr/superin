@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -17,7 +18,14 @@ import kotlinx.coroutines.launch
 
 sealed interface StoreState {
     data object Loading : StoreState
-    data class Data(val apps: List<StoreAppOut>) : StoreState
+
+    /**
+     * @param pending app ids with an install/uninstall in flight, so the row's button
+     *   can disable itself. Lives on the state rather than beside it -- see
+     *   `StoreViewModel.state`.
+     */
+    data class Data(val apps: List<StoreAppOut>, val pending: Set<String> = emptySet()) : StoreState
+
     data class Error(val message: UserMessage) : StoreState
 }
 
@@ -39,12 +47,47 @@ sealed interface StoreState {
 fun installedApps(state: StoreState): List<StoreAppOut>? = (state as? StoreState.Data)?.apps?.filter { it.installed }
 
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
-    private val _state = MutableStateFlow<StoreState>(StoreState.Loading)
-    val state: StateFlow<StoreState> = _state
+    private val catalog = MutableStateFlow<StoreState>(StoreState.Loading)
 
-    /** App ids with an install/uninstall in flight, so the UI can disable those buttons. */
-    private val _pending = MutableStateFlow<Set<String>>(emptySet())
-    val pending: StateFlow<Set<String>> = _pending
+    /**
+     * App ids with an install/uninstall in flight.
+     *
+     * Deliberately not held only inside the catalog's [StoreState.Data] value: its
+     * lifetime is the request's, not the list's. [loadCatalog] replaces the whole state
+     * on every refresh and [mutate] can replace it with [StoreState.Error], and an
+     * in-flight id has to survive both -- otherwise the re-entrancy guard in [mutate]
+     * loses its memory and a second tap double-POSTs. It is joined to the list in
+     * [state], which is the only place the two are ever read together.
+     *
+     * No `_` prefix, unlike `AuthViewModel._state`/`ChatViewModel._state`: ktlint's
+     * backing-property-naming rule allows `_x` only where a public `x` exists, and
+     * neither this nor [catalog] is published under its own name any more. Renaming them
+     * back for consistency would fail the build.
+     */
+    private val inFlight = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * Everything the store screen renders, in one snapshot.
+     *
+     * `combine` rather than two public flows: the screen needs the list and the
+     * in-flight set to agree, and one value is the only way to promise it (same reason
+     * [ChatUiState] replaced four flows). As two flows, nothing in the *types* stopped
+     * an observer pairing this emission's list with the previous emission's in-flight
+     * set; that the old shape did not visibly misrender was a property of the two writes
+     * in [mutate] happening to be adjacent and Compose happening to batch per frame, not
+     * of anything enforced. `StoreViewModelTest`'s coherence test now pins that
+     * adjacency -- it fails the moment a suspension point opens between those writes.
+     *
+     * It also removes the second `collectAsStateWithLifecycle` the screen had to hoist
+     * out of `items {}` to avoid one collector per visible row, and leaves one public
+     * member fewer for a screen redesign to know about.
+     *
+     * `Eagerly`, matching [entitledAppIds]: both upstreams are in-memory StateFlows, so
+     * there is no subscription to release and nothing to pay for keeping it hot.
+     */
+    val state: StateFlow<StoreState> = combine(catalog, inFlight) { snapshot, pending ->
+        if (snapshot is StoreState.Data) snapshot.copy(pending = pending) else snapshot
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, StoreState.Loading)
 
     /**
      * Ids of the apps this user is entitled to, or null while that is not yet known.
@@ -59,7 +102,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * StateFlow, so there is no subscription to release and nothing to pay for keeping
      * it hot.
      */
-    val entitledAppIds: StateFlow<Set<String>?> = state
+    val entitledAppIds: StateFlow<Set<String>?> = catalog
         .map { snapshot -> installedApps(snapshot)?.mapTo(mutableSetOf()) { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -69,8 +112,18 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // Cancel rather than skip: the caller asking again means the caller
         // wants current data, and a stale in-flight response landing after a
         // newer one would show older state.
+        //
+        // ponytail: only refresh-vs-refresh is serialised. [mutate]'s own post-write
+        // reload is deliberately NOT tracked here -- it has to be awaited before the
+        // in-flight id clears, or the button re-enables before the new list lands, and
+        // routing it through this job would make it fire-and-forget. That leaves an
+        // install's reload able to interleave with a refresh, last write wins. Today
+        // that is unreachable: the only refresh trigger besides first composition is
+        // the retry button, which renders only in [StoreState.Error], and a failed
+        // mutation clears its id in the same dispatch that publishes that error. Add a
+        // pull-to-refresh and this needs a shared job with the await kept.
         refreshJob?.cancel()
-        refreshJob = viewModelScope.launch { loadInto(_state) }
+        refreshJob = viewModelScope.launch { loadCatalog() }
     }
 
     fun install(appId: String) = mutate(appId) { api.install(appId) }
@@ -81,28 +134,28 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // Per-app-id guard, not a global lock: installing Todo must not block
         // installing Notes. A repeated tap on the same app is dropped, which
         // is what stops two responses racing to set the list.
-        if (appId in _pending.value) return
-        _pending.update { it + appId }
+        if (appId in inFlight.value) return
+        inFlight.update { it + appId }
         viewModelScope.launch {
             try {
                 block()
-                loadInto(_state)
+                loadCatalog()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // block() (install/uninstall) failed: surface it rather than
-                // falling through to loadInto with a stale list.
-                _state.value = StoreState.Error(e.toUserMessage())
+                // falling through to loadCatalog with a stale list.
+                catalog.value = StoreState.Error(e.toUserMessage())
             } finally {
                 // finally, not after the try: a cancelled ViewModel scope must
                 // not leave the id stuck in `pending` forever.
-                _pending.update { it - appId }
+                inFlight.update { it - appId }
             }
         }
     }
 
-    private suspend fun loadInto(target: MutableStateFlow<StoreState>) {
-        target.value = try {
+    private suspend fun loadCatalog() {
+        catalog.value = try {
             StoreState.Data(api.listApps())
         } catch (e: CancellationException) {
             throw e

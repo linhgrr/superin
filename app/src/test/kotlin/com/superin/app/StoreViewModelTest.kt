@@ -3,8 +3,10 @@ package com.superin.app
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -177,22 +179,103 @@ class StoreViewModelTest {
         assertEquals(2, installs.size)
     }
 
-    @Test
-    fun `pending exposes the app id while its install is in flight`() = runTest(dispatcher) {
-        val http = platformHttp(dispatcher) { request ->
-            if (request.url.encodedPath.endsWith("/install")) {
-                respond("", HttpStatusCode.NoContent)
-            } else {
-                respond("[]", HttpStatusCode.OK, JSON_HEADERS)
-            }
+    /**
+     * An install that only answers when the test says so.
+     *
+     * "In flight" has to be a fact about the server rather than an artefact of a
+     * scheduler the test declines to advance: `state` is a `stateIn` flow, so it
+     * publishes nothing at all until the scheduler runs, and a test that could not
+     * call advanceUntilIdle() could not observe the state under test.
+     *
+     * The catalog answer switches on the same deferred, so the refresh that follows a
+     * completed install reports the app as installed.
+     */
+    private fun installOnDemand(gate: CompletableDeferred<Unit>) = platformHttp(dispatcher) { request ->
+        if (request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/install")) {
+            gate.await()
+            respond("", HttpStatusCode.NoContent)
+        } else {
+            respond(
+                if (gate.isCompleted) LIST_BODY_INSTALLED else LIST_BODY_NOT_INSTALLED,
+                HttpStatusCode.OK,
+                JSON_HEADERS,
+            )
         }
-        val vm = StoreViewModel(StoreApi(http))
+    }
+
+    @Test
+    fun `an install in flight is pending on the same snapshot that carries the list`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = StoreViewModel(StoreApi(installOnDemand(gate)))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
 
         vm.install("todo")
-        // Before the coroutine completes, the UI needs to know to disable the button.
-        assertTrue("todo" in vm.pending.value)
         dispatcher.scheduler.advanceUntilIdle()
-        assertTrue(vm.pending.value.isEmpty())
+
+        // Read off the Data snapshot rather than a flow of its own: an in-flight id
+        // only means anything next to a list of rows for it to point at, which is why
+        // it lives on Data and not beside it.
+        assertEquals(setOf("todo"), (vm.state.value as StoreState.Data).pending)
+
+        gate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val settled = vm.state.value as StoreState.Data
+        assertEquals(emptySet<String>(), settled.pending)
+        assertEquals(true, settled.apps.single().installed)
+    }
+
+    @Test
+    fun `no snapshot reports an app installed while its own install is still pending`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = StoreViewModel(StoreApi(installOnDemand(gate)))
+
+        // backgroundScope, so the collector is cancelled with the test rather than
+        // keeping runTest waiting on a flow that never completes.
+        val seen = mutableListOf<StoreState>()
+        backgroundScope.launch { vm.state.collect { seen += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        gate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+        // runCurrent, and not only advanceUntilIdle: advanceUntilIdle drains foreground
+        // work and returns, leaving a task already queued at the current virtual time for
+        // a backgroundScope coroutine unrun. The collector therefore lags one emission
+        // behind, and without this the post-install snapshot -- the only one this test
+        // actually cares about -- never reaches `seen`. The installed-app guard below is
+        // what caught that; the primary assertion could not.
+        dispatcher.scheduler.runCurrent()
+
+        // What folding pending into Data actually buys: every observer reads the list
+        // and the in-flight set out of one value, so the refreshed row and the id that
+        // is no longer in flight arrive together. mutate() publishes the new catalog and
+        // drops the id with no suspension point between the two writes, which is what
+        // keeps that true -- open one and this assertion fails.
+        assertTrue(
+            "a snapshot showed a finished install still spinning: $seen",
+            seen.none { snapshot ->
+                snapshot is StoreState.Data && snapshot.apps.any { it.installed && it.id in snapshot.pending }
+            },
+        )
+        // Both guards exist because the assertion above is a `none {}`: it holds
+        // vacuously unless some snapshot actually carried a pending id, and unless some
+        // snapshot actually reported an app installed.
+        assertTrue(
+            "never saw an installed app in $seen",
+            seen.any { it is StoreState.Data && it.apps.any { app -> app.installed } },
+        )
+        assertTrue(
+            "never saw a pending install in $seen",
+            seen.any {
+                it is StoreState.Data && it.pending.isNotEmpty()
+            },
+        )
     }
 
     @Test

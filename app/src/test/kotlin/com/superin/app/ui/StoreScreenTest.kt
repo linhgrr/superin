@@ -31,9 +31,9 @@ import org.robolectric.annotation.Config
 /**
  * The first Compose UI test in this project, and it exists for a specific reason.
  *
- * `StoreViewModel.pending` is a `Set<String>` precisely so that installing Todo does
+ * `StoreState.Data.pending` is a `Set<String>` precisely so that installing Todo does
  * not disable Notes, and `StoreViewModelTest` proves the set behaves. What no unit
- * test could reach is whether the *composable* wires `app.id in pending` to that
+ * test could reach is whether the *composable* wires `app.id in state.pending` to that
  * app's own button rather than to `pending.isNotEmpty()` — a mistake that leaves the
  * whole pure-logic suite green while every button on the screen greys out together.
  *
