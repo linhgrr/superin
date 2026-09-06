@@ -62,11 +62,23 @@ class ChatViewModelTest {
 
     @Test
     fun `the user message appears immediately and the reply accumulates`() = runTest(dispatcher) {
-        val vm = ChatViewModel(FakeChatApi(listOf(text("Xin "), text("chào"), done("m", "c"))))
+        // Two COMPLETE chunks, not two halves of one word: the backend emits one
+        // `text` event per model ROUND (server/agent/loop.py streams whole
+        // responses, not token deltas), so this is what a turn that calls a tool
+        // actually puts on the wire. This test used to script "Xin " + "chào"
+        // and assert bare concatenation -- a fiction that made the glued output
+        // look correct and hid the defect the first real end-to-end run showed:
+        // "...vào danh sách.Đã thêm việc...".
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(text("Đã thêm việc."), text("Còn gì nữa không?"), done("m", "c"))),
+        )
         vm.send("hi")
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(listOf("hi", "Xin chào"), vm.messages.value.map { it.text })
+        assertEquals(
+            listOf("hi", "Đã thêm việc.\n\nCòn gì nữa không?"),
+            vm.messages.value.map { it.text },
+        )
         assertEquals(listOf(true, false), vm.messages.value.map { it.fromUser })
     }
 
@@ -268,5 +280,36 @@ class ChatViewModelTest {
         vm.send("two")
         dispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.quotaExhausted.value)
+    }
+}
+
+/**
+ * [joinReplyChunk] on its own -- the rule is pure, and the collector that calls
+ * it is a place this project has already shipped invisible bugs into.
+ */
+class JoinReplyChunkTest {
+    @Test
+    fun `the first chunk is used as-is`() {
+        // A leading blank line here would push every reply down inside its bubble.
+        assertEquals("Xin chào", joinReplyChunk("", "Xin chào"))
+    }
+
+    @Test
+    fun `later chunks are separated by a blank line`() {
+        // Bare concatenation gave "...vào danh sách.Đã thêm việc..." on the first
+        // real end-to-end run. A blank line is also a Markdown paragraph break,
+        // which is what the bubble renders.
+        assertEquals(
+            "Đã thêm việc.\n\nCòn gì nữa không?",
+            joinReplyChunk("Đã thêm việc.", "Còn gì nữa không?"),
+        )
+    }
+
+    @Test
+    fun `an empty chunk adds no separator`() {
+        // The server can emit a text event with an empty body (ChatEvent.text is
+        // nullable and the collector passes orEmpty()); appending a blank line
+        // for it would open a gap in the middle of the reply.
+        assertEquals("Đã thêm việc.", joinReplyChunk("Đã thêm việc.", ""))
     }
 }

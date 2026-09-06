@@ -65,6 +65,27 @@ private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     else -> UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down)
 }
 
+/**
+ * Appends one streamed reply chunk to what the bubble already holds.
+ *
+ * A blank line between chunks, not bare concatenation: the backend emits one
+ * `text` event per model ROUND (`server/agent/loop.py` streams whole responses,
+ * not token deltas), so a turn that calls a tool arrives as two complete
+ * sentences. Gluing them produced "…vào danh sách.Đã thêm việc…" on the first
+ * real end-to-end run. A blank line is also a Markdown paragraph break, which
+ * is what the bubble renders.
+ *
+ * Pure and top-level so the rule is testable — the composable and the collector
+ * are both places this project has already shipped invisible bugs into.
+ * If token-level streaming is ever added upstream, this becomes plain
+ * concatenation again and its tests will say so.
+ */
+fun joinReplyChunk(existing: String, chunk: String): String = when {
+    existing.isEmpty() -> chunk
+    chunk.isEmpty() -> existing
+    else -> "$existing\n\n$chunk"
+}
+
 class ChatViewModel(private val api: ChatApi) : ViewModel() {
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -113,8 +134,18 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                                 _messages.value = _messages.value + ChatMessage("", fromUser = false)
                                 replyIndex = _messages.value.lastIndex
                             }
+                            // Blank line between chunks, not bare concatenation:
+                            // the backend emits one `text` event per model
+                            // ROUND (server/agent/loop.py streams whole
+                            // responses, not token deltas), so a turn that
+                            // calls a tool produces two complete sentences.
+                            // Gluing them gave "…vào danh sách.Đã thêm việc…"
+                            // on the first real end-to-end run. If token-level
+                            // streaming is ever added upstream, this has to
+                            // become plain concatenation again.
                             _messages.value = _messages.value.mapIndexed { i, m ->
-                                if (i == replyIndex) m.copy(text = m.text + (event.text ?: "")) else m
+                                if (i != replyIndex) m
+                                else m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
                             }
                         }
                         ChatEvent.Type.card -> {
