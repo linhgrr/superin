@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
@@ -60,10 +62,10 @@ async def install(
         raise AppError("unknown_app", status_code=404)
     manifest = _registry(request).apps[app_id].manifest
     await require_app_entitlement(manifest, ctx.user_id)
-    try:
+    # Install is idempotent: the unique (user_id, app_id) index is what makes a
+    # double tap or a retried request a no-op rather than a second row.
+    with suppress(DuplicateKeyError):
         await UserApp(user_id=ctx.user_id, app_id=app_id).insert()
-    except DuplicateKeyError:
-        pass
     return Response(status_code=204)
 
 

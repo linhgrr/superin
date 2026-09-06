@@ -19,6 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from server.main import create_app
 from server.tests.conftest import auth_headers, make_settings
 
+
 @pytest.fixture
 async def todo_client(clean_db):
     # No `apps_dir` override: create_app already defaults to the repo's real

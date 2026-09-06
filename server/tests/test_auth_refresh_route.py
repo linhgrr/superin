@@ -1,5 +1,5 @@
-from httpx import ASGITransport, AsyncClient
 from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app

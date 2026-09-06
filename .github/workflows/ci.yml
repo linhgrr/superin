@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-java@v4  # cho openapi-generator jar (codegen drift check)
         with: {distribution: temurin, java-version: "21"}
       - run: uv sync
+      - name: Python lint
+        run: uv run ruff check
       - name: Tests
         run: uv run pytest -v
       - name: Isolation lint

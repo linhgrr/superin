@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from server.config import Settings
 from server.loader import discover_apps
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_settings
+from server.tests.conftest import FIXTURE_APPS, TEST_DB
 
 
 def _write_app(app_dir: Path, app_id: str, *, service: str = "", manifest_extra: str = "") -> None:
@@ -99,7 +99,8 @@ def test_app_id_must_match_directory_name(tmp_path):
 
 
 def test_an_undecorated_tools_entry_is_rejected(tmp_path):
-    _write_app(tmp_path / "x", "x", service="async def echo(ctx, text: str):" + chr(10) + "    return text" + chr(10) + "TOOLS = [echo]" + chr(10))
+    src = "async def echo(ctx, text: str):\n    return text\nTOOLS = [echo]\n"
+    _write_app(tmp_path / "x", "x", service=src)
     with pytest.raises(RuntimeError) as excinfo:
         discover_apps(tmp_path)
     assert "not decorated with @tool" in str(excinfo.value.__cause__)
@@ -120,7 +121,7 @@ def test_a_document_without_user_id_is_rejected(tmp_path):
     assert "user_id" in str(excinfo.value.__cause__)
 
 
-@pytest.mark.parametrize("settings", ["", "    class Settings:" + chr(10) + "        name = 'things'" + chr(10)])
+@pytest.mark.parametrize("settings", ["", "    class Settings:\n        name = 'things'\n"])
 def test_a_collection_must_carry_the_app_prefix(tmp_path, settings):
     # Both the absent Settings (Beanie would use the class name) and a bare name
     # would put a plugin's rows in the platform's own namespace.

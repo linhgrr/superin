@@ -66,15 +66,17 @@ async def test_disabling_survives_a_user_who_already_installed_the_app(clean_db)
     async with LifespanManager(enabled) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
-            assert (await c.post("/v1/store/apps/demo/install", headers=auth_headers("u-had-it"))).status_code == 204
-            assert (await c.get("/v1/apps/demo/echo", headers=auth_headers("u-had-it"))).status_code == 200
+            headers = auth_headers("u-had-it")
+            assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+            assert (await c.get("/v1/apps/demo/echo", headers=headers)).status_code == 200
 
     disabled = create_app(settings=_settings(["demo"]), apps_dir=FIXTURE_APPS)
     async with LifespanManager(disabled) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
-            assert (await c.get("/v1/apps/demo/echo", headers=auth_headers("u-had-it"))).status_code == 404
-            catalogue = (await c.get("/v1/store/apps", headers=auth_headers("u-had-it"))).json()
+            headers = auth_headers("u-had-it")
+            assert (await c.get("/v1/apps/demo/echo", headers=headers)).status_code == 404
+            catalogue = (await c.get("/v1/store/apps", headers=headers)).json()
             assert "demo" not in [a["id"] for a in catalogue]
 
 

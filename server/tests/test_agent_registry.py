@@ -107,7 +107,9 @@ def test_duplicate_wire_names_raise_loudly_naming_both_tools():
     async def todo_add_collision(ctx: AppContext, title: str) -> dict:
         return {"title": title}
 
-    with pytest.raises(ValueError, match="todo.add") as exc_info:
+    # re.escape: the tool name contains a dot, and an unescaped one would also
+    # match a message naming some other tool like "todoXadd".
+    with pytest.raises(ValueError, match=re.escape("todo.add")) as exc_info:
         build_toolset(
             [todo_add.__tool__, todo_add_collision.__tool__],
             AppContext(user_id="u1"),

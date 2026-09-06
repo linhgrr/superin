@@ -1,6 +1,6 @@
-from httpx import ASGITransport, AsyncClient
-from asgi_lifespan import LifespanManager
 import pytest
+from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
 
 from server.billing import StubPlayVerifier, apply_purchase
 from server.config import Settings

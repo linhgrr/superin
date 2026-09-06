@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from server.sdk import AppContext, get_app_context
+
 from .models import DemoEchoOut
 
 router = APIRouter()

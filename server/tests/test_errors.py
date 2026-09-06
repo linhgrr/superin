@@ -336,9 +336,8 @@ async def test_app_error_nested_dict_key_survives_json_logging():
     # locally and under every test that doesn't force JSON logging.
     import logging
 
-    from bson import ObjectId
-
     import structlog
+    from bson import ObjectId
 
     from server.logging_config import configure_logging
 

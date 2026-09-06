@@ -48,7 +48,8 @@ def _server_calls(name: str, arg_index: int) -> set[str]:
             continue
         for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and _call_name(node) == name:
-                if (code := _string_arg(node, arg_index)) is not None:
+                code = _string_arg(node, arg_index)
+                if code is not None:
                     found.add(code)
     return found
 

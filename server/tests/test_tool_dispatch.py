@@ -1,4 +1,3 @@
-import pytest
 
 from server.agent.dispatch import dispatch
 from server.sdk import AppContext, tool

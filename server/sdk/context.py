@@ -12,7 +12,7 @@ from typing import Generic, TypeVar
 
 from beanie import Document, PydanticObjectId
 from bson.errors import InvalidId
-from fastapi import Depends, Header, Request
+from fastapi import Header, Request
 
 from server.auth.tokens import verify_access_token
 from server.errors import AppError

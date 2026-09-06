@@ -2,7 +2,7 @@ from fastapi import APIRouter, Header, Request, Response
 from pydantic import BaseModel
 
 from server.auth.refresh import _hash, revoke_family
-from server.auth.service import TokenPair, sign_in_with_google, refresh_tokens
+from server.auth.service import TokenPair, refresh_tokens, sign_in_with_google
 from server.models import RefreshToken
 
 router = APIRouter(prefix="/v1/auth")

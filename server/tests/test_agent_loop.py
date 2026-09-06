@@ -13,11 +13,11 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from server.agent.loop import run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, Conversation, Message
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
-from server.agent.loop import run_turn
 from server.config import Settings
 from server.sdk import AppContext, tool
 from server.tests.conftest import TEST_DB

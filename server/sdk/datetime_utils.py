@@ -12,7 +12,7 @@ returns, and `as_utc` re-attaches the UTC offset that Mongo strips so every
 read path emits an offset too.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from pydantic import AfterValidator
@@ -27,7 +27,7 @@ def utc_now() -> datetime:
     will produce -- not merely another valid UTC datetime, but the identical
     instant a client can compare by string equality.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return now.replace(microsecond=(now.microsecond // 1000) * 1000)
 
 
@@ -40,8 +40,8 @@ def as_utc(dt: datetime) -> datetime:
     alone if it is already UTC.
     """
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _to_utc_millis(value: datetime) -> datetime:

@@ -28,7 +28,7 @@ from server.config import Settings
 from server.entitlements import Entitlement
 from server.errors import AppError
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers, make_settings
+from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, auth_headers, make_settings
 
 
 async def test_expired_or_wrongly_signed_token_is_rejected_everywhere(clean_db):

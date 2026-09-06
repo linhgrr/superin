@@ -1,4 +1,3 @@
-import pytest
 
 from server.auth.service import sign_in_with_google
 from server.auth.tokens import verify_access_token
