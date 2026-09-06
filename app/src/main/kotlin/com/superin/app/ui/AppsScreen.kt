@@ -195,7 +195,9 @@ private fun InstalledAppCard(
                 onClick = { onOpenApp(app.id) },
                 enabled = !busy,
                 shape = PillShape,
-                modifier = Modifier.fillMaxWidth().height(48.dp).padding(top = Spacing.base),
+                // padding BEFORE height: the other order applies the gap inside the
+                // fixed height and leaves a 32dp button with a clipped label.
+                modifier = Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp),
             ) {
                 Icon(
                     painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
