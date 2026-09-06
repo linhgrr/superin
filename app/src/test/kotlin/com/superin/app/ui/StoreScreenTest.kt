@@ -1,9 +1,12 @@
 package com.superin.app.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.StoreApi
@@ -20,6 +23,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -89,10 +93,24 @@ class StoreScreenTest {
         return StoreViewModel(StoreApi(http))
     }
 
+    private fun mixedViewModel(): StoreViewModel {
+        // One installed, one not: the redesign gives them different buttons, and
+        // conflating the two states is the mistake this catches.
+        val apps = """
+            [{"id":"todo","name":"Todo","description":"d","icon":"x","premium":false,"installed":true},
+             {"id":"notes","name":"Notes","description":"d","icon":"y","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
+        return StoreViewModel(StoreApi(http))
+    }
+
+    private val openLabel: String
+        get() = RuntimeEnvironment.getApplication().getString(R.string.action_open)
+
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm) } }
+        compose.setContent { SuperinTheme { StoreScreen(vm) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -107,12 +125,27 @@ class StoreScreenTest {
     @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm) } }
+        compose.setContent { SuperinTheme { StoreScreen(vm) {} } }
         vm.refresh()
         compose.waitForIdle()
 
         val buttons = compose.onAllNodesWithText(installLabel)
         buttons[0].assertIsEnabled()
         buttons[1].assertIsEnabled()
+    }
+
+    @Test
+    fun `an installed app offers open and an uninstalled one offers install`() {
+        val vm = mixedViewModel()
+        var opened: String? = null
+        compose.setContent { SuperinTheme { StoreScreen(vm) { appId -> opened = appId } } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(openLabel).assertCountEquals(1)
+        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+
+        compose.onNodeWithText(openLabel).performClick()
+        assertEquals("todo", opened)
     }
 }

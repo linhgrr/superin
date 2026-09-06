@@ -134,7 +134,9 @@ private fun Shell(graph: AppGraph) {
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
-                    StoreScreen(storeViewModel)
+                    StoreScreen(storeViewModel) { appId ->
+                        navController.navigate(AppRegistry.routeOf(appId))
+                    }
                 }
                 composable("apps") {
                     AppsScreen(storeViewModel) { appId ->

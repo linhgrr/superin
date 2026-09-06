@@ -1,22 +1,52 @@
 package com.superin.app.ui
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.StoreUiState
 import com.superin.app.StoreViewModel
+import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StoreScreen(vm: StoreViewModel) {
+fun StoreScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
@@ -29,42 +59,154 @@ fun StoreScreen(vm: StoreViewModel) {
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreUiState.Data -> Column {
-            // Inline and above the list, not instead of it: a failed install must not
-            // blank a catalog the user is still reading. ChatScreen surfaces its errors
-            // the same way, over a transcript that likewise survives.
-            val error = state.error
-            if (error != null) {
+        is StoreUiState.Data -> StoreData(state, vm, onOpenApp)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StoreData(state: StoreUiState.Data, vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
+    var showInstalledOnly by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(title = { Text(stringResource(R.string.store_title)) })
+
+        // Inline and above the list, not instead of it: a failed install must not
+        // blank a catalog the user is still reading. ChatScreen surfaces its errors
+        // the same way, over a transcript that likewise survives.
+        val error = state.error
+        if (error != null) {
+            Text(
+                stringResource(R.string.error_prefix, error.resolve()),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_extension),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Column(Modifier.padding(start = Spacing.base)) {
                 Text(
-                    stringResource(R.string.error_prefix, error.resolve()),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    stringResource(R.string.store_intro_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    stringResource(R.string.store_intro_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                items(state.apps, key = { it.id }) { app ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Row(
-                            Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(app.icon, style = MaterialTheme.typography.headlineMedium)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(app.name, style = MaterialTheme.typography.titleMedium)
-                                Text(app.description, style = MaterialTheme.typography.bodySmall)
-                            }
-                            val busy = app.id in state.pending
-                            if (app.installed) {
-                                OutlinedButton(onClick = { vm.uninstall(app.id) }, enabled = !busy) {
-                                    Text(stringResource(R.string.action_uninstall))
-                                }
-                            } else {
-                                Button(onClick = { vm.install(app.id) }, enabled = !busy) {
-                                    Text(stringResource(R.string.action_install))
-                                }
-                            }
-                        }
+        }
+
+        val installedCount = state.apps.count { it.installed }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            FilterChip(
+                selected = !showInstalledOnly,
+                onClick = { showInstalledOnly = false },
+                label = { Text(stringResource(R.string.store_filter_all, state.apps.size)) },
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            )
+            FilterChip(
+                selected = showInstalledOnly,
+                onClick = { showInstalledOnly = true },
+                label = { Text(stringResource(R.string.store_filter_installed, installedCount)) },
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            )
+        }
+
+        val visibleApps = if (showInstalledOnly) state.apps.filter { it.installed } else state.apps
+        LazyColumn(
+            contentPadding = PaddingValues(Spacing.screenMargin),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            items(visibleApps, key = { it.id }) { app ->
+                StoreAppCard(
+                    app = app,
+                    busy = app.id in state.pending,
+                    onOpenApp = onOpenApp,
+                    onInstall = { vm.install(app.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoreAppCard(app: StoreAppOut, busy: Boolean, onOpenApp: (appId: String) -> Unit, onInstall: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(
+            Modifier.padding(Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(52.dp).background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(app.icon, style = MaterialTheme.typography.headlineSmall)
+            }
+
+            Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(app.name, style = MaterialTheme.typography.titleMedium)
+                    if (app.premium) {
+                        Text(
+                            stringResource(R.string.store_badge_premium),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryFixed,
+                            modifier = Modifier
+                                .padding(start = Spacing.sm)
+                                .background(MaterialTheme.colorScheme.tertiaryFixed, PillShape)
+                                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                        )
                     }
+                }
+                Text(
+                    app.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (app.installed) {
+                FilledTonalButton(
+                    onClick = { onOpenApp(app.id) },
+                    enabled = !busy,
+                    shape = PillShape,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
+                        contentDescription = null,
+                    )
+                    Text(stringResource(R.string.action_open), Modifier.padding(start = Spacing.sm))
+                }
+            } else {
+                Button(
+                    onClick = onInstall,
+                    enabled = !busy,
+                    shape = PillShape,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add_task),
+                        contentDescription = null,
+                    )
+                    Text(stringResource(R.string.action_install), Modifier.padding(start = Spacing.sm))
                 }
             }
         }

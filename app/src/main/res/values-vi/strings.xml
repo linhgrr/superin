@@ -7,6 +7,13 @@
     <string name="action_retry">Thử lại</string>
     <string name="action_install">Cài đặt</string>
     <string name="action_uninstall">Gỡ</string>
+    <string name="store_title">Cửa hàng Mini-app</string>
+    <string name="store_intro_title">Kho ứng dụng mở rộng</string>
+    <string name="store_intro_body">Mở rộng năng lực của trợ lý bằng các app con. Cài đặt ngay lập tức, không tốn dung lượng máy.</string>
+    <string name="store_filter_all">Tất cả (%1$d)</string>
+    <string name="store_filter_installed">Đã cài (%1$d)</string>
+    <string name="store_badge_premium">Nâng cao</string>
+    <string name="action_open">Mở</string>
     <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Store để install</string>
     <string name="chat_input_placeholder">Nhắn cho trợ lý…</string>
