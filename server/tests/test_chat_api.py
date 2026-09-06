@@ -26,8 +26,8 @@ async def _client(app):
 
 
 def _app(**overrides):
-    # Routed through make_settings() (fix round 2, C2/N3), not a bare
-    # Settings(...): that pins llm_model to a provider name that can never
+    # Routed through make_settings(), not a bare Settings(...): that pins
+    # llm_model to a provider name that can never
     # resolve (see test_conftest_llm_model_can_never_resolve_a_real_provider)
     # -- these chat tests are exactly the ones that would make a live call if
     # a real provider key were ever present and this were forgotten.
@@ -35,10 +35,9 @@ def _app(**overrides):
         settings=make_settings().model_copy(update=overrides),
         apps_dir=FIXTURE_APPS,
     )
-    # No test may reach a real provider (spec section 7). Tests set state
-    # directly on the app after create_app(); production leaves this to
-    # create_app's own eager resolution (R-T7b) -- there is no test-only
-    # attribute name for the endpoint to branch on.
+    # No test may reach a real provider. Tests set state directly on the app
+    # after create_app(); production leaves this to create_app's own eager
+    # resolution -- the endpoint has no test-only attribute to branch on.
     app.state.model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("Xin chào")]))
     return app
 
@@ -81,9 +80,9 @@ async def test_a_blank_message_is_a_validation_error(clean_db):
 
 
 async def test_a_422_body_does_not_consume_a_quota_unit(clean_db):
-    # Carried finding from Task 6's review: the quota dependency used to
-    # resolve before the body was validated, so a request that never should
-    # have counted still burned a unit. With limit=1, a blank-message 422
+    # The quota dependency must not resolve before the body is validated, or
+    # a request that never should have counted burns a unit anyway. With
+    # limit=1, a blank-message 422
     # (repeated) must not touch the counter — the first *valid* message still
     # succeeds, and only the second valid message is the one that trips the
     # limit.
@@ -100,9 +99,8 @@ async def test_a_422_body_does_not_consume_a_quota_unit(clean_db):
 
 
 async def test_only_installed_apps_tools_are_offered(clean_db):
-    # Spec section 4 step 2 and section 5: an uninstalled app's tools must
-    # not be reachable from chat. This is an entitlement boundary, not a
-    # convenience.
+    # An uninstalled app's tools must not be reachable from chat. This is an
+    # entitlement boundary, not a convenience.
     seen = {}
 
     def record(messages, info):
@@ -150,12 +148,12 @@ async def test_messages_are_returned_without_internal_fields(clean_db):
     assert all("user_id" not in m for m in messages)
 
 
-# --- Fix round 1 (task-7-fix-1.md) -----------------------------------------
+# --- What must be decided before the stream opens --------------------------
 
 
 async def test_no_model_configured_refuses_before_any_quota_is_burned(clean_db):
-    # F2 / R-T7b: an unconfigured (or misconfigured) provider must refuse
-    # with a pre-stream 503 -- not raise inside run_turn after the 200 is
+    # An unconfigured (or misconfigured) provider must refuse with a
+    # pre-stream 503 -- not raise inside run_turn after the 200 is
     # already committed -- and the `require_model` dependency must be
     # ordered before `chat_quota` so the refusal doesn't burn a unit either.
     app = _app(quota_free_monthly=1)
@@ -173,8 +171,8 @@ async def test_no_model_configured_refuses_before_any_quota_is_burned(clean_db):
 
 
 async def test_conftest_llm_model_can_never_resolve_a_real_provider():
-    # R-T7e safety requirement: once a real provider key exists in .env
-    # (load_dotenv()), create_app's eager model resolution would succeed for
+    # Once a real provider key exists in .env, create_app's eager model
+    # resolution would succeed for
     # the real default model string -- any test that forgot to override
     # app.state.model would then be one un-mocked turn away from a live
     # network call. conftest.make_settings() pins an unrecognized provider
@@ -185,8 +183,8 @@ async def test_conftest_llm_model_can_never_resolve_a_real_provider():
 
 
 async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
-    # F2 / R-T7d, fix round 2 -- see task-7-review-fix-1.md. sse-starlette
-    # signals a disconnect by CANCELLING the task driving the response, not
+    # sse-starlette signals a disconnect by CANCELLING the task driving the
+    # response, not
     # by closing the generator. Whether that reaches loop.py's `_stream`
     # cleanup depends on exactly where the task is suspended when the cancel
     # lands: inside `body_iterator.__anext__()` is safe (the generator frames

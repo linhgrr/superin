@@ -1,8 +1,9 @@
-"""One-time claim of an X-Device-Id user's data by a signed-in user (Ca F).
+"""One-time claim of an X-Device-Id user's data by a signed-in user.
 
-Idempotent by construction: the device-only User row is deleted at the end,
-so a second sign-in from the same device finds no device user and does
-nothing. After SP3, X-Device-Id is never an identity again."""
+Bridges the pre-auth era: a device that used the app before sign-in existed
+still owns rows keyed by a device-only User. Idempotent by construction --
+that row is deleted at the end, so a second sign-in from the same device
+finds no device user and does nothing. X-Device-Id is never an identity."""
 
 from server.models import User, UserApp
 

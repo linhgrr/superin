@@ -1,9 +1,9 @@
-"""The seam sub-project 5 plugs into.
+"""The seam a real memory provider plugs into.
 
 v1 is a no-op. It exists now, with the loop already calling it, because
 retrofitting a memory hook into a working agent loop later means changing the
 loop — and the loop is the part with the tool-calling, streaming and quota
-logic that nobody wants to re-verify. See spec section 8.
+logic that nobody wants to re-verify.
 """
 
 from typing import Protocol, runtime_checkable

@@ -54,7 +54,7 @@ async def test_another_users_conversation_id_yields_no_messages(agent_db):
 
 
 async def test_tool_calls_are_stored_structurally_not_as_text(agent_db):
-    # Section 8: this is memory's raw material. A rendered string would be
+    # This is a memory provider's raw material; a rendered string would be
     # useless for that.
     alice = AppContext(user_id="alice")
     conversation = await alice.repo(Conversation).insert(title=None)

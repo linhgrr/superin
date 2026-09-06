@@ -93,7 +93,7 @@ fun ChatScreen(
                 onValueChange = { draft = it },
                 modifier = Modifier.weight(1f),
                 placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
-                // R-T9a: the server is the only authority on quota, and the client's
+                // The server is the only authority on quota, and the client's
                 // cached quotaExhausted must never become a lock on the feature --
                 // only an in-flight turn disables the input.
                 enabled = !state.streaming,

@@ -143,7 +143,7 @@ async def test_http_exception_headers_survive():
 
 
 async def test_every_error_code_is_a_machine_token(clean_db):
-    # Spec section 4b: the backend never returns text for a user to read.
+    # The backend never returns text for a user to read.
     from server.config import Settings
     from server.main import create_app
     from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers

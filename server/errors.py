@@ -13,8 +13,8 @@ ASGI exception handler can do, named here so nobody has to rediscover them:
   headers are already on the wire by the time the generator raises, so no
   handler can rewrite them into an envelope — the client sees a 200 with a
   truncated body. `POST /v1/chat` is exactly that case (sse-starlette's
-  `EventSourceResponse`), and sub-project 2c built the mid-stream framing this
-  module cannot provide: a stream ends with exactly one terminal event, `done`
+  `EventSourceResponse`), and it carries its own mid-stream framing instead:
+  a stream ends with exactly one terminal event, `done`
   or `error`, and `error` carries a flat `error_code` rather than this envelope
   (see `server/agent/protocol.py`'s `ChatEvent`). A stream that reaches EOF
   without a terminal event is itself a failure the client must synthesize.
@@ -24,8 +24,8 @@ ASGI exception handler can do, named here so nobody has to rediscover them:
   module — ever runs.
 
 `code` is a stable machine token; `params` carries structured values the
-client needs to render a message. User-facing prose never appears here (spec
-section 4b): the backend emits codes, the client renders text.
+client needs to render a message. User-facing prose never appears here: the
+backend emits codes, the client renders text.
 
 The response is built through the Pydantic models below rather than as a bare
 dict, so the shape is declared in exactly one place and appears in the OpenAPI
@@ -311,9 +311,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     # A database outage is not an internal error: 503 tells the client (and a load
     # balancer) that retrying later is worth it, and `Retry-After` says roughly when.
     #
-    # Deliberately NOT every `PyMongoError`, which is what the 2c ruling's wording
-    # said. `DuplicateKeyError` is a `PyMongoError` too, and it is a schema or logic
-    # bug, not an outage -- answering it with "try again later" is false (the retry
+    # Deliberately NOT every `PyMongoError`. `DuplicateKeyError` is one too, and
+    # it is a schema or logic bug rather than an outage -- answering it with
+    # "try again later" is false (the retry
     # fails identically forever) and dressing a bug as a transient blip is how it
     # stays unfixed. Same for `InvalidOperation` and `ConfigurationError`. Those keep
     # falling through to the 500 below, which is the honest answer.

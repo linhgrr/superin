@@ -2,7 +2,7 @@
 
 Reuses server/ratelimit.consume — the check-and-increment is one atomic
 find_one_and_update, so parallel requests at the limit cannot all slip
-through (spec §5 Entitlement 3)."""
+through."""
 
 from server import ratelimit
 from server.entitlements import monthly_quota, resolve_entitlement

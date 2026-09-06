@@ -10,11 +10,11 @@ async def todo_add(ctx: AppContext, title: TaskTitle) -> dict:
     # `display` is stripped by the platform before the model sees this and
     # rendered as a card in chat; tapping it opens the Todo screen.
     #
-    # No `subtitle`. It used to read "Đã thêm" -- prose, from the backend, straight
-    # onto the user's screen, which spec §4b rule 1 forbids and which no locale but
-    # Vietnamese could read. It also said nothing the card did not already say by
-    # existing. A subtitle must carry data (a date, a count, the user's own text),
-    # never a sentence the backend wrote.
+    # No `subtitle`. It used to read "Đã thêm" -- backend prose, straight onto
+    # the user's screen, readable in no locale but Vietnamese, and saying
+    # nothing the card did not already say by existing. A subtitle must carry
+    # data (a date, a count, the user's own text), never a sentence the
+    # backend wrote.
     # `params` says which task, so the card opens on it rather than on the list.
     out["display"] = {"app_id": "todo", "title": task.title, "params": {"taskId": str(task.id)}}
     return out

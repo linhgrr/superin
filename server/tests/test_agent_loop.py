@@ -100,7 +100,7 @@ async def test_a_tool_call_emits_started_finished_and_a_card(agent_db):
 
 
 async def test_a_failing_tool_does_not_end_the_turn(agent_db):
-    # Spec section 4: the model gets a structured error and carries on.
+    # The model gets a structured error and carries on.
     model = _replies(
         ModelResponse(parts=[ToolCallPart(wire_name("todo.boom"), {})]),
         ModelResponse(parts=[TextPart("Xin lỗi, không thực hiện được")]),
@@ -230,12 +230,12 @@ async def test_memory_recall_is_consulted_and_a_failure_does_not_break_the_turn(
     assert events[-1].type == "done"
 
 
-# --- Fix round 1 regressions (task-5-review.md findings 1-3) ---------------
+# --- Nothing escapes run_turn as a raw exception ---------------------------
 
 
 async def test_a_persistence_failure_after_the_first_event_becomes_an_error_event(agent_db, monkeypatch):
-    # Finding 1: once the stream has started, a DB failure while persisting
-    # the assistant message must not escape run_turn as a raw exception — the
+    # Once the stream has started, a DB failure while persisting the
+    # assistant message must not escape run_turn as a raw exception — the
     # client is already reading a stream and can no longer receive an
     # envelope, only a ChatEvent{type: "error"}.
     calls = {"n": 0}
@@ -263,14 +263,11 @@ async def test_a_persistence_failure_after_the_first_event_becomes_an_error_even
 
 
 async def test_a_persistence_failure_before_the_first_event_also_becomes_an_error_event(agent_db, monkeypatch):
-    # Task 7 fix round 1, ruling R-T7c (supersedes this test's old name and
-    # assertion): a failure before the first event used to propagate as a
-    # real exception, on the theory that Task 7's endpoint had a `try` to
-    # turn it into a normal envelope. It never did — `EventSourceResponse`
-    # commits the 200 status line before `run_turn` is ever iterated, so by
-    # the time this failure happens there is no HTTP envelope left to become.
-    # It must now be a terminal `ChatEvent{type: "error"}` exactly like a
-    # post-first-event failure, and `run_turn` must not raise.
+    # "Before the first event" is not the safe half: `EventSourceResponse`
+    # commits the 200 status line before `run_turn` is ever iterated, so even
+    # here there is no HTTP envelope left for a raised exception to become.
+    # A terminal `ChatEvent{type: "error"}`, exactly like a post-first-event
+    # failure, and `run_turn` must not raise.
     async def always_fails(self):
         raise RuntimeError("mongo is down")
 
@@ -333,8 +330,8 @@ async def test_abandoning_the_stream_mid_turn_leaves_no_dangling_task(agent_db):
 
 
 async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, caplog):
-    # Ruling R-T5d (fix round 2): _stream's cleanup cancels its producer task
-    # and awaits it to drain. If a cancellation aimed at the *enclosing* task
+    # _stream's cleanup cancels its producer task and awaits it to drain.
+    # If a cancellation aimed at the *enclosing* task
     # (whatever task is actually driving run_turn/aclose()) lands on that
     # very `await` -- which it can, since draining a genuinely mid-teardown
     # producer (agent.iter()'s own nested `async with` layers) doesn't
@@ -373,7 +370,7 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
     assert "never retrieved" not in caplog.text
 
 
-# --- The prompt the model actually receives (sub-project 2d) ----------------
+# --- The prompt the model actually receives ---------------------------------
 
 
 def _capture_system_prompt(into: dict):

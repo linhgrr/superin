@@ -221,7 +221,7 @@ def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
     is not treated as a broken plugin. The remaining hole is a `ui/` with
     Kotlin but no AppEntry at all, deliberately left ungated: the whole plugin
     is then missing from Store and Apps, which is the most visible failure
-    possible, and spec §4b rule 7 only spends a gate on what is invisible.
+    possible -- a gate is worth spending on what is invisible instead.
 
     `appId` is read from the raw source, not `_kt_code_text`: the value being
     checked *is* a string literal. A commented-out `override val appId = "..."`

@@ -16,8 +16,8 @@ class StoreAppOut(BaseModel):
     """One row of the store catalogue.
 
     No `description`: it is a sentence, so it has a language, and the backend does
-    not know the caller's (spec §4b rule 1 -- the backend emits codes and data, the
-    client renders prose). Each plugin ships its own description as a string
+    not know the caller's -- the backend emits codes and data, the client renders
+    prose. Each plugin ships its own description as a string
     resource and exposes it through `AppEntry.descriptionRes`; the client joins the
     two on `id`. `name` stays because a product name is not prose.
     """

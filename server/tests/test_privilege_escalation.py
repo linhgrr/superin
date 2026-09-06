@@ -1,4 +1,4 @@
-"""Spec section 5, Entitlement 4: the mandatory privilege-escalation suite.
+"""The privilege-escalation suite.
 
 Three ways a caller might try to get more than they are entitled to, each
 proven false through the real app / real atomic counter — not a mock:
@@ -81,9 +81,9 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
     # call -- chat's toolset was the one hole, built from `UserApp`
     # (installed) alone, so a lapsed subscription kept its tools reachable
     # through chat even though the same app's REST route already 403s
-    # premium_required. Ruling R-T7a: chat re-checks too, but FILTERS the
-    # toolset instead of raising -- one lapsed app must not break the rest
-    # of the turn.
+    # premium_required. So chat re-checks too -- but by FILTERING the
+    # toolset rather than raising, since one lapsed app must not break the
+    # rest of the turn.
     seen = {}
 
     def record(messages, info):
@@ -114,8 +114,8 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
             await Entitlement.find(Entitlement.user_id == "u-priv").delete()
 
             lapsed_turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
-            # The whole turn still works (R-T7a: filter, don't 403 the chat)
-            # -- only the lapsed app's tool disappears from the toolset.
+            # The whole turn still works -- only the lapsed app's tool
+            # disappears from the toolset.
             assert lapsed_turn.status_code == 200
             assert "demo__echo" not in seen["tools"]
 

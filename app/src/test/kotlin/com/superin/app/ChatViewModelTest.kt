@@ -155,9 +155,9 @@ class ChatViewModelTest {
         assertTrue(vm.state.value.error != null)
     }
 
-    // fix-1 / F2: chatErrorMessage's per-code mapping had zero coverage of *which*
-    // resource each code resolves to -- a mutation collapsing every branch into the
-    // generic fallback left the whole suite green (task-9-review.md finding T2). These
+    // chatErrorMessage's per-code mapping needs coverage of *which* resource each
+    // code resolves to, not just that some message appears: a mutation collapsing
+    // every branch into the generic fallback otherwise leaves the suite green. These
     // three pin each branch to its own resource id, so a collapse or a swap fails here.
     @Test
     fun `llm_unavailable maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
@@ -189,7 +189,7 @@ class ChatViewModelTest {
         assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.state.value.error?.res)
     }
 
-    // fix-1 / F3: server/agent/loop.py's run_turn emits turn_limit_exceeded when the
+    // server/agent/loop.py's run_turn emits turn_limit_exceeded when the
     // round cap trips (the model never stopped calling tools), and turn_persist_failed
     // when the DB write that saves the turn fails after the reply already streamed to
     // the client -- the one case where the user must be told their history does NOT
@@ -241,7 +241,7 @@ class ChatViewModelTest {
         assertFalse(vm.state.value.quotaExhausted)
     }
 
-    // fix-1 / F1 (R-T9a): the server is the only authority on quota; the client may
+    // The server is the only authority on quota; the client may
     // cache its last answer but must never turn that cache into a lock.
     @Test
     fun `after a quota refusal, a later send still reaches the api`() = runTest(dispatcher) {

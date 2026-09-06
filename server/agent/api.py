@@ -9,8 +9,7 @@ anything that can be decided up front is decided up front.
 Every stream ends with exactly one terminal event, `done` or `error`.
 Nothing follows it. A stream that reaches EOF without one is itself an
 error; the client must synthesize a local failure rather than treat the
-turn as complete. Clients must ignore event `type`s they do not know
-(R-T7f).
+turn as complete. Clients must ignore event `type`s they do not know.
 """
 
 from contextlib import aclosing
@@ -52,8 +51,8 @@ async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
     premium app's own REST routes (`server/entitlements.py`'s
     `installed_context`, attached at mount) and its install route (`server/store.py`) both
     re-check live entitlement on every call — a lapsed subscription loses
-    access immediately, not just at install. Chat was the one surface that
-    skipped this (R-T7a / spec section 5). Filters the toolset instead of
+    access immediately, not just at install. Chat is the third such surface.
+    Filters the toolset instead of
     raising: one installed app losing entitlement must not break the rest of
     the turn, only remove that app's tools from it.
     """
@@ -72,13 +71,13 @@ async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
 
 
 async def require_model(request: Request) -> None:
-    """Refuse before the stream opens if no LLM is configured (R-T7b).
+    """Refuse before the stream opens if no LLM is configured.
 
     `app.state.model` is resolved once at startup (`create_app`); a missing
     or broken provider leaves it `None` rather than crashing the app. Without
     this check, `run_turn` would be the first thing to discover that, after
     `EventSourceResponse` has already committed the 200 -- a failure that can
-    no longer become an HTTP envelope, only a swallowed one (see R-T7c).
+    no longer become an HTTP envelope, only an error event.
     Declared before `chat_quota` in `chat`'s own signature: FastAPI resolves
     dependencies in parameter-declaration order, so an unconfigured server
     refuses before a quota unit is ever burned.
@@ -114,12 +113,12 @@ async def chat(
     tool_defs = await _installed_tools(request, ctx)
 
     # Held outside `stream()` so the `background` task below can close this
-    # same generator object (R-T7d fix round 2).
+    # same generator object.
     events = run_turn(ctx, body, tool_defs, settings, NoopMemory(), model=model)
 
     # `aclosing` here is harmless but NOT what makes closing happen on
-    # disconnect -- fix round 1 shipped it believing it was, and it measured
-    # as a strict no-op: sse-starlette signals a client disconnect by
+    # disconnect -- it measures as a strict no-op, because sse-starlette
+    # signals a client disconnect by
     # CANCELLING the task driving this response, not by closing `stream()`.
     # Whenever that cancellation lands in sse-starlette's own `await
     # send(...)` (reached anytime an event is already buffered -- the common
@@ -164,7 +163,7 @@ async def list_conversations(
         at, doc_id = decode_cursor(cursor)
         # Strictly "older than the last row seen", with _id breaking ties on
         # identical timestamps so no row is returned twice or skipped. Same
-        # clause as 2a Task 9's list_tasks, on updated_at instead of created_at.
+        # clause as the todo plugin's list_tasks, on updated_at not created_at.
         clauses.append(
             {
                 "$or": [

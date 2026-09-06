@@ -18,8 +18,8 @@ const val UNKNOWN_ERROR_CODE: String = "unknown_error"
  * no kotlinx serializer. server/tests/test_errors.py pins these field names
  * against the Pydantic model in server/errors.py so the two cannot drift.
  *
- * The backend never sends prose (spec section 4b) — turning a code into text is
- * the client's job, in [toUserMessage].
+ * The backend never sends prose — turning a code into text is the client's
+ * job, in [toUserMessage].
  */
 @Serializable
 data class ApiError(

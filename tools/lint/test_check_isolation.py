@@ -444,7 +444,7 @@ def test_non_plugin_build_files_missing_dirs_is_clean(tmp_path):
     assert check_non_plugin_build_files(tmp_path) == []
 
 
-# --- Task 8: a plugin must query its collections through ctx.repo() -------
+# --- A plugin must query its collections through ctx.repo() ---------------
 
 
 def test_raw_document_query_in_plugin_is_caught(tmp_path):

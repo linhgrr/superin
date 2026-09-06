@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
 
-    # Resolved once at startup, never per-request (R-T7b): the chat endpoint
+    # Resolved once at startup, never per-request: the chat endpoint
     # used to build `Agent(settings.llm_model, ...)` on every turn, so a
     # missing provider key raised INSIDE `run_turn`, after `EventSourceResponse`
     # had already committed the 200 -- the client got zero events, no `done`,

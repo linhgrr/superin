@@ -22,8 +22,8 @@ import kotlinx.serialization.decodeFromString
 
 /**
  * Thrown when a `/v1/chat` SSE stream reaches EOF without either terminal event
- * (`done`/`error`). Per the wire contract (Task 7, R-T7f) the backend always sends
- * exactly one terminal event, so its absence means the connection was dropped
+ * (`done`/`error`). Per the wire contract the backend always sends exactly one
+ * terminal event, so its absence means the connection was dropped
  * mid-turn, not that the assistant answered with nothing.
  *
  * Reported as a thrown exception rather than a synthesized `error` ChatEvent in the
@@ -66,7 +66,7 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
     // The backend's contract keeps the by-hand version small rather than a partial
     // reimplementation of the plugin: one `data:` line per event (never multi-line --
     // `to_sse_data()` is a single-line `model_dump_json`), no `id:`/`retry:`/multi-field
-    // events, and no reconnection (every stream is one-shot, R-T7f).
+    // events, and no reconnection -- every stream is one-shot.
     //
     // `channelFlow`, not `flow`: `HttpStatement.execute` runs its block inside
     // `BuildersKt.withContext(...)` (verified in the 3.5.2 bytecode --
@@ -78,8 +78,8 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
     // test drives it with, so the suite stays green either way. It has to be checked by
     // reading Ktor, which is worth doing whenever Ktor moves.
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = channelFlow {
-        // The loop deliberately reads on past a terminal event instead of breaking: R-T7f
-        // only obligates the client to notice EOF *without* a terminal event, and breaking
+        // The loop deliberately reads on past a terminal event instead of breaking. The
+        // contract only obliges the client to notice EOF *without* one, and breaking
         // early would race `execute`'s unconditional `rawContent.cancel()` against OkHttp
         // returning the connection to its pool -- forfeiting connection reuse on every turn
         // to guard against a backend misbehaviour that does not exist (`server/agent/api.py`

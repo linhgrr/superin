@@ -105,10 +105,10 @@ async def test_todo_add_tool_schema_shares_rest_title_constraint(todo_client):
 
 
 async def test_todo_complete_tool_raises_for_unknown_task(todo_client):
-    # Per the design doc (section 4, "Loi & quota"): tools raise on failure,
-    # the platform's future tool-execution layer catches and structures the
-    # error for the model. There is no such layer yet (sub-project 2), so
-    # this calls the plain async function directly.
+    # A tool raises on failure and the platform's dispatcher turns that into a
+    # structured error for the model. This asserts the raising half, by calling
+    # the plain async function -- the dispatcher's half is server-side, in
+    # server/tests/test_tool_dispatch.py.
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     with pytest.raises(LookupError):
         await tools_mod.todo_complete(AppContext(user_id="anyone"), "000000000000000000000000")

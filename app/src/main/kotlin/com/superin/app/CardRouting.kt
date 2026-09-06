@@ -31,11 +31,10 @@ import com.superin.platform.sdk.generated.ChatCard
  * Delegates to AppRegistry.routeOf rather than formatting a route here: one place
  * names routes, so a change there cannot leave this behind.
  *
- * A pure function, not logic inside ChatCardItem: this project has no Compose UI
- * test infrastructure, so a flag wired wrong inside a composable (as happened in
- * Task 9, and again in Task 10's first two passes -- first the wrong Set<String>
- * threaded through composition, then a combined boolean that dropped the bundled
- * precondition) cannot be caught by any test. Every branch here is covered by
+ * A pure function, not logic inside ChatCardItem. Both of this rule's branches
+ * have been wired wrong inside a composable before -- once the wrong Set<String>
+ * threaded through composition, once a combined boolean that dropped the bundled
+ * precondition -- and neither was visible to a test. Every branch is covered by
  * ChatCardRoutingTest instead, and the composable is left with nothing to get wrong
  * beyond picking a Modifier off this result.
  */

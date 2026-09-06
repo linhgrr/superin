@@ -10,8 +10,9 @@ def _utcnow() -> datetime:
 
 
 class User(Document):
-    # device_id: provisional SP1 identity, now optional. Kept only as the key
-    # for the one-time device-data claim (SP3 Ca F); never an identity source.
+    # device_id: the identity the app used before sign-in existed, now
+    # optional. Kept only as the key for the one-time device-data claim
+    # (server/auth/claim.py); never an identity source.
     device_id: str | None = None
     google_sub: str | None = None
     email_normalized: str | None = None

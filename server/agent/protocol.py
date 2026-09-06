@@ -37,14 +37,14 @@ class ChatCard(BaseModel):
 
     Names an app rather than a URL: the client derives the destination with
     AppRegistry.routeOf(app_id). The backend does not know the client's route
-    strings, and should not — 2b changed them.
+    strings, and should not — a locale change rewrites them.
 
     `title` and `subtitle` carry **data** — the user's own text, a date, a count —
-    and never a sentence the backend wrote. Spec §4b rule 1: the backend emits
-    codes, the client renders prose, because only the client knows the locale.
-    Todo's `todo.add` shipped `subtitle="Đã thêm"` until 2d, which put untranslated
-    Vietnamese on every user's screen; a plugin author reaching for a subtitle here
-    should be putting a value in it, not a message.
+    and never a sentence the backend wrote: the backend emits codes, the client
+    renders prose, because only the client knows the locale. Todo's `todo.add`
+    once shipped `subtitle="Đã thêm"`, which put untranslated Vietnamese on
+    every user's screen; a plugin author reaching for a subtitle here should be
+    putting a value in it, not a message.
     """
 
     app_id: str
@@ -67,15 +67,13 @@ class ChatCard(BaseModel):
 class ChatEvent(BaseModel):
     """One `data:` line of `POST /v1/chat`'s SSE stream.
 
-    Wire contract (R-T7f, Task 7 fix round 1 — pinned now, before the
-    Android client exists, since it is expensive to change once a client
-    depends on it): every stream ends with exactly one terminal event,
-    `done` or `error`. Nothing follows it. A stream that reaches EOF without
-    one is itself an error; the client must synthesize a local failure
-    rather than treat the turn as complete (this is Anthropic's and OpenAI's
-    own rule — their SDKs raise on a stream that ends before its terminal
-    event). Clients must ignore event `type`s they do not know, so a future
-    event type can be added without breaking an older client.
+    Wire contract: every stream ends with exactly one terminal event, `done`
+    or `error`. Nothing follows it. A stream that reaches EOF without one is
+    itself an error; the client must synthesize a local failure rather than
+    treat the turn as complete — Anthropic's and OpenAI's own SDKs raise on a
+    stream that ends before its terminal event. Clients must ignore event
+    `type`s they do not know, so a future event type can be added without
+    breaking an older client.
 
     `error`'s `error_code` is deliberately flat rather than the
     `{code, params, request_id}` shape `server/errors.py` uses for a normal

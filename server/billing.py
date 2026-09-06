@@ -1,4 +1,4 @@
-"""Play-billing verification behind a seam (spec §5: never trust the client).
+"""Play-billing verification behind a seam; never trust the client.
 
 MVP ships only StubPlayVerifier, gated by settings.billing_stub_enabled, so a
 real deployment cannot grant free premium. The real Google Play Developer API

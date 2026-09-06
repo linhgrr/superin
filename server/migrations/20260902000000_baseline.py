@@ -1,4 +1,4 @@
-"""Baseline: history anchor for the sub-project 1 schema.
+"""Baseline: history anchor for the initial schema.
 
 Empty on purpose. `init_beanie` already creates each Document's indexes from
 its `Settings.indexes` on startup, so this migration does not create or

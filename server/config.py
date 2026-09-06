@@ -6,30 +6,22 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Populates os.environ from .env for code that reads the environment
 # directly rather than through this class -- pydantic-ai's provider auth
-# (OPENAI_API_KEY, GROQ_API_KEY, ...) is exactly that case (R-T7e). Runs
-# once at import time, before Settings() is ever constructed.
+# (OPENAI_API_KEY, DEEPSEEK_API_KEY, ...) is exactly that case. Runs once at
+# import time, before Settings() is ever constructed.
 #
-# Deliberately NOT a bare `load_dotenv()`: that copies every key from .env
-# into os.environ, including our own SUPERIN_-prefixed ones -- but pydantic-
-# settings already loads those for Settings' own fields via
-# `SettingsConfigDict(env_file=".env")` below, and it reads os.environ
-# *first*, ahead of that file, regardless of the `_env_file` override a test
-# uses to opt out of .env (see test_auth_config.py's
-# `Settings(_env_file=None)`). A bare `load_dotenv()` would have promoted a
-# local .env's SUPERIN_JWT_SECRET into a real environment variable and that
-# test would start observing a developer's own local secret instead of the
-# in-code default -- not what this fix was for. So only keys OUTSIDE our own
-# prefix are copied, and only if nothing already set them (parity with
-# load_dotenv()'s own default override=False: a real environment variable
-# always wins over .env).
+# Only keys OUTSIDE our own prefix, and only when nothing already set them
+# (parity with load_dotenv()'s own override=False: a real environment
+# variable wins over .env). A bare `load_dotenv()` would also promote .env's
+# SUPERIN_JWT_SECRET into a real environment variable, and os.environ is read
+# ahead of `env_file`, so a test opting out with `Settings(_env_file=None)`
+# would still observe a developer's local secret instead of the in-code
+# default.
 #
-# The literal path ".env" (not a bare `dotenv_values()`), so this resolves
-# the same way `SettingsConfigDict(env_file=".env")` below does: relative to
-# the process cwd. `dotenv_values()`'s own default instead walks up from
-# *this module's file*, which always finds the repo-root .env regardless of
-# cwd -- the two would silently disagree (provider key loaded, SUPERIN_
-# config not, or vice versa) whenever the process cwd isn't the repo root
-# (fix round 2, C1/N2).
+# The literal path ".env" rather than a bare `dotenv_values()`, so this
+# resolves the way `SettingsConfigDict(env_file=".env")` below does: relative
+# to the process cwd. `dotenv_values()`'s own default walks up from *this
+# module's file* instead, and the two would silently disagree -- provider key
+# loaded, SUPERIN_ config not -- whenever cwd isn't the repo root.
 _DOTENV = dotenv_values(".env")
 
 for _key, _value in _DOTENV.items():
@@ -40,9 +32,9 @@ for _key, _value in _DOTENV.items():
 class Settings(BaseSettings):
     # extra="ignore": pydantic-settings reads EVERY key out of .env, not just
     # SUPERIN_-prefixed ones, and rejects unknown keys by default. Without
-    # this, a .env holding a provider key (OPENAI_API_KEY, per .env.example
-    # and R-T7e) makes Settings() itself raise `extra_forbidden` -- taking
-    # down create_app, the test suite and codegen alike (fix round 2, N1).
+    # this, a .env holding a provider key (OPENAI_API_KEY, per .env.example)
+    # makes Settings() itself raise `extra_forbidden` -- taking down
+    # create_app, the test suite and codegen alike.
     model_config = SettingsConfigDict(env_prefix="SUPERIN_", env_file=".env", extra="ignore")
 
     mongodb_uri: str = "mongodb://localhost:27017"
@@ -77,12 +69,12 @@ class Settings(BaseSettings):
     tool_max_result_chars: int = 8_000
 
     # One cheap model for every user — premium buys more messages, not a
-    # better model (spec section 5). Provider-prefixed so switching provider
-    # is a config change: "deepseek:deepseek-chat", "openai:gpt-4o-mini",
+    # better model. Provider-prefixed so switching provider is a config
+    # change: "deepseek:deepseek-chat", "openai:gpt-4o-mini",
     # "groq:llama-3.1-8b-instant", …
     #
-    # DeepSeek stays the default, decided 2026-09-06 after sub-project 2d
-    # raised it: the target market is overseas, so chat content from EU users
+    # DeepSeek stays the default, decided 2026-09-06: the target market is
+    # overseas, so chat content from EU users
     # crosses to a China-based processor, which is a GDPR Chapter V transfer
     # question rather than a preference. Accepted knowingly, and the cost of
     # revisiting it is one string — nothing selects a model by tier, and the
@@ -93,9 +85,9 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek:deepseek-chat"
 
     # ONE key for whichever provider llm_model names, rather than making the
-    # operator learn that provider's own variable name. Task 7 deleted an
-    # earlier `llm_api_key` because nothing read it (R-T7e) — a config knob
-    # that lies is worse than none. This one is read: `create_app` exports it
+    # operator learn that provider's own variable name. An earlier key of this
+    # name was deleted once because nothing read it — a config knob that lies
+    # is worse than none. This one is read: `create_app` exports it
     # as the provider's conventional `<PROVIDER>_API_KEY` before resolving the
     # model, which is the name every pydantic-ai provider looks for
     # (DEEPSEEK_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, …). So the finding that
@@ -133,7 +125,7 @@ class Settings(BaseSettings):
         "because a chat bubble is narrow."
     )
 
-    # Auth (sub-project 3). Blank secret is intentional: the auth service
+    # Blank secret is intentional: the auth service
     # refuses to run without a real SUPERIN_JWT_SECRET, so nothing ships a
     # baked-in signing key. Access token stays short; entitlement is re-read
     # from the DB on every request, so a stale access token cannot retain a

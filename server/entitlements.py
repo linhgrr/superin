@@ -1,6 +1,6 @@
 """Subscription state resolved to entitlements, read at request time.
 
-Never cached in a JWT (spec §5): a cancelled subscription must lose access
+Never cached in a JWT: a cancelled subscription must lose access
 immediately, so entitlement is a fresh DB read on every gated request."""
 
 from fastapi import Depends, Request

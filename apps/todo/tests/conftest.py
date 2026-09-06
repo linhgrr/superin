@@ -7,8 +7,8 @@ loads a shipping plugin, so the platform's own tests run entirely against
 `server/tests/fixtures/apps` and stay green if every plugin is deleted.
 
 The generic helpers still come from `server.tests.conftest`. That is the seam
-today because every plugin lives in this monorepo (spec section 3); if a plugin
-ever ships from outside it, these move to a `server.sdk.testing` module — the
+today because every plugin lives in this monorepo; if a plugin ever ships from
+outside it, these move to a `server.sdk.testing` module — the
 one `server.*` import the isolation rule already allows.
 """
 

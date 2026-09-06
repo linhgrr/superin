@@ -54,8 +54,8 @@ async def test_debug_tools_404_when_flag_disabled(clean_db):
 
 async def test_demo_document_round_trips_through_plugin_documents(demo_client):
     # DemoThing is registered via DOCUMENTS -> app.state.extra_documents ->
-    # init_beanie (Task 2's lifespan). Reaching it through sys.modules (rather
-    # than a normal import) mirrors how the loader actually exposes it: the
+    # init_beanie in the lifespan. Reaching it through sys.modules rather
+    # than a normal import mirrors how the loader exposes it: the
     # fixtures tree is not itself an importable package.
     models = sys.modules["superin_apps.demo.service.models"]
     thing = models.DemoThing(user_id="u1", label="widget")
@@ -94,8 +94,8 @@ def test_app_id_must_match_directory_name(tmp_path):
 # The four checks below are the plugin contract at the loader boundary. Each
 # used to be a silent miss (a tool that never reached the model, a collection
 # beside the platform's, a 500 on first insert, a typo'd manifest key loading
-# a default) -- exactly the "invisible and expensive" class spec §4b rule 7
-# says is worth a mechanical gate.
+# a default) -- invisible until it costs a user's data, which is what makes a
+# mechanical gate worth more than a review comment.
 
 
 def test_an_undecorated_tools_entry_is_rejected(tmp_path):

@@ -41,9 +41,9 @@ import com.superin.apps.todo.R as TodoR
  * app's own button rather than to `pending.isNotEmpty()` — a mistake that leaves the
  * whole pure-logic suite green while every button on the screen greys out together.
  *
- * Three shipped bugs on this branch lived in exactly that gap (Task 9's quota lock,
- * Task 9's untestable `enabled`, Task 10's routing), which is why the infrastructure
- * is here now.
+ * Three shipped bugs lived in exactly that gap -- a client-side quota lock, an
+ * `enabled` no test could reach, and card routing -- which is why the
+ * infrastructure is here now.
  *
  * Runs on the JVM under Robolectric — no emulator, no separate `androidTest` source
  * set, and therefore inside the same `./gradlew test` gate as everything else.

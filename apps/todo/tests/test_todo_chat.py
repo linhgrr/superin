@@ -50,9 +50,9 @@ async def chat_client(clean_db):
         return ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})])
 
     app = create_app(settings=make_settings())
-    # Set after create_app, like the other chat tests: production resolves the model
-    # eagerly in create_app (R-T7b) and there is no test-only attribute the endpoint
-    # branches on.
+    # Set after create_app, like the other chat tests: production resolves the
+    # model eagerly in create_app, and the endpoint has no test-only attribute
+    # to branch on.
     app.state.model = FunctionModel(add_then_answer)
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)

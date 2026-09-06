@@ -77,8 +77,8 @@ def test_platform_vocabulary_is_exactly_what_the_server_can_emit():
 
 def test_platform_codes_carry_no_plugin_prefix():
     # A plugin's codes start with its id; the platform's must not look like one.
-    # glob, not iterdir: server/tests must stay green with apps/ deleted entirely
-    # (spec §3), and iterdir raises FileNotFoundError there rather than yielding
+    # glob, not iterdir: server/tests must stay green with apps/ deleted
+    # entirely, and iterdir raises FileNotFoundError there rather than yielding
     # nothing. With no plugins the assertion is vacuously true, which is the
     # right answer -- there is no plugin prefix to collide with.
     app_ids = {p.parent.name for p in REPO.glob("apps/*/app.toml")}

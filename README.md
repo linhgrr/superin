@@ -1,9 +1,9 @@
 # Superin
 
 Superapp Android: chat AI làm màn hình chính, app con phân phối qua store in-app.
-Sub-project 1 (platform core + plugin skeleton) đã xong: backend tự quét plugin, Android
-shell + platform SDK, và một plugin thật (Todo) chứng minh thêm app con không cần sửa
-platform.
+Nền tảng đã chạy: backend tự quét plugin, Android shell + platform SDK, chat agent gọi
+được tool của plugin, sign-in Google + entitlement, và một plugin thật (Todo) chứng minh
+thêm app con không cần sửa platform.
 
 Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md`
 
@@ -69,7 +69,7 @@ uv run python -m beanie.executors.migrate new-migration -n <tên-migration> -p s
 File sinh ra có tên `YYYYMMDDHHMMSS_<tên-migration>.py` với hai class `Forward` và
 `Backward` — `beanie` áp dụng migration theo thứ tự tên file, nên giữ đúng prefix
 14 số. `20260902000000_baseline.py` là migration đầu tiên, thân rỗng — nó chỉ đánh dấu
-điểm bắt đầu lịch sử migration (schema sub-project 1) trong collection
+điểm bắt đầu lịch sử migration (schema ban đầu) trong collection
 `migrations_log` mà `beanie` tự quản lý, không tạo hay ghi gì thêm.
 
 Chạy migration:
@@ -153,7 +153,7 @@ chế độ giả lập — cấp entitlement premium mà không gọi Google Pl
 **Chỉ dùng khi dev/test, không bao giờ bật ở deployment thật** — mặc định `false` chính
 là để không ai vô tình cấp premium miễn phí.
 
-Android sign-in client đã có (sub-project 3b): `CredentialManagerGoogleIdTokenProvider`
+Android sign-in client đã có: `CredentialManagerGoogleIdTokenProvider`
 lấy Google ID token, `EncryptedTokenStore` giữ cặp token trong
 `EncryptedSharedPreferences`, và plugin `Auth` của Ktor trong `PlatformHttp` tự
 refresh khi gặp 401 rồi retry request gốc.
@@ -183,7 +183,7 @@ Màn hình chính của app là chat. Endpoint trả **SSE**, mỗi dòng một 
 | `done` | `message_id`, `conversation_id` | Kết thúc thành công. |
 | `error` | `error_code` | Kết thúc lỗi. |
 
-**Hợp đồng wire (pin từ Task 7, trước khi có client):** mọi stream kết thúc bằng **đúng
+**Hợp đồng wire:** mọi stream kết thúc bằng **đúng
 một** event terminal — `done` hoặc `error` — và không có gì theo sau. Stream tới EOF mà
 thiếu terminal event *tự nó* là lỗi: client phải tự sinh một failure cục bộ, không được
 coi lượt đó là hoàn tất. Client **phải bỏ qua `type` nó không biết**, để thêm event type
@@ -239,8 +239,8 @@ TOOLS = [todo_add]
   đọc thành cấu trúc query khi chạy qua NavHost thật.
 - **Tên và mô tả tool viết bằng tiếng Anh.** Chúng đi vào tool schema đưa cho model, cạnh
   JSON Schema sinh từ type hint — cùng một đối tượng đọc, cùng một ngôn ngữ. Ngược lại, mọi
-  chuỗi *user* đọc phải là string resource phía client: backend không bao giờ trả prose
-  (spec §4b rule 1), kể cả trong `display` — `title`/`subtitle` của card chứa **dữ liệu**
+  chuỗi *user* đọc phải là string resource phía client: backend không bao giờ trả prose,
+  kể cả trong `display` — `title`/`subtitle` của card chứa **dữ liệu**
   (chữ của chính user, một ngày, một con số), không phải câu do backend viết.
 - **Test của tool nằm trong `apps/<id>/tests/`**, không phải `server/tests` — cùng chỗ với
   code của plugin. Ví dụ đầy đủ (install → tool tới model → ghi DB → đọc lại qua REST):

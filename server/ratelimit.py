@@ -3,7 +3,7 @@
 Mongo rather than Redis on purpose: the AI quota is billing-relevant, so it
 must be durable and auditable. A Redis counter that is lost hands users free
 quota, and it would add an infrastructure component to deploy for speed this
-project does not yet need. See sub-project 1's decision log for the reasoning.
+project does not yet need.
 
 The check and the increment are ONE `find_one_and_update` with a
 `used < limit` filter. Any read-then-write version lets N concurrent callers

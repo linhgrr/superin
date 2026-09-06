@@ -110,7 +110,7 @@ class ChatApiTest {
 
     @Test
     fun `a stream that ends without done or error throws instead of completing silently`() {
-        // Wire contract R-T7f: every stream ends with exactly one terminal event.
+        // Wire contract: every stream ends with exactly one terminal event.
         // A dropped connection reaching EOF after only a partial event must not
         // look like the assistant answering with nothing.
         val api = chatApi(
@@ -124,7 +124,7 @@ class ChatApiTest {
 
     @Test
     fun `a stream terminated by error is complete, not truncated`() = runTest {
-        // `error` is a terminal event just as much as `done` (R-T7f), and every code path in
+        // `error` is a terminal event just as much as `done`, and every code path in
         // loop.py that ends a turn badly -- round cap, model failure, persistence failure --
         // ends it this way. Without this test, dropping `|| type == error` from the terminal
         // check leaves the whole suite green while every real failed turn gains a spurious

@@ -1,9 +1,9 @@
 """Conversation storage.
 
-History is server-side (spec section 4): the phone is a view, not the record.
-Two reasons this matters beyond convenience — a turn's tool calls are stored
-structurally so sub-project 5's memory has something to read (section 8), and
-a user switching devices keeps their conversations.
+History is server-side: the phone is a view, not the record. Two reasons this
+matters beyond convenience — a turn's tool calls are stored structurally, so a
+memory provider has something to read, and a user switching devices keeps
+their conversations.
 
 `user_id` is denormalized onto Message on purpose. Without it, listing a
 conversation's messages would mean trusting a `conversation_id` from the

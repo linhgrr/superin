@@ -126,7 +126,7 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
         // into the same reply bubble.
         if (_state.value.streaming || text.isBlank()) return
 
-        // R-T9a: the server is the only authority on quota. Clearing quotaExhausted here
+        // The server is the only authority on quota. Clearing quotaExhausted here
         // is what keeps the client's copy a cache of the server's last answer rather than
         // a lock -- a retry (or a mid-session upgrade) reaches the server again, and a
         // still-exhausted quota just re-sets it one round trip later, which is the

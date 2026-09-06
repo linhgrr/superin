@@ -1,4 +1,4 @@
-"""Verify a Google ID token server-side (spec §5: never trust client email).
+"""Verify a Google ID token server-side; never trust a client-sent email.
 
 The heavy lifting is google-auth's verify_oauth2_token, which checks the
 signature against Google's JWKS and validates iss/aud/exp. It is injected as
@@ -44,7 +44,7 @@ def verify_google_id_token(token: str, client_id: str, _verifier=None) -> Google
         raise AppError("invalid_google_token", status_code=401) from exc
     if not payload.get("email_verified"):
         # Google has not proven ownership of this email; refuse it as the
-        # linking key (spec §5 "chỉ một email đã verify").
+        # linking key -- only a verified email may link an account.
         raise AppError("invalid_google_token", status_code=401)
     try:
         return GoogleClaims(
