@@ -1,11 +1,11 @@
-"""The one test that exercises the whole chain in a single request.
+"""Todo's tools, exercised through the whole chain in a single request.
 
-Store install -> tool visibility -> agent dispatch -> the plugin's own write ->
-the plugin's own REST read. Every other chat test uses `server/tests/fixtures/apps`,
-which exists so those tests do not depend on whatever the shipping plugins happen to
-do. This one deliberately runs against the real `apps/` directory, because the thing
-being tested is that a plugin author who adds a `@tool` gets a working chat tool with
-no further wiring -- and a fixture app cannot show that.
+Store install -> tool visibility -> agent dispatch -> this plugin's own write ->
+this plugin's own REST read. The platform's chat tests all run against
+`server/tests/fixtures/apps` so they never depend on a shipping plugin; this one is
+the mirror image, and belongs to the plugin: it is todo asserting that its own
+`@tool` declarations really reach the model and really write to its own collection,
+with no wiring beyond the `@tool` decorator.
 
 It costs nothing: the model is a FunctionModel, so no provider is contacted.
 
@@ -25,12 +25,12 @@ from pydantic_ai.models.function import FunctionModel
 
 from server.agent.registry import wire_name
 from server.main import create_app
-from server.tests.conftest import REPO_APPS, auth_headers, make_settings, sse_events
+from server.tests.conftest import auth_headers, make_settings, sse_events
 
 
 @pytest.fixture
 async def chat_client(clean_db):
-    """The real `apps/` directory, Todo installed, and a model scripted to call its tool.
+    """This plugin loaded for real, installed, and a model scripted to call its tool.
 
     Yields `(client, offered)` where `offered` collects the tool names the agent put in
     front of the model on each round -- see the test for why that matters.
@@ -51,7 +51,7 @@ async def chat_client(clean_db):
             return ModelResponse(parts=[TextPart("Đã thêm việc.")])
         return ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})])
 
-    app = create_app(settings=make_settings(), apps_dir=REPO_APPS)
+    app = create_app(settings=make_settings())
     # Set after create_app, like the other chat tests: production resolves the model
     # eagerly in create_app (R-T7b) and there is no test-only attribute the endpoint
     # branches on.

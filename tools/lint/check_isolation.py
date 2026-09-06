@@ -46,9 +46,16 @@ ALLOWED_SERVER_PREFIX = "server.sdk"
 _BANNED_QUERY_METHODS = {"find", "find_one", "find_all", "get"}
 
 
-def _py_violations(app_id: str, service_dir: Path) -> list[str]:
+def _py_violations(app_id: str, py_dir: Path, *, service: bool = True) -> list[str]:
+    """Scan a plugin's Python for isolation violations.
+
+    `service=False` for `apps/*/tests`: a plugin's own tests must still never
+    reach into another plugin, but they legitimately import the platform to
+    build an app under test and may assert on stored documents directly, so the
+    server-import and `ctx.repo` rules are service-code rules only.
+    """
     out: list[str] = []
-    for py in service_dir.rglob("*.py"):
+    for py in py_dir.rglob("*.py"):
         tree = ast.parse(py.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             names: list[str] = []
@@ -57,7 +64,7 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 names = [node.module]
             for name in names:
-                if (name == "server" or name.startswith("server.")) and not (
+                if service and (name == "server" or name.startswith("server.")) and not (
                     name == ALLOWED_SERVER_PREFIX
                     or name.startswith(ALLOWED_SERVER_PREFIX + ".")
                 ):
@@ -71,7 +78,8 @@ def _py_violations(app_id: str, service_dir: Path) -> list[str]:
                         out.append(f"{py}: import chéo app '{name}'")
 
             if (
-                isinstance(node, ast.Call)
+                service
+                and isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr in _BANNED_QUERY_METHODS
                 and isinstance(node.func.value, ast.Name)
@@ -220,6 +228,8 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
     for app_dir in sorted(p for p in apps_dir.iterdir() if p.is_dir()):
         if (app_dir / "service").is_dir():
             violations += _py_violations(app_dir.name, app_dir / "service")
+        if (app_dir / "tests").is_dir():
+            violations += _py_violations(app_dir.name, app_dir / "tests", service=False)
         if (app_dir / "ui").is_dir():
             violations += _kt_violations(app_dir.name, app_dir / "ui")
     return violations

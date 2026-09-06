@@ -499,3 +499,22 @@ def test_query_method_in_a_comment_or_string_is_not_flagged(tmp_path):
 )
 def test_groovy_build_file_not_scanned():
     ...
+
+
+def test_plugin_tests_may_import_the_platform_but_not_another_plugin(tmp_path):
+    # apps/*/tests is scanned with service=False: a plugin's tests build a real
+    # app to test against, so `server.main` is legitimate there while it would be
+    # a violation in `service/`. Cross-app isolation is not relaxed.
+    _write(tmp_path, "good/tests/test_it.py", "from server.main import create_app\n")
+    _write(tmp_path, "bad/tests/test_it.py", "import superin_apps.other.service\n")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1
+    assert "import chéo app 'superin_apps.other.service'" in violations[0]
+
+
+def test_a_plugin_test_querying_a_document_directly_is_allowed(tmp_path):
+    # The ctx.repo rule guards production data access. A test asserting on
+    # stored state is not a forgotten user_id filter, and flagging it would
+    # push plugin authors into not asserting on their own persistence.
+    _write(tmp_path, "good/tests/test_it.py", "async def t():\n    await Task.find_one()\n")
+    assert check_apps_dir(tmp_path) == []

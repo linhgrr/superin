@@ -29,7 +29,16 @@ dev = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["server/tests", "tools"]
+# `apps` collects each plugin's own tests from its own folder (apps/*/tests) --
+# a plugin owns its tests the way it owns its service and ui code.
+testpaths = ["server/tests", "apps", "tools"]
+# apps/*/tests are deliberately not Python packages: the loader imports plugin
+# code as `superin_apps.<id>.service` from a file-location spec, and an
+# __init__.py chain under apps/ would make `apps.<id>.service` a second, distinct
+# module object for the same file -- two @tool registrations from one decorator.
+# Without a package, pytest prepends the test's own dir to sys.path rather than
+# the repo root, so `server.*` needs saying explicitly.
+pythonpath = ["."]
 filterwarnings = [
     # beanie's lazy_model dependency accesses a deprecated pydantic API internally;
     # not fixable from project code at the pinned beanie version (>=1.27,<2).

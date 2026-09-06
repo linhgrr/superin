@@ -20,6 +20,13 @@ same file.
   `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, not copied per plugin.
 - `apps/*/service` may import only stdlib, third-party, and `server.sdk`. `apps/*/ui` may
   declare no `project(":` dependency. No plugin references another plugin.
+- A plugin's backend tests live in `apps/<id>/tests/`, alongside its service code — not in
+  `server/tests`, which must stay green with every plugin deleted. They may import the
+  platform (they build a real app to test against); the no-cross-plugin rule still holds
+  and `check_isolation.py` enforces it there too. Do not add `__init__.py` under `apps/`:
+  the loader imports plugin code as `superin_apps.<id>.service` from a file-location spec,
+  and a package chain would make `apps.<id>.service` a second module object for the same
+  file — two `@tool` registrations from one decorator.
 - Plugin data access goes through `ctx.repo(Model)`, never `Model.find(...)` — a forgotten
   `user_id` filter is a cross-user leak.
 - Never hand-edit anything under a `generated/` directory. Run
