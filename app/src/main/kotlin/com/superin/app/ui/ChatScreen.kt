@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,9 +40,20 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
+    // ChatViewModel appends the reply bubble empty and only fills it on the
+    // first `text` event, so every turn puts a message in this list that draws
+    // nothing. Rendering it anyway would still cost the list's 8.dp gap, so it
+    // is dropped here rather than inside the bubble -- and the scroll target
+    // below has to be an index into what is actually rendered, not into
+    // `messages`. Remembered because the draft TextField recomposes this whole
+    // screen on every keystroke.
+    val visible = remember(messages) {
+        messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() }
+    }
+
     // Keep the newest bubble in view as the reply streams in.
-    LaunchedEffect(messages.size, streaming) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(visible.size, streaming) {
+        if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -51,7 +63,7 @@ fun ChatScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(messages) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, onOpen) }
+            items(visible) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, onOpen) }
             if (streaming) {
                 item { TypingIndicator() }
             }
@@ -103,8 +115,11 @@ fun ChatScreen(
     }
 }
 
+// internal, not private: ChatMarkdown.kt's previews render this rather than
+// MarkdownBubbleText, so that the card colour and padding are part of what
+// they check.
 @Composable
-private fun ChatBubble(
+internal fun ChatBubble(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
     bundledAppIds: Set<String>,
@@ -115,16 +130,37 @@ private fun ChatBubble(
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start,
     ) {
         Column(Modifier.fillMaxWidth(0.85f)) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (message.fromUser) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                ),
-            ) {
-                Text(message.text, modifier = Modifier.padding(12.dp))
+            // Trimmed, not raw: a model round usually ends in a newline, which
+            // Markdown parses as a top-level EOL node and charges another block
+            // spacer for at the bottom of the bubble. Trimming also collapses
+            // the card-only message (a `card` event before any `text` event) to
+            // just its cards instead of an empty 24.dp-tall card.
+            val body = message.text.trim()
+            if (body.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (message.fromUser) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                    ),
+                ) {
+                    // Copying a reply is the single most common thing anyone
+                    // does with one. Per bubble rather than one container over
+                    // the transcript: a SelectionContainer around the LazyColumn
+                    // would also swallow the taps that open a ChatCardItem.
+                    SelectionContainer {
+                        if (message.fromUser) {
+                            // The user's own message stays literal. Rendering it
+                            // as Markdown would silently rewrite what they see
+                            // themselves having sent.
+                            Text(body, modifier = Modifier.padding(12.dp))
+                        } else {
+                            MarkdownBubbleText(body)
+                        }
+                    }
+                }
             }
             message.cards.forEach { card ->
                 ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), onOpen)

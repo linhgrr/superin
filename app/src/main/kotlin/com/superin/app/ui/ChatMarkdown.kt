@@ -1,0 +1,485 @@
+package com.superin.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mikepenz.markdown.compose.extendedspans.ExtendedSpans
+import com.mikepenz.markdown.compose.extendedspans.RoundedCornerSpanPainter
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.MarkdownAnnotator
+import com.mikepenz.markdown.model.MarkdownColors
+import com.mikepenz.markdown.model.MarkdownExtendedSpans
+import com.mikepenz.markdown.model.MarkdownTypography
+import com.mikepenz.markdown.model.markdownAnnotator
+import com.mikepenz.markdown.model.markdownDimens
+import com.mikepenz.markdown.model.markdownExtendedSpans
+import com.mikepenz.markdown.model.markdownPadding
+import com.superin.app.ChatMessage
+import org.intellij.markdown.MarkdownElementTypes
+
+// Markdown rendering for the assistant's chat bubbles, plus the previews that
+// are this project's only standing check on it (there is no androidTest source
+// set yet, so nothing else looks at a rendered bubble).
+//
+// Everything here re-tunes multiplatform-markdown-renderer for a *bubble*. Its
+// own defaults are calibrated for a full-width document on the app background,
+// and three of them are actively wrong inside a coloured card: the text
+// colour, the code-block background and the heading scale. Each override says
+// what breaks without it.
+
+/**
+ * Gap the renderer leaves between two top-level blocks — and, less obviously,
+ * above the first one.
+ *
+ * `handleElement` emits `Spacer(height = padding.block)` before *every*
+ * top-level node including the first, and a blank line between two paragraphs
+ * is itself two `EOL` nodes at the root (the `eol` component draws nothing but
+ * still gets its spacer). So "a\n\nb" pays this three times between the
+ * paragraphs and once above them. 4.dp is picked for the 12.dp gap that buys
+ * between the two rounds of a tool-calling turn, which `joinReplyChunk` joins
+ * with a blank line.
+ */
+private val BlockSpacing = 4.dp
+
+/**
+ * Bubble padding, short by exactly one [BlockSpacing] at the top to absorb
+ * that leading spacer.
+ *
+ * Without the subtraction a one-line reply sits 4.dp lower in its bubble than
+ * the user's plain-`Text` bubble directly above it, which is visible at this
+ * size — and the one-line reply is the overwhelmingly common case.
+ */
+private val BubblePadding = PaddingValues(
+    start = 12.dp,
+    top = 12.dp - BlockSpacing,
+    end = 12.dp,
+    bottom = 12.dp,
+)
+
+/**
+ * Inline-code chip geometry.
+ *
+ * The renderer paints inline code as an `AnnotatedString` background span, and
+ * such a span is a *square rect spanning the whole line box*. Two consequences,
+ * both of which look broken on a real reply:
+ *
+ * - line N's rect ends exactly where line N+1's rect begins, so a wrapped
+ *   bullet with code on both lines fuses into one grey staircase;
+ * - a square, full-line-height tint reads as a selection highlight, not as
+ *   code.
+ *
+ * [ChipVerticalMargin] is taken off the top *and* the bottom of every rect, so
+ * two stacked chips end up separated by twice it. It cannot clip anything: the
+ * rect is a backdrop and the glyphs are drawn over it unclipped, so this only
+ * shortens the tint. It is also what buys the extra air inside a two-line
+ * bullet — see the note in [chatMarkdownExtendedSpans].
+ */
+private val ChipVerticalMargin = 2.sp
+private val ChipCornerRadius = 6.sp
+private val ChipBorderWidth = 1.sp
+
+/**
+ * The breathing space inside an inline-code chip, as a **no-break** space.
+ *
+ * The renderer's own inline-code branch is
+ * `pushStyle(codeSpanStyle); append(' '); <content>; append(' '); pop()`, so a
+ * chip has always had a space of inset inside its tint. The problem is that
+ * `' '` is a line-break opportunity: when a chip lands near the end of a line
+ * the breaker happily keeps the leading pad on line N and moves the code to
+ * line N+1, leaving a one-space-wide fragment of chip stranded at the end of
+ * the previous line. That was invisible while the chips were flat grey slabs
+ * and became three obvious empty boxes the moment they got a border.
+ *
+ * U+00A0 removes the break opportunity, so a chip's padding can no longer be
+ * separated from the chip. It is the same advance width as `' '` in the
+ * monospace face, so nothing else moves. See [chatMarkdownAnnotator].
+ */
+private const val ChipPad = "\u00A0"
+
+/**
+ * Renders one assistant reply as Markdown, padded to sit in a chat bubble.
+ *
+ * [content] must already be trimmed and non-empty — see [ChatBubble].
+ */
+@Composable
+internal fun MarkdownBubbleText(content: String, modifier: Modifier = Modifier) {
+    val colors = chatMarkdownColors()
+    val typography = chatMarkdownTypography()
+    Markdown(
+        content = content,
+        colors = colors,
+        typography = typography,
+        padding = markdownPadding(block = BlockSpacing),
+        // Narrower cells than the 160.dp default, which puts even a two-column
+        // table past the 85% width cap. The library scrolls a table that does
+        // not fit (and a code fence that does not fit) rather than clipping it,
+        // so this is about not making the reader scroll for a two-column table
+        // that could just have fitted — no component override needed for
+        // either block type.
+        dimens = markdownDimens(tableCellWidth = 120.dp, tableCellPadding = 8.dp),
+        annotator = chatMarkdownAnnotator(colors, typography),
+        extendedSpans = chatMarkdownExtendedSpans(),
+        // Markdown()'s own modifier default is Modifier.fillMaxSize(), which
+        // would stretch every bubble — including a two-word reply — to the
+        // full 85% cap.
+        modifier = modifier.padding(BubblePadding),
+    )
+}
+
+/**
+ * Colours read off the bubble, not off the app background.
+ *
+ * The library's defaults are all derived from `colorScheme.onBackground` and
+ * `surface`; the bubble is `secondaryContainer`. Left alone, body text renders
+ * in `onBackground` on a tinted card (low contrast, and wrong the moment a
+ * dark scheme lands) and the code panel renders in a shade that is within a
+ * couple of percent of `secondaryContainer` in the baseline light scheme —
+ * i.e. invisible.
+ *
+ * So every colour here is a function of [LocalContentColor], which `Card`
+ * already resolved to `onSecondaryContainer` from its own `containerColor`.
+ * That keeps the contrast correct against whatever the bubble is, and makes
+ * the eventual dark scheme free.
+ *
+ * Omitted on purpose: `inlineCodeText` and `tableText` both default to the
+ * `text` argument.
+ *
+ * `inlineCodeBackground` is only the *fill* of the chip — [chatMarkdownExtendedSpans]
+ * repaints it as a rounded, outlined rect. It is deliberately no heavier than
+ * the code panel: at the 0.14 it needed when it was a bare square span, several
+ * chips in one sentence read as a highlighted region. The border now carries
+ * the "this is code" signal, so the fill can stay quiet.
+ */
+@Composable
+private fun chatMarkdownColors(): MarkdownColors {
+    val content = LocalContentColor.current
+    return markdownColor(
+        text = content,
+        codeText = content,
+        // The only colour not derived from the bubble: a link has to be
+        // *identifiably* a link, and no `on*Container` role reads as one.
+        // Bold + underline come from the typography default below.
+        linkText = MaterialTheme.colorScheme.primary,
+        codeBackground = content.copy(alpha = 0.10f),
+        inlineCodeBackground = content.copy(alpha = 0.10f),
+        dividerColor = content.copy(alpha = 0.25f),
+        tableBackground = content.copy(alpha = 0.05f),
+    )
+}
+
+/**
+ * Re-emits inline code with non-breaking padding, so a chip can never be split
+ * from its own inset.
+ *
+ * This is the renderer's own `CODE_SPAN` branch with two deliberate changes:
+ *
+ * - the pad is [ChipPad] rather than `' '` — the reason this exists, see there;
+ * - the content is taken verbatim between the fences instead of being walked as
+ *   markup. A code span cannot contain nested markup, and CommonMark says
+ *   backslash escapes and character entities are *not* processed inside one, so
+ *   the raw slice is the more faithful reading as well as the shorter one.
+ *
+ * Returning `true` tells the renderer the node is handled; every other node
+ * type falls through to it untouched.
+ */
+@Composable
+private fun chatMarkdownAnnotator(
+    colors: MarkdownColors,
+    typography: MarkdownTypography,
+): MarkdownAnnotator {
+    // Exactly how the library derives codeSpanStyle, which is unreachable from
+    // out here: it reads the colours off a CompositionLocal that Markdown()
+    // only provides further down, so calling it here would silently pick up the
+    // library defaults instead of the bubble's.
+    val codeSpanStyle: SpanStyle = typography.inlineCode.copy(
+        color = colors.inlineCodeText,
+        background = colors.inlineCodeBackground,
+    ).toSpanStyle()
+    return markdownAnnotator { content, child ->
+        // children are [`, <content...>, `]; anything shorter is malformed
+        // (mid-stream, usually) and is better left to the library.
+        val fences = child.children
+        if (child.type != MarkdownElementTypes.CODE_SPAN || fences.size < 3) {
+            false
+        } else {
+            val start = fences[1].startOffset
+            val end = fences[fences.size - 1].startOffset
+            if (start < end) {
+                pushStyle(codeSpanStyle)
+                append(ChipPad)
+                // A code span may straddle a source newline; it still has to
+                // render as one run.
+                append(content.substring(start, end).replace('\n', ' '))
+                append(ChipPad)
+                pop()
+            }
+            true
+        }
+    }
+}
+
+/**
+ * Repaints the flat inline-code background as a rounded, vertically inset,
+ * outlined chip.
+ *
+ * `RoundedCornerSpanPainter` intercepts every span that carries a `background`,
+ * strips it off the `SpanStyle`, and redraws it as a path in a `drawBehind`
+ * keyed to the text layout. In this pipeline the only span with a background is
+ * `codeSpanStyle` (`typography.inlineCode` plus `colors.inlineCodeText` /
+ * `inlineCodeBackground`), so this targets inline code and nothing else —
+ * a fenced block's panel is a `Box` background rather than a span and is
+ * untouched.
+ *
+ * Two details that are the whole reason this works:
+ *
+ * - **Horizontal padding is zero, on purpose.** The renderer already emits
+ *   `pushStyle(codeSpanStyle); append(' '); …; append(' '); pop()`, so every
+ *   chip already carries a space of inset *inside* the tint — the chips were
+ *   never short of horizontal padding. Expanding the rect any further would
+ *   swallow the single unstyled space that separates two adjacent chips and
+ *   weld them together, which is the opposite of the fix.
+ * - **The painter is remembered per `MarkdownText`.** `ExtendedSpans` holds the
+ *   draw instructions its own `onTextLayout` produced, so one instance cannot
+ *   be shared between two texts. `markdownExtendedSpans` takes a `@Composable`
+ *   factory that the library invokes inside each `MarkdownText`, which is why
+ *   the `remember` sits inside the lambda and not around it.
+ *
+ * Corner rounding is applied only to a chip's outer corners — the leading edge
+ * of its first line box and the trailing edge of its last — so a code span that
+ * wraps still reads as one chip continued onto the next line rather than two.
+ */
+@Composable
+private fun chatMarkdownExtendedSpans(): MarkdownExtendedSpans {
+    val content = LocalContentColor.current
+    return markdownExtendedSpans {
+        remember(content) {
+            ExtendedSpans(
+                RoundedCornerSpanPainter(
+                    cornerRadius = ChipCornerRadius,
+                    // A hairline border is what actually stops a run of chips
+                    // reading as one highlighted slab; it also lets the fill
+                    // above stay light enough not to look like a selection.
+                    stroke = RoundedCornerSpanPainter.Stroke(
+                        content.copy(alpha = 0.24f),
+                        ChipBorderWidth,
+                    ),
+                    // Never grow the rect: it already spans the full line box
+                    // horizontally-padded by the renderer's own spaces.
+                    padding = RoundedCornerSpanPainter.TextPaddingValues(
+                        horizontal = 0.sp,
+                        vertical = 0.sp,
+                    ),
+                    topMargin = ChipVerticalMargin,
+                    bottomMargin = ChipVerticalMargin,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * A heading scale sized for a bubble instead of a page.
+ *
+ * The library's `h1` is `displayLarge` — 57sp, more than three times the body
+ * text and wider than the bubble on its own. A chat bubble has room for one
+ * real heading level and then bold body text, so that is what it gets; `h3`
+ * down to `h6` deliberately collapse to the same style rather than shrinking
+ * below the surrounding paragraphs.
+ *
+ * Body text is left alone on purpose: the library's `text` and `paragraph`
+ * both default to `bodyLarge`, which is exactly what a bare `Text()` resolves
+ * to, so a one-line reply is typographically identical to the user's bubble.
+ */
+@Composable
+private fun chatMarkdownTypography(): MarkdownTypography {
+    val type = MaterialTheme.typography
+    val boldBody = type.bodyLarge.copy(fontWeight = FontWeight.Bold)
+    return markdownTypography(
+        h1 = type.titleLarge.copy(fontWeight = FontWeight.Bold),
+        h2 = type.titleMedium.copy(fontWeight = FontWeight.Bold),
+        h3 = boldBody,
+        h4 = boldBody,
+        h5 = boldBody,
+        h6 = boldBody,
+    )
+}
+
+// --- Previews -------------------------------------------------------------
+//
+// These stand in for the UI tests this project cannot write yet. They go
+// through the real ChatBubble rather than MarkdownBubbleText so that the card
+// colour, the selection wrapper and the padding are all part of what is being
+// looked at — the failure modes here are contrast and spacing, and neither is
+// visible without the bubble around them.
+
+@Composable
+private fun BubblePreview(vararg messages: ChatMessage) {
+    MaterialTheme {
+        Surface {
+            // Mirrors ChatScreen's LazyColumn: 16.dp inset, 8.dp between bubbles.
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                messages.forEach { message ->
+                    ChatBubble(
+                        message = message,
+                        entitledAppIds = emptySet(),
+                        bundledAppIds = emptySet(),
+                        onOpen = {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The case that has to stay tight. The user bubble above it is the reference:
+ * both should look identically padded.
+ */
+@Preview(name = "One-line reply", showBackground = true, widthDp = 360)
+@Composable
+private fun OneLineReplyPreview() = BubblePreview(
+    ChatMessage("Nhắc tôi mua sữa chiều nay", fromUser = true),
+    ChatMessage("Đã thêm vào danh sách của bạn.", fromUser = false),
+)
+
+/** Bold, a bullet list and inline code — the light Markdown the agent is asked for. */
+@Preview(name = "Bold + bullets + inline code", showBackground = true, widthDp = 360)
+@Composable
+private fun RichReplyPreview() = BubblePreview(
+    ChatMessage(
+        """
+        Đã thêm **Mua sữa** vào danh sách. Còn lại:
+
+        - Mua sữa
+        - Gọi cho mẹ
+        - Trả sách thư viện
+
+        Gõ `xong 1` để đánh dấu việc đầu tiên.
+        """.trimIndent(),
+        fromUser = false,
+    ),
+)
+
+/**
+ * The reply that exposed the chip defect on device: several inline-code spans
+ * per sentence, inside bullets, wrapping across lines, in Vietnamese.
+ *
+ * What to look for, in order of how badly each failed before:
+ *
+ * 1. two chips on consecutive wrapped lines must show clear space between them
+ *    — no grey staircase (`data class` -> `User(...)` in the second bullet, and
+ *    `var` over `properties` in the first, are the two that fused);
+ * 2. two chips a single space apart must read as two chips, not one slab
+ *    (`val` / `var` in the first bullet);
+ * 3. the bullet as a whole must read as prose with code in it, not as a
+ *    selected region.
+ */
+@Preview(name = "Inline code, dense", showBackground = true, widthDp = 360)
+@Composable
+private fun DenseInlineCodePreview() = BubblePreview(
+    ChatMessage(
+        """
+        Dưới đây là 3 mẹo Kotlin ngắn:
+
+        - `val` **hơn** `var` — Ưu tiên `val` (bất biến) thay vì `var` để tránh
+          bugs trạng thái. Gõ `properties` bằng `val` khi chỉ đọc.
+        - `data class` **cho models** — Dùng `data class` cho POJO sẽ tự sinh
+          `equals()`, `hashCode()`, `toString()`, và `copy()`. Ví dụ:
+          `data class User(val id: Long, val name: String)`.
+        - `let` / `also` **cho nullable** — Dùng `?.let { }` để thực thi code chỉ
+          khi giá trị khác `null`, hoặc `also` cho side-effect:
+          `config?.also { log(it) }`.
+        """.trimIndent(),
+        fromUser = false,
+    ),
+)
+
+/**
+ * A fenced block whose single line is far wider than the bubble. It must
+ * scroll sideways, not wrap mid-token and not clip.
+ */
+@Preview(name = "Code fence, over-long line", showBackground = true, widthDp = 360)
+@Composable
+private fun CodeFencePreview() = BubblePreview(
+    ChatMessage(
+        """
+        Đoạn này:
+
+        ```kotlin
+        val overdue = tasks.filter { it.dueAt < now && !it.done }.sortedBy { it.dueAt }.take(5)
+        fun x() = 1
+        ```
+
+        Chạy thử nhé.
+        """.trimIndent(),
+        fromUser = false,
+    ),
+)
+
+/**
+ * Mid-stream. `message.text` grows one model round at a time, so the parser
+ * regularly sees a `**` with no partner and a fence that never closes. Neither
+ * may crash, and the unterminated fence must still render as a code panel
+ * rather than leaking its backticks into the paragraph.
+ */
+@Preview(name = "Streaming: unterminated markup", showBackground = true, widthDp = 360)
+@Composable
+private fun StreamingPreview() = BubblePreview(
+    ChatMessage("Đang xem lại danh sách. **Mua s", fromUser = false),
+    ChatMessage("Thử đoạn này:\n\n```kotlin\nval x = listOf(1, 2, 3)", fromUser = false),
+)
+
+/**
+ * The bubble ChatViewModel appends before the first `text` event arrives.
+ * Correct output is an empty preview: no card, no padding, no blank line.
+ */
+@Preview(name = "Empty (pre-stream placeholder)", showBackground = true, widthDp = 360)
+@Composable
+private fun EmptyReplyPreview() = BubblePreview(
+    ChatMessage("", fromUser = false),
+)
+
+/**
+ * Everything the agent is asked *not* to emit, which it will emit anyway.
+ * Nothing here should overflow the bubble or dwarf the body text.
+ */
+@Preview(name = "Degradation: headings, quote, table, rule", showBackground = true, widthDp = 360)
+@Composable
+private fun DegradationPreview() = BubblePreview(
+    ChatMessage(
+        """
+        # Tiêu đề lớn
+        ## Tiêu đề nhỏ hơn
+        ### Tiêu đề cấp ba
+
+        > Một câu trích dẫn dài vừa đủ để xuống dòng trong bong bóng chat.
+
+        | Việc | Hạn | Trạng thái |
+        | --- | --- | --- |
+        | Mua sữa | Hôm nay | Chưa xong |
+
+        ---
+
+        Xem thêm tại [trang chủ](https://superin.app).
+        """.trimIndent(),
+        fromUser = false,
+    ),
+)

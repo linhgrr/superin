@@ -89,9 +89,15 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SUPERIN_LLM_API_KEY", "LLM_API_KEY"),
     )
     agent_max_rounds: int = 10
+    # Markdown is welcome: the client renders it (ChatScreen's assistant
+    # bubbles), so lists and emphasis are how a reply stays readable rather
+    # than noise on the screen. Kept modest deliberately — a chat bubble is
+    # narrow, so headings and tables read worse there than plain paragraphs.
     agent_system_prompt: str = (
         "Bạn là trợ lý của Superin. Dùng tool khi cần thao tác dữ liệu của user. "
-        "Trả lời ngắn gọn."
+        "Trả lời ngắn gọn bằng tiếng Việt. Có thể dùng Markdown nhẹ khi thật "
+        "cần cho dễ đọc (in đậm, danh sách gạch đầu dòng, code inline); "
+        "tránh tiêu đề và bảng vì bong bóng chat rất hẹp."
     )
 
     # Auth (sub-project 3). Blank secret is intentional: the auth service

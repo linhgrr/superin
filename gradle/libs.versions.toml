@@ -12,11 +12,20 @@ junit = "4.13.2"
 credentials = "1.3.0"
 googleid = "1.1.1"
 securityCrypto = "1.1.0-alpha06"
+# 0.30.0 is the release built against Kotlin 2.1.0 -- this project's pinned
+# compiler. Newer 0.3x/0.4x lines move to Kotlin 2.1.10+/2.2 and would drag the
+# frozen toolchain with them.
+markdownRenderer = "0.30.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui = { module = "androidx.compose.ui:ui" }
+# Both BOM-versioned. -preview carries the @Preview annotation and ships in
+# the app; -tooling is the renderer Android Studio needs to draw one, and is
+# debug-only so it never reaches release.
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 activity-compose = { module = "androidx.activity:activity-compose", version = "1.9.3" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-annotation = { module = "androidx.annotation:annotation", version = "1.9.1" }
@@ -35,6 +44,7 @@ androidx-security-crypto = { module = "androidx.security:security-crypto", versi
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
 androidx-credentials-play-services-auth = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
+markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
