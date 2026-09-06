@@ -23,8 +23,16 @@ sealed interface StoreState {
      * @param pending app ids with an install/uninstall in flight, so the row's button
      *   can disable itself. Lives on the state rather than beside it -- see
      *   `StoreViewModel.state`.
+     * @param error the last install/uninstall failure, if any. Carried *with* the list
+     *   rather than replacing it with [Error]: one failed install must not blank a
+     *   catalog the user is still reading. [Error] is for a first load that produced no
+     *   list to keep.
      */
-    data class Data(val apps: List<StoreAppOut>, val pending: Set<String> = emptySet()) : StoreState
+    data class Data(
+        val apps: List<StoreAppOut>,
+        val pending: Set<String> = emptySet(),
+        val error: UserMessage? = null,
+    ) : StoreState
 
     data class Error(val message: UserMessage) : StoreState
 }
@@ -136,6 +144,10 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // is what stops two responses racing to set the list.
         if (appId in inFlight.value) return
         inFlight.update { it + appId }
+        // Clear the previous attempt's error in the same emission that starts this one,
+        // so the screen never shows a stale failure under a fresh spinner (ChatViewModel
+        // .send does the same for the same reason).
+        catalog.update { if (it is StoreState.Data) it.copy(error = null) else it }
         viewModelScope.launch {
             try {
                 block()
@@ -143,9 +155,18 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // block() (install/uninstall) failed: surface it rather than
-                // falling through to loadCatalog with a stale list.
-                catalog.value = StoreState.Error(e.toUserMessage())
+                // block() (install/uninstall) failed: surface it rather than falling
+                // through to loadCatalog with a stale list -- but keep the list. Only a
+                // load that left nothing to keep becomes StoreState.Error.
+                //
+                // Resolved before the update, not inside it: `update` runs its lambda in
+                // a CAS retry loop, and the no-suspension-between-writes property that
+                // `state`'s coherence rests on is easiest to keep when the lambda is
+                // trivial.
+                val message = e.toUserMessage()
+                catalog.update { current ->
+                    if (current is StoreState.Data) current.copy(error = message) else StoreState.Error(message)
+                }
             } finally {
                 // finally, not after the try: a cancelled ViewModel scope must
                 // not leave the id stuck in `pending` forever.

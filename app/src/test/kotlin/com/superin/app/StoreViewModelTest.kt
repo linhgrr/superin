@@ -61,7 +61,7 @@ class StoreViewModelTest {
     }
 
     @Test
-    fun `install surfaces a non-2xx status as StoreState Error`() = runTest(dispatcher) {
+    fun `install failing with no catalog loaded yet is a StoreState Error`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install" ->
@@ -83,6 +83,9 @@ class StoreViewModelTest {
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
 
+        // No refresh() first, so there is no list to preserve -- the whole state becoming
+        // Error is correct here, and is the only case that still does (see the test below).
+        //
         // PlatformHttp's response validator turns the 404 into an ApiException carrying the
         // parsed error code, rather than the response being silently swallowed and treated as
         // a successful install.
@@ -96,6 +99,65 @@ class StoreViewModelTest {
             com.superin.platform.sdk.R.string.superin_error_unknown_app,
             (state as StoreState.Error).message.res,
         )
+    }
+
+    @Test
+    fun `a failed install keeps the catalog and reports the error beside it`() = runTest(dispatcher) {
+        var failInstall = true
+        // The retry is gated so the in-flight window is observable. Without that, the only
+        // reachable assertion about the error clearing is the one after loadCatalog has
+        // already replaced the whole value with a fresh `Data` -- which would hold whether
+        // or not `mutate` clears the error up front, i.e. it would not test the clearing.
+        val retryAnswers = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                !request.url.encodedPath.endsWith("/install") ->
+                    respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+                failInstall -> respond(
+                    """{"error":{"code":"unknown_app","params":{}}}""",
+                    HttpStatusCode.NotFound,
+                    JSON_HEADERS,
+                )
+                else -> {
+                    retryAnswers.await()
+                    respond("", HttpStatusCode.NoContent)
+                }
+            }
+        }
+        val vm = StoreViewModel(StoreApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // The whole point: a network blip on one install used to replace the screen with a
+        // full-page error and lose the catalog. The list the user is reading survives, and
+        // the failure rides along on it.
+        val failed = vm.state.value as StoreState.Data
+        assertEquals(1, failed.apps.size)
+        assertEquals(
+            com.superin.platform.sdk.R.string.superin_error_unknown_app,
+            failed.error?.res,
+        )
+        // Not still disabled: the id has to leave `pending` even on the failure path, or the
+        // button stays dead and the user cannot retry.
+        assertEquals(emptySet<String>(), failed.pending)
+
+        failInstall = false
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Mid-retry: the error is already gone while the request is still in flight, so the
+        // screen never shows last attempt's failure under this attempt's spinner. Only the
+        // up-front clear in `mutate` can produce this -- loadCatalog has not run yet.
+        val retrying = vm.state.value as StoreState.Data
+        assertNull(retrying.error)
+        assertEquals(setOf("todo"), retrying.pending)
+
+        retryAnswers.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull((vm.state.value as StoreState.Data).error)
     }
 
     @Test

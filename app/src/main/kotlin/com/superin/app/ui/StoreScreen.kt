@@ -29,7 +29,18 @@ fun StoreScreen(vm: StoreViewModel) {
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreState.Data -> {
+        is StoreState.Data -> Column {
+            // Inline and above the list, not instead of it: a failed install must not
+            // blank a catalog the user is still reading. ChatScreen surfaces its errors
+            // the same way, over a transcript that likewise survives.
+            val error = state.error
+            if (error != null) {
+                Text(
+                    stringResource(R.string.error_prefix, error.resolve()),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             LazyColumn(contentPadding = PaddingValues(16.dp)) {
                 items(state.apps, key = { it.id }) { app ->
                     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
