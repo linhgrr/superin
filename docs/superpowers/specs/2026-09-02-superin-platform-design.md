@@ -67,6 +67,9 @@ apps/todo/
 │   ├── models.py             # Pydantic/Beanie models — SOURCE OF TRUTH
 │   ├── tools.py              # tools cho AI: typed function + docstring
 │   └── api.py                # FastAPI router cho UI trực tiếp
+├── tests/                    # test backend của app con — KHÔNG nằm ở server/tests
+│                             # (không có __init__.py: loader import service/ bằng
+│                             #  file-location spec dưới tên superin_apps.<id>.service)
 └── ui/                       # Gradle module Kotlin (app quét lúc build)
     ├── build.gradle.kts
     └── src/.../TodoEntry.kt  # entry point đăng ký màn hình Compose
@@ -78,6 +81,7 @@ apps/todo/
 - Server scan `apps/*/app.toml`, import `service/` từng app; thu về: tool list (schema sinh từ type hints), REST router (mount tại `/apps/{app_id}/...`).
 - Tool và API nhận `AppContext` do platform bơm qua FastAPI dependency (`server/sdk/context.py`) — hiện tại chỉ chứa `user_id` (từ `X-Device-Id`, xem nợ bảo mật ở mục 5). App con không tự mở kết nối, không đọc config toàn cục, nhưng **tự chịu trách nhiệm filter theo `user_id` ở từng query** — platform chưa bơm một DB handle đã pre-scope. Xem mục 6 và "Carried into sub-project 2" bên dưới: đây là một khoảng hở thật, không phải chi tiết cài đặt.
 - Mỗi app con dùng collection MongoDB prefix theo app id (`todo.tasks`, `expense.entries`), luôn có `user_id`.
+- Test backend của app con nằm trong `apps/<id>/tests/`, cùng chỗ với code của nó. Ngược lại, `server/tests` không được phụ thuộc app con nào: nó chạy hoàn toàn trên `server/tests/fixtures/apps` và phải xanh khi xoá sạch `apps/` (đã kiểm: 254 pass với `apps/` rỗng). Test của app con **được** import platform (nó dựng app thật để test), nhưng luật không-tham-chiếu-chéo vẫn áp dụng — `check_isolation.py` quét `apps/*/tests` với `service=False`.
 
 ### Phía Android (quét lúc build)
 
@@ -108,6 +112,18 @@ apps/todo/
 
 - **Một agent chính load hết tool** (v1: 3 app × 4-6 tool ≈ 12-18 tool — trong ngưỡng thoải mái của model, và use case xuyên app "ghi 50k, nhắc mua sữa" chạy trong một lượt).
 - Tool namespace theo app (`todo.add`, `expense.log`), registry gom theo app.
+- **Đã va phải khi build 2c: tên tool không được chứa dấu chấm trên wire.** Provider giới hạn
+  tên function (OpenAI: `^[a-zA-Z0-9_-]{1,64}$`), nên `todo.add` trở thành `todo__add`
+  (`server/agent/registry.py`'s `wire_name`) và một dict map ngược lại — không split string,
+  vì cả app id lẫn tên tool đều có thể chứa `_` nên split là nhập nhằng. `wire_name` **không
+  injective** (một tool đặt tên đúng là `todo__add` va với `todo.add`), nên `build_toolset`
+  raise ngay lúc khởi động thay vì để `by_wire` âm thầm che một trong hai. Namespace dùng dấu
+  chấm vẫn giữ nguyên vì nó là tên người đọc — chỉ wire là khác.
+- **Cũng đã va phải: kết quả tool phải bị cap.** Một tool `list` không giới hạn vừa tốn tiền
+  vừa có thể làm nổ context window — và plugin author là người quyết định trả bao nhiêu, nên
+  đây phải là luật của platform chứ không phải kỷ luật của plugin. `SUPERIN_TOOL_MAX_RESULT_CHARS`
+  (mặc định 8000) cắt trong `dispatch`, và kết quả bị cắt được đánh dấu để model biết nó chưa
+  thấy hết.
 - **Ngưỡng nâng cấp lên subagent-per-app**: khi vượt ~50 tool, hoặc app con cần system prompt/model riêng, hoặc chất lượng chọn tool giảm đo được. Khi đó agent chính thấy mỗi app là một tool (`use_todo(...)`) và delegate — Pydantic AI hỗ trợ native, không sửa app con.
 - Provider cấu hình qua config server; đổi provider không đụng code app con.
 
@@ -272,29 +288,34 @@ Agent không chỉ reactive — nó chủ động quét và ping user:
 Mỗi sub-project có spec/plan + vòng implement riêng:
 
 1. **Platform core + plugin skeleton + Todo** — ✅ **XONG.** Monorepo, FastAPI khung, Android shell khung, quét plugin 2 phía, codegen + CI gate, app Todo chạy xuyên suốt. *Chưa có AI, chưa có auth thật.* Đã chứng minh end-to-end: install Todo từ store, mở UI, CRUD hoạt động; xoá `apps/todo` khỏi đĩa thì backend vẫn boot với store rỗng. Quyết định & lý lẽ: `docs/superpowers/decisions/2026-09-02-sub-project-1-rulings.md`.
-2. **Prod hardening + i18n + chat agent** — chạy làm **ba plan tuần tự**, mỗi plan ra software chạy được:
-   - **2a. Prod hardening** — structlog + request-id, global exception handler + error envelope thống nhất, `/health` tách liveness/readiness (readiness ping Mongo), pagination cursor-based, CORS config qua env (default deny), rate limit + AI quota trên Mongo, timeout cho DB op, `beanie.migrations`.
-   - **2b. i18n + hardening phía Android** (mục 4b) — chuyển toàn bộ chuỗi UI sang string resources, `toUserMessage` trả string resource thay vì prose, `resourcePrefix` cho plugin, locale switching; **cộng ba món structural từ mục 11**: route namespacing (thu hẹp contract `AppEntry` để plugin không giữ `NavGraphBuilder` nữa — platform sở hữu toàn bộ route string), tab state (`saveState`/`restoreState` + in-flight guard), và release build (cleartext/base URL tách theo build type, R8 keep rule cho ServiceLoader). Ba món này đi cùng i18n vì chúng sửa đúng những file mà i18n cũng phải sửa — làm chuỗi trước rồi đổi contract sau là tự sửa hai lần.
-   - **2c. Chat agent** — màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card; kèm **validate tool-argument** (mục 11) và `MemoryProvider` no-op (mục 8).
+2. **Prod hardening + i18n + chat agent** — ✅ **XONG** (cả ba plan). Đã chứng minh end-to-end: một lượt chat thật gọi tool của Todo, ghi vào collection của Todo, và đọc lại được qua REST endpoint của Todo (`apps/todo/tests/test_todo_chat.py`) — không cần wiring nào ngoài `@tool`. Chạy làm **ba plan tuần tự**, mỗi plan ra software chạy được:
+   - ✅ **2a. Prod hardening** — structlog + request-id, global exception handler + error envelope thống nhất, `/health` tách liveness/readiness (readiness ping Mongo), pagination cursor-based, CORS config qua env (default deny), rate limit + AI quota trên Mongo, timeout cho DB op, `beanie.migrations`.
+   - ✅ **2b. i18n + hardening phía Android** (mục 4b) — chuyển toàn bộ chuỗi UI sang string resources, `toUserMessage` trả string resource thay vì prose, `resourcePrefix` cho plugin, locale switching; **cộng ba món structural từ mục 11**: route namespacing (thu hẹp contract `AppEntry` để plugin không giữ `NavGraphBuilder` nữa — platform sở hữu toàn bộ route string), tab state (`saveState`/`restoreState` + in-flight guard), và release build (cleartext/base URL tách theo build type, R8 keep rule cho ServiceLoader). Ba món này đi cùng i18n vì chúng sửa đúng những file mà i18n cũng phải sửa — làm chuỗi trước rồi đổi contract sau là tự sửa hai lần.
+   - **2c. Chat agent** — ✅ màn hình chat, agent loop, Pydantic AI, tool calling vào Todo, SSE streaming, card; kèm **validate tool-argument** (mục 11, đã discharge) và `MemoryProvider` no-op (mục 8).
 
    **Thứ tự này có lý do kỹ thuật, không phải tuỳ ý:** không debug được một vòng lặp tool-calling của LLM khi chưa có logging, nên 2a phải trước 2c; và xây UI chat trước khi có i18n là tự tạo việc retrofit, nên 2b trước 2c.
-3. **Auth + subscription** — **cả Google Sign-In và username/password** (mục 5, gồm 7 edge case liên kết account bắt buộc có test), Play Billing, entitlement + quota chuẩn prod, email provider cho verify/reset. Thay thế hoàn toàn `X-Device-Id` và migrate dữ liệu device sang user.
+3. **Auth + subscription** — 🔶 **một phần đã xong, ngoài thứ tự.** Đã có: Google Sign-In (verify ID token thật qua `google-auth`), JWT access token + refresh rotation với reuse detection, `X-Device-Id` đã bị thay hoàn toàn bằng Bearer token và có migrate device→user (`test_device_claim.py`), entitlement + quota đọc thật từ DB mỗi request. **Chưa có:** username/password (7 edge case liên kết account), Play Billing thật (`server/billing.py` chỉ có `StubPlayVerifier` sau một `Protocol`, gated bằng `billing_stub_enabled`), email provider cho verify/reset. Phần còn lại vẫn là một sub-project riêng — chỗ đã làm được làm vì 2a/2c cần một danh tính thật để gate, không phải vì scope đã đóng.
 4. **Notes + Expense** — viết bằng đúng quy trình plugin; đồng thời là bài test độ cô lập (thêm app mà phải sửa platform = kiến trúc fail).
 5. **Agent memory** — cắm MemoryProvider thật.
 6. **Proactive agent + notifications** — scheduler, plugin TRIGGERS, FCM push (mục 9).
 
 ## 11. Carried into sub-project 2
 
-Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý. Đây là phần **bổ sung** cho phạm vi 2a/2b/2c ở mục 10 — mỗi món dưới đây phải được xếp vào một trong ba plan đó chứ không tự biến mất:
+Nợ kỹ thuật/khoảng hở phát hiện ở review cuối sub-project 1, chủ đích để lại chưa xử lý. Đây là phần **bổ sung** cho phạm vi 2a/2b/2c ở mục 10 — mỗi món dưới đây phải được xếp vào một trong ba plan đó chứ không tự biến mất.
+
+**Trạng thái sau khi 2c xong:** món tool-argument đã discharge (chi tiết dưới). Món datetime UTC đã discharge một phần — `server/sdk`'s `UtcMillis` annotate đúng ranh giới serialization và mọi DTO của chat/todo đã dùng, nhưng nó vẫn là một kiểu phải chọn dùng chứ chưa được enforce bằng lint. Món device id **chưa** discharge và không thuộc sub-project 2: đã reassign sang sub-project 6, nơi process thứ hai xuất hiện lần đầu.
 
 - **Một kiểu datetime UTC dùng chung, có annotate, ở ranh giới serialization.** Bất biến
   `created_at` (luôn UTC) hiện phụ thuộc hai kỷ luật không được enforce: mọi plugin gọi
   `utc_now()` khi ghi, và mọi read path đi qua một `to_out()` gọi `as_utc()`. Chưa làm ngay
   vì đổi serializer của một DTO có thể đổi OpenAPI schema và do đó đổi luôn Kotlin sinh ra —
   cần một vòng thay đổi có chủ đích, không lồng vào review nhỏ lẻ.
-- **Validate tool-argument theo schema.** `ToolDef.params_schema` đã được build nhưng chưa
-  có gì validate argument thực tế của một tool call theo đúng schema đó — một lệnh gọi tool
-  có thể vượt qua giới hạn mà schema quảng cáo. Dispatcher ở sub-project 2 phải validate.
+- ~~**Validate tool-argument theo schema.**~~ ✅ **Đã xử lý ở 2c.** `server/agent/dispatch.py`
+  gọi `tool_def.params_model.model_validate(raw_args)` **trước** khi gọi hàm của plugin;
+  `ValidationError` biến thành một tool result `{"error": "invalid_arguments", "fields": [...]}`
+  để model tự sửa và gọi lại. Argument sai không bao giờ tới được hàm của plugin, và message
+  của exception không được echo lại cho model (chỉ tên field) — kiểm bằng
+  `test_tool_dispatch.py`.
 - **Device id chỉ an toàn trong một process.** `PrefsDeviceIdStore` (platform-sdk) dùng cache +
   lock ở `companion object` để chống mint trùng `device_id` khi có nhiều instance trong cùng
   một process — nhưng cache và `synchronized` lock đều per-process, nên **không** chống được

@@ -13,8 +13,9 @@ skills, conventional commits, gate commands): `AGENTS.md` (`CLAUDE.md` trỏ san
 ## Yêu cầu
 
 - [uv](https://docs.astral.sh/uv/) — quản lý Python env/deps (project dùng Python 3.12+)
-- JDK 17+ (JDK 21 cũng chạy được; project compile ở jvmTarget 17)
-- Android SDK (qua Android Studio hoặc cmdline-tools) — compileSdk/targetSdk 35
+- JDK 21 (AGP 9.4 yêu cầu tối thiểu JDK 17; project compile ở jvmTarget 17, CI dùng 21)
+- Android SDK (qua Android Studio hoặc cmdline-tools) — compileSdk/targetSdk 37, Build Tools 36
+- Đường dẫn checkout **không được chứa dấu cách** — xem `AGENTS.md`; Robolectric fail toàn bộ nếu có
 - MongoDB, chạy sẵn trên `localhost:27017` (docker hoặc cài local đều được)
 
 ## Chạy backend
@@ -35,6 +36,15 @@ Cấu hình qua biến môi trường (prefix `SUPERIN_`, xem `server/config.py`
 - `SUPERIN_MONGODB_URI` — mặc định `mongodb://localhost:27017`
 - `SUPERIN_MONGO_DB` — mặc định `superin`
 - `SUPERIN_DEBUG_ENDPOINTS` — mặc định `false`; bật để có `GET /v1/debug/tools`
+- `SUPERIN_LLM_MODEL` — mặc định `deepseek:deepseek-chat`. Có prefix provider để đổi
+  provider chỉ bằng một biến. **Một model rẻ cho mọi user** — bản premium mua thêm
+  lượt, không mua model tốt hơn (spec mục 5).
+- `SUPERIN_LLM_API_KEY` — key cho provider mà `SUPERIN_LLM_MODEL` trỏ tới. Nhận cả
+  dạng không prefix (`LLM_API_KEY`). Không có key thì `/v1/chat` trả `llm_unavailable`.
+- `SUPERIN_AGENT_MAX_ROUNDS` — mặc định `10`. Chặn vòng lặp model gọi tool vô hạn;
+  vượt cap thì stream kết thúc bằng `error` code `turn_limit_exceeded`.
+- `SUPERIN_TOOL_MAX_RESULT_CHARS` — mặc định `8000`. Kết quả tool bị cắt trước khi vào
+  context: một `list` không giới hạn vừa tốn tiền vừa có thể làm nổ context window.
 
 Nếu MongoDB của bạn là một replica set một node quảng bá `127.0.0.1:27017` (một
 số cách chạy Mongo qua container làm vậy), client cần `?directConnection=true`:
@@ -138,23 +148,104 @@ chế độ giả lập — cấp entitlement premium mà không gọi Google Pl
 **Chỉ dùng khi dev/test, không bao giờ bật ở deployment thật** — mặc định `false` chính
 là để không ai vô tình cấp premium miễn phí.
 
-Android sign-in client (Credential Manager, token store mã hoá, interceptor tự refresh
-khi gặp 401) là sub-project 3b, chưa nằm trong repo này.
+Android sign-in client đã có (sub-project 3b): `CredentialManagerGoogleIdTokenProvider`
+lấy Google ID token, `EncryptedTokenStore` giữ cặp token trong
+`EncryptedSharedPreferences`, và plugin `Auth` của Ktor trong `PlatformHttp` tự
+refresh khi gặp 401 rồi retry request gốc.
+
+`EncryptedTokenStore` nằm ở `:app`, **không** ở `:platform-sdk`, và đó là chủ ý: mọi
+thứ public trong SDK đều nằm trên compile classpath của plugin (convention plugin
+`superin.plugin-ui` thêm `implementation(project(":platform-sdk"))`), nên nếu để ở đó
+thì một plugin chỉ cần một `Context` là đọc được JWT thật. Đã kiểm chứng bằng probe:
+nó compile được. Plugin là first-party và chung process nên đây là vệ sinh, không phải
+sandbox — nhưng là vệ sinh do compiler ép, không phải do reviewer nhớ.
+
+**Lưu ý nợ kỹ thuật:** `androidx.security:security-crypto` (`EncryptedSharedPreferences`,
+`MasterKey`) đã bị Google deprecate. Build hiện chỉ warning; cần một quyết định thay
+thế riêng vì đây là chỗ giữ token.
+
+## Chat AI (`POST /v1/chat`)
+
+Màn hình chính của app là chat. Endpoint trả **SSE**, mỗi dòng một `data:` chứa một
+`ChatEvent` đã `exclude_none` (xem `server/agent/protocol.py`):
+
+| `type` | Kèm theo | Ý nghĩa |
+|---|---|---|
+| `text` | `text` | Một lượt trả lời của model. **Một event mỗi ROUND, không phải mỗi token** — client nối các chunk bằng một dòng trắng (xem `joinReplyChunk`). |
+| `tool_started` | `tool` | Bắt đầu gọi tool. Tín hiệu tiến trình, client hiện tại chưa render. |
+| `tool_finished` | `tool`, `ok` | Tool xong. |
+| `card` | `card` (`app_id`, `title`, `subtitle?`) | Một kết quả bấm được, deep-link vào plugin. |
+| `done` | `message_id`, `conversation_id` | Kết thúc thành công. |
+| `error` | `error_code` | Kết thúc lỗi. |
+
+**Hợp đồng wire (pin từ Task 7, trước khi có client):** mọi stream kết thúc bằng **đúng
+một** event terminal — `done` hoặc `error` — và không có gì theo sau. Stream tới EOF mà
+thiếu terminal event *tự nó* là lỗi: client phải tự sinh một failure cục bộ, không được
+coi lượt đó là hoàn tất. Client **phải bỏ qua `type` nó không biết**, để thêm event type
+mới không làm hỏng client cũ.
+
+`error_code` ở đây là vocabulary riêng của `server/agent`, cố tình phẳng (không có
+`params`/`request_id` như envelope lỗi HTTP) — `request_id` đã đi kèm header
+`X-Request-Id`. Các code: `llm_unavailable`, `conversation_not_found`,
+`turn_limit_exceeded`, `turn_persist_failed`, `quota_exceeded`.
+
+### Thêm một tool cho plugin
+
+Không cần khai báo gì thêm ngoài hai thứ: decorate hàm, và export nó trong `TOOLS`.
+
+```python
+from server.sdk import tool
+
+@tool("todo.add", "Thêm một task mới vào danh sách việc cần làm")
+async def todo_add(ctx: AppContext, task: TodoTaskCreate) -> dict:
+    out = to_out(await create_task(ctx, task))
+    # `display` bị platform bóc ra trước khi model thấy kết quả, và biến thành một
+    # `card` event. Model không tự sinh card được -- nó không biết route của client.
+    out["display"] = {"app_id": "todo", "title": task.title, "subtitle": "Đã thêm"}
+    return out
+
+TOOLS = [todo_add]
+```
+
+- **Tên tool không được chứa dấu chấm trên wire.** `@tool("todo.add", ...)` là tên
+  người đọc; platform chuyển thành `todo__add` (`wire_name`) vì provider từ chối dấu
+  chấm. Hai tool khác nhau mà cùng wire name sẽ bị loader reject ngay khi khởi động.
+- **Chỉ tool của app user đã cài mới được đưa cho model.** Đây là ranh giới quyền, không
+  phải tiện lợi — xem `test_only_installed_apps_tools_are_offered`.
+- Schema tham số sinh từ type hint, nên tool và REST dùng chung model Pydantic thì dùng
+  chung luôn ràng buộc (`test_todo_add_tool_schema_shares_rest_title_constraint`).
+- Kết quả bị cắt ở `SUPERIN_TOOL_MAX_RESULT_CHARS`.
+- **Test của tool nằm trong `apps/<id>/tests/`**, không phải `server/tests` — cùng chỗ với
+  code của plugin. Ví dụ đầy đủ (install → tool tới model → ghi DB → đọc lại qua REST):
+  `apps/todo/tests/test_todo_chat.py`. Đừng thêm `__init__.py` dưới `apps/`.
 
 ## Test / gates
 
 ```
-uv run pytest                                        # backend: health, db, loader, store, todo, tools, codegen, isolation lint
+uv run pytest                                        # backend: health, db, loader, store, todo, tools, chat, agent, codegen
 uv run python tools/lint/check_isolation.py          # luật cô lập plugin (exit 0 = sạch)
 uv run python tools/lint/check_composable_strings.py # chuỗi cứng trong Text() (exit 0 = sạch)
-./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest
+./gradlew ktlintCheck                                # format Kotlin; ./gradlew ktlintFormat để tự sửa
+./gradlew :app:assembleDebug testDebugUnitTest lintDebug :app:assembleRelease
 ```
+
+**Test suite không bao giờ gọi provider thật.** Mọi test chat dùng `FunctionModel`, và
+`conftest.make_settings()` pin `llm_model` sang một tên provider không thể resolve — có
+một test canary cho chính việc đó (`test_conftest_llm_model_can_never_resolve_a_real_provider`).
+Chỉ set `SUPERIN_LLM_API_KEY` khi chạy app, không cần để chạy test.
+
+Compose UI test chạy trên JVM qua Robolectric nên nằm trong `testDebugUnitTest` cùng mọi
+test khác — không có source set `androidTest`, không cần emulator.
 
 `.github/workflows/ci.yml` chạy đúng các lệnh trên: job `backend` (service Mongo, cộng
 thêm codegen drift gate — chạy `generate.py` rồi `git diff --cached --exit-code`), job
-`android` (assemble + unit test). Lưu ý: repo này hiện chưa có git remote nên CI chưa
-từng thực sự chạy trên GitHub — đừng coi "CI xanh" là đã được xác nhận cho đến khi có
-remote và một lần chạy thật.
+`android` (ktlint + assemble + unit test + lint + release, cộng thêm một check rằng APK
+release vẫn giữ file `META-INF/services/…AppEntry` sau R8). Cả hai job chạy trên
+`ubuntu-latest` với JDK 21.
+
+Một cảnh báo còn giá trị: CI chạy dưới đường dẫn không dấu cách, còn máy dev thì có thể
+không. Test Robolectric xanh trên CI mà đỏ ở local đúng là triệu chứng của việc đó — xem
+mục yêu cầu.
 
 ## Codegen (Kotlin DTO từ Pydantic models)
 
@@ -184,12 +275,18 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
 2. Tạo `apps/<id>/service/` — một package Python mà `__init__.py` export (tuỳ chọn,
    lấy bằng `getattr` nên bỏ qua cũng không sao):
    - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`.
-   - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), để lộ
-     cho tầng chat AI dùng ở sub-project sau.
+   - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), tự động
+     lộ cho chat AI khi user đã cài app — xem "Thêm một tool cho plugin" ở trên.
    - `DOCUMENTS` — list các Beanie `Document` model, được đăng ký cùng Beanie ở
      lifespan của app.
    Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
    `server`, và không import package của app con khác.
+   Test backend của app con nằm ở `apps/<id>/tests/` (không có `__init__.py`: loader
+   import `service/` bằng file-location spec dưới tên `superin_apps.<id>.service`, nên
+   một package `apps.<id>.service` song song sẽ thành module thứ hai của cùng một file —
+   `@tool` đăng ký hai lần). Test **được** import platform để dựng app thật; luật
+   không-tham-chiếu-chéo vẫn bị lint. Fixture chung (`clean_db`, ...) tới từ conftest
+   ở root, re-export từ `server/tests/conftest.py`.
 3. Tạo `apps/<id>/ui/` — một module Gradle Android library dùng convention plugin
    `superin.plugin-ui` (định nghĩa ở `build-logic/`, xem mục cấu trúc bên dưới), thay vì
    tự khai báo `com.android.library` + các plugin Kotlin + dependency chung tay. Toàn bộ
