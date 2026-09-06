@@ -50,6 +50,18 @@ class ChatCard(BaseModel):
     app_id: str
     title: str
     subtitle: str | None = None
+    # What the card is *about*, so tapping it can open that thing rather than
+    # just that app. Notes opening the note the user asked about, Expense the
+    # entry it just recorded -- without this a card can only ever land on a
+    # plugin's front page, and pinning the contract now is far cheaper than
+    # once three plugins depend on the current shape.
+    #
+    # Opaque to the platform: only the plugin knows what its keys mean, so the
+    # shell forwards them to `AppEntry.Content` uninterpreted. Values are
+    # strings because they travel through a navigation route, not because a
+    # plugin can only ever want strings -- anything richer belongs behind an id
+    # the plugin looks up itself.
+    params: dict[str, str] = Field(default_factory=dict)
 
 
 class ChatEvent(BaseModel):

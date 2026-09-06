@@ -84,6 +84,42 @@ class ChatCardRoutingTest {
     }
 
     @Test
+    fun `a card carries its params into the route`() {
+        // What the whole params contract is for: the card opens the task the tool
+        // just created, not Todo's list. The platform never reads "taskId" -- it is
+        // Todo's own key (apps/todo/service/tools.py).
+        val route = routeForCard(
+            ChatCard(appId = "todo", title = "t", params = mapOf("taskId" to "abc")),
+            entitledAppIds = setOf("todo"),
+            bundledAppIds = setOf("todo"),
+        )
+        assertEquals(mapOf("taskId" to "abc"), AppRegistry.decodeParams(route!!.substringAfter("=")))
+    }
+
+    @Test
+    fun `a card with no params routes exactly as it did before params existed`() {
+        // The generated DTO leaves an optional field null, and MainActivity's tab
+        // navigation compares route strings -- an empty query would not be equal.
+        assertEquals(
+            AppRegistry.routeOf("todo"),
+            routeForCard(
+                ChatCard(appId = "todo", title = "t"),
+                entitledAppIds = setOf("todo"),
+                bundledAppIds = setOf("todo"),
+            ),
+        )
+    }
+
+    @Test
+    fun `params never make an unbundled or unentitled card tappable`() {
+        // The two guards run before the route is built, so params cannot smuggle
+        // a card past them.
+        val card = ChatCard(appId = "todo", title = "t", params = mapOf("taskId" to "abc"))
+        assertNull(routeForCard(card, entitledAppIds = emptySet(), bundledAppIds = setOf("todo")))
+        assertNull(routeForCard(card, entitledAppIds = setOf("todo"), bundledAppIds = emptySet()))
+    }
+
+    @Test
     fun `the route matches what the registry would produce`() {
         // Does not by itself prove routeForCard delegates to AppRegistry.routeOf
         // rather than reformatting the same string inline -- today's format

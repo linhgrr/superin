@@ -1,5 +1,6 @@
 package com.superin.apps.todo
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,14 +24,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.todo.R
 import com.superin.platform.sdk.resolve
 
+/**
+ * @param highlightedTaskId the task a tapped chat card was about, or null when Todo
+ *   was opened from the Apps tab. Only marks the row: the point of a card's params is
+ *   that the user lands on the thing they asked about rather than on a list where they
+ *   have to find it again.
+ */
 @Composable
-fun TodoScreen(vm: TodoViewModel) {
+fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
     LaunchedEffect(Unit) { vm.refresh() }
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
@@ -68,7 +76,16 @@ fun TodoScreen(vm: TodoViewModel) {
         LazyColumn(Modifier.padding(top = 8.dp)) {
             items(tasks, key = { it.id }) { task ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (task.id == highlightedTaskId) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                Color.Transparent
+                            },
+                        )
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(checked = task.done, onCheckedChange = { vm.toggle(task) })

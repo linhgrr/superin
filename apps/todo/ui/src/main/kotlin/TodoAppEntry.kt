@@ -11,7 +11,12 @@ class TodoAppEntry : AppEntry {
     override val descriptionRes = R.string.todo_store_description
 
     @Composable
-    override fun Content(platform: PlatformContext) {
-        TodoScreen(viewModel { TodoViewModel(TodoApi(platform.http)) })
+    override fun Content(platform: PlatformContext, params: Map<String, String>) {
+        // `taskId` is Todo's own key, set by the todo.add tool's card
+        // (apps/todo/service/tools.py). The platform never reads it.
+        TodoScreen(
+            viewModel { TodoViewModel(TodoApi(platform.http)) },
+            highlightedTaskId = params["taskId"],
+        )
     }
 }

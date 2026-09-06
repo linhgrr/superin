@@ -89,7 +89,7 @@ apps/todo/
 ### Phía Android (quét lúc build)
 
 - `settings.gradle.kts` tự include mọi `apps/*/ui`.
-- Mỗi module ui expose `AppEntry` (`appId`, `@StringRes descriptionRes`, và một `@Composable Content`; không nhận `NavGraphBuilder`) qua ServiceLoader; shell tự namespace route thành `apps/<appId>` và đăng ký composable đó — plugin không có cách nào tự khai route nên không thể đụng route của shell. `AppRegistry.load()` throw khi có `appId` trùng hoặc rỗng.
+- Mỗi module ui expose `AppEntry` (`appId`, `@StringRes descriptionRes`, và `@Composable Content(platform, params)`; không nhận `NavGraphBuilder`) qua ServiceLoader; shell tự namespace route thành `apps/<appId>` và đăng ký composable đó — plugin không có cách nào tự khai route nên không thể đụng route của shell. `AppRegistry.load()` throw khi có `appId` trùng hoặc rỗng.
 - UI app con gọi REST qua client platform cấp (đã gắn auth token).
 
 ### Codegen
@@ -132,7 +132,7 @@ apps/todo/
 
 ### Card trong chat
 
-Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do platform định nghĩa (title, subtitle, deep-link). App render card trong luồng chat; bấm card → deep-link mở UI app con tương ứng.
+Tool trả về, ngoài data cho LLM, một `display` tùy chọn — card do platform định nghĩa (`app_id`, `title`, `subtitle`, `params`). App render card trong luồng chat; bấm card → mở UI app con tương ứng. `params` là key của riêng plugin, platform chuyển nguyên xi vào `AppEntry.Content(platform, params)` (một token Base64url trên route, xem `AppRegistry.encodeParams`), nên card mở đúng item — Notes mở đúng note, Expense mở đúng khoản chi — chứ không chỉ mở app.
 
 ### Lỗi & quota
 

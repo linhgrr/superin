@@ -37,6 +37,18 @@ interface AppEntry {
     @get:StringRes
     val descriptionRes: Int
 
+    /**
+     * @param platform the process-wide services a plugin may use.
+     * @param params what the [com.superin.platform.sdk.generated.ChatCard] the user
+     *   tapped carried, or empty when the plugin was opened from the Apps tab or by
+     *   a card with nothing to point at. A plugin defines its own keys; the platform
+     *   only carries them. Read it in a `LaunchedEffect(params)` rather than on every
+     *   recomposition — the same instance arrives again each time this recomposes.
+     *
+     * A parameter rather than a field on [PlatformContext]: the context is one
+     * process-wide object (see `AppGraph`), and per-navigation data on a shared
+     * object is exactly the kind of state that leaks between screens.
+     */
     @Composable
-    fun Content(platform: PlatformContext)
+    fun Content(platform: PlatformContext, params: Map<String, String>)
 }

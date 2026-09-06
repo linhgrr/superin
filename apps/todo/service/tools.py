@@ -15,7 +15,8 @@ async def todo_add(ctx: AppContext, title: TaskTitle) -> dict:
     # Vietnamese could read. It also said nothing the card did not already say by
     # existing. A subtitle must carry data (a date, a count, the user's own text),
     # never a sentence the backend wrote.
-    out["display"] = {"app_id": "todo", "title": task.title}
+    # `params` says which task, so the card opens on it rather than on the list.
+    out["display"] = {"app_id": "todo", "title": task.title, "params": {"taskId": str(task.id)}}
     return out
 
 

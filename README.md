@@ -208,7 +208,14 @@ async def todo_add(ctx: AppContext, task: TodoTaskCreate) -> dict:
     # `card` event. Model không tự sinh card được -- nó không biết route của client.
     # title/subtitle là DATA (text của user, ngày, số) — không bao giờ là một câu
     # backend viết, vì backend không biết locale của user.
-    out["display"] = {"app_id": "todo", "title": task.title}
+    # `params` là key của riêng plugin: platform chuyển nguyên xi vào
+    # `AppEntry.Content(platform, params)` nên card mở đúng thứ user vừa nói tới,
+    # không phải trang chủ của plugin.
+    out["display"] = {
+        "app_id": "todo",
+        "title": task.title,
+        "params": {"taskId": str(task.id)},
+    }
     return out
 
 TOOLS = [todo_add]
@@ -222,6 +229,12 @@ TOOLS = [todo_add]
 - Schema tham số sinh từ type hint, nên tool và REST dùng chung model Pydantic thì dùng
   chung luôn ràng buộc (`test_todo_add_tool_schema_shares_rest_title_constraint`).
 - Kết quả bị cắt ở `SUPERIN_TOOL_MAX_RESULT_CHARS`.
+- **Card mở được đúng một item.** `params` của `display` đi qua route dưới dạng một
+  token Base64url duy nhất (`AppRegistry.encodeParams`) và tới `Content` đã decode
+  thành `Map<String, String>`. Platform không đọc key nào trong đó. Base64url chứ
+  không phải percent-encoding vì Navigation Compose tự decode một lớp — bản đầu dùng
+  `encodeURLParameter` round-trip đúng trong unit test nhưng làm `&` trong value bị
+  đọc thành cấu trúc query khi chạy qua NavHost thật.
 - **Tên và mô tả tool viết bằng tiếng Anh.** Chúng đi vào tool schema đưa cho model, cạnh
   JSON Schema sinh từ type hint — cùng một đối tượng đọc, cùng một ngôn ngữ. Ngược lại, mọi
   chuỗi *user* đọc phải là string resource phía client: backend không bao giờ trả prose

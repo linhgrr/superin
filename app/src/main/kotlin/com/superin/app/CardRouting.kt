@@ -41,9 +41,14 @@ import com.superin.platform.sdk.generated.ChatCard
  */
 fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Set<String>): String? {
     // Bundled first and unconditionally, per (1) above.
-    val route = routeForApp(card.appId, bundledAppIds) ?: return null
+    routeForApp(card.appId, bundledAppIds) ?: return null
     if (entitledAppIds != null && card.appId !in entitledAppIds) return null
-    return route
+    // The card's own route, carrying what it is about -- routeForApp answers the
+    // bundled question and deliberately never sees `params`, because the Apps tab
+    // opens a plugin's front page and has nothing to point at.
+    // orEmpty: the generated DTO makes an optional field nullable, and a card with
+    // nothing to point at must route exactly as it did before params existed.
+    return AppRegistry.routeOf(card.appId, card.params.orEmpty())
 }
 
 /**

@@ -139,8 +139,12 @@ private fun Shell(graph: AppGraph) {
                     SettingsScreen(onSignOut = { scope.launch { graph.authService.logout() } })
                 }
                 entries.forEach { entry ->
-                    composable(AppRegistry.routeOf(entry.appId)) {
-                        entry.Content(graph.platformContext)
+                    // routePatternOf, not routeOf: the pattern declares the optional
+                    // params argument, without which Navigation Compose treats a
+                    // parameterised route as no match at all and navigate() throws.
+                    composable(AppRegistry.routePatternOf(entry.appId)) { backStackEntry ->
+                        val raw = backStackEntry.arguments?.getString(AppRegistry.PARAMS_ARG)
+                        entry.Content(graph.platformContext, AppRegistry.decodeParams(raw))
                     }
                 }
             }

@@ -43,6 +43,9 @@ same file.
   `ChatCard`'s `title`/`subtitle`, which carry data, never a sentence the backend wrote.
 - Errors: raise `AppError`, never `HTTPException`. The response envelope is
   `{"error": {"code", "params", "request_id"}}`. The backend never returns prose.
+- A `ChatCard`'s `params` are the plugin's own keys, carried uninterpreted to
+  `AppEntry.Content(platform, params)`. The platform never reads them, and a plugin
+  never parses the route itself — `AppRegistry` owns every route string.
 - Error codes have an owner. The platform's are `PLATFORM_ERROR_CODES` in
   `server/errors.py`, and the SDK's `toUserMessage` maps exactly that set (pinned by
   `server/tests/test_error_codes.py`). A plugin's codes start with `<app_id>_`, have a
