@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="tab_chat">Chat</string>
-    <string name="tab_store">Store</string>
-    <string name="tab_apps">Ứng dụng</string>
-    <string name="tab_settings">Cài đặt</string>
+    <string name="tab_chat">Trò chuyện</string>
+    <string name="tab_store">Cửa hàng</string>
+    <string name="tab_apps">App của tôi</string>
+    <string name="tab_profile">Hồ sơ</string>
     <string name="action_retry">Thử lại</string>
     <string name="action_install">Cài đặt</string>
     <string name="action_uninstall">Gỡ</string>

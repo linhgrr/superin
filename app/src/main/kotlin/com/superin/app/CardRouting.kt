@@ -44,3 +44,23 @@ fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Se
     if (entitledAppIds != null && card.appId !in entitledAppIds) return null
     return AppRegistry.routeOf(card.appId)
 }
+
+/**
+ * The title the shell puts on a plugin route's top bar, or null when there is
+ * none to show yet.
+ *
+ * Null rather than the app id: an id is a developer-facing string, and showing
+ * one for the half-second before the catalogue lands is worse than showing
+ * nothing. Same reason `installedApps` returns null rather than an empty list —
+ * "not known yet" is not "nothing".
+ *
+ * `AppEntry` deliberately carries no display name (it is a plugin contract, not
+ * a copy deck), so the catalogue the Store already fetched is the only source.
+ */
+fun appTitleForRoute(route: String?, state: StoreUiState): String? {
+    if (route == null) return null
+    return (state as? StoreUiState.Data)
+        ?.apps
+        ?.firstOrNull { AppRegistry.routeOf(it.id) == route }
+        ?.name
+}
