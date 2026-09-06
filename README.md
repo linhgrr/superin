@@ -292,7 +292,11 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
    - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), tự động
      lộ cho chat AI khi user đã cài app — xem "Thêm một tool cho plugin" ở trên.
    - `DOCUMENTS` — list các Beanie `Document` model, được đăng ký cùng Beanie ở
-     lifespan của app.
+     lifespan của app. Mỗi model **phải** có field `user_id` (ScopedRepo filter và
+     insert theo nó) và `Settings.name = "<id>.<collection>"`.
+   Loader fail ngay lúc boot nếu: một entry trong `TOOLS` không có `@tool`, một
+   `Document` thiếu `user_id` hoặc collection không mang prefix `<id>.`, hoặc `app.toml`
+   có key lạ (kể cả `description` cũ) — cùng lớp gate với `unknown_dotenv_keys`.
    Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
    `server`, và không import package của app con khác.
    Mã lỗi plugin raise (`AppError("<id>_...")`) phải bắt đầu bằng `<id>_` và có một

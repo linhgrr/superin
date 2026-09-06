@@ -1,10 +1,15 @@
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class AppManifest(BaseModel):
+    # `premuim = true` or a leftover `description` must fail the boot, the same
+    # way unknown_dotenv_keys guards .env: a typo here silently changes what a
+    # plugin is entitled to.
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     # A product name, not prose: "Todo", "Notes". App stores do not translate one,
     # and this is the one string the backend still serves for display. Its

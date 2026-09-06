@@ -83,7 +83,7 @@ apps/todo/
 
 - Server scan `apps/*/app.toml`, import `service/` từng app; thu về: tool list (schema sinh từ type hints), REST router (mount tại `/apps/{app_id}/...`).
 - Tool và API nhận `AppContext` do platform bơm qua FastAPI dependency (`server/sdk/context.py`) — hiện tại chỉ chứa `user_id` (từ `X-Device-Id`, xem nợ bảo mật ở mục 5). App con không tự mở kết nối, không đọc config toàn cục, nhưng **tự chịu trách nhiệm filter theo `user_id` ở từng query** — platform chưa bơm một DB handle đã pre-scope. Xem mục 6 và "Carried into sub-project 2" bên dưới: đây là một khoảng hở thật, không phải chi tiết cài đặt.
-- Mỗi app con dùng collection MongoDB prefix theo app id (`todo.tasks`, `expense.entries`), luôn có `user_id`.
+- Mỗi app con dùng collection MongoDB prefix theo app id (`todo.tasks`, `expense.entries`), luôn có `user_id`. **Gate ở loader, không phải convention:** `Document` thiếu `user_id` hay `Settings.name` không mang prefix `<id>.`, entry `TOOLS` không có `@tool`, hay `app.toml` có key lạ (`extra="forbid"`) → server từ chối boot.
 - Test backend của app con nằm trong `apps/<id>/tests/`, cùng chỗ với code của nó. Ngược lại, `server/tests` không được phụ thuộc app con nào: nó chạy hoàn toàn trên `server/tests/fixtures/apps` và phải xanh khi xoá sạch `apps/` (đã kiểm: 254 pass với `apps/` rỗng). Test của app con **được** import platform (nó dựng app thật để test), nhưng luật không-tham-chiếu-chéo vẫn áp dụng — `check_isolation.py` quét `apps/*/tests` với `service=False`.
 
 ### Phía Android (quét lúc build)
