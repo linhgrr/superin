@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -91,6 +92,16 @@ async def demo_client(clean_db):
             headers=auth_headers(user_id="dev-loader"),
         ) as c:
             yield c
+
+
+
+def sse_events(body: str) -> list[dict]:
+    """Every `data:` line of an SSE response body, decoded, in order."""
+    return [
+        json.loads(line[len("data: "):])
+        for line in body.splitlines()
+        if line.startswith("data: ")
+    ]
 
 
 REPO_APPS = Path(__file__).resolve().parents[2] / "apps"

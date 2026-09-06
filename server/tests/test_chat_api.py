@@ -1,5 +1,4 @@
 import asyncio
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -16,15 +15,7 @@ from server.agent.registry import wire_name
 from server.main import create_app
 from server.models import UserApp
 from server.sdk import AppContext
-from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
-
-
-def _sse_events(body: str) -> list[dict]:
-    return [
-        json.loads(line[len("data: "):])
-        for line in body.splitlines()
-        if line.startswith("data: ")
-    ]
+from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings, sse_events
 
 
 async def _client(app):
@@ -63,7 +54,7 @@ async def test_a_chat_turn_streams_sse(clean_db):
         )
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
-    events = _sse_events(resp.text)
+    events = sse_events(resp.text)
     assert [e["type"] for e in events][-1] == "done"
 
 
@@ -140,7 +131,7 @@ async def test_conversations_are_listed_newest_first_and_paginated(clean_db):
 async def test_another_users_conversation_messages_are_not_readable(clean_db):
     async for c in _client(_app()):
         mine = await c.post("/v1/chat", json={"message": "x"}, headers=auth_headers("d1"))
-        conversation_id = _sse_events(mine.text)[-1]["conversation_id"]
+        conversation_id = sse_events(mine.text)[-1]["conversation_id"]
         resp = await c.get(
             f"/v1/conversations/{conversation_id}/messages",
             headers=auth_headers("d2"),
@@ -153,7 +144,7 @@ async def test_messages_are_returned_without_internal_fields(clean_db):
     async for c in _client(_app()):
         headers = auth_headers("d1")
         mine = await c.post("/v1/chat", json={"message": "x"}, headers=headers)
-        conversation_id = _sse_events(mine.text)[-1]["conversation_id"]
+        conversation_id = sse_events(mine.text)[-1]["conversation_id"]
         resp = await c.get(
             f"/v1/conversations/{conversation_id}/messages", headers=headers
         )
