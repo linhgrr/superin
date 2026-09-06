@@ -13,10 +13,8 @@ interface GoogleIdTokenProvider {
 }
 
 /** Real implementation. Not unit-tested — Credential Manager is Android framework. */
-class CredentialManagerGoogleIdTokenProvider(
-    private val context: Context,
-    private val serverClientId: String,
-) : GoogleIdTokenProvider {
+class CredentialManagerGoogleIdTokenProvider(private val context: Context, private val serverClientId: String) :
+    GoogleIdTokenProvider {
     override suspend fun getIdToken(): String {
         val option = GetGoogleIdOption.Builder()
             .setServerClientId(serverClientId)

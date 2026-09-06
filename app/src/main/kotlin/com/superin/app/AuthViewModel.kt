@@ -35,9 +35,10 @@ class AuthViewModel(
                 // app root observes to leave the sign-in screen.
                 _state.value = SignInState.Idle
             } catch (e: GetCredentialCancellationException) {
-                _state.value = SignInState.Idle   // user dismissed the sheet; not an error
+                _state.value = SignInState.Idle // user dismissed the sheet; not an error
             } catch (e: CancellationException) {
-                throw e   // coroutine cancellation: rethrow so structured concurrency holds (mirrors AuthService/TodoViewModel)
+                // Rethrow so structured concurrency holds (mirrors AuthService/TodoViewModel).
+                throw e
             } catch (e: Exception) {
                 _state.value = SignInState.Error(e.toUserMessage())
             }

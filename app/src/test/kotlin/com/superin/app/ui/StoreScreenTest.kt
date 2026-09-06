@@ -67,6 +67,7 @@ class StoreScreenTest {
     private val installNeverAnswers = CompletableDeferred<Unit>()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
     @After fun tearDown() = Dispatchers.resetMain()
 
     // Resolved rather than hard-coded: res/values-vi translates these, and the label a
@@ -99,8 +100,8 @@ class StoreScreenTest {
         compose.waitForIdle()
 
         val buttons = compose.onAllNodesWithText(installLabel)
-        buttons[0].assertIsNotEnabled()  // todo -- in flight
-        buttons[1].assertIsEnabled()     // notes -- untouched
+        buttons[0].assertIsNotEnabled() // todo -- in flight
+        buttons[1].assertIsEnabled() // notes -- untouched
     }
 
     @Test

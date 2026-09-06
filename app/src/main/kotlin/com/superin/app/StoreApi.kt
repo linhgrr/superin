@@ -11,8 +11,7 @@ import io.ktor.client.request.post
 class StoreApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
-    suspend fun listApps(): List<StoreAppOut> =
-        client.get("/v1/store/apps").body()
+    suspend fun listApps(): List<StoreAppOut> = client.get("/v1/store/apps").body()
 
     suspend fun install(appId: String) {
         client.post("/v1/store/apps/$appId/install")

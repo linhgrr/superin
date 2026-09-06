@@ -144,8 +144,11 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                             // streaming is ever added upstream, this has to
                             // become plain concatenation again.
                             _messages.value = _messages.value.mapIndexed { i, m ->
-                                if (i != replyIndex) m
-                                else m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
+                                if (i != replyIndex) {
+                                    m
+                                } else {
+                                    m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
+                                }
                             }
                         }
                         ChatEvent.Type.card -> {

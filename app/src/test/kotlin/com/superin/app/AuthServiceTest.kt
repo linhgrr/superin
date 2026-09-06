@@ -3,12 +3,11 @@ package com.superin.app
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.TokenPair
-
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

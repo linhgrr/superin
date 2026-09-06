@@ -38,8 +38,7 @@ private class FakeChatApi(private val script: List<ChatEvent>, private val fail:
     override suspend fun conversations(cursor: String?, limit: Int?) =
         throw NotImplementedError("not exercised by ChatViewModel")
 
-    override suspend fun messages(conversationId: String) =
-        throw NotImplementedError("not exercised by ChatViewModel")
+    override suspend fun messages(conversationId: String) = throw NotImplementedError("not exercised by ChatViewModel")
 }
 
 // ChatEvent.type is a generated enum (ChatEvent.Type), not a String -- see the
@@ -58,6 +57,7 @@ class ChatViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test

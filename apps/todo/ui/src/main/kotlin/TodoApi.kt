@@ -25,23 +25,20 @@ class TodoApi(http: PlatformHttp) {
     // an ApiException carrying the backend's parsed error code (app_not_installed,
     // task_not_found, ...) before .body() would run. Let it propagate to the ViewModel, which
     // maps the code to a message via toUserMessage().
-    suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage =
-        client.get("/v1/apps/todo/tasks") {
-            url {
-                parameters.append("limit", limit.toString())
-                cursor?.let { parameters.append("cursor", it) }
-            }
-        }.body()
+    suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage = client.get("/v1/apps/todo/tasks") {
+        url {
+            parameters.append("limit", limit.toString())
+            cursor?.let { parameters.append("cursor", it) }
+        }
+    }.body()
 
-    suspend fun create(title: String): TodoTaskOut =
-        client.post("/v1/apps/todo/tasks") {
-            setBody(TodoTaskCreate(title = title))
-        }.body()
+    suspend fun create(title: String): TodoTaskOut = client.post("/v1/apps/todo/tasks") {
+        setBody(TodoTaskCreate(title = title))
+    }.body()
 
-    suspend fun setDone(id: String, done: Boolean): TodoTaskOut =
-        client.patch("/v1/apps/todo/tasks/$id") {
-            setBody(TodoTaskUpdate(done = done))
-        }.body()
+    suspend fun setDone(id: String, done: Boolean): TodoTaskOut = client.patch("/v1/apps/todo/tasks/$id") {
+        setBody(TodoTaskUpdate(done = done))
+    }.body()
 
     suspend fun delete(id: String) {
         client.delete("/v1/apps/todo/tasks/$id")

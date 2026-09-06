@@ -26,7 +26,11 @@ import com.superin.app.ui.StoreScreen
 import com.superin.platform.sdk.AppRegistry
 import kotlinx.coroutines.launch
 
-private data class Tab(val route: String, @StringRes val label: Int, val icon: String)
+private data class Tab(
+    val route: String,
+    @StringRes val label: Int,
+    val icon: String,
+)
 
 private val TABS = listOf(
     Tab("chat", R.string.tab_chat, "💬"),
@@ -51,7 +55,8 @@ class MainActivity : AppCompatActivity() {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
                             provider = CredentialManagerGoogleIdTokenProvider(
-                                applicationContext, BuildConfig.GOOGLE_WEB_CLIENT_ID,
+                                applicationContext,
+                                BuildConfig.GOOGLE_WEB_CLIENT_ID,
                             ),
                             authService = graph.authService,
                             deviceId = graph.deviceId,
@@ -103,7 +108,7 @@ private fun Shell(graph: AppGraph) {
         }
     }) { padding ->
         androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.padding(padding)
+            androidx.compose.ui.Modifier.padding(padding),
         ) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") {

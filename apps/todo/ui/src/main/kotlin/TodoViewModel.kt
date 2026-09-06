@@ -17,9 +17,10 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private val _tasks = MutableStateFlow<List<TodoTaskOut>>(emptyList())
     val tasks: StateFlow<List<TodoTaskOut>> = _tasks
 
-    private val _nextCursor = MutableStateFlow<String?>(null)
+    private val nextCursor = MutableStateFlow<String?>(null)
+
     /** True while the server has more tasks than the client has loaded. */
-    val hasMore: StateFlow<Boolean> = _nextCursor.map { it != null }
+    val hasMore: StateFlow<Boolean> = nextCursor.map { it != null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _error = MutableStateFlow<UserMessage?>(null)
@@ -29,10 +30,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     // function inside this class. `onSuccess` runs only after both `block()` and the reload
     // succeed, so a caller (e.g. TodoScreen clearing its text input) can rely on it never
     // firing for a failed operation.
-    private inline fun launchGuarded(
-        crossinline onSuccess: () -> Unit = {},
-        crossinline block: suspend () -> Unit,
-    ) {
+    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
@@ -54,28 +52,35 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private suspend fun reload() {
         val page = api.list(cursor = null)
         _tasks.value = page.items
-        _nextCursor.value = page.nextCursor
+        nextCursor.value = page.nextCursor
     }
 
     fun refresh() = launchGuarded { reload() }
 
     fun loadMore() {
-        val cursor = _nextCursor.value ?: return
+        val cursor = nextCursor.value ?: return
         launchGuarded {
             val page = api.list(cursor = cursor)
             // Append rather than replace, and guard against a double-tap
             // appending the same page twice.
             val known = _tasks.value.mapTo(mutableSetOf()) { it.id }
             _tasks.value = _tasks.value + page.items.filterNot { it.id in known }
-            _nextCursor.value = page.nextCursor
+            nextCursor.value = page.nextCursor
         }
     }
 
-    fun add(title: String, onSuccess: () -> Unit = {}) =
-        launchGuarded(onSuccess) { api.create(title); reload() }
+    fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
+        api.create(title)
+        reload()
+    }
 
-    fun toggle(task: TodoTaskOut) =
-        launchGuarded { api.setDone(task.id, !task.done); reload() }
+    fun toggle(task: TodoTaskOut) = launchGuarded {
+        api.setDone(task.id, !task.done)
+        reload()
+    }
 
-    fun remove(task: TodoTaskOut) = launchGuarded { api.delete(task.id); reload() }
+    fun remove(task: TodoTaskOut) = launchGuarded {
+        api.delete(task.id)
+        reload()
+    }
 }

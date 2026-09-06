@@ -1,6 +1,5 @@
 package com.superin.app
 
-import com.superin.platform.sdk.PlatformHttp
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -21,12 +20,12 @@ private const val LIST_BODY_NOT_INSTALLED =
 private const val LIST_BODY_INSTALLED =
     """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":true}]"""
 
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test

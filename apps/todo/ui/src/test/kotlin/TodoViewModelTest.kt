@@ -44,7 +44,7 @@ private fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHa
     return PlatformHttp(
         baseUrl = "http://localhost",
         tokenStore = com.superin.platform.sdk.InMemoryTokenStore(
-            com.superin.platform.sdk.generated.TokenPair("test-access", "test-refresh")
+            com.superin.platform.sdk.generated.TokenPair("test-access", "test-refresh"),
         ),
         engine = engine,
     )
@@ -55,6 +55,7 @@ class TodoViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
@@ -142,7 +143,11 @@ class TodoViewModelTest {
     @Test
     fun `add does not invoke onSuccess when create fails`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) {
-            respond("""{"error":{"code":"internal_error","params":{}}}""", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            respond(
+                """{"error":{"code":"internal_error","params":{}}}""",
+                HttpStatusCode.InternalServerError,
+                JSON_HEADERS,
+            )
         }
         val vm = TodoViewModel(TodoApi(http))
         var onSuccessCalled = false

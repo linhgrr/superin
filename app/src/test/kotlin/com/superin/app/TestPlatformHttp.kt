@@ -24,14 +24,13 @@ internal val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Appli
  * the whole request/response round trip on virtual time, so advanceUntilIdle() and the
  * Compose test clock are deterministic instead of racing a real background thread.
  */
-internal fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp =
-    PlatformHttp(
-        baseUrl = "http://localhost",
-        tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
-        engine = MockEngine(
-            MockEngineConfig().apply {
-                addHandler(handler)
-                this.dispatcher = dispatcher
-            },
-        ),
-    )
+internal fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp = PlatformHttp(
+    baseUrl = "http://localhost",
+    tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
+    engine = MockEngine(
+        MockEngineConfig().apply {
+            addHandler(handler)
+            this.dispatcher = dispatcher
+        },
+    ),
+)

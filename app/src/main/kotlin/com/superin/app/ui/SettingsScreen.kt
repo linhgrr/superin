@@ -49,7 +49,7 @@ fun SettingsScreen(onSignOut: () -> Unit = {}) {
             Row(option, selected) {
                 selected = option.tag
                 AppCompatDelegate.setApplicationLocales(
-                    LocaleListCompat.forLanguageTags(option.tag)
+                    LocaleListCompat.forLanguageTags(option.tag),
                 )
             }
         }

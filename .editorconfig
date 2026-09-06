@@ -1,0 +1,35 @@
+root = true
+
+[*]
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+indent_size = 4
+# intellij_idea, not ktlint_official: this codebase was written with IntelliJ's official
+# Kotlin style (gradle.properties already sets kotlin.code.style=official), and
+# ktlint_official would rewrite formatting across the whole tree for no behaviour change.
+ktlint_code_style = intellij_idea
+max_line_length = 120
+# This codebase writes multi-line parameter lists with trailing commas; without this,
+# ktlint collapses a 3-parameter constructor onto one 106-char line. The sibling knob
+# `function_signature_body_expression_wrapping` is deliberately left at its default:
+# forcing it to `multiline` pushes `= runTest {` onto its own line and re-indents every
+# test body, which is ~900 lines of churn to fix one function.
+ktlint_class_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = 3
+# Compose composables are PascalCase by convention. ktlint exempts @Composable for
+# top-level functions but not for abstract interface members (AppEntry.Content), so the
+# exemption is declared explicitly rather than suppressed at the one call site.
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# Compose is the one place a wildcard import is the community norm: these two packages
+# each contribute a dozen-plus symbols to a typical screen, and expanding them adds ~25
+# import lines per file for no readability gain. Every other package stays explicit.
+ij_kotlin_packages_to_use_import_on_demand = androidx.compose.foundation.layout.*,androidx.compose.material3.*
+
+[*.{yml,yaml,json,toml}]
+indent_size = 2
+
+[*.py]
+indent_size = 4

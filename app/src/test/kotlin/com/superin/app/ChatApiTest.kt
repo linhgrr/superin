@@ -33,17 +33,16 @@ private fun chatApi(
     status: HttpStatusCode = HttpStatusCode.OK,
     headers: Headers = SSE_HEADERS,
     onRequest: (HttpRequestData) -> Unit = {},
-): ChatApi =
-    ChatApiImpl(
-        PlatformHttp(
-            baseUrl = "http://test",
-            tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
-            engine = MockEngine { request ->
-                onRequest(request)
-                respond(body, status, headers)
-            },
-        ),
-    )
+): ChatApi = ChatApiImpl(
+    PlatformHttp(
+        baseUrl = "http://test",
+        tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
+        engine = MockEngine { request ->
+            onRequest(request)
+            respond(body, status, headers)
+        },
+    ),
+)
 
 class ChatApiTest {
     @Test

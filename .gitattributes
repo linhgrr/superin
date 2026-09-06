@@ -4,6 +4,9 @@
 # tree and every codegen run stat-s the output as dirty even when the
 # content is byte-identical to HEAD.
 *.kt text eol=lf
+# Same reasoning for the Gradle Kotlin DSL: `*.kt` does not glob-match `*.kts`, and
+# ktlint reads the working tree, so a CRLF checkout would disagree with .editorconfig.
+*.kts text eol=lf
 
 # gradlew is a POSIX shell script (mode 100755 in git) invoked
 # directly by CI. It must be checked out with LF regardless of the

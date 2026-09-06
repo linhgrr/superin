@@ -20,7 +20,9 @@ class StoreStateTest {
 
     @Test
     fun `installed apps are unknown when the store request failed`() {
-        assertNull(installedApps(StoreState.Error(UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down))))
+        assertNull(
+            installedApps(StoreState.Error(UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down))),
+        )
     }
 
     @Test

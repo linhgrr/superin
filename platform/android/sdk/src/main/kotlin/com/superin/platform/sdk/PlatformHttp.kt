@@ -8,12 +8,12 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.ResponseException
-import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -46,14 +46,13 @@ internal val PlatformJson = Json { ignoreUnknownKeys = true }
  * `StoreViewModel` rely on to keep structured concurrency intact. See [ApiErrorTest] for the
  * regression test.
  */
-internal suspend fun decodeApiErrorOrUnknown(decode: suspend () -> ApiError): ApiError =
-    try {
-        decode()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        ApiError(code = UNKNOWN_ERROR_CODE)
-    }
+internal suspend fun decodeApiErrorOrUnknown(decode: suspend () -> ApiError): ApiError = try {
+    decode()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    ApiError(code = UNKNOWN_ERROR_CODE)
+}
 
 // `engine` is injectable as an already-configured HttpClientEngine instance (not merely a
 // factory) so tests can hand in a MockEngine whose dispatcher is pinned to their

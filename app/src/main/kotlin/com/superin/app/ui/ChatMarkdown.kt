@@ -126,7 +126,7 @@ private val ChipBorderWidth = 1.sp
  * separated from the chip. It is the same advance width as `' '` in the
  * monospace face, so nothing else moves. See [chatMarkdownAnnotator].
  */
-private const val ChipPad = "\u00A0"
+private const val CHIP_PAD = "\u00A0"
 
 /**
  * Renders one assistant reply as Markdown, padded to sit in a chat bubble.
@@ -207,7 +207,7 @@ private fun chatMarkdownColors(): MarkdownColors {
  *
  * This is the renderer's own `CODE_SPAN` branch with two deliberate changes:
  *
- * - the pad is [ChipPad] rather than `' '` — the reason this exists, see there;
+ * - the pad is [CHIP_PAD] rather than `' '` — the reason this exists, see there;
  * - the content is taken verbatim between the fences instead of being walked as
  *   markup. A code span cannot contain nested markup, and CommonMark says
  *   backslash escapes and character entities are *not* processed inside one, so
@@ -217,10 +217,7 @@ private fun chatMarkdownColors(): MarkdownColors {
  * type falls through to it untouched.
  */
 @Composable
-private fun chatMarkdownAnnotator(
-    colors: MarkdownColors,
-    typography: MarkdownTypography,
-): MarkdownAnnotator {
+private fun chatMarkdownAnnotator(colors: MarkdownColors, typography: MarkdownTypography): MarkdownAnnotator {
     // Exactly how the library derives codeSpanStyle, which is unreachable from
     // out here: it reads the colour off a CompositionLocal that Markdown() only
     // provides further down, so calling it here would silently pick up the
@@ -241,11 +238,11 @@ private fun chatMarkdownAnnotator(
             val end = fences[fences.size - 1].startOffset
             if (start < end) {
                 pushStyle(codeSpanStyle)
-                append(ChipPad)
+                append(CHIP_PAD)
                 // A code span may straddle a source newline; it still has to
                 // render as one run.
                 append(content.substring(start, end).replace('\n', ' '))
-                append(ChipPad)
+                append(CHIP_PAD)
                 pop()
             }
             true

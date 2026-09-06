@@ -28,6 +28,7 @@ class AuthViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun authService(store: InMemoryTokenStore): AuthService {
@@ -38,10 +39,12 @@ class AuthViewModelTest {
         val http = PlatformHttp(
             baseUrl = "http://localhost",
             tokenStore = store,
-            engine = MockEngine(MockEngineConfig().apply {
-                addHandler { respond("""{"access_token":"a","refresh_token":"r"}""", HttpStatusCode.OK, JSON) }
-                dispatcher = this@AuthViewModelTest.dispatcher
-            }),
+            engine = MockEngine(
+                MockEngineConfig().apply {
+                    addHandler { respond("""{"access_token":"a","refresh_token":"r"}""", HttpStatusCode.OK, JSON) }
+                    dispatcher = this@AuthViewModelTest.dispatcher
+                },
+            ),
         )
         return AuthService(http, store)
     }
@@ -50,7 +53,9 @@ class AuthViewModelTest {
     fun `successful sign-in signs the store in`() = runTest(dispatcher) {
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
-            provider = object : GoogleIdTokenProvider { override suspend fun getIdToken() = "tok" },
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getIdToken() = "tok"
+            },
             authService = authService(store),
             deviceId = "dev-1",
         )
@@ -64,7 +69,9 @@ class AuthViewModelTest {
     fun `provider failure surfaces an error state`() = runTest(dispatcher) {
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
-            provider = object : GoogleIdTokenProvider { override suspend fun getIdToken(): String = throw RuntimeException("boom") },
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getIdToken(): String = throw RuntimeException("boom")
+            },
             authService = authService(store),
             deviceId = null,
         )
@@ -79,7 +86,9 @@ class AuthViewModelTest {
         // CancellationException must propagate, never be turned into Error state.
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
-            provider = object : GoogleIdTokenProvider { override suspend fun getIdToken(): String = throw CancellationException("cancelled") },
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getIdToken(): String = throw CancellationException("cancelled")
+            },
             authService = authService(store),
             deviceId = null,
         )

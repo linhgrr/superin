@@ -33,8 +33,7 @@ sealed interface StoreState {
  * gap that produced Task 9's bug and Task 10's first two fix rounds is "correct pure
  * logic fed an untested or duplicated value".
  */
-fun installedApps(state: StoreState): List<StoreAppOut>? =
-    (state as? StoreState.Data)?.apps?.filter { it.installed }
+fun installedApps(state: StoreState): List<StoreAppOut>? = (state as? StoreState.Data)?.apps?.filter { it.installed }
 
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
     private val _state = MutableStateFlow<StoreState>(StoreState.Loading)

@@ -9,6 +9,13 @@ same file.
   `kotlinOptions` block — set the target with `kotlin { compilerOptions { jvmTarget } }`.
 - Dependency versions live in `gradle/libs.versions.toml`. Never a version literal in a
   `build.gradle.kts`.
+- The working copy path must contain no spaces. Robolectric's native-runtime loader
+  round-trips the path through a URL and then uses it as a filesystem path, so a space
+  anywhere above the repo breaks every Robolectric test with a percent-encoded
+  `NoSuchFileException`. Unfixed upstream as of 4.17-beta-4.
+- Kotlin is formatted by ktlint, gated in CI. Run `./gradlew ktlintFormat` before
+  committing; rules live in `.editorconfig`, not in a build file. Generated sources are
+  excluded -- the codegen owns their formatting and the drift gate would fight ktlint.
 - Anything common to every plugin ui module goes in
   `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, not copied per plugin.
 - `apps/*/service` may import only stdlib, third-party, and `server.sdk`. `apps/*/ui` may

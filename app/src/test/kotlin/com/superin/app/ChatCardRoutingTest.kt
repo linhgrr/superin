@@ -11,7 +11,11 @@ class ChatCardRoutingTest {
     fun `a card is tappable when the entitled set contains its app`() {
         assertEquals(
             "apps/todo",
-            routeForCard(ChatCard(appId = "todo", title = "t"), entitledAppIds = setOf("todo"), bundledAppIds = setOf("todo")),
+            routeForCard(
+                ChatCard(appId = "todo", title = "t"),
+                entitledAppIds = setOf("todo"),
+                bundledAppIds = setOf("todo"),
+            ),
         )
     }
 
@@ -23,7 +27,11 @@ class ChatCardRoutingTest {
         // a stale card tappable: bundling is a build-time fact, not the user's
         // per-app entitlement.
         assertNull(
-            routeForCard(ChatCard(appId = "todo", title = "t"), entitledAppIds = emptySet(), bundledAppIds = setOf("todo")),
+            routeForCard(
+                ChatCard(appId = "todo", title = "t"),
+                entitledAppIds = emptySet(),
+                bundledAppIds = setOf("todo"),
+            ),
         )
     }
 
@@ -55,7 +63,11 @@ class ChatCardRoutingTest {
         // has no destination and navigate() would throw -- e.g. a staged server
         // rollout entitles "newapp" before this client's next release bundles its UI.
         assertNull(
-            routeForCard(ChatCard(appId = "newapp", title = "t"), entitledAppIds = setOf("newapp"), bundledAppIds = setOf("todo")),
+            routeForCard(
+                ChatCard(appId = "newapp", title = "t"),
+                entitledAppIds = setOf("newapp"),
+                bundledAppIds = setOf("todo"),
+            ),
         )
     }
 
@@ -69,7 +81,11 @@ class ChatCardRoutingTest {
         // real protection delegation buys.
         assertEquals(
             AppRegistry.routeOf("todo"),
-            routeForCard(ChatCard(appId = "todo", title = "t"), entitledAppIds = setOf("todo"), bundledAppIds = setOf("todo")),
+            routeForCard(
+                ChatCard(appId = "todo", title = "t"),
+                entitledAppIds = setOf("todo"),
+                bundledAppIds = setOf("todo"),
+            ),
         )
     }
 }

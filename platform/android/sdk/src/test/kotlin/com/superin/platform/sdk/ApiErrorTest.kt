@@ -29,12 +29,11 @@ import org.junit.Test
 // fields instead of hand-rolling a try/catch helper. See PlatformHttpTest.kt for the same style.
 private val JSON = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
 
-private fun httpReturning(status: HttpStatusCode, body: String): PlatformHttp =
-    PlatformHttp(
-        baseUrl = "http://test",
-        tokenStore = InMemoryTokenStore(com.superin.platform.sdk.generated.TokenPair("acc", "ref")),
-        engine = MockEngine { respond(body, status, JSON) },
-    )
+private fun httpReturning(status: HttpStatusCode, body: String): PlatformHttp = PlatformHttp(
+    baseUrl = "http://test",
+    tokenStore = InMemoryTokenStore(com.superin.platform.sdk.generated.TokenPair("acc", "ref")),
+    engine = MockEngine { respond(body, status, JSON) },
+)
 
 class ApiErrorTest {
     @Test

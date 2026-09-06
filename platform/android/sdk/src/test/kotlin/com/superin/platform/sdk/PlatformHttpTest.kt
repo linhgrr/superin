@@ -65,8 +65,11 @@ class PlatformHttpTest {
                 else -> {
                     authHeaders += req.headers[HttpHeaders.Authorization]
                     if (authHeaders.last() == "Bearer stale") {
-                        respond("""{"error":{"code":"invalid_token"}}""", HttpStatusCode.Unauthorized,
-                            headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                        respond(
+                            """{"error":{"code":"invalid_token"}}""",
+                            HttpStatusCode.Unauthorized,
+                            headersOf(HttpHeaders.WWWAuthenticate, "Bearer"),
+                        )
                     } else {
                         respond("{}", HttpStatusCode.OK, JSON)
                     }
@@ -85,17 +88,23 @@ class PlatformHttpTest {
         val store = InMemoryTokenStore(TokenPair("stale", "reused"))
         val http = platformHttp(store = store, dispatcher = StandardTestDispatcher(testScheduler)) { req ->
             if (req.url.encodedPath.endsWith("/v1/auth/refresh")) {
-                respond("""{"error":{"code":"token_reuse_detected"}}""", HttpStatusCode.Unauthorized,
-                    headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                respond(
+                    """{"error":{"code":"token_reuse_detected"}}""",
+                    HttpStatusCode.Unauthorized,
+                    headersOf(HttpHeaders.WWWAuthenticate, "Bearer"),
+                )
             } else {
-                respond("""{"error":{"code":"invalid_token"}}""", HttpStatusCode.Unauthorized,
-                    headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                respond(
+                    """{"error":{"code":"invalid_token"}}""",
+                    HttpStatusCode.Unauthorized,
+                    headersOf(HttpHeaders.WWWAuthenticate, "Bearer"),
+                )
             }
         }
         try {
             http.client.get("/protected")
         } finally {
-            assertFalse(store.isSignedIn.value)   // store cleared on the failed refresh
+            assertFalse(store.isSignedIn.value) // store cleared on the failed refresh
         }
     }
 
@@ -104,10 +113,12 @@ class PlatformHttpTest {
         dispatcher: CoroutineDispatcher? = null,
         handler: MockRequestHandler,
     ): PlatformHttp {
-        val engine = MockEngine(MockEngineConfig().apply {
-            addHandler(handler)
-            if (dispatcher != null) this.dispatcher = dispatcher
-        })
+        val engine = MockEngine(
+            MockEngineConfig().apply {
+                addHandler(handler)
+                if (dispatcher != null) this.dispatcher = dispatcher
+            },
+        )
         return PlatformHttp(baseUrl = "http://localhost", tokenStore = store, engine = engine)
     }
 }

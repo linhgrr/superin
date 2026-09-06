@@ -14,10 +14,7 @@ import kotlinx.serialization.SerializationException
  * `@StringRes Int` either, because the fallback message carries the HTTP
  * status and a resource id alone cannot express an argument.
  */
-data class UserMessage(
-    @StringRes val res: Int,
-    val args: List<Any> = emptyList(),
-)
+data class UserMessage(@StringRes val res: Int, val args: List<Any> = emptyList())
 
 @Composable
 fun UserMessage.resolve(): String = stringResource(res, *args.toTypedArray())

@@ -32,8 +32,7 @@ data class ApiError(
     // JsonNull is itself a JsonPrimitive whose `content` is the literal string "null", so a
     // plain `as? JsonPrimitive)?.content` would render a JSON null param as the text "null"
     // instead of absent. paramInt inherits this fix rather than repeating it.
-    fun paramString(name: String): String? =
-        (params[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    fun paramString(name: String): String? = (params[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 }
 
 @Serializable
@@ -45,7 +44,4 @@ internal data class ErrorEnvelope(val error: ApiError)
  * remember to read the body — which is exactly what used to go wrong: the
  * backend emitted codes and every client branched on HTTP status instead.
  */
-class ApiException(
-    val error: ApiError,
-    val httpStatus: Int,
-) : Exception("${error.code} (HTTP $httpStatus)")
+class ApiException(val error: ApiError, val httpStatus: Int) : Exception("${error.code} (HTTP $httpStatus)")
