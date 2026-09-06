@@ -552,3 +552,74 @@ def test_error_code_rule_is_prefix_only_for_a_plugin_without_a_ui(tmp_path):
     assert check_apps_dir(tmp_path) == []
     _write(tmp_path, "bad/service/api.py", 'raise AppError("thing", status_code=404)')
     assert len(check_apps_dir(tmp_path)) == 1
+
+
+SERVICE_REL = "ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry"
+
+
+def _write_entry(base, app_id: str, *, declared: str | None = None, fqn: str | None = None) -> None:
+    """A plugin ui module that registers itself the way Todo does."""
+    if declared is not None:
+        _write(
+            base,
+            f"{app_id}/ui/src/main/kotlin/Entry.kt",
+            f'class Entry : AppEntry {{ override val appId = "{declared}" }}' + chr(10),
+        )
+    if fqn is not None:
+        _write(base, f"{app_id}/{SERVICE_REL}", fqn + chr(10))
+
+
+def test_a_correctly_registered_entry_passes(tmp_path):
+    _write_entry(tmp_path, "good", declared="good", fqn="com.superin.apps.good.Entry")
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_an_app_id_that_disagrees_with_the_directory_is_flagged(tmp_path):
+    # The backend serves the manifest under the directory name; the client
+    # registers its route under appId. Disagreeing means the two never meet.
+    _write_entry(tmp_path, "good", declared="notes", fqn="com.superin.apps.good.Entry")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "appId" in violations[0]
+
+
+def test_a_missing_service_file_is_flagged(tmp_path):
+    # ServiceLoader finds nothing, so the plugin is simply absent from the
+    # build with no error anywhere.
+    _write_entry(tmp_path, "good", declared="good")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "META-INF/services" in violations[0]
+
+
+def test_a_service_file_naming_another_package_is_flagged(tmp_path):
+    _write_entry(tmp_path, "good", declared="good", fqn="com.superin.apps.other.Entry")
+    # The service file is not a .kt, so the cross-app source scan never sees it —
+    # this rule is the only thing that does.
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "com.superin.apps.good" in violations[0]
+
+
+def test_a_service_file_with_no_kotlin_entry_behind_it_is_flagged(tmp_path):
+    _write_entry(tmp_path, "good", fqn="com.superin.apps.good.Entry")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "implement AppEntry" in violations[0]
+
+
+def test_a_ui_module_that_implements_appentry_without_declaring_an_id_still_needs_the_file(tmp_path):
+    # The `: AppEntry` half of the scoping: this module clearly means to be a
+    # plugin even though the regex finds no appId literal to compare.
+    _write(tmp_path, "good/ui/src/main/kotlin/E.kt", "class E : AppEntry" + chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "META-INF/services" in violations[0]
+
+
+def test_a_ui_module_with_unrelated_kotlin_is_not_treated_as_a_plugin(tmp_path):
+    # Scaffolding, not a broken plugin: nothing here implements AppEntry.
+    _write(tmp_path, "good/ui/src/main/kotlin/Util.kt", "fun helper() = 1" + chr(10))
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_an_empty_service_file_is_flagged(tmp_path):
+    _write_entry(tmp_path, "good", declared="good")
+    _write(tmp_path, f"good/{SERVICE_REL}", chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "rỗng" in violations[0]

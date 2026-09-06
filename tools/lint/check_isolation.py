@@ -200,6 +200,76 @@ def _kt_code_text(source: str) -> str:
     return "".join(parts)
 
 
+_APP_ID_PATTERN = re.compile(r'\boverride\s+val\s+appId\s*(?::\s*String\s*)?=\s*"([^"]*)"')
+_SERVICE_FILE = "META-INF/services/com.superin.platform.sdk.AppEntry"
+_IMPLEMENTS_ENTRY_PATTERN = re.compile(r":\s*AppEntry\b")
+
+
+def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
+    """A plugin UI that implements AppEntry must actually be registerable.
+
+    `AppRegistry.load()` is a `ServiceLoader` over the classpath, so a plugin
+    whose service file is missing or names the wrong class simply is not there:
+    the Store row loses its description and its Install button, the Apps row
+    stops being tappable (`routeForApp` returns null), and nothing raises. An
+    `appId` that disagrees with the directory name is worse than absent -- the
+    backend serves the manifest under one id and the client registers a route
+    under another, so the two halves of the same plugin never meet.
+
+    Scoped to a module that implements AppEntry, so an empty or partial `ui/`
+    is not treated as a broken plugin. The remaining hole is a `ui/` with
+    Kotlin but no AppEntry at all, deliberately left ungated: the whole plugin
+    is then missing from Store and Apps, which is the most visible failure
+    possible, and spec §4b rule 7 only spends a gate on what is invisible.
+
+    `appId` is read from the raw source, not `_kt_code_text`: the value being
+    checked *is* a string literal. A commented-out `override val appId = "..."`
+    would therefore be flagged -- the accepted trade for reading the value at
+    all, and a shape nobody writes by accident.
+    """
+    declared = sorted(
+        (kt, m.group(1))
+        for kt in ui_dir.rglob("*.kt")
+        for m in _APP_ID_PATTERN.finditer(kt.read_text(encoding="utf-8"))
+    )
+    implements = declared or [
+        (kt, None)
+        for kt in ui_dir.rglob("*.kt")
+        if _IMPLEMENTS_ENTRY_PATTERN.search(_kt_code_text(kt.read_text(encoding="utf-8")))
+    ]
+
+    out: list[str] = []
+    for kt, value in declared:
+        if value != app_id:
+            out.append(
+                f"{kt}: appId {value!r} != tên thư mục {app_id!r} — "
+                f"backend serve manifest theo tên thư mục, client đăng ký route theo appId"
+            )
+
+    service_file = ui_dir / "src/main/resources" / _SERVICE_FILE
+    if not service_file.is_file():
+        if implements:
+            out.append(
+                f"{ui_dir}: thiếu {_SERVICE_FILE} — ServiceLoader không thấy plugin, "
+                f"app biến mất khỏi Store/Apps mà không có lỗi nào"
+            )
+        return out
+
+    classes = [line.strip() for line in service_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not classes:
+        out.append(f"{service_file}: rỗng — phải ghi tên đầy đủ của class implement AppEntry")
+    for fqn in classes:
+        if not fqn.startswith(f"com.superin.apps.{app_id}."):
+            out.append(
+                f"{service_file}: {fqn!r} không nằm trong package com.superin.apps.{app_id}"
+            )
+        elif not implements:
+            out.append(
+                f"{ui_dir}: service file trỏ tới {fqn!r} nhưng không file .kt nào implement AppEntry"
+            )
+    return out
+
+
 def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     out: list[str] = []
     for kt in ui_dir.rglob("*.kt"):
@@ -282,6 +352,7 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
             violations += _py_violations(app_dir.name, app_dir / "tests", service=False)
         if (app_dir / "ui").is_dir():
             violations += _kt_violations(app_dir.name, app_dir / "ui")
+            violations += _entry_violations(app_dir.name, app_dir / "ui")
     return violations
 
 
