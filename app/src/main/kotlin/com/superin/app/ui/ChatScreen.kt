@@ -56,15 +56,19 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    // ChatViewModel appends the reply bubble empty and only fills it on the
-    // first `text` event, so every turn puts a message in this list that draws
-    // nothing. Rendering it anyway would still cost the list's 8.dp gap, so it
-    // is dropped here rather than inside the bubble -- and the scroll target
-    // below has to be an index into what is actually rendered, not into
-    // the transcript. Remembered because the draft TextField recomposes this whole
-    // screen on every keystroke.
+    // ChatViewModel appends the reply bubble empty and fills it as the events
+    // arrive, so a turn briefly puts a message in this list with nothing in it at
+    // all. Rendering that would still cost the list's 8.dp gap, so it is dropped
+    // here rather than inside the bubble -- and the scroll target below has to be
+    // an index into what is actually rendered, not into the transcript.
+    //
+    // `steps` counts: the backend emits a round's text AFTER that round's tool
+    // events (server/agent/loop.py), so a first-round tool call leaves the bubble
+    // steps-only for the whole time the call is running -- exactly the window the
+    // spinner exists to fill. Remembered because the draft TextField recomposes
+    // this whole screen on every keystroke.
     val visible = remember(state.messages) {
-        state.messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() }
+        state.messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() || it.steps.isNotEmpty() }
     }
 
     // Keep the newest bubble in view as the reply streams in.
