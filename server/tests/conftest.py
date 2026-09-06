@@ -94,12 +94,6 @@ async def demo_client(clean_db):
             yield c
 
 
-
 def sse_events(body: str) -> list[dict]:
     """Every `data:` line of an SSE response body, decoded, in order."""
-    return [
-        json.loads(line[len("data: "):])
-        for line in body.splitlines()
-        if line.startswith("data: ")
-    ]
-
+    return [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]

@@ -32,17 +32,17 @@ async def test_messages_carry_the_owner_so_they_can_be_scoped(agent_db):
     # require trusting a conversation_id supplied by the caller.
     alice = AppContext(user_id="alice")
     conversation = await alice.repo(Conversation).insert(title=None)
-    await alice.repo(Message).insert(
-        conversation_id=str(conversation.id), role="user", content="hi"
-    )
+    await alice.repo(Message).insert(conversation_id=str(conversation.id), role="user", content="hi")
     found = await alice.repo(Message).find().to_list()
     assert found[0].user_id == "alice"
 
 
 async def test_another_users_conversation_id_yields_no_messages(agent_db):
     bob_conversation = await AppContext(user_id="bob").repo(Conversation).insert(title=None)
-    await AppContext(user_id="bob").repo(Message).insert(
-        conversation_id=str(bob_conversation.id), role="user", content="secret"
+    await (
+        AppContext(user_id="bob")
+        .repo(Message)
+        .insert(conversation_id=str(bob_conversation.id), role="user", content="secret")
     )
     leaked = (
         await AppContext(user_id="alice")
@@ -62,11 +62,7 @@ async def test_tool_calls_are_stored_structurally_not_as_text(agent_db):
         conversation_id=str(conversation.id),
         role="assistant",
         content="done",
-        tool_calls=[
-            ToolCallRecord(
-                tool="todo.add", args={"title": "milk"}, ok=True, result_summary="{...}"
-            )
-        ],
+        tool_calls=[ToolCallRecord(tool="todo.add", args={"title": "milk"}, ok=True, result_summary="{...}")],
     )
     stored = (await alice.repo(Message).find().to_list())[0]
     assert stored.tool_calls[0].tool == "todo.add"

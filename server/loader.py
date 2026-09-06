@@ -58,9 +58,7 @@ def _tools(app_id: str, module) -> list[ToolDef]:
         if tool_def is None:
             # Skipping it silently was the old behaviour: a forgotten @tool
             # meant a tool that quietly never reached the model.
-            raise TypeError(
-                f"{app_id}: TOOLS entry {getattr(fn, '__name__', fn)!r} is not decorated with @tool"
-            )
+            raise TypeError(f"{app_id}: TOOLS entry {getattr(fn, '__name__', fn)!r} is not decorated with @tool")
         tools.append(tool_def)
     return tools
 
@@ -77,9 +75,7 @@ def _documents(app_id: str, module) -> list:
         # collection would land beside the platform's own.
         name = getattr(getattr(doc, "Settings", None), "name", None)
         if not (isinstance(name, str) and name.startswith(f"{app_id}.")):
-            raise TypeError(
-                f"{app_id}: {doc.__name__} must set Settings.name = '{app_id}.<collection>', got {name!r}"
-            )
+            raise TypeError(f"{app_id}: {doc.__name__} must set Settings.name = '{app_id}.<collection>', got {name!r}")
     return documents
 
 
@@ -92,9 +88,7 @@ def _load_app(app_dir: Path) -> LoadedApp:
     # impossible, not merely unlikely.
     manifest = load_manifest(app_dir)
     if manifest.id != app_dir.name:
-        raise ValueError(
-            f"app id {manifest.id!r} != directory name {app_dir.name!r}"
-        )
+        raise ValueError(f"app id {manifest.id!r} != directory name {app_dir.name!r}")
     module = _import_service(manifest.id, app_dir / "service")
     return LoadedApp(
         manifest=manifest,

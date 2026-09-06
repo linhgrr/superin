@@ -23,17 +23,11 @@ def configure_logging(json_logs: bool, level: str) -> None:
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
     ]
-    renderer = (
-        structlog.processors.JSONRenderer()
-        if json_logs
-        else structlog.dev.ConsoleRenderer(colors=False)
-    )
+    renderer = structlog.processors.JSONRenderer() if json_logs else structlog.dev.ConsoleRenderer(colors=False)
 
     structlog.configure(
         processors=[*shared_processors, renderer],
-        wrapper_class=structlog.make_filtering_bound_logger(
-            logging.getLevelNamesMapping()[level.upper()]
-        ),
+        wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level.upper()]),
         # No `file=` here: PrintLogger resolves `sys.stdout` itself, at each
         # log call (cache_logger_on_first_use=False makes that per-call
         # lookup happen), rather than freezing whatever object `sys.stdout`
@@ -53,11 +47,7 @@ def configure_logging(json_logs: bool, level: str) -> None:
     # stable for the process lifetime. Fix when reachable: a lazy-stdout stream
     # wrapper, not worth the wrapper for a dormant test-only path now.
     handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(
-        structlog.stdlib.ProcessorFormatter(
-            foreign_pre_chain=shared_processors, processor=renderer
-        )
-    )
+    handler.setFormatter(structlog.stdlib.ProcessorFormatter(foreign_pre_chain=shared_processors, processor=renderer))
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level.upper())

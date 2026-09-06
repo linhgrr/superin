@@ -71,9 +71,7 @@ async def _collect(events):
 
 async def test_a_text_only_turn_streams_text_then_done(agent_db):
     model = _replies(ModelResponse(parts=[TextPart("Xin chào")]))
-    events = await _collect(
-        run_turn(CTX, ChatRequest(message="hi"), [], Settings(), NoopMemory(), model=model)
-    )
+    events = await _collect(run_turn(CTX, ChatRequest(message="hi"), [], Settings(), NoopMemory(), model=model))
     assert [e.type for e in events] == ["text", "done"]
     assert "".join(e.text or "" for e in events) == "Xin chào"
 
@@ -128,9 +126,7 @@ async def test_the_round_cap_is_enforced(agent_db):
     model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]))
     settings = Settings(agent_max_rounds=3)
     events = await _collect(
-        run_turn(
-            CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model
-        )
+        run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model)
     )
     assert sum(1 for e in events if e.type == "tool_started") <= 3
     # And it still terminates with an event the client can act on.
@@ -266,9 +262,7 @@ async def test_a_persistence_failure_after_the_first_event_becomes_an_error_even
     assert events[-1].type == "error"
 
 
-async def test_a_persistence_failure_before_the_first_event_also_becomes_an_error_event(
-    agent_db, monkeypatch
-):
+async def test_a_persistence_failure_before_the_first_event_also_becomes_an_error_event(agent_db, monkeypatch):
     # Task 7 fix round 1, ruling R-T7c (supersedes this test's old name and
     # assertion): a failure before the first event used to propagate as a
     # real exception, on the theory that Task 7's endpoint had a `try` to
@@ -304,9 +298,7 @@ async def test_the_round_cap_persists_the_turn(agent_db):
     model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]))
     settings = Settings(agent_max_rounds=3)
     events = await _collect(
-        run_turn(
-            CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model
-        )
+        run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model)
     )
     assert events[-1].type == "error"
 
@@ -330,9 +322,7 @@ async def test_abandoning_the_stream_mid_turn_leaves_no_dangling_task(agent_db):
     )
     before = {t for t in asyncio.all_tasks() if not t.done()}
 
-    gen = run_turn(
-        CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model
-    )
+    gen = run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
     first = await gen.__anext__()
     assert first.type in {"text", "tool_started"}
     await gen.aclose()  # simulates a client disconnecting mid-stream
@@ -356,9 +346,7 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
     # every other test's tools return instantly, which is exactly why this
     # needs its own tool and doesn't reproduce with `todo.add`.
     model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.slow"), {"title": "x"})]))
-    gen = run_turn(
-        CTX, ChatRequest(message="x"), [todo_slow.__tool__], Settings(), NoopMemory(), model=model
-    )
+    gen = run_turn(CTX, ChatRequest(message="x"), [todo_slow.__tool__], Settings(), NoopMemory(), model=model)
     first = await gen.__anext__()
     assert first.type == "tool_started"
 
@@ -392,11 +380,7 @@ def _capture_system_prompt(into: dict):
     """FunctionModel that records the system prompt it was handed."""
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        into["prompt"] = "\n".join(
-            part.content
-            for part in messages[0].parts
-            if isinstance(part, SystemPromptPart)
-        )
+        into["prompt"] = "\n".join(part.content for part in messages[0].parts if isinstance(part, SystemPromptPart))
         return ModelResponse(parts=[TextPart("ok")])
 
     return FunctionModel(respond)

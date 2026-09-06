@@ -65,9 +65,7 @@ async def dispatch(
         logger.info("tool_invalid_arguments", tool=tool_def.name, fields=fields)
         payload = {"error": "invalid_arguments", "fields": fields}
         serialized, _ = _serialize(payload, max_result_chars)
-        return DispatchResult(
-            ok=False, error_code="tool_invalid_arguments", serialized=serialized
-        )
+        return DispatchResult(ok=False, error_code="tool_invalid_arguments", serialized=serialized)
 
     try:
         result = await tool_def.fn(ctx, **validated.model_dump())
@@ -94,6 +92,4 @@ async def dispatch(
             logger.warning("tool_bad_display", tool=tool_def.name)
 
     serialized, fit = _serialize(result, max_result_chars)
-    return DispatchResult(
-        ok=True, payload=result, serialized=serialized, card=card, truncated=not fit
-    )
+    return DispatchResult(ok=True, payload=result, serialized=serialized, card=card, truncated=not fit)

@@ -35,9 +35,7 @@ def check_composable_strings(repo_root: Path) -> list[str]:
     for kt in sorted(repo_root.rglob("*.kt")):
         if any(part in kt.as_posix() for part in _SKIP_PARTS):
             continue
-        for lineno, line in enumerate(
-            kt.read_text(encoding="utf-8").splitlines(), start=1
-        ):
+        for lineno, line in enumerate(kt.read_text(encoding="utf-8").splitlines(), start=1):
             if _ALLOW in line or not _TEXT_LITERAL.search(line):
                 continue
             violations.append(

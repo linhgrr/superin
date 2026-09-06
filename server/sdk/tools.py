@@ -44,9 +44,7 @@ def _params_model(fn: Callable) -> type[BaseModel]:
 
 def tool(name: str, description: str):
     def deco(fn: Callable) -> Callable:
-        fn.__tool__ = ToolDef(
-            name=name, description=description, fn=fn, params_model=_params_model(fn)
-        )
+        fn.__tool__ = ToolDef(name=name, description=description, fn=fn, params_model=_params_model(fn))
         return fn
 
     return deco

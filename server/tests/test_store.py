@@ -42,9 +42,7 @@ async def test_install_unknown_app_is_404(demo_client):
 
 async def test_install_scoped_per_user(demo_client):
     await demo_client.post("/v1/store/apps/demo/install")
-    other = await demo_client.get(
-        "/v1/store/apps", headers=auth_headers(user_id="dev-other")
-    )
+    other = await demo_client.get("/v1/store/apps", headers=auth_headers(user_id="dev-other"))
     assert next(a for a in other.json() if a["id"] == "demo")["installed"] is False
 
 
@@ -55,9 +53,7 @@ async def test_uninstall_cannot_remove_another_users_install(demo_client):
     # device B tries to delete A's install row. This is expected to
     # succeed (204) for B — uninstall is idempotent, and B has nothing
     # installed either way — but it must not touch A's row.
-    resp = await demo_client.delete(
-        "/v1/store/apps/demo/install", headers=auth_headers(user_id="dev-other")
-    )
+    resp = await demo_client.delete("/v1/store/apps/demo/install", headers=auth_headers(user_id="dev-other"))
     assert resp.status_code == 204
 
     # A is still installed, checked two ways.
@@ -75,9 +71,5 @@ async def test_uninstall_is_idempotent(demo_client):
 
     # install, then uninstall twice in a row
     await demo_client.post("/v1/store/apps/demo/install")
-    assert (
-        await demo_client.delete("/v1/store/apps/demo/install")
-    ).status_code == 204
-    assert (
-        await demo_client.delete("/v1/store/apps/demo/install")
-    ).status_code == 204
+    assert (await demo_client.delete("/v1/store/apps/demo/install")).status_code == 204
+    assert (await demo_client.delete("/v1/store/apps/demo/install")).status_code == 204

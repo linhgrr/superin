@@ -26,9 +26,7 @@ async def things(clean_db):
 
     client = AsyncIOMotorClient(Settings().mongodb_uri)
     try:
-        await init_beanie(
-            database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing]
-        )
+        await init_beanie(database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing])
         yield
     finally:
         client.close()

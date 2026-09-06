@@ -59,9 +59,7 @@ class RateCounter(Document):
     class Settings:
         name = "rate_counters"
         indexes = [
-            IndexModel(
-                [("user_id", 1), ("bucket", 1), ("window_key", 1)], unique=True
-            ),
+            IndexModel([("user_id", 1), ("bucket", 1), ("window_key", 1)], unique=True),
         ]
 
 

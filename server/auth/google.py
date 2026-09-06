@@ -25,8 +25,11 @@ _CLOCK_SKEW_SECONDS = 10
 def _default_verifier(token, request, audience):
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token
+
     return id_token.verify_oauth2_token(
-        token, request or google_requests.Request(), audience,
+        token,
+        request or google_requests.Request(),
+        audience,
         clock_skew_in_seconds=_CLOCK_SKEW_SECONDS,
     )
 
@@ -45,7 +48,8 @@ def verify_google_id_token(token: str, client_id: str, _verifier=None) -> Google
         raise AppError("invalid_google_token", status_code=401)
     try:
         return GoogleClaims(
-            sub=payload["sub"], email=payload["email"],
+            sub=payload["sub"],
+            email=payload["email"],
             email_verified=payload["email_verified"],
         )
     except KeyError as exc:

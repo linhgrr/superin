@@ -16,9 +16,7 @@ from server.errors import _STATUS_CODES, PLATFORM_ERROR_CODES
 
 REPO = Path(__file__).resolve().parents[2]
 SERVER = REPO / "server"
-ERROR_MESSAGES_KT = (
-    REPO / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ErrorMessages.kt"
-)
+ERROR_MESSAGES_KT = REPO / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ErrorMessages.kt"
 CHAT_VIEW_MODEL_KT = REPO / "app/src/main/kotlin/com/superin/app/ChatViewModel.kt"
 
 

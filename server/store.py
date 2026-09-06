@@ -34,14 +34,9 @@ def _registry(request: Request):
 
 
 @router.get("/apps", response_model=list[StoreAppOut])
-async def catalog(
-    request: Request, ctx: AppContext = Depends(get_app_context)
-) -> list[StoreAppOut]:
+async def catalog(request: Request, ctx: AppContext = Depends(get_app_context)) -> list[StoreAppOut]:
     registry = _registry(request)
-    installed = {
-        ua.app_id
-        for ua in await UserApp.find(UserApp.user_id == ctx.user_id).to_list()
-    }
+    installed = {ua.app_id for ua in await UserApp.find(UserApp.user_id == ctx.user_id).to_list()}
     return [
         StoreAppOut(
             id=a.manifest.id,
@@ -55,9 +50,7 @@ async def catalog(
 
 
 @router.post("/apps/{app_id}/install", status_code=204)
-async def install(
-    app_id: str, request: Request, ctx: AppContext = Depends(get_app_context)
-) -> Response:
+async def install(app_id: str, request: Request, ctx: AppContext = Depends(get_app_context)) -> Response:
     if app_id not in _registry(request).apps:
         raise AppError("unknown_app", status_code=404)
     manifest = _registry(request).apps[app_id].manifest
@@ -70,10 +63,6 @@ async def install(
 
 
 @router.delete("/apps/{app_id}/install", status_code=204)
-async def uninstall(
-    app_id: str, ctx: AppContext = Depends(get_app_context)
-) -> Response:
-    await UserApp.find(
-        UserApp.user_id == ctx.user_id, UserApp.app_id == app_id
-    ).delete()
+async def uninstall(app_id: str, ctx: AppContext = Depends(get_app_context)) -> Response:
+    await UserApp.find(UserApp.user_id == ctx.user_id, UserApp.app_id == app_id).delete()
     return Response(status_code=204)

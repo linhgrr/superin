@@ -267,10 +267,7 @@ def test_kotlin_own_package_reference_still_passes_after_tokeniser_fix(tmp_path)
     _write(
         tmp_path,
         "todo/ui/src/main/kotlin/A.kt",
-        "package com.superin.apps.todo\n\n"
-        "class A {\n"
-        "    fun make() = com.superin.apps.todo.Thing()\n"
-        "}\n",
+        "package com.superin.apps.todo\n\nclass A {\n    fun make() = com.superin.apps.todo.Thing()\n}\n",
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -285,9 +282,7 @@ def test_kotlin_raw_triple_quoted_string_reference_not_caught(tmp_path):
     _write(
         tmp_path,
         "good/ui/src/main/kotlin/A.kt",
-        'val doc = """\n'
-        "    Example: com.superin.apps.other.Thing\n"
-        '"""\n',
+        'val doc = """\n    Example: com.superin.apps.other.Thing\n"""\n',
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -339,8 +334,7 @@ def test_http_client_as_constructor_parameter_type_is_allowed(tmp_path):
     _write(
         tmp_path,
         "good/ui/src/main/kotlin/A.kt",
-        "import io.ktor.client.HttpClient\n\n"
-        "class A internal constructor(private val client: HttpClient)\n",
+        "import io.ktor.client.HttpClient\n\nclass A internal constructor(private val client: HttpClient)\n",
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -471,9 +465,7 @@ def test_scoped_repo_query_passes(tmp_path):
     _write(
         tmp_path,
         "todo/service/api.py",
-        "from .models import TodoTask\n"
-        "async def f(ctx):\n"
-        "    return await ctx.repo(TodoTask).find().to_list()\n",
+        "from .models import TodoTask\nasync def f(ctx):\n    return await ctx.repo(TodoTask).find().to_list()\n",
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -497,8 +489,7 @@ def test_query_method_in_a_comment_or_string_is_not_flagged(tmp_path):
     reason="a Groovy build.gradle (non-.kts) is not scanned at all — this "
     "repo has none today; documented non-goal, see module docstring"
 )
-def test_groovy_build_file_not_scanned():
-    ...
+def test_groovy_build_file_not_scanned(): ...
 
 
 def test_plugin_tests_may_import_the_platform_but_not_another_plugin(tmp_path):

@@ -38,9 +38,7 @@ def test_cursor_with_a_bad_object_id_is_rejected():
 def test_cursor_with_a_non_string_timestamp_is_rejected():
     from server.errors import AppError
 
-    crafted = base64.urlsafe_b64encode(
-        json.dumps({"at": 123, "id": "68b6f0000000000000000001"}).encode()
-    ).decode()
+    crafted = base64.urlsafe_b64encode(json.dumps({"at": 123, "id": "68b6f0000000000000000001"}).encode()).decode()
     with pytest.raises(AppError) as excinfo:
         decode_cursor(crafted)
     assert excinfo.value.code == "invalid_cursor"

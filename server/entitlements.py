@@ -40,9 +40,7 @@ def installed_context(app_id: str):
     """
 
     async def dep(request: Request, ctx: AppContext = Depends(get_app_context)) -> AppContext:
-        installed = await UserApp.find_one(
-            UserApp.user_id == ctx.user_id, UserApp.app_id == app_id
-        )
+        installed = await UserApp.find_one(UserApp.user_id == ctx.user_id, UserApp.app_id == app_id)
         if installed is None:
             raise AppError("app_not_installed", status_code=403, app_id=app_id)
         # A premium app must re-check live entitlement on every call, not just

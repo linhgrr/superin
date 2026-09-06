@@ -138,9 +138,7 @@ async def run_turn(
         # about to answer isn't also replayed back as the last line of
         # "recent history" in the same prompt (task-5-review.md finding 4).
         history = await _history(ctx, conversation_id)
-        await ctx.repo(Message).insert(
-            conversation_id=conversation_id, role="user", content=request.message
-        )
+        await ctx.repo(Message).insert(conversation_id=conversation_id, role="user", content=request.message)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
         # caller's own toolset. The model can never widen it (R112): a
@@ -303,9 +301,7 @@ async def _stream(
                     if not Agent.is_call_tools_node(node):
                         continue
 
-                    text = "".join(
-                        part.content for part in node.model_response.parts if isinstance(part, TextPart)
-                    )
+                    text = "".join(part.content for part in node.model_response.parts if isinstance(part, TextPart))
                     if text:
                         await queue.put(ChatEvent.text_delta(text))
 
@@ -314,13 +310,9 @@ async def _stream(
                         async for event in handle_stream:
                             if isinstance(event, FunctionToolCallEvent):
                                 calls_by_id[event.part.tool_call_id] = event.part
-                                await queue.put(
-                                    ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name))
-                                )
+                                await queue.put(ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name)))
                             elif isinstance(event, FunctionToolResultEvent):
-                                async for chat_event in _tool_finished(
-                                    event, calls_by_id, by_wire, tool_records
-                                ):
+                                async for chat_event in _tool_finished(event, calls_by_id, by_wire, tool_records):
                                     await queue.put(chat_event)
         except Exception as exc:
             # Not `BaseException`: a cancellation (ours, cleaning up below, or

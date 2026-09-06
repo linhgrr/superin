@@ -37,9 +37,7 @@ class ScopedRepo(Generic[TDoc]):
         return self._model.find(self._model.user_id == self._user_id, *clauses)
 
     async def find_one(self, *clauses) -> TDoc | None:
-        return await self._model.find_one(
-            self._model.user_id == self._user_id, *clauses
-        )
+        return await self._model.find_one(self._model.user_id == self._user_id, *clauses)
 
     async def get(self, doc_id: str) -> TDoc | None:
         """Fetch by id, or None if it is missing, malformed, or another user's.
@@ -70,9 +68,7 @@ class AppContext:
         return ScopedRepo(model, self.user_id)
 
 
-async def get_app_context(
-    request: Request, authorization: str = Header(default="")
-) -> AppContext:
+async def get_app_context(request: Request, authorization: str = Header(default="")) -> AppContext:
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise AppError("missing_token", status_code=401)

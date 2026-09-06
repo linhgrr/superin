@@ -34,9 +34,7 @@ async def issue_refresh_token(user_id: str, ttl_seconds: int, family_id: str | N
 
 
 async def revoke_family(family_id: str) -> None:
-    await RefreshToken.find(RefreshToken.family_id == family_id).update(
-        {"$set": {"revoked": True}}
-    )
+    await RefreshToken.find(RefreshToken.family_id == family_id).update({"$set": {"revoked": True}})
 
 
 async def rotate_refresh_token(raw: str) -> tuple[str, str]:

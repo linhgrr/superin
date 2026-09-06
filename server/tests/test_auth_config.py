@@ -10,7 +10,7 @@ def test_auth_settings_have_safe_defaults():
     # service refuses to start on it (Task 3), but the default is blank so a
     # real value must be provided by env, not baked into the image.
     assert s.jwt_secret == ""
-    assert 0 < s.jwt_access_ttl_seconds <= 3600      # short access token
+    assert 0 < s.jwt_access_ttl_seconds <= 3600  # short access token
     assert s.jwt_refresh_ttl_seconds >= 7 * 24 * 3600
     assert s.google_client_id == ""
     assert s.quota_free_monthly > 0

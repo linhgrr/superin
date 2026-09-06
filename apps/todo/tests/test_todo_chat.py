@@ -43,9 +43,7 @@ async def chat_client(clean_db):
         # calls: the round the agent is on is a fact about the message list, and a
         # counter would keep calling the tool if the loop ever retried a round.
         answered = any(
-            isinstance(part, ToolReturnPart)
-            for message in messages
-            for part in getattr(message, "parts", [])
+            isinstance(part, ToolReturnPart) for message in messages for part in getattr(message, "parts", [])
         )
         if answered:
             return ModelResponse(parts=[TextPart("Đã thêm việc.")])

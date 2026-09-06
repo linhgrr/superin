@@ -9,16 +9,12 @@ from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_header
 
 
 async def test_assembled_app_correlates_logs_and_codes_errors(clean_db, capsys):
-    app = create_app(
-        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS
-    )
+    app = create_app(settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS)
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             # A domain failure: plugin route without installing the app.
-            forbidden = await c.get(
-                "/v1/apps/demo/echo", headers=auth_headers("d1")
-            )
+            forbidden = await c.get("/v1/apps/demo/echo", headers=auth_headers("d1"))
             ready = await c.get("/health/ready")
 
     assert forbidden.status_code == 403
@@ -26,11 +22,7 @@ async def test_assembled_app_correlates_logs_and_codes_errors(clean_db, capsys):
     assert forbidden.headers["x-request-id"]
     assert ready.status_code == 200
 
-    lines = [
-        json.loads(line)
-        for line in capsys.readouterr().out.splitlines()
-        if line.startswith("{")
-    ]
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     access = [entry for entry in lines if entry.get("event") == "http_request"]
     assert len(access) == 2
     # Every access line carries a request id, and the two requests differ.

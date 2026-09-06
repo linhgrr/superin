@@ -50,6 +50,10 @@ filterwarnings = [
 # 120, matching `max_line_length` in .editorconfig: one number for the repo rather
 # than a different limit depending on which language a file is in.
 line-length = 120
+# ruff formats fenced Python inside Markdown too. A plan document quotes code as
+# an illustration, often mid-refactor or deliberately abbreviated, so a formatter
+# reflowing it makes the explanation worse and rewrites a historical record.
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

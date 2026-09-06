@@ -108,12 +108,18 @@ def test_an_undecorated_tools_entry_is_rejected(tmp_path):
 
 def test_a_document_without_user_id_is_rejected(tmp_path):
     src = (
-        "from beanie import Document" + chr(10)
-        + "class Thing(Document):" + chr(10)
-        + "    label: str" + chr(10)
-        + "    class Settings:" + chr(10)
-        + "        name = 'x.things'" + chr(10)
-        + "DOCUMENTS = [Thing]" + chr(10)
+        "from beanie import Document"
+        + chr(10)
+        + "class Thing(Document):"
+        + chr(10)
+        + "    label: str"
+        + chr(10)
+        + "    class Settings:"
+        + chr(10)
+        + "        name = 'x.things'"
+        + chr(10)
+        + "DOCUMENTS = [Thing]"
+        + chr(10)
     )
     _write_app(tmp_path / "x", "x", service=src)
     with pytest.raises(RuntimeError) as excinfo:
@@ -126,11 +132,15 @@ def test_a_collection_must_carry_the_app_prefix(tmp_path, settings):
     # Both the absent Settings (Beanie would use the class name) and a bare name
     # would put a plugin's rows in the platform's own namespace.
     src = (
-        "from beanie import Document" + chr(10)
-        + "class Thing(Document):" + chr(10)
-        + "    user_id: str" + chr(10)
+        "from beanie import Document"
+        + chr(10)
+        + "class Thing(Document):"
+        + chr(10)
+        + "    user_id: str"
+        + chr(10)
         + settings
-        + "DOCUMENTS = [Thing]" + chr(10)
+        + "DOCUMENTS = [Thing]"
+        + chr(10)
     )
     _write_app(tmp_path / "x", "x", service=src)
     with pytest.raises(RuntimeError) as excinfo:

@@ -110,9 +110,7 @@ async def test_request_id_reaches_a_logger_inside_a_handler(clean_db, capsys):
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
-            resp = await c.get(
-                "/logs-from-handler", headers={"X-Request-Id": "trace-handler"}
-            )
+            resp = await c.get("/logs-from-handler", headers={"X-Request-Id": "trace-handler"})
 
     assert resp.headers["x-request-id"] == "trace-handler"
     handler_lines = [

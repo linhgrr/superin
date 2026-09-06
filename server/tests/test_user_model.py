@@ -17,8 +17,7 @@ def test_google_sub_index_is_unique_and_sparse():
     # User.Settings.indexes (not get_settings().indexes) — get_settings()
     # raises CollectionWasNotInitialized until init_beanie has run against a
     # real db, which this unit test has no reason to spin up.
-    names = {tuple(k for k, _ in ix.document["key"].items()): ix.document
-             for ix in User.Settings.indexes}
+    names = {tuple(k for k, _ in ix.document["key"].items()): ix.document for ix in User.Settings.indexes}
     gsub = names[("google_sub",)]
     assert gsub.get("unique") is True
     assert gsub.get("sparse") is True

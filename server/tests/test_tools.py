@@ -21,7 +21,7 @@ def test_future_annotations_tool_resolves_plugin_local_type(tmp_path: Path):
     # "TodoIn" and pydantic would try to resolve it as a forward reference
     # against server.sdk.tools' namespace instead of the plugin's, raising
     # PydanticUndefinedAnnotation at decoration time.
-    src = '''
+    src = """
 from __future__ import annotations
 
 from pydantic import BaseModel
@@ -36,12 +36,10 @@ class TodoIn(BaseModel):
 @tool("demo.future_annotations", "uses future annotations")
 async def make(ctx, item: TodoIn) -> dict:
     return {"text": item.text}
-'''
+"""
     mod_path = tmp_path / "future_annotations_fixture.py"
     mod_path.write_text(src)
-    spec = importlib.util.spec_from_file_location(
-        "future_annotations_fixture", mod_path
-    )
+    spec = importlib.util.spec_from_file_location("future_annotations_fixture", mod_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)  # must not raise
 

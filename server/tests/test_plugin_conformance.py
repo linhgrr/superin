@@ -55,11 +55,7 @@ def _routes() -> list[tuple[str, str, str]]:
 
 
 def _tools() -> list:
-    return [
-        pytest.param(app_id, t, id=f"{app_id} {t.name}")
-        for app_id, a in _REGISTRY.apps.items()
-        for t in a.tools
-    ]
+    return [pytest.param(app_id, t, id=f"{app_id} {t.name}") for app_id, a in _REGISTRY.apps.items() for t in a.tools]
 
 
 ROUTES = _routes()
@@ -117,9 +113,7 @@ def test_every_tool_is_namespaced_under_its_app(app_id, tool_def):
     # both declaring a tool called `list` — the second would collide on the wire
     # and take the whole server down at the first chat turn (build_toolset
     # raises). Namespacing makes that structurally impossible instead.
-    assert tool_def.name.startswith(f"{app_id}."), (
-        f"tool {tool_def.name!r} must be named '{app_id}.<something>'"
-    )
+    assert tool_def.name.startswith(f"{app_id}."), f"tool {tool_def.name!r} must be named '{app_id}.<something>'"
 
 
 @pytest.mark.skipif(not TOOLS, reason="no plugin tools in apps/")

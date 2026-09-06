@@ -22,8 +22,7 @@ async def todo_add(ctx: AppContext, title: TaskTitle) -> dict:
 
 @tool(
     "todo.list",
-    "List the user's tasks. Returns only unfinished tasks unless include_done is "
-    "true. limit is capped at 50.",
+    "List the user's tasks. Returns only unfinished tasks unless include_done is true. limit is capped at 50.",
 )
 async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20) -> list[dict]:
     # Bounded on purpose: an unbounded list goes straight into the model's
@@ -38,8 +37,7 @@ async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20
 
 @tool(
     "todo.complete",
-    "Mark a task as done, by id. task_id must come from the result of an earlier "
-    "todo.list or todo.add call.",
+    "Mark a task as done, by id. task_id must come from the result of an earlier todo.list or todo.add call.",
 )
 async def todo_complete(ctx: AppContext, task_id: str) -> dict:
     task = await ctx.repo(TodoTask).get(task_id)

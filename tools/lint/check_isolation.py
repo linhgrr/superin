@@ -25,6 +25,7 @@ sandbox. It is meant to catch the mistakes a plugin author makes by not
 noticing they've reached outside their folder — not a determined attempt to
 bypass isolation.
 """
+
 import ast
 import re
 import sys
@@ -64,16 +65,16 @@ def _py_violations(app_id: str, py_dir: Path, *, service: bool = True) -> list[s
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 names = [node.module]
             for name in names:
-                if service and (name == "server" or name.startswith("server.")) and not (
-                    name == ALLOWED_SERVER_PREFIX
-                    or name.startswith(ALLOWED_SERVER_PREFIX + ".")
+                if (
+                    service
+                    and (name == "server" or name.startswith("server."))
+                    and not (name == ALLOWED_SERVER_PREFIX or name.startswith(ALLOWED_SERVER_PREFIX + "."))
                 ):
                     out.append(f"{py}: import '{name}' (chỉ được server.sdk)")
                 for prefix in ("superin_apps", "apps"):
                     own = f"{prefix}.{app_id}"
                     if name == prefix or (
-                        name.startswith(prefix + ".")
-                        and not (name == own or name.startswith(own + "."))
+                        name.startswith(prefix + ".") and not (name == own or name.startswith(own + "."))
                     ):
                         out.append(f"{py}: import chéo app '{name}'")
 
@@ -135,7 +136,7 @@ def _error_code_violations(app_id: str, service_dir: Path, ui_dir: Path | None) 
                 )
             elif names is not None and code not in names:
                 out.append(
-                    f"{py}: mã lỗi {code!r} chưa có <string name=\"{code}\"> trong {strings_xml} — "
+                    f'{py}: mã lỗi {code!r} chưa có <string name="{code}"> trong {strings_xml} — '
                     f"plugin tự render mã của nó, nên phải ship chuỗi cho nó"
                 )
     return out
@@ -260,13 +261,9 @@ def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
         out.append(f"{service_file}: rỗng — phải ghi tên đầy đủ của class implement AppEntry")
     for fqn in classes:
         if not fqn.startswith(f"com.superin.apps.{app_id}."):
-            out.append(
-                f"{service_file}: {fqn!r} không nằm trong package com.superin.apps.{app_id}"
-            )
+            out.append(f"{service_file}: {fqn!r} không nằm trong package com.superin.apps.{app_id}")
         elif not implements:
-            out.append(
-                f"{ui_dir}: service file trỏ tới {fqn!r} nhưng không file .kt nào implement AppEntry"
-            )
+            out.append(f"{ui_dir}: service file trỏ tới {fqn!r} nhưng không file .kt nào implement AppEntry")
     return out
 
 
@@ -284,7 +281,7 @@ def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     gradle = ui_dir / "build.gradle.kts"
     if gradle.is_file() and _PROJECT_DEP_PATTERN.search(gradle.read_text(encoding="utf-8")):
         out.append(
-            f"{gradle}: không được khai báo project(\":...\") — "
+            f'{gradle}: không được khai báo project(":...") — '
             "mọi dependency chung phải nằm trong build-logic convention plugin"
         )
     main_dir = ui_dir / "src" / "main"

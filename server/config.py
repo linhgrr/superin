@@ -139,7 +139,7 @@ class Settings(BaseSettings):
     # from the DB on every request, so a stale access token cannot retain a
     # cancelled subscription's access.
     jwt_secret: str = ""
-    jwt_access_ttl_seconds: int = 900          # 15 minutes
+    jwt_access_ttl_seconds: int = 900  # 15 minutes
     jwt_refresh_ttl_seconds: int = 30 * 24 * 3600
     google_client_id: str = ""
 

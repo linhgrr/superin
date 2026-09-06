@@ -57,9 +57,7 @@ async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
     raising: one installed app losing entitlement must not break the rest of
     the turn, only remove that app's tools from it.
     """
-    installed = {
-        row.app_id for row in await ctx.repo(UserApp).find().to_list()
-    }
+    installed = {row.app_id for row in await ctx.repo(UserApp).find().to_list()}
     registry = request.app.state.registry
     apps = [loaded for app_id, loaded in registry.apps.items() if app_id in installed]
 
@@ -70,12 +68,7 @@ async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
     if any(loaded.manifest.premium for loaded in apps):
         premium_ok = (await resolve_entitlement(ctx.user_id)).premium_apps
 
-    return [
-        tool_def
-        for loaded in apps
-        if premium_ok or not loaded.manifest.premium
-        for tool_def in loaded.tools
-    ]
+    return [tool_def for loaded in apps if premium_ok or not loaded.manifest.premium for tool_def in loaded.tools]
 
 
 async def require_model(request: Request) -> None:
@@ -181,17 +174,10 @@ async def list_conversations(
             }
         )
     # Fetch one extra to learn whether another page exists without a count().
-    rows = (
-        await repo.find(*clauses)
-        .sort("-updated_at", "-_id")
-        .limit(limit + 1)
-        .to_list()
-    )
+    rows = await repo.find(*clauses).sort("-updated_at", "-_id").limit(limit + 1).to_list()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    next_cursor = (
-        encode_cursor(rows[-1].updated_at, str(rows[-1].id)) if has_more and rows else None
-    )
+    next_cursor = encode_cursor(rows[-1].updated_at, str(rows[-1].id)) if has_more and rows else None
     return ConversationPage(items=[to_conversation_out(c) for c in rows], next_cursor=next_cursor)
 
 
@@ -206,9 +192,6 @@ async def list_messages(
         # id cannot be probed for existence.
         raise AppError("conversation_not_found", status_code=404)
     messages = (
-        await ctx.repo(Message)
-        .find(Message.conversation_id == conversation_id)
-        .sort("created_at", "_id")
-        .to_list()
+        await ctx.repo(Message).find(Message.conversation_id == conversation_id).sort("created_at", "_id").to_list()
     )
     return [to_message_out(m) for m in messages]

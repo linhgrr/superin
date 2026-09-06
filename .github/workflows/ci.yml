@@ -23,6 +23,8 @@ jobs:
       - run: uv sync
       - name: Python lint
         run: uv run ruff check
+      - name: Python format
+        run: uv run ruff format --check
       - name: Tests
         run: uv run pytest -v
       - name: Isolation lint

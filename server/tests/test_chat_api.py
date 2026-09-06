@@ -39,9 +39,7 @@ def _app(**overrides):
     # directly on the app after create_app(); production leaves this to
     # create_app's own eager resolution (R-T7b) -- there is no test-only
     # attribute name for the endpoint to branch on.
-    app.state.model = FunctionModel(
-        lambda messages, info: ModelResponse(parts=[TextPart("Xin chào")])
-    )
+    app.state.model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("Xin chào")]))
     return app
 
 
@@ -145,9 +143,7 @@ async def test_messages_are_returned_without_internal_fields(clean_db):
         headers = auth_headers("d1")
         mine = await c.post("/v1/chat", json={"message": "x"}, headers=headers)
         conversation_id = sse_events(mine.text)[-1]["conversation_id"]
-        resp = await c.get(
-            f"/v1/conversations/{conversation_id}/messages", headers=headers
-        )
+        resp = await c.get(f"/v1/conversations/{conversation_id}/messages", headers=headers)
     assert resp.status_code == 200
     messages = resp.json()
     assert [m["role"] for m in messages] == ["user", "assistant"]
@@ -169,9 +165,7 @@ async def test_no_model_configured_refuses_before_any_quota_is_burned(clean_db):
         refused = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
         # If the refusal had wrongly burned the single unit, this real turn
         # (limit=1) would 429 instead of succeeding.
-        app.state.model = FunctionModel(
-            lambda messages, info: ModelResponse(parts=[TextPart("ok")])
-        )
+        app.state.model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("ok")]))
         ok = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
     assert refused.status_code == 503
     assert refused.json()["error"]["code"] == "service_unavailable"
@@ -256,11 +250,7 @@ async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
             return await recv_queue.get()
 
         async def send(message):
-            if (
-                not disconnected["sent"]
-                and message["type"] == "http.response.body"
-                and message.get("body")
-            ):
+            if not disconnected["sent"] and message["type"] == "http.response.body" and message.get("body"):
                 disconnected["sent"] = True
                 # Exactly what a real ASGI server delivers on a genuine TCP
                 # disconnect (see EventSourceResponse._listen_for_disconnect).

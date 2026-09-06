@@ -70,9 +70,7 @@ async def test_premium_route_and_install_both_refuse_without_entitlement(clean_d
             assert no_install.json()["error"]["code"] == "app_not_installed"
 
             # Installing a premium app with no entitlement: premium_required.
-            install = await c.post(
-                "/v1/store/apps/demo/install", headers=auth_headers("u-noent")
-            )
+            install = await c.post("/v1/store/apps/demo/install", headers=auth_headers("u-noent"))
             assert install.status_code == 403
             assert install.json()["error"]["code"] == "premium_required"
 
@@ -106,9 +104,7 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
             install = await c.post("/v1/store/apps/demo/install", headers=headers)
             assert install.status_code == 204
 
-            entitled_turn = await c.post(
-                "/v1/chat", json={"message": "hi"}, headers=headers
-            )
+            entitled_turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
             assert entitled_turn.status_code == 200
             assert "demo__echo" in seen["tools"]
 
@@ -117,9 +113,7 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
             # chat instead of the app's REST route.
             await Entitlement.find(Entitlement.user_id == "u-priv").delete()
 
-            lapsed_turn = await c.post(
-                "/v1/chat", json={"message": "hi"}, headers=headers
-            )
+            lapsed_turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
             # The whole turn still works (R-T7a: filter, don't 403 the chat)
             # -- only the lapsed app's tool disappears from the toolset.
             assert lapsed_turn.status_code == 200

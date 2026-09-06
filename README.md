@@ -201,6 +201,7 @@ Không cần khai báo gì thêm ngoài hai thứ: decorate hàm, và export nó
 ```python
 from server.sdk import tool
 
+
 @tool("todo.add", "Add a new task to the user's to-do list.")
 async def todo_add(ctx: AppContext, task: TodoTaskCreate) -> dict:
     out = to_out(await create_task(ctx, task))
@@ -217,6 +218,7 @@ async def todo_add(ctx: AppContext, task: TodoTaskCreate) -> dict:
         "params": {"taskId": str(task.id)},
     }
     return out
+
 
 TOOLS = [todo_add]
 ```

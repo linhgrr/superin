@@ -15,6 +15,7 @@ def _app():
 
 async def test_refresh_issues_new_pair_and_old_refresh_dies(core_db):
     from server.auth.refresh import issue_refresh_token
+
     raw = await issue_refresh_token("user-1", ttl_seconds=3600)
     async with LifespanManager(_app()) as m:
         t = ASGITransport(app=m.app)
