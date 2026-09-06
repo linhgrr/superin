@@ -8,6 +8,11 @@
     <string name="action_retry">Try again</string>
     <string name="action_install">Install</string>
     <string name="action_uninstall">Remove</string>
+    <string name="apps_title">My apps</string>
+    <string name="apps_section_active">Active</string>
+    <string name="apps_action_open">Open app</string>
+    <string name="apps_action_browse_store">Browse the Store</string>
+    <string name="cd_app_options">Options for %1$s</string>
     <string name="store_title">Mini-app store</string>
     <string name="store_intro_title">Extension library</string>
     <string name="store_intro_body">Extend what the assistant can do with mini-apps. They install instantly and use no storage on your phone.</string>

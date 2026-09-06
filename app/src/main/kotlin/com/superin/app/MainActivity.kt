@@ -139,9 +139,17 @@ private fun Shell(graph: AppGraph) {
                     }
                 }
                 composable("apps") {
-                    AppsScreen(storeViewModel) { appId ->
-                        navController.navigate(AppRegistry.routeOf(appId))
-                    }
+                    AppsScreen(
+                        storeViewModel,
+                        onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                        onBrowseStore = {
+                            navController.navigate("store") {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
                 }
                 composable("profile") {
                     val scope = rememberCoroutineScope()

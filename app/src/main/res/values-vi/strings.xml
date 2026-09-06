@@ -6,7 +6,12 @@
     <string name="tab_profile">Hồ sơ</string>
     <string name="action_retry">Thử lại</string>
     <string name="action_install">Cài đặt</string>
-    <string name="action_uninstall">Gỡ</string>
+    <string name="action_uninstall">Gỡ bỏ</string>
+    <string name="apps_title">App của tôi</string>
+    <string name="apps_section_active">Đã kích hoạt</string>
+    <string name="apps_action_open">Mở ứng dụng</string>
+    <string name="apps_action_browse_store">Vào Cửa hàng</string>
+    <string name="cd_app_options">Tùy chọn cho %1$s</string>
     <string name="store_title">Cửa hàng Mini-app</string>
     <string name="store_intro_title">Kho ứng dụng mở rộng</string>
     <string name="store_intro_body">Mở rộng năng lực của trợ lý bằng các app con. Cài đặt ngay lập tức, không tốn dung lượng máy.</string>
