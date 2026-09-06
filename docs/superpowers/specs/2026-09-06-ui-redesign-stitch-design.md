@@ -291,12 +291,18 @@ ever lands, the stamp must come from the server or be removed.
 
 ### §4.3 Tool-trace card — the one new capability
 
-`ChatEvent` already carries `type = tool`, `tool` (the tool's name) and `ok`, and
-`ChatViewModel` currently drops those events. It gains a per-message list of
-trace steps, each `(tool: String, ok: Boolean?, elapsedMs: Long?)`, where `ok ==
-null` means still running and `elapsedMs` is measured by the client between the
-tool event and its resolution — the server sends no timing, so the number shown
-is the client's own measurement and nothing else is claimed.
+`ChatEvent.Type` already has `tool_started` and `tool_finished`, the event
+carries `tool` (the tool's name) and `ok`, and `ChatViewModel` currently drops
+both events under its `else -> Unit` branch. It gains a per-message list of trace
+steps, each `(tool: String, ok: Boolean?, elapsedMs: Long?)`: `tool_started`
+appends a step with `ok = null` (still running), `tool_finished` resolves the
+step of that name with the event's `ok`. `elapsedMs` is measured by the client
+between the two events — the server sends no timing, so the number shown is the
+client's own measurement and nothing else is claimed.
+
+The label is the raw tool name (`todo_add`), not a prose sentence: the server
+sends an identifier and the client has no catalogue of human names for tools.
+It renders inside a localised frame — *Đang gọi %1$s…* / *Called %1$s*.
 
 Rendered as a `surfaceContainerLow` card, `medium` shape, above the reply bubble:
 
