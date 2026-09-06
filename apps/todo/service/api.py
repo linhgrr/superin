@@ -61,7 +61,7 @@ async def create_task(body: TodoTaskCreate, ctx: AppContext = Ctx) -> TodoTaskOu
 async def _owned_or_404(task_id: str, ctx: AppContext) -> TodoTask:
     task = await ctx.repo(TodoTask).get(task_id)
     if task is None:
-        raise AppError("task_not_found", status_code=404)
+        raise AppError("todo_task_not_found", status_code=404)
     return task
 
 

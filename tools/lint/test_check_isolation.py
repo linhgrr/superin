@@ -518,3 +518,37 @@ def test_a_plugin_test_querying_a_document_directly_is_allowed(tmp_path):
     # push plugin authors into not asserting on their own persistence.
     _write(tmp_path, "good/tests/test_it.py", "async def t():\n    await Task.find_one()\n")
     assert check_apps_dir(tmp_path) == []
+
+
+STRINGS = '<resources><string name="good_thing_missing">Gone.</string></resources>'
+
+
+def test_prefixed_error_code_with_its_string_passes(tmp_path):
+    _write(tmp_path, "good/service/api.py", 'raise AppError("good_thing_missing", status_code=404)')
+    _write(tmp_path, "good/ui/src/main/res/values/strings.xml", STRINGS)
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_error_code_without_the_app_prefix_is_flagged(tmp_path):
+    # The exact leak this rule exists for: Todo raised `task_not_found` and the
+    # platform SDK grew an arm for it.
+    _write(tmp_path, "good/service/api.py", 'raise AppError("thing_missing", status_code=404)')
+    _write(tmp_path, "good/ui/src/main/res/values/strings.xml", STRINGS)
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "good_" in violations[0]
+
+
+def test_error_code_without_a_string_resource_is_flagged(tmp_path):
+    _write(tmp_path, "good/service/api.py", 'raise AppError("good_other", status_code=404)')
+    _write(tmp_path, "good/ui/src/main/res/values/strings.xml", STRINGS)
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "strings.xml" in violations[0]
+
+
+def test_error_code_rule_is_prefix_only_for_a_plugin_without_a_ui(tmp_path):
+    # A backend-only plugin has no strings.xml to check against; the prefix rule
+    # still holds because it is what keeps the code out of the platform's set.
+    _write(tmp_path, "good/service/api.py", 'raise AppError("good_thing", status_code=404)')
+    assert check_apps_dir(tmp_path) == []
+    _write(tmp_path, "bad/service/api.py", 'raise AppError("thing", status_code=404)')
+    assert len(check_apps_dir(tmp_path)) == 1

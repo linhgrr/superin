@@ -46,6 +46,41 @@ from server.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+# Every code the platform itself can put in an envelope. The client SDK maps
+# exactly this set and nothing else (server/tests/test_error_codes.py pins the
+# two against each other), so a code added here without a Kotlin arm, or a
+# Kotlin arm for a code nothing raises, fails the suite. Plugin codes are not
+# here by design: they start with `<app_id>_` and the plugin maps them itself
+# (tools/lint/check_isolation.py enforces both halves).
+PLATFORM_ERROR_CODES: frozenset[str] = frozenset(
+    {
+        "app_not_installed",
+        "bad_request",
+        "billing_disabled",
+        "conflict",
+        "conversation_not_found",
+        "forbidden",
+        "http_error",
+        "internal_error",
+        "invalid_cursor",
+        "invalid_google_token",
+        "invalid_token",
+        "method_not_allowed",
+        "missing_token",
+        "not_found",
+        "not_ready",
+        "premium_required",
+        "purchase_verification_failed",
+        "quota_exceeded",
+        "rate_limited",
+        "service_unavailable",
+        "token_reuse_detected",
+        "unauthorized",
+        "unknown_app",
+        "validation_error",
+    }
+)
+
 # Framework-raised HTTPExceptions carry English prose in `detail`, not a code.
 # Map the statuses Starlette itself raises onto codes of our own.
 _STATUS_CODES = {

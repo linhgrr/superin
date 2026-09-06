@@ -243,12 +243,12 @@ class TodoViewModelTest {
     }
 
     @Test
-    fun `toggle surfaces a 404 task_not_found as the mapped not-found message`() = runTest(dispatcher) {
+    fun `toggle surfaces a 404 todo_task_not_found through Todo's own message`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/missing" ->
                     respond(
-                        """{"error":{"code":"task_not_found","params":{}}}""",
+                        """{"error":{"code":"todo_task_not_found","params":{}}}""",
                         HttpStatusCode.NotFound,
                         JSON_HEADERS,
                     )
@@ -260,10 +260,10 @@ class TodoViewModelTest {
         vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
-        // Asserts the resource id the mapping in ErrorMessages.kt resolves "task_not_found" to,
-        // not the raw ApiException text — that's the whole point of the shared mapping. A plain
-        // JVM unit test cannot render string resources, so this compares the id, never text.
-        assertEquals(com.superin.platform.sdk.R.string.superin_error_not_found, vm.error.value!!.res)
+        // Todo's own code, so Todo's own resource -- the SDK never learns a plugin's codes and
+        // would have fallen back to a bare "Server error (404)". A plain JVM unit test cannot
+        // render string resources, so this compares the id, never text.
+        assertEquals(R.string.todo_task_not_found, vm.error.value!!.res)
     }
 
     @Test

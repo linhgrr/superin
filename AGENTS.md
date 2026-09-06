@@ -43,6 +43,11 @@ same file.
   `ChatCard`'s `title`/`subtitle`, which carry data, never a sentence the backend wrote.
 - Errors: raise `AppError`, never `HTTPException`. The response envelope is
   `{"error": {"code", "params", "request_id"}}`. The backend never returns prose.
+- Error codes have an owner. The platform's are `PLATFORM_ERROR_CODES` in
+  `server/errors.py`, and the SDK's `toUserMessage` maps exactly that set (pinned by
+  `server/tests/test_error_codes.py`). A plugin's codes start with `<app_id>_`, have a
+  string resource of the same name in the plugin's own `values/`, and are passed to
+  `toUserMessage(pluginMessages)` by the plugin's ViewModel — the SDK never learns them.
 - Kotlin work goes through the `kta-*` skills: `kta-compose-developer` for `@Composable`
   code (it refuses non-UI work), `kta-unit-test` for Kotlin tests, `kta-code-review` for
   any Kotlin diff.

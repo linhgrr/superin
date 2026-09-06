@@ -63,8 +63,12 @@ private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     // it to history then failed. The user must be told the reply is NOT in
     // their history, not left to assume it saved.
     "turn_persist_failed" -> UserMessage(R.string.chat_error_not_saved)
+    // run_turn's setup except block: the turn failed before the model was even
+    // asked. Named rather than left to `else` so server/tests/test_error_codes.py
+    // can hold this list equal to what loop.py emits; the message is the same.
     // R here is com.superin.app's own generated R class (this file's package),
     // which has no superin_ prefixed entries -- those live in platform-sdk's R.
+    "internal_error" -> UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down)
     else -> UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down)
 }
 

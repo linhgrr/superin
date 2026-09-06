@@ -23,8 +23,8 @@ class TodoApi(http: PlatformHttp) {
 
     // No status-code handling here: PlatformHttp's response validator turns any non-2xx into
     // an ApiException carrying the backend's parsed error code (app_not_installed,
-    // task_not_found, ...) before .body() would run. Let it propagate to the ViewModel, which
-    // maps the code to a message via toUserMessage().
+    // todo_task_not_found, ...) before .body() would run. Let it propagate to the ViewModel,
+    // which maps the code to a message via toUserMessage().
     suspend fun list(limit: Int = 20, cursor: String? = null): TodoTaskPage = client.get("/v1/apps/todo/tasks") {
         url {
             parameters.append("limit", limit.toString())

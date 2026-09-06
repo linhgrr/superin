@@ -93,6 +93,54 @@ def _py_violations(app_id: str, py_dir: Path, *, service: bool = True) -> list[s
     return out
 
 
+_STRING_NAME_PATTERN = re.compile(r'<string\s+name="([^"]+)"')
+
+
+def _error_code_violations(app_id: str, service_dir: Path, ui_dir: Path | None) -> list[str]:
+    """A plugin's error codes carry its id, and the plugin renders them itself.
+
+    The client SDK maps exactly the platform's codes (server/errors.py's
+    PLATFORM_ERROR_CODES) and nothing else, so a plugin code it has never heard
+    of would reach the user as a bare "Server error (404)". Two mechanical
+    halves close that: the code starts with `<app_id>_`, so it can never be
+    mistaken for a platform code or another plugin's; and the plugin's own
+    `res/values/strings.xml` has a string of the same name, so the message
+    exists in every language the plugin ships (Android lint's FATAL
+    MissingTranslation covers `values-vi/`). Whether the plugin's ViewModel
+    actually passes that string to `toUserMessage` is left to review: the
+    failure is a visible wrong message, not a silent one.
+
+    Only a literal first argument is checked; a code built at runtime is out
+    of scope for an accident-catching lint.
+    """
+    strings_xml = ui_dir / "src/main/res/values/strings.xml" if ui_dir is not None else None
+    names: set[str] | None = None
+    if strings_xml is not None and strings_xml.is_file():
+        names = set(_STRING_NAME_PATTERN.findall(strings_xml.read_text(encoding="utf-8")))
+
+    out: list[str] = []
+    for py in service_dir.rglob("*.py"):
+        for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)):
+                continue
+            func = node.func
+            callee = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            code = node.args[0].value
+            if callee != "AppError" or not isinstance(code, str):
+                continue
+            if not code.startswith(f"{app_id}_"):
+                out.append(
+                    f"{py}: mã lỗi {code!r} phải bắt đầu bằng '{app_id}_' — "
+                    f"SDK chỉ map mã của platform, mã plugin phải tự nhận diện được"
+                )
+            elif names is not None and code not in names:
+                out.append(
+                    f"{py}: mã lỗi {code!r} chưa có <string name=\"{code}\"> trong {strings_xml} — "
+                    f"plugin tự render mã của nó, nên phải ship chuỗi cho nó"
+                )
+    return out
+
+
 _PROJECT_DEP_PATTERN = re.compile(r'project\(\s*":')
 
 # App ids are directory names, which may contain digits and underscores
@@ -228,6 +276,8 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
     for app_dir in sorted(p for p in apps_dir.iterdir() if p.is_dir()):
         if (app_dir / "service").is_dir():
             violations += _py_violations(app_dir.name, app_dir / "service")
+            ui_dir = app_dir / "ui" if (app_dir / "ui").is_dir() else None
+            violations += _error_code_violations(app_dir.name, app_dir / "service", ui_dir)
         if (app_dir / "tests").is_dir():
             violations += _py_violations(app_dir.name, app_dir / "tests", service=False)
         if (app_dir / "ui").is_dir():

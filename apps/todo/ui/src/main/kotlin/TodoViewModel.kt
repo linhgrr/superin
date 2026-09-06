@@ -14,6 +14,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class TodoViewModel(private val api: TodoApi) : ViewModel() {
+    // Todo's own error codes and their messages. The platform SDK maps only its own
+    // vocabulary; a plugin's codes carry its id as a prefix and it renders them itself.
+    // tools/lint/check_isolation.py checks that every code the service raises has a string
+    // of the same name in this module's res/values.
+    private val messages = mapOf("todo_task_not_found" to UserMessage(R.string.todo_task_not_found))
+
     private val _tasks = MutableStateFlow<List<TodoTaskOut>>(emptyList())
     val tasks: StateFlow<List<TodoTaskOut>> = _tasks
 
@@ -42,7 +48,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
                 // order would silently swallow cancellation and break structured concurrency.
                 throw e
             } catch (e: Exception) {
-                _error.value = e.toUserMessage()
+                _error.value = e.toUserMessage(messages)
             }
         }
     }

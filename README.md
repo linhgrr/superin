@@ -201,12 +201,14 @@ Không cần khai báo gì thêm ngoài hai thứ: decorate hàm, và export nó
 ```python
 from server.sdk import tool
 
-@tool("todo.add", "Thêm một task mới vào danh sách việc cần làm")
+@tool("todo.add", "Add a new task to the user's to-do list.")
 async def todo_add(ctx: AppContext, task: TodoTaskCreate) -> dict:
     out = to_out(await create_task(ctx, task))
     # `display` bị platform bóc ra trước khi model thấy kết quả, và biến thành một
     # `card` event. Model không tự sinh card được -- nó không biết route của client.
-    out["display"] = {"app_id": "todo", "title": task.title, "subtitle": "Đã thêm"}
+    # title/subtitle là DATA (text của user, ngày, số) — không bao giờ là một câu
+    # backend viết, vì backend không biết locale của user.
+    out["display"] = {"app_id": "todo", "title": task.title}
     return out
 
 TOOLS = [todo_add]
@@ -293,6 +295,10 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
      lifespan của app.
    Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
    `server`, và không import package của app con khác.
+   Mã lỗi plugin raise (`AppError("<id>_...")`) phải bắt đầu bằng `<id>_` và có một
+   `<string name="<id>_...">` cùng tên trong `ui/src/main/res/values/strings.xml`:
+   SDK chỉ map mã của platform, plugin tự render mã của nó qua
+   `toUserMessage(pluginMessages)` trong ViewModel. `check_isolation.py` gate cả hai.
    Test backend của app con nằm ở `apps/<id>/tests/` (không có `__init__.py`: loader
    import `service/` bằng file-location spec dưới tên `superin_apps.<id>.service`, nên
    một package `apps.<id>.service` song song sẽ thành module thứ hai của cùng một file —

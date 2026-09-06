@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="superin_error_device">Chưa xác định được thiết bị.</string>
+    <string name="superin_error_session_expired">Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.</string>
+    <string name="superin_error_google_sign_in">Không xác minh được tài khoản Google.</string>
+    <string name="superin_error_premium_required">App này thuộc gói premium.</string>
+    <string name="superin_error_billing_unavailable">Hiện chưa thể mua gói.</string>
+    <string name="superin_error_purchase_failed">Không xác minh được giao dịch.</string>
     <string name="superin_error_app_not_installed">Ứng dụng chưa được cài đặt.</string>
     <string name="superin_error_forbidden">Không có quyền truy cập.</string>
     <string name="superin_error_unknown_app">Không tìm thấy ứng dụng.</string>
