@@ -70,6 +70,16 @@ class Settings(BaseSettings):
     # better model (spec section 5). Provider-prefixed so switching provider
     # is a config change: "deepseek:deepseek-chat", "openai:gpt-4o-mini",
     # "groq:llama-3.1-8b-instant", …
+    #
+    # DeepSeek stays the default, decided 2026-09-06 after sub-project 2d
+    # raised it: the target market is overseas, so chat content from EU users
+    # crosses to a China-based processor, which is a GDPR Chapter V transfer
+    # question rather than a preference. Accepted knowingly, and the cost of
+    # revisiting it is one string — nothing selects a model by tier, and the
+    # provider's key is exported from `llm_api_key` below, so no code branches
+    # on the vendor. What a launch still needs is the paperwork side (a
+    # processor agreement and transfer mechanism, plus the privacy notice
+    # naming the processor), which is not repo work.
     llm_model: str = "deepseek:deepseek-chat"
 
     # ONE key for whichever provider llm_model names, rather than making the
