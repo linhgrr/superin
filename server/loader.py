@@ -1,11 +1,15 @@
 import importlib.util
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import APIRouter
 
+from server.logging_config import get_logger
 from server.sdk import AppManifest, ToolDef, load_manifest
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -100,16 +104,40 @@ def _load_app(app_dir: Path) -> LoadedApp:
     )
 
 
-def discover_apps(apps_dir: Path) -> AppRegistry:
+def discover_apps(apps_dir: Path, disabled: Iterable[str] = ()) -> AppRegistry:
+    """Load every plugin under `apps_dir`, except those named in `disabled`.
+
+    A disabled app is skipped *before* its service module is imported, not
+    filtered out afterwards: that is what lets the switch disable a plugin whose
+    import itself is what breaks the server. Everything downstream reads the
+    registry (store catalogue, install, the agent's toolset, the mounted
+    routers), so one skip removes the app from all of them.
+
+    Matched on directory name rather than manifest id, because the manifest is
+    only read for an app that is being loaded — and the two are required to be
+    equal anyway (`_load_app`).
+    """
+    disabled = set(disabled)
     registry = AppRegistry()
     if not apps_dir.is_dir():
         return registry
     for app_dir in sorted(apps_dir.iterdir()):
         if not (app_dir / "app.toml").is_file():
             continue
+        if app_dir.name in disabled:
+            # warning, not info: an app being switched off is an operational
+            # state someone must be able to find in the logs when a user asks
+            # where their data went.
+            logger.warning("app_disabled", app_id=app_dir.name)
+            disabled.discard(app_dir.name)
+            continue
         try:
             loaded = _load_app(app_dir)
         except Exception as e:
             raise RuntimeError(f"failed to load app at {app_dir}") from e
         registry.apps[loaded.manifest.id] = loaded
+    # Whatever is left named nothing. Same reasoning as unknown_dotenv_keys: a
+    # typo'd kill switch reads as "the app is fine" and is invisible otherwise.
+    if disabled:
+        logger.warning("disabled_apps_not_found", app_ids=sorted(disabled))
     return registry

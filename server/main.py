@@ -82,7 +82,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
             allow_headers=["*"],
         )
 
-    registry = discover_apps(apps_dir or REPO_APPS_DIR)
+    registry = discover_apps(apps_dir or REPO_APPS_DIR, app.state.settings.disabled_apps)
     app.state.registry = registry
     app.state.extra_documents = registry.all_documents() + AGENT_DOCUMENTS
 

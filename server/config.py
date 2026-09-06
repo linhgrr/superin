@@ -61,6 +61,16 @@ class Settings(BaseSettings):
     # origins to enable it — never "*", which with credentials is an open door.
     cors_origins: list[str] = []
 
+    # The kill switch a superapp needs and this one lacked: a mini-app's code
+    # ships inside the APK, so a plugin that turns out to be broken cannot be
+    # withdrawn by releasing a new client — users update on their own schedule.
+    # An app named here is never even imported (see server/loader.py), so it
+    # leaves the store catalogue, refuses install, drops out of the agent's
+    # toolset and vanishes from the Apps tab, and its routes stop existing.
+    # Strong enough to disable a plugin whose service module raises at import,
+    # which would otherwise take the whole server down with it.
+    disabled_apps: list[str] = []
+
     # Cap on a tool result's serialized size before it goes into the model's
     # context (server/agent/dispatch.py). A tool can return an unbounded
     # list; feeding it all to the model costs money and can blow the window.
