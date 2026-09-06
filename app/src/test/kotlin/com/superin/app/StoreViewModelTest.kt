@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -211,5 +212,45 @@ class StoreViewModelTest {
         // The newest refresh wins; the earlier ones are cancelled rather
         // than all three landing in an arbitrary order.
         assertEquals(1, listCalls)
+    }
+
+    @Test
+    fun `entitledAppIds is null until the catalog answers, then holds the installed ids`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = StoreViewModel(StoreApi(http))
+
+        // Null, not emptySet: routeForCard falls back when entitlement is unknown, and
+        // conflating the two would treat every app as uninstalled while the request is
+        // merely in flight.
+        assertNull(vm.entitledAppIds.value)
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(setOf("todo"), vm.entitledAppIds.value)
+    }
+
+    @Test
+    fun `entitledAppIds excludes an app that is in the catalog but not installed`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = StoreViewModel(StoreApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Empty, not null: the catalog answered, and it said nothing is entitled.
+        assertEquals(emptySet<String>(), vm.entitledAppIds.value)
+    }
+
+    @Test
+    fun `entitledAppIds stays null when the catalog request fails`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { respond("", HttpStatusCode.InternalServerError, JSON_HEADERS) }
+        val vm = StoreViewModel(StoreApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.state.value is StoreState.Error)
+        assertNull(vm.entitledAppIds.value)
     }
 }

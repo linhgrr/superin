@@ -8,7 +8,10 @@ import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -42,6 +45,23 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
     /** App ids with an install/uninstall in flight, so the UI can disable those buttons. */
     private val _pending = MutableStateFlow<Set<String>>(emptySet())
     val pending: StateFlow<Set<String>> = _pending
+
+    /**
+     * Ids of the apps this user is entitled to, or null while that is not yet known.
+     *
+     * Derived here rather than in the composable that consumes it: it is the input to
+     * `routeForCard`, so it is business logic, and a `MainActivity` that computes it
+     * inline puts a routing decision inside a UI file that a screen redesign is free to
+     * rewrite. Null propagates deliberately -- see [installedApps] for why "not known
+     * yet" and "nothing installed" must not collapse into the same value.
+     *
+     * `Eagerly`, matching `TodoViewModel.hasMore`: the upstream is an in-memory
+     * StateFlow, so there is no subscription to release and nothing to pay for keeping
+     * it hot.
+     */
+    val entitledAppIds: StateFlow<Set<String>?> = state
+        .map { snapshot -> installedApps(snapshot)?.mapTo(mutableSetOf()) { it.id } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var refreshJob: Job? = null
 

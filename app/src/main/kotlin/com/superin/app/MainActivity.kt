@@ -78,12 +78,12 @@ private fun Shell(graph: AppGraph) {
     val currentRoute = backStack?.destination?.route
     val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
     LaunchedEffect(Unit) { storeViewModel.refresh() }
-    val storeState by storeViewModel.state.collectAsStateWithLifecycle()
     // A chat card routes on the user's actual per-app entitlement, not on what merely
-    // ships in this build (see AppRegistry.load() below). installedApps() is null while
-    // that isn't known yet (Loading, or the store request failed); routeForCard falls
-    // back from null rather than treating it as "nothing is installed".
-    val entitledAppIds = installedApps(storeState)?.map { it.id }?.toSet()
+    // ships in this build (see AppRegistry.load() below). Derived in the ViewModel, not
+    // here: it is the input to routeForCard, so it is a routing decision and does not
+    // belong in a file a screen redesign may rewrite. Null means "not known yet", which
+    // routeForCard falls back from rather than reading as "nothing is installed".
+    val entitledAppIds by storeViewModel.entitledAppIds.collectAsStateWithLifecycle()
 
     Scaffold(bottomBar = {
         NavigationBar {
