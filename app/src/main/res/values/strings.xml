@@ -26,4 +26,7 @@
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
     <string name="settings_sign_out">Sign out</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_signed_in">Signed in</string>
+    <string name="profile_section_settings">Settings</string>
 </resources>

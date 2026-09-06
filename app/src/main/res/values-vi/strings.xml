@@ -23,4 +23,7 @@
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
     <string name="settings_sign_out">Đăng xuất</string>
+    <string name="profile_title">Hồ sơ</string>
+    <string name="profile_signed_in">Đã đăng nhập</string>
+    <string name="profile_section_settings">Cài đặt</string>
 </resources>
