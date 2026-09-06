@@ -7,6 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeEntry(override val appId: String) : AppEntry {
+    // Any resource id will do: these tests are about id validation and ordering,
+    // and this module ships no strings of its own to point at.
+    override val descriptionRes = 0
+
     @Composable
     override fun Content(platform: PlatformContext) = Unit
 }

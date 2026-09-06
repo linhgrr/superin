@@ -9,7 +9,6 @@ async def test_catalog_lists_demo(demo_client):
     assert demo == {
         "id": "demo",
         "name": "Demo",
-        "description": "Fixture app for loader tests",
         "icon": "🧪",
         "premium": False,
         "installed": False,

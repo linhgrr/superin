@@ -77,6 +77,12 @@ class MainActivity : AppCompatActivity() {
 private fun Shell(graph: AppGraph) {
     val navController = rememberNavController()
     val entries = remember { AppRegistry.load() }
+    // One map instead of a bundled-id set plus a lookup table: the ids this build
+    // ships and each plugin's own store description are the same fact, read off the
+    // same AppRegistry.load(). The description lives in the plugin's values/, so it
+    // translates with the plugin rather than from the host's strings.xml. Remembered
+    // so the identity is stable across recompositions of Shell.
+    val bundledDescriptions = remember(entries) { entries.associate { it.appId to it.descriptionRes } }
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
@@ -117,14 +123,14 @@ private fun Shell(graph: AppGraph) {
                     ChatScreen(
                         viewModel { ChatViewModel(graph.chatApi) },
                         entitledAppIds = entitledAppIds,
-                        bundledAppIds = entries.map { it.appId }.toSet(),
+                        bundledAppIds = bundledDescriptions.keys,
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
-                    StoreScreen(storeViewModel)
+                    StoreScreen(storeViewModel, bundledDescriptions)
                 }
                 composable("apps") {
-                    AppsScreen(storeViewModel) { appId ->
+                    AppsScreen(storeViewModel, bundledDescriptions) { appId ->
                         navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }

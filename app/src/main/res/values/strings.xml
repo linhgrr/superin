@@ -26,4 +26,5 @@
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
     <string name="settings_sign_out">Sign out</string>
+    <string name="store_needs_update">Update Superin to use this app</string>
 </resources>

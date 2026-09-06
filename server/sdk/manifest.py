@@ -6,8 +6,12 @@ from pydantic import BaseModel
 
 class AppManifest(BaseModel):
     id: str
+    # A product name, not prose: "Todo", "Notes". App stores do not translate one,
+    # and this is the one string the backend still serves for display. Its
+    # description used to live here too and did not survive the same argument --
+    # a sentence has a language, so it belongs in the plugin's own string
+    # resources behind `AppEntry.descriptionRes` (sub-project 2d). Spec §4b rule 1.
     name: str
-    description: str
     icon: str = "📦"
     # App-side half of the two-part entitlement model (spec §5, "Entitlement
     # — chuẩn production, chống vượt quyền"): premium = higher chat quota +

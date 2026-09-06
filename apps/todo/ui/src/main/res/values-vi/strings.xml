@@ -6,4 +6,5 @@
     <string name="todo_action_delete">Xóa</string>
     <string name="todo_action_load_more">Tải thêm</string>
     <string name="todo_error_prefix">Lỗi: %1$s</string>
+    <string name="todo_store_description">Quản lý công việc: thêm, hoàn thành, xóa task.</string>
 </resources>

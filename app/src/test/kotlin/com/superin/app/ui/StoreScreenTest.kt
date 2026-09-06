@@ -1,9 +1,12 @@
 package com.superin.app.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.StoreApi
@@ -27,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import com.superin.apps.todo.R as TodoR
 
 /**
  * The first Compose UI test in this project, and it exists for a specific reason.
@@ -72,15 +76,26 @@ class StoreScreenTest {
 
     // Resolved rather than hard-coded: res/values-vi translates these, and the label a
     // hermetic test asserts on must not depend on the JVM's default locale.
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
     private val installLabel: String
-        get() = RuntimeEnvironment.getApplication().getString(R.string.action_install)
+        get() = string(R.string.action_install)
+
+    // What MainActivity hands the screen: one entry per plugin this build bundles.
+    // Both fixture apps point at the same real @StringRes because these tests are
+    // about which button is disabled, not about which sentence is rendered -- and a
+    // made-up resource id would fail to resolve under Robolectric.
+    private val bundled = mapOf(
+        "todo" to TodoR.string.todo_store_description,
+        "notes" to TodoR.string.todo_store_description,
+    )
 
     private fun viewModel(): StoreViewModel {
         // Two apps, neither installed, so both rows render the same "Install" label and
         // the only thing separating them is which one is pending.
         val apps = """
-            [{"id":"todo","name":"Todo","description":"d","icon":"x","premium":false,"installed":false},
-             {"id":"notes","name":"Notes","description":"d","icon":"y","premium":false,"installed":false}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Post) installNeverAnswers.await()
@@ -92,7 +107,7 @@ class StoreScreenTest {
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm) } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -105,9 +120,23 @@ class StoreScreenTest {
     }
 
     @Test
+    fun `an app this build does not bundle cannot be installed`() {
+        // Deployment skew: the server offers "notes", this APK has no code for it.
+        // Installing would grant an entitlement for code the user does not have, so
+        // the row must lose its button and say why instead.
+        val vm = viewModel()
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled - "notes") } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+        compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
+    }
+
+    @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm) } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) } }
         vm.refresh()
         compose.waitForIdle()
 

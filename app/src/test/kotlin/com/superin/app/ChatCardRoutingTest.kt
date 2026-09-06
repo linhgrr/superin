@@ -72,6 +72,18 @@ class ChatCardRoutingTest {
     }
 
     @Test
+    fun `an installed app this build bundles routes to its destination`() {
+        assertEquals(AppRegistry.routeOf("todo"), routeForApp("todo", bundledAppIds = setOf("todo")))
+    }
+
+    @Test
+    fun `an installed app this build never bundled has no destination`() {
+        // The Apps tab lists what the server says is installed, so this is the case
+        // that used to crash: navigate() on a route MainActivity never registered.
+        assertNull(routeForApp("newapp", bundledAppIds = setOf("todo")))
+    }
+
+    @Test
     fun `the route matches what the registry would produce`() {
         // Does not by itself prove routeForCard delegates to AppRegistry.routeOf
         // rather than reformatting the same string inline -- today's format

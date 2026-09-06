@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 private fun app(id: String, installed: Boolean) =
-    StoreAppOut(id = id, name = id, description = "", icon = "x", premium = false, installed = installed)
+    StoreAppOut(id = id, name = id, icon = "x", premium = false, installed = installed)
 
 class StoreUiStateTest {
     @Test

@@ -14,9 +14,7 @@ from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_settings
 def _write_app(app_dir: Path, app_id: str) -> None:
     """Write a minimal, valid-shaped plugin directory for loader-behavior tests."""
     app_dir.mkdir(parents=True, exist_ok=True)
-    (app_dir / "app.toml").write_text(
-        f'id = "{app_id}"\nname = "{app_id}"\ndescription = "test fixture"\n'
-    )
+    (app_dir / "app.toml").write_text(f'id = "{app_id}"\nname = "{app_id}"\n')
     service_dir = app_dir / "service"
     service_dir.mkdir(exist_ok=True)
     (service_dir / "__init__.py").write_text("")

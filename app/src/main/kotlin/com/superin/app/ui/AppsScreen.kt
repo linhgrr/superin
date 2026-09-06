@@ -15,10 +15,16 @@ import com.superin.app.R
 import com.superin.app.StoreUiState
 import com.superin.app.StoreViewModel
 import com.superin.app.installedApps
+import com.superin.app.routeForApp
 import com.superin.platform.sdk.resolve
 
+/**
+ * @param bundledDescriptions app id -> that plugin's `descriptionRes`, for the plugins
+ *   this build ships. An installed app absent from the map has no nav destination
+ *   registered, so its row must not be tappable — see [routeForApp].
+ */
 @Composable
-fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
+fun AppsScreen(vm: StoreViewModel, bundledDescriptions: Map<String, Int>, onOpenApp: (appId: String) -> Unit) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
@@ -40,10 +46,24 @@ fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
             } else {
                 LazyColumn(contentPadding = PaddingValues(16.dp)) {
                     items(installed, key = { it.id }) { app ->
+                        // Ask routeForApp rather than testing the map directly: the
+                        // bundled precondition stays named in exactly one place, and a
+                        // row is tappable only when a destination really is registered.
+                        val route = routeForApp(app.id, bundledDescriptions.keys)
+                        val descriptionRes = bundledDescriptions[app.id]
                         ListItem(
                             headlineContent = { Text(app.name) },
+                            supportingContent = {
+                                Text(stringResource(descriptionRes ?: R.string.store_needs_update))
+                            },
                             leadingContent = { Text(app.icon) },
-                            modifier = Modifier.clickable { onOpenApp(app.id) }.padding(vertical = 4.dp),
+                            modifier = (
+                                if (route == null) {
+                                    Modifier
+                                } else {
+                                    Modifier.clickable { onOpenApp(app.id) }
+                                }
+                                ).padding(vertical = 4.dp),
                         )
                     }
                 }

@@ -40,7 +40,29 @@ import com.superin.platform.sdk.generated.ChatCard
  * beyond picking a Modifier off this result.
  */
 fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Set<String>): String? {
-    if (card.appId !in bundledAppIds) return null
+    // Bundled first and unconditionally, per (1) above.
+    val route = routeForApp(card.appId, bundledAppIds) ?: return null
     if (entitledAppIds != null && card.appId !in entitledAppIds) return null
-    return AppRegistry.routeOf(card.appId)
+    return route
 }
+
+/**
+ * The destination for an app the user has installed, or null when this build does not
+ * ship it.
+ *
+ * Extracted from [routeForCard] so the bundled precondition is named in exactly one
+ * place — and added because it was missing from the two screens that needed it most.
+ * [routeForCard]'s own documentation spelled out that `MainActivity` registers a
+ * destination only for `bundledAppIds` and that navigating elsewhere throws, yet
+ * `AppsScreen` called `navigate(AppRegistry.routeOf(id))` for any app the *server*
+ * reported installed. Ship a plugin to the backend before users update and that row
+ * crashes the app on tap. Deployment skew is the normal case, not an edge one: the
+ * server's registry and this build's bundled set are discovered independently
+ * (`server/loader.py` vs `settings.gradle.kts`).
+ *
+ * No entitlement parameter: the Apps list is already the entitled set (`installedApps`
+ * filters on the server's `installed` flag), so re-checking here would be a second,
+ * drifting copy of that rule.
+ */
+fun routeForApp(appId: String, bundledAppIds: Set<String>): String? =
+    if (appId in bundledAppIds) AppRegistry.routeOf(appId) else null
