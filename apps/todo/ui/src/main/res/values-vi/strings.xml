@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="todo_title">Việc cần làm</string>
     <string name="todo_input_placeholder">Việc cần làm...</string>
     <string name="todo_action_add">Thêm</string>
-    <string name="todo_action_delete">Xóa</string>
     <string name="todo_action_load_more">Tải thêm</string>
     <string name="todo_error_prefix">Lỗi: %1$s</string>
+    <string name="todo_progress">Đã xong %1$d / %2$d việc</string>
+    <string name="todo_progress_cd">Đã xong %1$d trên %2$d việc</string>
+    <string name="todo_filter_all">Tất cả (%1$d)</string>
+    <string name="todo_filter_open">Cần làm (%1$d)</string>
+    <string name="todo_filter_done">Đã xong (%1$d)</string>
+    <string name="todo_empty">Chưa có việc nào</string>
+    <string name="todo_cd_delete">Xoá %1$s</string>
+    <string name="todo_cd_add">Thêm việc</string>
 </resources>

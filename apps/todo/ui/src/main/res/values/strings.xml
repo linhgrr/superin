@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="todo_title">Todo</string>
     <string name="todo_input_placeholder">Something to do…</string>
     <string name="todo_action_add">Add</string>
-    <string name="todo_action_delete">Delete</string>
     <string name="todo_action_load_more">Load more</string>
     <string name="todo_error_prefix">Error: %1$s</string>
+    <string name="todo_progress">%1$d / %2$d done</string>
+    <string name="todo_progress_cd">%1$d of %2$d tasks done</string>
+    <string name="todo_filter_all">All (%1$d)</string>
+    <string name="todo_filter_open">To do (%1$d)</string>
+    <string name="todo_filter_done">Done (%1$d)</string>
+    <string name="todo_empty">Nothing here yet</string>
+    <string name="todo_cd_delete">Delete %1$s</string>
+    <string name="todo_cd_add">Add task</string>
 </resources>
