@@ -39,10 +39,14 @@ Run against Mongo on 2026-09-06, with a throwaway `ProbeNote` document:
    query does **not** have to reach around the scoped repo — verified, not assumed.
 3. The default text index reports `default_language: 'english'`.
 
-Point 3 is a decision, not a detail: this app is Vietnamese-first and MongoDB has no
-Vietnamese analyzer. `english` would apply English stemming and strip English stopwords
-from mixed text. Use `default_language="none"` — no stemming, no stopword list, exact
-token matching — and say why in the model.
+Point 3 is a decision, not a detail. **The target is overseas markets** (established
+2026-09-06), so English stemming is worth having: `english` makes "meetings" match
+"meeting", which `none` does not. Keep `default_language="english"`.
+
+If note content in other languages ever matters, MongoDB already has the answer and it
+costs no new machinery: a per-document field named by `language_override` overrides the
+index default per row. Do **not** build language detection for it — add the field when a
+real requirement names a second language.
 
 ## File structure
 
@@ -75,10 +79,17 @@ apps/notes/
 ```toml
 id = "notes"
 name = "Notes"
-description = "Ghi chú: tạo, tìm kiếm, gắn thẻ"
 icon = "📝"
 premium = true
 ```
+
+No `description` key: sub-project 2d moves plugin descriptions out of the manifest and
+into each plugin's own string resources, because a manifest string is unlocalized prose
+served from the backend. Notes' description lives in
+`apps/notes/ui/src/main/res/values{,-vi}/strings.xml` as `notes_store_description`, and
+`NotesEntry` exposes it through `AppEntry.descriptionRes`. **Confirm 2d has landed before
+starting this task** — if the manifest still takes a `description`, 2d is not done and
+this plan is ahead of it.
 
 `premium = true` is chosen on purpose. Premium entitlement has only ever been exercised
 against a fixture app in `server/tests/fixtures/apps`; this makes a *shipping* plugin
@@ -103,16 +114,14 @@ class Note(Document):
         indexes = [
             IndexModel([("user_id", 1), ("created_at", -1), ("_id", -1)]),
             IndexModel([("user_id", 1), ("tags", 1)]),
-            IndexModel(
-                [("user_id", 1), ("title", "text"), ("body", "text")],
-                default_language="none",
-            ),
+            IndexModel([("user_id", 1), ("title", "text"), ("body", "text")]),
         ]
 ```
 
-Write the reason for `default_language="none"` into the model as a comment, in the style
-`TodoTask.Settings` already uses for its compound index: Vietnamese has no MongoDB
-analyzer, and `english` would stem and stopword-strip text it does not understand.
+`english` is the MongoDB default, so the index needs no explicit `default_language` —
+but write a comment saying the default was *chosen*, not merely inherited, and naming
+`language_override` as the escape hatch. Otherwise the next reader cannot tell an
+intentional default from an unexamined one.
 
 Cap `tags` — both list length and per-tag length — in the DTOs. An uncapped list on a
 user-writable document is an unbounded write.
@@ -200,7 +209,9 @@ and nothing else — `check_isolation.py` fails any `project(":")` here.
 `NotesEntry` registers through ServiceLoader. `NotesViewModel` exposes one `StateFlow` of
 a `NotesUiState`; the convention settled on the `UiState` suffix (see `StoreUiState`).
 Strings live in `res/values{,-vi}/strings.xml` with every key prefixed `notes_`;
-`check_composable_strings.py` fails a literal inside `Text(`.
+`check_composable_strings.py` fails a literal inside `Text(`. `values/` is English and is
+the fallback for every unmatched locale — that is settled by the overseas target, not a
+preference (spec §4b rule 3).
 
 Keep the screen plain. The redesign worktree owns visual design.
 
