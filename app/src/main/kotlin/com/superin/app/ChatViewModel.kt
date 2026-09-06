@@ -212,6 +212,10 @@ class ChatViewModel(
             val startedAt = mutableMapOf<String, Long>()
             try {
                 api.send(text.trim(), conversationId).collect { event ->
+                    // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
+                    // any event whose type this build's enum doesn't decode, so an unknown
+                    // type never reaches here. A regenerated ChatEvent.Type with a new value
+                    // should fail this build, not silently drop the case.
                     when (event.type) {
                         ChatEvent.Type.text -> {
                             replyIndex = ensureReplyBubble(replyIndex)
@@ -250,9 +254,6 @@ class ChatViewModel(
                                 m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false, elapsed))
                             }
                         }
-                        // Grouped under `else` so a future event type this
-                        // build doesn't know about is ignored the same way.
-                        else -> Unit
                     }
                 }
             } catch (e: CancellationException) {
