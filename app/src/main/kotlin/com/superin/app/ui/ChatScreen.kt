@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,16 @@ fun ChatScreen(
     // Keep the newest bubble in view as the reply streams in.
     LaunchedEffect(visible.size, state.streaming) {
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
+    }
+
+    // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
+    // clear would still compose the stale row once before the effect ran -- and one frame is
+    // all a live region needs to speak. Disposing leaves nothing to announce. A rotation
+    // disposes this composition too and so drops the row as well: accepted, because after a
+    // recreate nothing tells that failure apart from one that just happened, so showing it
+    // again would be a claim the screen cannot support.
+    DisposableEffect(Unit) {
+        onDispose { vm.clearError() }
     }
 
     // The sheet is a window of its own, so it sits outside the Column rather than

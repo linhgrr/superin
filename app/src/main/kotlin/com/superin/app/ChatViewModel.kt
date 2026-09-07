@@ -504,6 +504,21 @@ class ChatViewModel(
     }
 
     /**
+     * Drops a failed turn's message when the screen that was showing it goes away.
+     *
+     * This ViewModel is Activity-scoped, which is what keeps a transcript alive across a tab
+     * switch — but a failed turn is not the conversation, it is one visit's outcome. Left
+     * standing it greets the next visit as though it had just happened, and because that row
+     * is a live region it would say so out loud, over TalkBack's own tab-change announcement.
+     *
+     * [ChatUiState.quotaExhausted] is deliberately left alone for the opposite reason: a
+     * plan's limit is not conversation state and does outlive the visit it was found in.
+     */
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+
+    /**
      * Drops everything the account that just signed out left behind.
      *
      * This ViewModel is Activity-scoped (see `MainActivity`), which is what keeps a

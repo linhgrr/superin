@@ -152,13 +152,14 @@ class ProfileScreenTest {
         // toUserMessage maps a non-ApiException to the SDK's network message; asserting
         // the resolved string pins that this screen renders a UserMessage rather than a
         // message of its own invention.
-        val expected = string(R.string.error_prefix, string(SdkR.string.superin_error_network))
-        compose.onNodeWithText(expected).assertExists()
-        // Announced, not merely present. The dialog has just closed and this row is the
+        //
+        // And announced, not merely present: the dialog has just closed and this row is the
         // only report of the outcome the user was waiting on, so without a live region a
         // screen reader says nothing at all about a delete that failed -- and nothing
         // visible changes to reveal that the modifier was dropped.
+        val expected = string(R.string.error_prefix, string(SdkR.string.superin_error_network))
         compose.onNodeWithText(expected)
+            .assertExists()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         // And the dialog is gone, which is the half the catch block has to do: leave it
         // up and the message renders behind a modal the user cannot dismiss, since

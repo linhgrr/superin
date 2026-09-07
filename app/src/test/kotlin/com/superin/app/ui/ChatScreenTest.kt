@@ -1,6 +1,9 @@
 package com.superin.app.ui
 
 import android.text.format.DateFormat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -36,6 +39,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -433,6 +438,7 @@ class ChatScreenTest {
         // visible changes when the modifier is dropped, which is why it needs asserting.
         val vm = ChatViewModel(
             FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"))),
+            now = { 0L },
         )
         render(vm)
         vm.send("thêm việc")
@@ -441,6 +447,44 @@ class ChatScreenTest {
         compose.onNodeWithText(string(R.string.error_prefix, string(R.string.chat_error_llm_unavailable)))
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test
+    fun `leaving the screen takes a failed turn's message with it, but not the transcript`() {
+        // Both halves matter, and they pull in opposite directions. This ViewModel is
+        // Activity-scoped so a transcript survives a tab switch -- but a failed turn is not
+        // the conversation, it is one visit's outcome, and left standing it greets the next
+        // visit as though it had just happened. Out loud, since that row is a live region.
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"))),
+            now = { 0L },
+        )
+        // Its own setContent rather than `render`: the property is what happens when the
+        // screen goes away, so the composition needs a switch that can take it out the way
+        // navigating to another tab does.
+        var onScreen by mutableStateOf(true)
+        compose.setContent {
+            SuperinTheme {
+                if (onScreen) {
+                    ChatScreen(
+                        vm,
+                        entitledAppIds = emptySet(),
+                        bundled = emptyMap(),
+                        apps = emptyList(),
+                        onOpen = {},
+                    )
+                }
+            }
+        }
+        vm.send("thêm việc")
+        compose.waitForIdle()
+        assertNotNull(vm.state.value.error)
+
+        onScreen = false
+        compose.waitForIdle()
+
+        assertNull(vm.state.value.error)
+        assertTrue(vm.state.value.messages.isNotEmpty())
     }
 
     @Test
