@@ -21,7 +21,7 @@ Run codegen, switch `<Id>Api.kt`, `<Id>ViewModel.kt` and `<Id>Screen.kt` to the
 generated pair, and delete the hand-written one. Skip it and CI's drift step reports a
 diff the author never wrote; satisfy the gate without deleting and two `<Id>ItemOut`
 types exist in sibling packages, with the explicit import winning in one file only.
-README §"Thêm một app con (plugin) mới" step 3 is that step.
+README §"Thêm một app con (plugin) mới" step 1 is that step.
 
 Known gap, named rather than papered over: `tools/test_new_app.py` lints the output,
 so a template that stops *compiling* is caught by the next real plugin, not by CI.
@@ -312,7 +312,7 @@ import kotlinx.serialization.Serializable
  * both means two `__ID__ItemOut` types in sibling packages with the explicit import
  * winning in one file only. Run codegen, import the generated pair here and in
  * `__ID__ViewModel.kt` and `__ID__Screen.kt`, then delete these two: the wire format
- * gets exactly one source. README §"Thêm một app con (plugin) mới" step 3.
+ * gets exactly one source. README §"Thêm một app con (plugin) mới" step 1.
  */
 @Serializable
 data class __ID__ItemOut(
@@ -726,7 +726,7 @@ def _class_name(app_id: str) -> str:
 def generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = False) -> None:
     """Write `apps_dir/app_id`, a plugin that passes every gate but codegen drift.
 
-    That one exception is the module docstring's subject and README step 3's: switch to
+    That one exception is the module docstring's subject and README step 1's: switch to
     the generated DTOs before the first commit.
 
     Refuses an id that is not `[a-z][a-z0-9_]*`, or that is a Kotlin hard keyword: it
