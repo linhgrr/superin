@@ -388,6 +388,47 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `signing out leaves nothing of the account behind`() = runTest(dispatcher) {
+        // This ViewModel is Activity-scoped, so it outlives the shell a sign-out tears
+        // down: whatever survives here is what the NEXT account sees on first launch --
+        // including entitledAppIds, which says what someone paid for.
+        val http = platformHttp(dispatcher) { respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = StoreViewModel(StoreApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(setOf("todo"), vm.entitledAppIds.value)
+
+        vm.signOut()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Loading, not an empty list: the next account's entitlement is unknown, and
+        // "not known yet" must not collapse into "nothing installed" (see installedApps).
+        assertTrue(vm.state.value is StoreUiState.Loading)
+        assertNull(vm.entitledAppIds.value)
+    }
+
+    @Test
+    fun `an install in flight when the account signs out cannot land in the next one`() = runTest(dispatcher) {
+        // Reachable in two taps: the Profile tab and its sign-out button are both live
+        // while an install runs. Without the cancellation the post-install reload would
+        // publish the signed-out account's catalogue over the reset.
+        val gate = CompletableDeferred<Unit>()
+        val vm = StoreViewModel(StoreApi(installOnDemand(gate)))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(setOf("todo"), (vm.state.value as StoreUiState.Data).pending)
+
+        vm.signOut()
+        gate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.state.value is StoreUiState.Loading)
+        assertNull(vm.entitledAppIds.value)
+    }
+
+    @Test
     fun `entitledAppIds stays null when the catalog request fails`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { respond("", HttpStatusCode.InternalServerError, JSON_HEADERS) }
         val vm = StoreViewModel(StoreApi(http))

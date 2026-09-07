@@ -12,7 +12,7 @@ import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -283,9 +283,6 @@ class ChatViewModel(
 
     private var conversationId: String? = null
 
-    /** The turn in flight, kept only so [signOut] can cancel it. */
-    private var turn: Job? = null
-
     fun send(text: String) {
         // One turn at a time: a second stream would interleave its deltas
         // into the same reply bubble.
@@ -306,7 +303,7 @@ class ChatViewModel(
             )
         }
 
-        turn = viewModelScope.launch {
+        viewModelScope.launch {
             // The reply is appended as one message whose text grows, so the
             // UI shows a single bubble filling in rather than one per token.
             // ponytail: every text/card event rebuilds the whole message list via
@@ -516,13 +513,16 @@ class ChatViewModel(
      * leaves [ChatUiState.quotaExhausted] standing, because a plan's limit is not
      * conversation state. Here every field goes, which is what `ChatUiState()` means.
      *
-     * The in-flight turn is cancelled rather than left to finish: its collector would
+     * The turn in flight is cancelled rather than left to finish: its collector would
      * otherwise append the previous account's reply into the transcript this just
      * cleared. Cancellation lets the turn's `finally` run against the state published
-     * here, where the reply bubble it would touch no longer exists.
+     * here, where the reply bubble it would touch no longer exists. The scope's children
+     * only -- `viewModelScope`'s own SupervisorJob survives for the next account -- and
+     * cancelling all of them rather than tracking the turn in a field of its own is what
+     * makes this and [StoreViewModel.signOut] one rule instead of two.
      */
     fun signOut() {
-        turn?.cancel()
+        viewModelScope.coroutineContext.cancelChildren()
         conversationId = null
         _state.value = ChatUiState()
     }

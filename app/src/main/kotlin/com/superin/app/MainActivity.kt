@@ -60,18 +60,27 @@ class MainActivity : AppCompatActivity() {
         setContent {
             SuperinTheme {
                 val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
-                // Hoisted out of the NavHost -- see Shell for why the chat destination
-                // can no longer own it -- which puts it in the *Activity's*
-                // ViewModelStore, one that outlives a sign-out just as it outlives a
-                // tab switch. So the transcript has to be dropped explicitly, and here
-                // rather than at the sign-out button because a failed token refresh
-                // signs the user out too (PlatformHttp clears the store), and rather
-                // than inside Shell because Shell has already left the composition by
-                // the time the flag flips.
+                // Both are Activity-scoped: the chat one hoisted out of the NavHost
+                // (see Shell for why the destination can no longer own it), the store
+                // one always was. That store outlives a sign-out just as it outlives a
+                // tab switch, so what the signed-out account left in either -- a
+                // transcript, and a catalogue with the entitlements someone paid for --
+                // has to be dropped explicitly.
+                //
+                // Here rather than at the sign-out button, because a failed token
+                // refresh signs the user out too (PlatformHttp clears the store); and
+                // here rather than inside Shell, because Shell has already left the
+                // composition by the time the flag flips.
                 val chatViewModel: ChatViewModel = viewModel { ChatViewModel(graph.chatApi) }
-                LaunchedEffect(signedIn) { if (!signedIn) chatViewModel.signOut() }
+                val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
+                LaunchedEffect(signedIn) {
+                    if (!signedIn) {
+                        chatViewModel.signOut()
+                        storeViewModel.signOut()
+                    }
+                }
                 if (signedIn) {
-                    Shell(graph, chatViewModel)
+                    Shell(graph, chatViewModel, storeViewModel)
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -117,7 +126,7 @@ private fun NavController.openTab(route: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
+internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel: StoreViewModel) {
     val navController = rememberNavController()
     val entries = remember { AppRegistry.load() }
     // appId -> the drawable that plugin ships, for every app on this build's classpath.
@@ -146,7 +155,8 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
     val selectedTab = backStack.lastOrNull { entry -> TABS.any { it.route == entry.destination.route } }
         ?.destination?.route
         ?: TABS.first().route
-    val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
+    // Refreshed on every entry, which is also what repopulates the catalogue after a
+    // sign-out cleared it (see MainActivity).
     LaunchedEffect(Unit) { storeViewModel.refresh() }
     // A chat card routes on the user's actual per-app entitlement, not on what merely
     // ships in this build (see AppRegistry.load() below). Derived in the ViewModel, not

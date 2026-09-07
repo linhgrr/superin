@@ -99,6 +99,8 @@ class ShellNavigationTest {
 
     private val chatViewModel = ChatViewModel(OneReplyChatApi())
 
+    private val storeViewModel = StoreViewModel(graph.storeApi)
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -108,7 +110,7 @@ class ShellNavigationTest {
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     private fun start() {
-        compose.setContent { SuperinTheme { Shell(graph, chatViewModel) } }
+        compose.setContent { SuperinTheme { Shell(graph, chatViewModel, storeViewModel) } }
         compose.waitForIdle()
     }
 
