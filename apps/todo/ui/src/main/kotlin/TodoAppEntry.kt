@@ -8,6 +8,10 @@ import com.superin.platform.sdk.PlatformContext
 class TodoAppEntry : AppEntry {
     override val appId = "todo"
 
+    override val titleRes = R.string.todo_title
+
+    override val iconRes = R.drawable.todo_ic_app
+
     override val descriptionRes = R.string.todo_store_description
 
     @Composable

@@ -1,0 +1,488 @@
+package com.superin.app.ui
+
+import android.text.format.DateFormat
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.app.ChatApi
+import com.superin.app.ChatViewModel
+import com.superin.app.R
+import com.superin.apps.todo.TodoAppEntry
+import com.superin.platform.sdk.ApiError
+import com.superin.platform.sdk.ApiException
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationOut
+import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.util.Date
+
+/**
+ * A copy of ChatViewModelTest's fake rather than a shared one: that file's is
+ * `private` and scripts whole turns, this one only ever needs a couple of events
+ * and a way to hold the stream open. Sharing it would mean a test helper in main
+ * source or a test-fixtures source set for two fields.
+ */
+private class FakeChatApi(
+    private val script: List<ChatEvent> = emptyList(),
+    // Never completed. "The tool is still running" is then a fact about the
+    // stream, not an artefact of a scheduler the test declines to advance, so
+    // waitForIdle() can settle the UI and the spinner is still legitimately up.
+    // Same idiom as StoreScreenTest.installNeverAnswers.
+    private val hang: CompletableDeferred<Unit>? = null,
+    private val page: ConversationPage? = null,
+    private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
+    private val messagesFail: Throwable? = null,
+) : ChatApi {
+    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+        script.forEach { emit(it) }
+        hang?.await()
+    }
+
+    // One page is all a screen test needs: the load-more row's *presence* is what it
+    // checks, and the paging behind the row is ChatViewModelTest's business.
+    override suspend fun conversations(cursor: String?, limit: Int?) =
+        page ?: throw NotImplementedError("no history scripted")
+
+    override suspend fun messages(conversationId: String): List<MessageOut> {
+        messagesFail?.let { throw it }
+        return transcripts.getValue(conversationId)
+    }
+}
+
+/** The catalogue entry the trace header derives "Viec can lam" from, via the `todo_` tool prefix. */
+private val todoApp = StoreAppOut(
+    id = "todo",
+    name = "Viec can lam",
+    icon = "",
+    premium = false,
+    installed = true,
+)
+
+private fun conversation(id: String, title: String?) = ConversationOut(
+    id = id,
+    createdAt = "2026-01-05T02:15:00+00:00",
+    updatedAt = "2026-01-05T02:15:00+00:00",
+    title = title,
+)
+
+/**
+ * The tool trace is the one part of a turn that exists to be *looked* at while it
+ * happens, and it is reachable by no unit test: `ChatViewModelTest` proves the
+ * steps land in `ChatUiState`, and the screen then decided on its own which
+ * messages to draw. A steps-only bubble (which is every bubble, for the whole
+ * duration of a first-round tool call) was dropped by that filter, so the spinner
+ * the trace exists to show was never on screen. Hence a screen test.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class ChatScreenTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule val compose = createComposeRule(dispatcher)
+
+    private val toolNeverFinishes = CompletableDeferred<Unit>()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    // Resolved, not hard-coded: res/values-vi translates these and a hermetic
+    // test must not depend on the JVM's default locale.
+    private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
+
+    private fun render(
+        vm: ChatViewModel,
+        apps: List<StoreAppOut> = emptyList(),
+        bundled: Map<String, AppEntry> = emptyMap(),
+    ) {
+        compose.setContent {
+            SuperinTheme {
+                ChatScreen(
+                    vm,
+                    entitledAppIds = bundled.keys,
+                    bundled = bundled,
+                    apps = apps,
+                    onOpen = {},
+                )
+            }
+        }
+    }
+
+    /**
+     * Renders and sends one turn, so every assertion below has a transcript to look at.
+     *
+     * **Assert on the user's side of it, never on a reply's prose.** An assistant reply
+     * goes through the Markdown renderer, which publishes no text semantics under
+     * Robolectric: the bubble is in the tree and its text is not (verified by dumping
+     * the semantics tree). A positive assertion on rendered reply text therefore fails
+     * for the wrong reason, and — the real trap — a *negative* one (`assertDoesNotExist`,
+     * "the empty state is gone", "nothing leaked between accounts") passes vacuously
+     * whatever the screen actually shows. The user bubble, the trace rows and every
+     * `stringResource` are plain `Text` and assert normally.
+     */
+    private fun show(
+        vm: ChatViewModel,
+        apps: List<StoreAppOut> = emptyList(),
+        bundled: Map<String, AppEntry> = emptyMap(),
+    ) {
+        render(vm, apps, bundled)
+        vm.send("thêm việc")
+        compose.waitForIdle()
+    }
+
+    private fun openHistory(vm: ChatViewModel) {
+        render(vm)
+        vm.openHistory()
+        compose.waitForIdle()
+    }
+
+    /** The system-formatted time a bubble stamped [at] must render. */
+    private fun timeText(at: Long): String =
+        DateFormat.getTimeFormat(RuntimeEnvironment.getApplication()).format(Date(at))
+
+    private fun runningToolViewModel() = ChatViewModel(
+        FakeChatApi(
+            listOf(ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.add")),
+            hang = toolNeverFinishes,
+        ),
+    )
+
+    @Test
+    fun `an empty transcript gets the empty state`() {
+        // The app's landing screen, and what a new account opens on: it used to be
+        // white space between the top bar and the composer.
+        render(ChatViewModel(FakeChatApi()))
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_empty_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `one message is enough to retire the empty state`() {
+        // The user's own bubble, before any reply -- the first moment the transcript
+        // stops being empty, and the one an `isEmpty` written over the wrong list
+        // would get wrong.
+        show(ChatViewModel(FakeChatApi()))
+
+        compose.onNodeWithText(string(R.string.chat_empty_title)).assertDoesNotExist()
+        // The user's bubble, not the reply -- see show(): a reply's Markdown has no text
+        // semantics here, so asserting on one would prove nothing either way.
+        compose.onNodeWithText("thêm việc").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a running tool call is on screen while it runs`() {
+        val vm = runningToolViewModel()
+        show(vm)
+
+        // The reply bubble holds a step and nothing else -- the backend emits a
+        // round's text after that round's tool events, so a first-round tool call
+        // has no text to carry the bubble.
+        compose.onNodeWithText(string(R.string.chat_tool_running, "todo.add")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the trace header names the app, not the tool`() {
+        // The point of the derivation: `todo.add` is an identifier the server chose,
+        // "Viec can lam" is what the user installed, and the catalogue this screen
+        // already receives is the only place the second name exists.
+        val vm = runningToolViewModel()
+        show(vm, apps = listOf(todoApp))
+
+        // Pending form: nothing has resolved, so the elapsed clause is absent rather
+        // than rendered as "0 ms".
+        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "Viec can lam")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the trace header falls back to the tool name when no app claims it`() {
+        // Same screen, empty catalogue -- the state a first composition is genuinely
+        // in while the Store request is still in flight.
+        val vm = runningToolViewModel()
+        show(vm)
+
+        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "todo.add")).assertIsDisplayed()
+    }
+
+    /**
+     * A turn that calls one tool, gets an answer, and replies -- the ordinary shape, and
+     * the only one where the trace is collapsible. The clock is pinned so the header's
+     * elapsed clause is a number the test can name.
+     */
+    private fun finishedTraceViewModel() = ChatViewModel(
+        FakeChatApi(
+            listOf(
+                ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.add"),
+                ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.add", ok = true),
+                ChatEvent(type = ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(type = ChatEvent.Type.done),
+            ),
+        ),
+        now = { 0L },
+    )
+
+    private val finishedHeader: String
+        get() = string(R.string.chat_trace_header, "todo.add", 0)
+
+    @Test
+    fun `a finished trace keeps its identifiers behind the header`() {
+        // The header says the readable thing; `todo.add` is an identifier the server
+        // chose, and §9 rules out inventing a sentence for it -- so it is ranked below
+        // the header rather than reworded.
+        val vm = finishedTraceViewModel()
+        show(vm)
+
+        compose.onNodeWithText(finishedHeader).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_tool_done)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping the header brings the steps back`() {
+        // Nothing is hidden, only ranked: one tap and the identifiers are all there.
+        val vm = finishedTraceViewModel()
+        show(vm)
+
+        compose.onNodeWithText(finishedHeader).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_tool_done)).assertIsDisplayed()
+        compose.onNodeWithText("todo.add").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failure a later call recovered does not shout`() {
+        // The user's own transcript: complete failed, list succeeded, complete
+        // succeeded. The turn finished the job, and the red row used to sit at the same
+        // weight as the successes -- so the screen read "broken" where the truth was
+        // "retried, then fine". Ranking, not relabelling: the header is a neutral
+        // factual summary, and nothing here calls the second call a retry, because
+        // (tool, ok, elapsedMs) cannot tell one from two independent completes.
+        val vm = ChatViewModel(
+            FakeChatApi(
+                listOf(
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.complete"),
+                    ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.complete", ok = false),
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.list"),
+                    ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.list", ok = true),
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.complete"),
+                    ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.complete", ok = true),
+                    ChatEvent(type = ChatEvent.Type.text, text = "Xong rồi nhé."),
+                    ChatEvent(type = ChatEvent.Type.done),
+                ),
+            ),
+            now = { 0L },
+        )
+        show(vm, apps = listOf(todoApp))
+
+        compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).assertIsDisplayed()
+        // How much it is holding, so the collapse hides no quantity either.
+        compose.onNodeWithText(string(R.string.chat_trace_steps, 3)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).performClick()
+        compose.waitForIdle()
+
+        // Ranked below the header, never removed: the failure is still there for
+        // anyone who looks.
+        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a tool call the stream abandons is shown as failed`() {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                listOf(
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.add"),
+                    // No text and no card: the turn dies with the call still open,
+                    // which is the case failUnresolvedSteps exists for.
+                    ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"),
+                ),
+            ),
+        )
+        show(vm)
+
+        // No tap needed: the bubble carries no prose, so the trace is the only account
+        // of the turn there is and stays open (ToolTraceCard.pinnedOpen).
+        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
+        // Named, not anonymous: a dropped stream mid-multi-tool-turn otherwise
+        // leaves a stack of identical "Lỗi" rows with nothing to tell them apart.
+        compose.onNodeWithText("todo.add").assertIsDisplayed()
+    }
+
+    @Test
+    fun `both top-bar actions are disabled while a turn is in flight`() {
+        // Not decoration standing in for a message: switching or discarding the
+        // conversation mid-turn would strand the stream this fake is holding open.
+        val vm = runningToolViewModel()
+        show(vm)
+
+        compose.onNodeWithContentDescription(string(R.string.chat_history_title)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(string(R.string.cd_new_conversation)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an untitled conversation gets the placeholder, never a blank row`() {
+        // ConversationOut.title is nullable and a conversation that never got a first
+        // turn has none, so this is a row a real account can have.
+        val vm = ChatViewModel(
+            FakeChatApi(page = ConversationPage(items = listOf(conversation("c1", title = null)), nextCursor = null)),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.chat_history_untitled)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the load-more row is absent when the server has no next page`() {
+        val vm = ChatViewModel(
+            FakeChatApi(page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null)),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.action_load_more)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the load-more row is present when the server has a next page`() {
+        val vm = ChatViewModel(
+            FakeChatApi(page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = "cur1")),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.action_load_more)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a loaded bubble shows the server's time, not this session's`() {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null),
+                transcripts = mapOf(
+                    "c1" to listOf(
+                        MessageOut(
+                            id = "m1",
+                            role = "user",
+                            content = "thêm việc",
+                            createdAt = "2026-01-05T02:15:00+00:00",
+                        ),
+                        MessageOut(
+                            id = "m2",
+                            role = "assistant",
+                            content = "đã thêm",
+                            createdAt = "2026-01-05T09:40:00+00:00",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        openHistory(vm)
+        compose.onNodeWithText("Danh sách").performClick()
+        compose.waitForIdle()
+
+        // Two stamps 7h25m apart, so a client re-stamp -- which would give both bubbles
+        // the same "now" -- cannot render either of these.
+        val sent = timeText(1767579300000L)
+        val replied = timeText(1767606000000L)
+        assertNotEquals(sent, replied)
+        compose.onNodeWithText(sent).assertIsDisplayed()
+        compose.onNodeWithText(replied).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a conversation deleted elsewhere leaves the transcript on screen`() {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                script = listOf(ChatEvent(type = ChatEvent.Type.done)),
+                page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null),
+                messagesFail = ApiException(ApiError("conversation_not_found"), 404),
+            ),
+        )
+        render(vm)
+        vm.send("thêm việc")
+        compose.waitForIdle()
+        vm.openHistory()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Danh sách").performClick()
+        compose.waitForIdle()
+
+        // 404 is a normal outcome here -- the conversation was deleted from another
+        // device -- so the sheet says so and the transcript underneath is untouched.
+        compose.onNodeWithText("thêm việc").assertIsDisplayed()
+        compose.onNodeWithText(
+            string(R.string.error_prefix, string(R.string.chat_error_conversation_gone)),
+        ).assertIsDisplayed()
+    }
+
+    /**
+     * The result card's button sits on its own line, under the title -- never beside it.
+     *
+     * Beside it, the button is the Row's unweighted child: it measures at its intrinsic
+     * width first and `Modifier.weight(1f)` hands the title the remainder. The label is
+     * `chat_card_open` formatted with the app's name, which the *server* supplies, so a
+     * long name squeezed the title to a column of single characters on a real device.
+     *
+     * **Asserted as geometry, not as a width.** The obvious test -- "the title keeps
+     * half the card" -- cannot work here: Robolectric's text measurement is a stub of
+     * roughly one pixel per character, so the title reports the same 35dp on both
+     * layouts and the button never wins the space it wins on a device. A width
+     * assertion passes on the broken layout, which is the trap this comment exists to
+     * stop someone falling into again. Where the button *is* relative to the title is
+     * real layout, measured the same way on either runtime.
+     *
+     * Nothing else on this screen can see the defect: the title is in the semantics
+     * tree at any width, so `assertIsDisplayed` and `onNodeWithText` stay green on a
+     * one-character column.
+     */
+    @Test
+    fun `a card's open button is on its own line, not beside the title`() {
+        val app = todoApp.copy(name = "Viec can lam cua nhom thiet ke")
+        val title = "Hop luc 3h chieu voi nhom thiet ke"
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = title)))),
+        )
+        // Bundled and entitled, or routeForCard returns null, no button renders at all,
+        // and this would pass vacuously.
+        show(vm, apps = listOf(app), bundled = mapOf("todo" to TodoAppEntry()))
+
+        // The title only exists in the unmerged tree: the card is `clickable`, so the
+        // merged tree resolves its text to the whole card.
+        val titleBounds = compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val buttonBounds =
+            compose.onNodeWithText(string(R.string.chat_card_open, app.name)).getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "button top ${buttonBounds.top} is above title bottom ${titleBounds.bottom} -- " +
+                "it is sharing the title's row and will squeeze it",
+            buttonBounds.top >= titleBounds.bottom,
+        )
+    }
+}

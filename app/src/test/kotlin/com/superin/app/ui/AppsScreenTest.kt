@@ -1,15 +1,22 @@
 package com.superin.app.ui
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.StoreApi
 import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
-import com.superin.app.ui.theme.SuperinTheme
+import com.superin.apps.todo.TodoAppEntry
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,18 +35,20 @@ import org.robolectric.annotation.Config
 import com.superin.apps.todo.R as TodoR
 
 /**
- * Guards the crash `routeForApp` was extracted for: this screen used to call
- * `navigate(AppRegistry.routeOf(id))` for anything the *server* reported installed,
- * and `MainActivity` registers a destination only for the plugins this build bundles.
- * Ship a plugin to the backend before users update and tapping that row throws.
+ * Guards the crash `routeForApp` was extracted for: this screen used to offer Open for
+ * anything the *server* reported installed, and `MainActivity` registers a destination
+ * only for the plugins this build bundles. Ship a plugin to the backend before users
+ * update and opening that row throws.
  *
  * Only a UI test reaches it -- `routeForApp` can be unit-tested, but not the question
  * of whether the composable actually consults it before wiring `onOpenApp`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-// See StoreScreenTest: the real SuperinApp needs AndroidKeyStore, which Robolectric
-// does not shadow, so a screen test constructs the one ViewModel it needs by hand.
+// See StoreScreenTest: a screen test constructs the one ViewModel it needs by hand
+// rather than booting SuperinApp. The real application does start now even where
+// AndroidKeyStore is unshadowed, but it would bring an HTTP client and a device id
+// this test never uses.
 @Config(application = android.app.Application::class)
 class AppsScreenTest {
 
@@ -48,9 +57,15 @@ class AppsScreenTest {
     @get:Rule
     val compose = createComposeRule(dispatcher)
 
+    private var deleted: String? = null
+
+    private val opened = mutableListOf<String>()
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
 
     // Both installed server-side. Only "todo" is bundled below, which is ordinary
     // deployment skew: the server's registry and this build's plugin set are
@@ -60,16 +75,25 @@ class AppsScreenTest {
             [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true},
              {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":true}]
         """.trimIndent()
-        val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Delete) deleted = request.url.encodedPath
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
         return StoreViewModel(StoreApi(http))
     }
 
-    private val opened = mutableListOf<String>()
-
+    // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
+    // The real entry rather than a stub, because the row reads two resources off it
+    // (its description, its icon) and a made-up id would fail to resolve.
     private fun show(vm: StoreViewModel) {
         compose.setContent {
             SuperinTheme {
-                AppsScreen(vm, mapOf("todo" to TodoR.string.todo_store_description)) { opened += it }
+                AppsScreen(
+                    vm,
+                    bundled = mapOf("todo" to TodoAppEntry()),
+                    onOpenApp = { opened += it },
+                    onBrowseStore = {},
+                )
             }
         }
         vm.refresh()
@@ -77,31 +101,59 @@ class AppsScreenTest {
     }
 
     @Test
+    fun `the overflow menu uninstalls the app it belongs to`() {
+        show(viewModel())
+
+        compose.onNodeWithContentDescription(string(R.string.cd_app_options, "Todo")).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("/v1/store/apps/todo/install", deleted)
+    }
+
+    @Test
     fun `tapping a bundled app opens it`() {
         show(viewModel())
 
-        compose.onNodeWithText("Todo").performClick()
+        compose.onNodeWithText(string(R.string.apps_action_open)).performClick()
 
         assertEquals(listOf("todo"), opened)
     }
 
     @Test
-    fun `tapping an installed app this build does not bundle does nothing`() {
-        // Asserted by tapping rather than by inspecting semantics: the failure mode is
-        // "the tap navigates", and only a real click proves the row does not.
+    fun `an installed app this build does not bundle has nothing to open`() {
+        // Master asserted this by tapping the row, because every row was tappable then.
+        // The redesign puts the affordance on a button, so the row *losing* the button
+        // is what "the tap does not navigate" now means -- a stronger statement, and one
+        // that still fails loudly if the gate goes: two rows would then offer two
+        // buttons. Which app keeps its button is the previous test's business.
         show(viewModel())
 
-        compose.onNodeWithText("Notes").performClick()
-
-        assertEquals(emptyList<String>(), opened)
+        compose.onAllNodesWithText(string(R.string.apps_action_open)).assertCountEquals(1)
     }
 
     @Test
     fun `an app this build does not bundle says so instead of describing itself`() {
         show(viewModel())
 
-        val app = RuntimeEnvironment.getApplication()
-        compose.onNodeWithText(app.getString(TodoR.string.todo_store_description)).assertExists()
-        compose.onNodeWithText(app.getString(R.string.store_needs_update)).assertExists()
+        compose.onNodeWithText(string(TodoR.string.todo_store_description)).assertExists()
+        compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
+    }
+
+    /**
+     * The first touch-target assertion on this branch, and it is here because a
+     * `.height(48.dp).padding(top = ...)` ordering measured the button at 32dp --
+     * a clipped label and a target under the 48dp minimum, with every other test
+     * on the screen still green because the button was still there and still
+     * clickable.
+     */
+    @Test
+    fun `the open button is a 48dp touch target`() {
+        show(viewModel())
+
+        // The Button merges its label's semantics, so the text matcher lands on
+        // the button node itself -- which is the node whose height matters.
+        compose.onNodeWithText(string(R.string.apps_action_open)).assertHeightIsAtLeast(48.dp)
     }
 }

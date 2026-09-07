@@ -1,0 +1,193 @@
+package com.superin.app
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.TokenPair
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** The catalogue the Store renders. Installed, so its card offers *Open*. */
+private const val CATALOGUE = """
+    [{"id":"todo","name":"Viec can lam","description":"d","icon":"x","premium":false,"installed":true}]
+"""
+
+/**
+ * A user bubble, not the assistant's reply: the reply goes through the Markdown
+ * renderer, which publishes no text semantics under Robolectric (verified -- the
+ * bubble is in the tree, its text is not). Either bubble proves the same thing here,
+ * which is that the transcript outlived the destination.
+ */
+private const val SENT = "them viec"
+
+/**
+ * Answers one turn and nothing else: this test needs a bubble in the transcript, not a
+ * chat feature. The history endpoints are unreachable from what it drives.
+ */
+private class OneReplyChatApi : ChatApi {
+    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flowOf(
+        ChatEvent(type = ChatEvent.Type.text, text = "da them"),
+        ChatEvent(type = ChatEvent.Type.done),
+    )
+
+    override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage =
+        throw NotImplementedError("history is not part of this test")
+
+    override suspend fun messages(conversationId: String): List<MessageOut> =
+        throw NotImplementedError("history is not part of this test")
+}
+
+/**
+ * The shell's bottom bar, driven the way a thumb drives it.
+ *
+ * It exists for one shipped bug: with the stack `[chat, store, apps/todo]`, tapping the
+ * *Store* tab left the user on `apps/todo`. The old `saveState`/`restoreState` idiom
+ * saved the plugin route into Store's own back stack on the way out and restored it on
+ * the way in, so the tab tap returned the user to the screen they were leaving. That is
+ * navigation between whole destinations — no unit test over a pure function can reach
+ * it, and the two functions involved (`openTab`, and the selection derived from the
+ * back stack) are correct in isolation either way. So the test drives the real `Shell`
+ * over a real `NavHost`, and the graph is built from fakes rather than booted, which is
+ * what [AppGraph]'s parameters are for.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// Not the real SuperinApp: its onCreate builds the production EncryptedTokenStore,
+// and this test's whole point is a graph made of fakes. The real one would start here
+// -- `create` falls back to memory where AndroidKeyStore is unshadowed -- which is
+// exactly why the reason has to be stated as the fakes and not as a crash.
+@Config(application = android.app.Application::class)
+class ShellNavigationTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule val compose = createComposeRule(dispatcher)
+
+    private val graph = AppGraph(
+        tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
+        http = platformHttp(dispatcher) { request ->
+            when (request.url.encodedPath) {
+                "/v1/store/apps" -> respond(CATALOGUE, HttpStatusCode.OK, JSON_HEADERS)
+                // The plugin's own first request, answered so its screen renders an
+                // empty list rather than an error. Nothing here asserts on it.
+                "/v1/apps/todo/tasks" -> respond("""{"items":[]}""", HttpStatusCode.OK, JSON_HEADERS)
+                else -> respond("""{"error":{"code":"not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS)
+            }
+        },
+        deviceId = "test-device",
+    )
+
+    private val chatViewModel = ChatViewModel(OneReplyChatApi())
+
+    private val storeViewModel = StoreViewModel(graph.storeApi)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    // Resolved, not hard-coded: res/values-vi translates these and a hermetic test must
+    // not depend on the JVM's default locale.
+    private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun start() {
+        compose.setContent { SuperinTheme { Shell(graph, chatViewModel, storeViewModel) } }
+        compose.waitForIdle()
+    }
+
+    private fun tap(labelRes: Int) {
+        compose.onNodeWithText(string(labelRes)).performClick()
+        compose.waitForIdle()
+    }
+
+    /** The reported repro, up to the point of the bug: Store tab, then *Open* on the card. */
+    private fun openTodoFromTheStore() {
+        tap(R.string.tab_store)
+        tap(R.string.action_open)
+        // The plugin's top bar, titled from the catalogue -- proof the plugin route is
+        // on top before the tab is tapped, so a passing assertion below cannot mean
+        // "never left the Store".
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a tab tap from a plugin screen lands on that tab`() {
+        start()
+        openTodoFromTheStore()
+
+        tap(R.string.tab_store)
+
+        compose.onNodeWithText(string(R.string.store_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a tab tap from a plugin screen lands on a tab the plugin was not opened from`() {
+        // The other half of the rule: not "the tab you came from wins" but "the tab you
+        // tapped wins", whichever one that is.
+        start()
+        openTodoFromTheStore()
+
+        tap(R.string.tab_apps)
+
+        // Not apps_title: the tab's own label is the same string, so it matches twice.
+        compose.onNodeWithText(string(R.string.apps_section_active)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a plugin screen keeps the tab it was opened from selected`() {
+        // A plugin route is a detail pushed over a tab, not a fifth tab. It used to
+        // match no tab at all, which left the whole bar unselected.
+        start()
+        openTodoFromTheStore()
+
+        compose.onNodeWithText(string(R.string.tab_store)).assertIsSelected()
+    }
+
+    @Test
+    fun `a plugin opened from another tab keeps that tab selected`() {
+        // "The tab it was opened from", not "the Store": the same plugin route reached
+        // from My apps must light My apps, which is the whole claim.
+        start()
+        tap(R.string.tab_apps)
+        tap(R.string.apps_action_open)
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+
+        compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
+    }
+
+    @Test
+    fun `the chat transcript survives a tab switch`() {
+        // What the dropped restoreState used to protect. The chat destination is now
+        // recreated on every switch, so only the hoisted ViewModel can carry this.
+        start()
+        chatViewModel.send(SENT)
+        compose.waitForIdle()
+        compose.onNodeWithText(SENT).assertIsDisplayed()
+
+        tap(R.string.tab_store)
+        tap(R.string.tab_chat)
+
+        compose.onNodeWithText(SENT).assertIsDisplayed()
+    }
+}

@@ -47,13 +47,19 @@ class EncryptedTokenStoreTest {
     }
 
     @Test
-    fun `the app graph still builds when the token store cannot be encrypted`() {
-        // The property that actually matters: this runs inside
-        // Application.onCreate, where there is no caller to catch anything.
-        val graph = AppGraph(context())
+    @Config(application = SuperinApp::class)
+    fun `the app still launches when the token store cannot be encrypted`() {
+        // Robolectric runs Application.onCreate for whichever application is configured,
+        // so this is the production launch path rather than a hand-built graph: since the
+        // graph took its dependencies as parameters, SuperinApp is where the store is
+        // built, and that is inside onCreate where no caller can catch a throw.
+        //
+        // Note how this one fails if the fail-soft is lost: not on an assertion, but
+        // before reaching one, exactly as the app would fail to start.
+        val app = ApplicationProvider.getApplicationContext<SuperinApp>()
 
-        assertFalse(graph.tokenStore.isSignedIn.value)
-        assertNull(graph.tokenStore.load())
+        assertFalse(app.graph.tokenStore.isSignedIn.value)
+        assertNull(app.graph.tokenStore.load())
     }
 
     @Test

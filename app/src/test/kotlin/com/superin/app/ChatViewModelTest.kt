@@ -2,44 +2,83 @@ package com.superin.app
 
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationOut
+import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.StoreAppOut
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 // kotlin.test is not on this project's classpath in any module (see ChatApiTest.kt /
 // ApiErrorTest.kt) -- org.junit.Assert is the established way here.
-private class FakeChatApi(private val script: List<ChatEvent>, private val fail: Throwable? = null) : ChatApi {
+private class FakeChatApi(
+    private val script: List<ChatEvent> = emptyList(),
+    private val fail: Throwable? = null,
+    // Never completed by a test that uses it: the fake awaits it after the
+    // script, so the flow never reaches its terminal event and a turn stays
+    // legitimately in flight all the way to advanceUntilIdle()'s quiescence --
+    // matching StoreScreenTest's installNeverAnswers idiom, not a scheduler
+    // artefact of declining to advance.
+    private val hang: CompletableDeferred<Unit>? = null,
+    // One entry per conversations() call, in order: the history sheet's paging is
+    // by cursor, so a page's identity is "the answer to the Nth request", not a
+    // page number the client could compute.
+    private val pages: List<ConversationPage> = emptyList(),
+    private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
+    private val messagesFail: Throwable? = null,
+) : ChatApi {
     var lastConversationId: String? = null
         private set
     var calls = 0
         private set
+    var cursors = mutableListOf<String?>()
+        private set
+
+    private var page = 0
 
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         calls++
         lastConversationId = conversationId
         fail?.let { throw it }
         script.forEach { emit(it) }
+        hang?.await()
     }
 
-    override suspend fun conversations(cursor: String?, limit: Int?) =
-        throw NotImplementedError("not exercised by ChatViewModel")
+    override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage {
+        cursors += cursor
+        return pages[page++]
+    }
 
-    override suspend fun messages(conversationId: String) = throw NotImplementedError("not exercised by ChatViewModel")
+    override suspend fun messages(conversationId: String): List<MessageOut> {
+        messagesFail?.let { throw it }
+        return transcripts.getValue(conversationId)
+    }
 }
+
+private fun conversation(id: String, title: String? = null, updatedAt: String = "2026-01-05T02:15:00+00:00") =
+    ConversationOut(id = id, createdAt = updatedAt, updatedAt = updatedAt, title = title)
+
+private fun message(id: String, role: String, content: String, createdAt: String) =
+    MessageOut(id = id, role = role, content = content, createdAt = createdAt)
 
 // ChatEvent.type is a generated enum (ChatEvent.Type), not a String, so
 // ChatEvent(type = "text", ...) does not compile.
@@ -296,6 +335,398 @@ class ChatViewModelTest {
         vm.send("two")
         dispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.state.value.quotaExhausted)
+    }
+
+    @Test
+    fun `a started tool becomes an unresolved step while the turn is still in flight`() = runTest(dispatcher) {
+        // Never completed: "tool in flight" must be a fact about the server, not an
+        // artefact of a scheduler this test declines to advance -- see FakeChatApi's
+        // `hang`, matching StoreScreenTest's installNeverAnswers.
+        val stillRunning = CompletableDeferred<Unit>()
+        val api = FakeChatApi(listOf(ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add")), hang = stillRunning)
+        val vm = ChatViewModel(api)
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        val steps = vm.state.value.messages.last().steps
+        assertEquals(listOf("todo.add"), steps.map { it.tool })
+        assertNull(steps.single().ok)
+    }
+
+    @Test
+    fun `a turn that reaches done without resolving a tool leaves that step failed`() = runTest(dispatcher) {
+        // The regression this guards: `done` ends the turn, so nothing will ever
+        // resolve this step -- "still running" past this point is a spinner that
+        // would turn forever, not an honest state.
+        val api = FakeChatApi(
+            listOf(
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
+                ChatEvent(ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(ChatEvent.Type.done),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        assertEquals(false, vm.state.value.messages.last().steps.single().ok)
+    }
+
+    @Test
+    fun `a finished tool resolves its step and records the elapsed time`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            listOf(
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
+                ChatEvent(ChatEvent.Type.tool_finished, tool = "todo.add", ok = true),
+                ChatEvent(ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(ChatEvent.Type.done),
+            ),
+        )
+        // 1000, 1120, 1240, ... — one tick per call, so the gap is knowable.
+        var tick = 1000L
+        val vm = ChatViewModel(api) { tick.also { tick += 120 } }
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        val step = vm.state.value.messages.last().steps.single()
+        assertEquals(true, step.ok)
+        assertEquals(120L, step.elapsedMs)
+    }
+
+    @Test
+    fun `a stream that ends mid-tool does not leave a step spinning forever`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            listOf(
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
+                ChatEvent(ChatEvent.Type.error, errorCode = "llm_unavailable"),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        // false, not null: the turn is over, so "still running" is no longer true.
+        assertEquals(false, vm.state.value.messages.last().steps.single().ok)
+    }
+
+    @Test
+    fun `the same tool called twice resolves the calls in order`() {
+        val steps = listOf(ToolStep("todo.add"), ToolStep("todo.add"))
+
+        val first = resolveStep(steps, "todo.add", ok = true, elapsedMs = 10)
+
+        assertEquals(listOf(true, null), first.map { it.ok })
+        assertEquals(listOf(true, false), resolveStep(first, "todo.add", ok = false, elapsedMs = 20).map { it.ok })
+    }
+
+    @Test
+    fun `resolving an unknown tool changes nothing`() {
+        val steps = listOf(ToolStep("todo.add", ok = true, elapsedMs = 10))
+
+        assertEquals(steps, resolveStep(steps, "notes_add", ok = true, elapsedMs = 5))
+    }
+
+    @Test
+    fun `a message is stamped with the clock the view model was given`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi(listOf(ChatEvent(ChatEvent.Type.done))), now = { 4242L })
+
+        vm.send("chào")
+        advanceUntilIdle()
+
+        assertEquals(4242L, vm.state.value.messages.first().at)
+    }
+
+    @Test
+    fun `a loaded transcript takes its roles and its stamps from the server`() = runTest(dispatcher) {
+        // now = { 4242L } is the trap: if any of these bubbles came back stamped 4242
+        // the client re-stamped history with the moment it was fetched.
+        val api = FakeChatApi(
+            transcripts = mapOf(
+                "c1" to listOf(
+                    message("m1", "user", "thêm việc", "2026-01-05T02:15:00+00:00"),
+                    message("m2", "assistant", "đã thêm", "2026-01-05T09:40:00+00:00"),
+                    // Not a role this screen has a side for. Anything that is not the
+                    // user speaking belongs on the assistant's side.
+                    message("m3", "tool", "todo_add ok", "2026-01-05T09:41:00+00:00"),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(api, now = { 4242L })
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false, false), vm.state.value.messages.map { it.fromUser })
+        assertEquals(
+            listOf(1767579300000L, 1767606000000L, 1767606060000L),
+            vm.state.value.messages.map { it.at },
+        )
+    }
+
+    @Test
+    fun `a loaded conversation is the one the next turn continues`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            script = listOf(ChatEvent(ChatEvent.Type.done)),
+            transcripts = mapOf("c1" to listOf(message("m1", "user", "thêm việc", "2026-01-05T02:15:00+00:00"))),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+        vm.send("còn gì nữa")
+        advanceUntilIdle()
+
+        // The one conversationId the `done` event also writes -- not a second field
+        // that could disagree with it.
+        assertEquals("c1", api.lastConversationId)
+    }
+
+    @Test
+    fun `a conversation deleted elsewhere is an error, not a blanked transcript`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            script = listOf(text("Đã thêm việc."), done("m1", "c9")),
+            pages = listOf(ConversationPage(items = listOf(conversation("c1")), nextCursor = null)),
+            messagesFail = ApiException(ApiError("conversation_not_found"), 404),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("thêm việc", "Đã thêm việc."), vm.state.value.messages.map { it.text })
+        val history = vm.state.value.history as ChatHistory.Data
+        // Its own message, not toUserMessage's "server error (404)": the conversation
+        // was deleted from another device, which is a fact worth naming.
+        assertEquals(UserMessage(R.string.chat_error_conversation_gone), history.error)
+        // The list under the error survives too.
+        assertEquals(listOf("c1"), history.items.map { it.id })
+    }
+
+    @Test
+    fun `a stamp the client cannot parse fails the load instead of the screen`() = runTest(dispatcher) {
+        // updated_at is parsed here, inside this load's try, and not in the composable
+        // that draws the row -- so a backend that broke its own UtcMillis contract costs
+        // an error message rather than taking down the sheet mid-composition.
+        val vm = ChatViewModel(
+            FakeChatApi(
+                pages = listOf(
+                    ConversationPage(items = listOf(conversation("c1", updatedAt = "hôm qua")), nextCursor = null),
+                ),
+            ),
+        )
+
+        vm.openHistory()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.history is ChatHistory.Error)
+    }
+
+    @Test
+    fun `a failed first page of history is an error state, not an empty list`() = runTest(dispatcher) {
+        // Empty means "this account has no conversations" and is a real state a
+        // first-run user is in. A failed request must not be shown as that.
+        val vm = ChatViewModel(FakeChatApi())
+
+        vm.openHistory()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.history is ChatHistory.Error)
+    }
+
+    @Test
+    fun `history pages by cursor and a double tap does not duplicate a page`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            pages = listOf(
+                ConversationPage(items = listOf(conversation("c1")), nextCursor = "cur1"),
+                ConversationPage(items = listOf(conversation("c2")), nextCursor = null),
+                ConversationPage(items = listOf(conversation("c2")), nextCursor = null),
+            ),
+        )
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+
+        // Two taps before the first answer lands -- the case the id de-duplication in
+        // loadMoreHistory exists for.
+        vm.loadMoreHistory()
+        vm.loadMoreHistory()
+        advanceUntilIdle()
+
+        val history = vm.state.value.history as ChatHistory.Data
+        assertEquals(listOf("c1", "c2"), history.items.map { it.id })
+        assertNull(history.nextCursor)
+        assertEquals(listOf(null, "cur1", "cur1"), api.cursors)
+    }
+
+    @Test
+    fun `a new conversation clears the transcript and the id, without a request`() = runTest(dispatcher) {
+        val api = FakeChatApi(script = listOf(text("Đã thêm việc."), done("m1", "c9")))
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        vm.newConversation()
+
+        assertEquals(emptyList<ChatMessage>(), vm.state.value.messages)
+        // One call, from the send: starting a conversation sends nothing, because
+        // ChatRequest.conversation_id is nullable and the next send creates one.
+        assertEquals(1, api.calls)
+
+        vm.send("việc mới")
+        advanceUntilIdle()
+
+        assertNull(api.lastConversationId)
+    }
+
+    @Test
+    fun `a new conversation with nothing to clear changes nothing`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi())
+
+        vm.newConversation()
+
+        assertEquals(ChatUiState(), vm.state.value)
+    }
+
+    @Test
+    fun `signing out leaves nothing of the account behind`() = runTest(dispatcher) {
+        // This ViewModel is Activity-scoped, so it outlives the shell a sign-out tears
+        // down: whatever survives here is what the NEXT account sees on first launch.
+        val api = FakeChatApi(script = listOf(text("Đã thêm việc."), done("m1", "c9")))
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        vm.signOut()
+
+        assertEquals(ChatUiState(), vm.state.value)
+
+        vm.send("việc mới")
+        advanceUntilIdle()
+
+        // The conversation id is private, so it is read the only way it is ever used:
+        // the next turn must open a new conversation rather than resume the last one.
+        assertNull(api.lastConversationId)
+    }
+
+    @Test
+    fun `a turn in flight when the account signs out cannot land in the next one`() = runTest(dispatcher) {
+        // Reachable in two taps: the Profile tab and its sign-out button are both live
+        // while a turn streams. Without the cancellation the collector would append the
+        // signed-out account's reply into the transcript signOut() just cleared.
+        val api = FakeChatApi(script = listOf(text("Đã thêm việc.")), hang = CompletableDeferred())
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.streaming)
+
+        vm.signOut()
+        advanceUntilIdle()
+
+        assertEquals(ChatUiState(), vm.state.value)
+    }
+}
+
+/**
+ * [serverTimeMillis] on its own. It is the whole of the "a loaded bubble is not
+ * re-stamped" rule, and it is read from a composable where a wrong answer is invisible.
+ */
+class ServerTimeMillisTest {
+    @Test
+    fun `an explicit offset parses`() {
+        // The spelling the backend actually emits: Pydantic serializes a tz-aware UTC
+        // datetime with +00:00, which API 26's Instant.parse rejects.
+        assertEquals(1767579300000L, serverTimeMillis("2026-01-05T02:15:00+00:00"))
+    }
+
+    @Test
+    fun `the Z spelling is the same instant`() {
+        assertEquals(serverTimeMillis("2026-01-05T02:15:00+00:00"), serverTimeMillis("2026-01-05T02:15:00Z"))
+    }
+
+    @Test
+    fun `milliseconds survive`() {
+        // UtcMillis truncates to BSON's millisecond precision, so this is the finest
+        // the wire ever carries -- and it must not be rounded away.
+        assertEquals(1767579300250L, serverTimeMillis("2026-01-05T02:15:00.250+00:00"))
+    }
+}
+
+/**
+ * The two pure rules behind the tool-trace header. Both are read by a composable, so a
+ * plain unit test is where a wrong answer is cheapest to see -- a Robolectric screen test
+ * would prove the same thing an order of magnitude slower.
+ */
+class ToolTraceHeaderTest {
+    private fun app(id: String, name: String) = StoreAppOut(
+        id = id,
+        name = name,
+        icon = "",
+        premium = false,
+        installed = true,
+    )
+
+    @Test
+    fun `a plugin tool is named by its app, not by its identifier`() {
+        // A plugin's tool is named `<app_id>.<verb>` -- the real todo plugin declares
+        // `todo.add`, `todo.list`, `todo.complete`. That prefix is the whole basis of
+        // this derivation, and this is the spelling that actually arrives on the wire.
+        assertEquals("Viec can lam", appNameForTool("todo.add", listOf(app("todo", "Viec can lam"))))
+    }
+
+    @Test
+    fun `the wire spelling of a tool name matches too`() {
+        // A provider rejects dots, so the platform sends `todo__add` as the wire name
+        // (README). `_tool_name` maps it back for a tool it can find and falls through
+        // to the wire form for one it cannot -- so both spellings reach this function.
+        assertEquals("Viec can lam", appNameForTool("todo__add", listOf(app("todo", "Viec can lam"))))
+    }
+
+    @Test
+    fun `a tool no app claims keeps its raw name`() {
+        // Two ways to get here: a shell tool that belongs to no app, and a catalogue
+        // that has not loaded yet. Inventing a name for either would be a lie.
+        assertEquals("web_search", appNameForTool("web_search", listOf(app("todo", "Viec can lam"))))
+        assertEquals("todo.add", appNameForTool("todo.add", emptyList()))
+    }
+
+    @Test
+    fun `an app id containing the separator still matches its own tools`() {
+        // substringBefore('.') would read the app id as "my" and fall back; the
+        // startsWith test is what keeps this right.
+        assertEquals("Ghi chu", appNameForTool("my.notes.add", listOf(app("my.notes", "Ghi chu"))))
+    }
+
+    @Test
+    fun `a prefix that is not a whole app id does not match`() {
+        assertEquals("todolist.add", appNameForTool("todolist.add", listOf(app("todo", "Viec can lam"))))
+    }
+
+    @Test
+    fun `elapsed is null until something has come back`() {
+        // Null, not 0: the header drops its "(N ms)" clause entirely rather than
+        // claim a measurement nobody has taken.
+        assertNull(elapsedTotalMs(listOf(ToolStep("todo.add"))))
+    }
+
+    @Test
+    fun `elapsed sums only the calls that reported a time`() {
+        // The abandoned step (failUnresolvedSteps) resolved without a time, so it
+        // contributes nothing rather than a zero.
+        val steps = listOf(
+            ToolStep("todo.add", ok = true, elapsedMs = 120),
+            ToolStep("todo.list", ok = true, elapsedMs = 40),
+            ToolStep("todo_sync", ok = false),
+        )
+
+        assertEquals(160L, elapsedTotalMs(steps))
     }
 }
 

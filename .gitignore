@@ -13,3 +13,4 @@ local.properties
 .claude/
 .codex/
 .codex-plugin/
+.kotlin/

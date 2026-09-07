@@ -1,12 +1,24 @@
 package com.superin.app
 
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.generated.StoreAppOut
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ChatCardRoutingTest {
+    private fun catalog(vararg apps: StoreAppOut) = StoreUiState.Data(apps.toList())
+
+    private fun app(id: String, name: String) = StoreAppOut(
+        id = id,
+        name = name,
+        icon = "x",
+        premium = false,
+        installed = true,
+    )
+
     @Test
     fun `a card is tappable when the entitled set contains its app`() {
         assertEquals(
@@ -135,5 +147,39 @@ class ChatCardRoutingTest {
                 bundledAppIds = setOf("todo"),
             ),
         )
+    }
+
+    @Test
+    fun `a plugin route takes its title from the catalog`() {
+        assertEquals(
+            "Việc cần làm",
+            appTitleForRoute("apps/todo", catalog(app("todo", "Việc cần làm"))),
+        )
+    }
+
+    @Test
+    fun `a shell route has no plugin title`() {
+        assertNull(appTitleForRoute("chat", catalog(app("todo", "Việc cần làm"))))
+    }
+
+    @Test
+    fun `an unloaded catalog yields no title rather than a wrong one`() {
+        assertNull(appTitleForRoute("apps/todo", StoreUiState.Loading))
+    }
+
+    @Test
+    fun `a failed catalog yields no title, so the shell falls back to the entry's own`() {
+        // Loading is transient; Error is not. Whatever this returns is what the
+        // title bar shows for the rest of the session, which is why MainActivity
+        // pairs it with `?: stringResource(entry.titleRes)` rather than rendering
+        // the null.
+        assertNull(
+            appTitleForRoute("apps/todo", StoreUiState.Error(UserMessage(android.R.string.untitled))),
+        )
+    }
+
+    @Test
+    fun `a route for an app not in the catalog yields no title`() {
+        assertNull(appTitleForRoute("apps/notes", catalog(app("todo", "Việc cần làm"))))
     }
 }

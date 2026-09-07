@@ -7,8 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeEntry(override val appId: String) : AppEntry {
-    // Any resource id will do: these tests are about id validation and ordering,
-    // and this module ships no strings of its own to point at.
+    // Any resource id will do: nothing here resolves one, validate() has no opinion
+    // on title, icon or description, and this module ships no resources of its own to
+    // point at. The type system already stops a plugin omitting any of them.
+    override val titleRes = android.R.string.untitled
+
+    override val iconRes = android.R.drawable.ic_menu_help
+
     override val descriptionRes = 0
 
     @Composable

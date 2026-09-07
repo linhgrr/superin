@@ -33,8 +33,8 @@ import org.robolectric.annotation.Config
  * Calls `pluginDestinations`, the shell's real registration, rather than relisting it
  * here. An earlier version of this test mirrored those lines by hand and so could not
  * fail when the shell drifted from them. Only `MainActivity` itself is left out,
- * because building the real Activity means building AppGraph, which needs
- * AndroidKeyStore (see StoreScreenTest).
+ * because building the real Activity means standing up the whole graph -- an HTTP
+ * client and a device id this test never touches (see StoreScreenTest).
  *
  * What this cannot reach: the `remember(raw)` in `pluginDestinations` exists so a
  * plugin gets one map instance per route rather than a fresh one per recomposition.
@@ -58,6 +58,11 @@ class PluginRouteParamsTest {
 
     private inner class FakeEntry : AppEntry {
         override val appId = "fake"
+
+        // Real resources: the shell's top bar renders the title, and the icon has to
+        // resolve if anything ever draws it. The other two are never read here.
+        override val titleRes = R.string.app_name
+        override val iconRes = com.superin.platform.sdk.R.drawable.superin_ic_extension
         override val descriptionRes = 0
 
         @Composable
@@ -74,7 +79,15 @@ class PluginRouteParamsTest {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "home") {
                 composable("home") { }
-                pluginDestinations(listOf(entry), platform)
+                pluginDestinations(
+                    entries = listOf(entry),
+                    platform = platform,
+                    // The catalogue never lands in this test, so the top bar falls back
+                    // to the entry's own titleRes -- which is all this test needs it to
+                    // do. appTitleForRoute's own branches are CardRoutingTest's.
+                    storeState = { StoreUiState.Loading },
+                    onBack = {},
+                )
             }
             // In a LaunchedEffect, not in the composition body: navigating is an
             // effect, and inline it would run again on every recomposition.

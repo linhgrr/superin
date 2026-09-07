@@ -18,4 +18,5 @@
     <string name="superin_error_server">Lỗi máy chủ (%1$d).</string>
     <string name="superin_error_parse">Lỗi xử lý dữ liệu từ máy chủ.</string>
     <string name="superin_error_network">Lỗi kết nối.</string>
+    <string name="superin_cd_back">Quay lại</string>
 </resources>

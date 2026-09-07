@@ -29,7 +29,9 @@ dependencies {
     api(libs.navigation.compose)
     api(libs.kotlinx.serialization.json)
     api(libs.ktor.client.core)
-    implementation(libs.androidx.annotation)
+    // api, not implementation: AppEntry.titleRes carries @get:StringRes, so the
+    // annotation is part of this module's public surface.
+    api(libs.androidx.annotation)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.json)

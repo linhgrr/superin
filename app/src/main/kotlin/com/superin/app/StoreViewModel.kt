@@ -7,6 +7,8 @@ import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 sealed interface StoreUiState {
@@ -115,6 +118,20 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         .map { snapshot -> installedApps(snapshot)?.mapTo(mutableSetOf()) { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /**
+     * Parents this ViewModel's *work* -- a refresh, an install -- so [signOut] can cancel
+     * all of it at once.
+     *
+     * Not `viewModelScope`'s own children: [state] and [entitledAppIds] are `stateIn`
+     * sharing coroutines living in that same scope, and cancelling them would freeze both
+     * flows on the signed-out account's last value -- the very leak signOut exists to
+     * close, made permanent instead. `StoreViewModelTest` caught exactly that.
+     *
+     * A SupervisorJob so one failed child cannot take the others down, parented to the
+     * scope's job so it still dies with the ViewModel.
+     */
+    private val work = SupervisorJob(viewModelScope.coroutineContext.job)
+
     private var refreshJob: Job? = null
 
     fun refresh() {
@@ -132,7 +149,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // mutation clears its id in the same dispatch that publishes that error. Add a
         // pull-to-refresh and this needs a shared job with the await kept.
         refreshJob?.cancel()
-        refreshJob = viewModelScope.launch { loadCatalog() }
+        refreshJob = viewModelScope.launch(work) { loadCatalog() }
     }
 
     fun install(appId: String) = mutate(appId) { api.install(appId) }
@@ -149,7 +166,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // so the screen never shows a stale failure under a fresh spinner (ChatViewModel
         // .send does the same for the same reason).
         catalog.update { if (it is StoreUiState.Data) it.copy(error = null) else it }
-        viewModelScope.launch {
+        viewModelScope.launch(work) {
             try {
                 block()
                 loadCatalog()
@@ -174,6 +191,30 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
                 inFlight.update { it - appId }
             }
         }
+    }
+
+    /**
+     * Drops everything the account that just signed out left behind, exactly as
+     * [ChatViewModel.signOut] does and for the same reason: this ViewModel lives in the
+     * Activity's store, so it outlives the shell a sign-out tears down. The catalogue is
+     * one thing to leak; [entitledAppIds] -- what someone paid for -- is the other, and
+     * "only until the next refresh lands" is a network round trip on exactly the
+     * connection that is slowest when it matters.
+     *
+     * Back to [StoreUiState.Loading], not to an empty list: the next account's
+     * entitlement is *unknown*, and `installedApps` reads Loading as null rather than
+     * "nothing installed", which is the distinction `routeForCard` depends on. `Shell`'s
+     * own `refresh()` fills it in on the next sign-in.
+     *
+     * Cancelling [work]'s children is what stops a refresh or an install already in
+     * flight from writing the signed-out account's catalogue back over this reset. It
+     * does not depend on the token store having been cleared first: the invariant is
+     * local -- after this returns, nothing that account started can write here again.
+     */
+    fun signOut() {
+        work.cancelChildren()
+        catalog.value = StoreUiState.Loading
+        inFlight.value = emptySet()
     }
 
     private suspend fun loadCatalog() {

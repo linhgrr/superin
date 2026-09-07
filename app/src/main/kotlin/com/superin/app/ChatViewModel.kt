@@ -7,13 +7,92 @@ import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
+import com.superin.platform.sdk.generated.ConversationOut
+import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.OffsetDateTime
+
+/**
+ * One tool call inside a turn, as the transcript shows it.
+ *
+ * `ok == null` means the call is still running: the stream sends `tool_started`
+ * and `tool_finished` as a pair, and everything between them is time the user is
+ * watching. [elapsedMs] is the client's own measurement of that gap — the server
+ * sends no timing, so nothing here claims to be a server-side duration.
+ *
+ * [tool] is the raw tool name (`todo_add`). The stream sends an identifier and
+ * this app has no catalogue of prose names for tools, so the screen frames the
+ * identifier rather than inventing a sentence for it.
+ */
+@Immutable
+data class ToolStep(
+    val tool: String,
+    val ok: Boolean? = null,
+    val elapsedMs: Long? = null,
+)
+
+/**
+ * Resolves the oldest still-running call of [tool], leaving every other step alone.
+ *
+ * Matched by name and by "still running" rather than just taking the last step,
+ * so a turn that interleaves two different tools cannot resolve the wrong one.
+ * Pure and top-level for the same reason as [joinReplyChunk]: it is the kind of
+ * rule that is easy to get subtly wrong and impossible to see going wrong.
+ */
+fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean, elapsedMs: Long?): List<ToolStep> {
+    val index = steps.indexOfFirst { it.tool == tool && it.ok == null }
+    if (index < 0) return steps
+    return steps.mapIndexed { i, step ->
+        if (i == index) step.copy(ok = ok, elapsedMs = elapsedMs) else step
+    }
+}
+
+/**
+ * Marks every still-running step failed, for a turn that ended without resolving them.
+ *
+ * A stream can die between `tool_started` and `tool_finished`. Without this the
+ * screen keeps a spinner turning for a call that will never report — a spinner
+ * that lies is worse than an error that does not.
+ */
+fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
+    steps.map { if (it.ok == null) it.copy(ok = false) else it }
+
+/**
+ * The display name of the app a tool belongs to, or the raw tool name when no app claims it.
+ *
+ * A plugin's tool is named `<app_id>.<verb>` (README "Tên tool không được chứa dấu chấm trên
+ * wire"), so the prefix names the app and the Store catalogue the chat screen already receives
+ * supplies its name. Both spellings are matched because both reach this function: the readable
+ * `todo.list` is what `_tool_name` resolves for a tool it can find, and the wire form
+ * `todo__list` is what it falls back to for one it cannot.
+ *
+ * Matched with `startsWith("<id><sep>")` rather than `substringBefore('.')`: an app id may
+ * itself contain the separator, and the prefix test stays right when it does. It also keeps
+ * `todolist.add` from being read as the `todo` app's.
+ *
+ * Falling back to the identifier is the honest answer, not a placeholder: a shell tool belongs
+ * to no app at all, and a catalogue that has not loaded yet knows no names.
+ */
+fun appNameForTool(tool: String, apps: List<StoreAppOut>): String =
+    apps.firstOrNull { tool.startsWith("${it.id}.") || tool.startsWith("${it.id}__") }?.name ?: tool
+
+/**
+ * The client-measured time a trace's resolved calls took, or null while none has resolved.
+ *
+ * Null rather than 0: "nothing has come back yet" and "the calls took no time" are different
+ * facts, and the trace header omits its elapsed clause entirely for the first rather than
+ * printing `0 ms`. A step the turn abandoned ([failUnresolvedSteps]) resolves without an
+ * elapsed time and so contributes nothing here, which is the same rule.
+ */
+fun elapsedTotalMs(steps: List<ToolStep>): Long? = steps.mapNotNull { it.elapsedMs }.takeIf { it.isNotEmpty() }?.sum()
 
 /**
  * One bubble in the chat transcript.
@@ -36,7 +115,78 @@ data class ChatMessage(
     val text: String,
     val fromUser: Boolean,
     val cards: List<ChatCard> = emptyList(),
+    val steps: List<ToolStep> = emptyList(),
+    /**
+     * When this bubble happened.
+     *
+     * The default is the client's clock, which is right for a bubble created live in
+     * this session and wrong for every other one. A bubble loaded from history takes
+     * [com.superin.platform.sdk.generated.MessageOut.createdAt] instead — the server's
+     * own stamp, through [serverTimeMillis] — because "when the transcript was fetched"
+     * is not when the message was sent.
+     */
+    val at: Long = System.currentTimeMillis(),
 )
+
+/**
+ * A server timestamp (`created_at` / `updated_at`) as epoch milliseconds.
+ *
+ * [java.time.OffsetDateTime], not `Instant.parse`: the backend's `UtcMillis` fields
+ * serialize with an explicit `+00:00` offset (server/sdk/datetime_utils.py), and API 26's
+ * `Instant.parse` accepts only the `Z` spelling of the same instant.
+ *
+ * Deliberately strict, with no fallback. A value this cannot parse is our own backend
+ * breaking its own contract, and every alternative lies: `now()` re-stamps history with
+ * the moment it was fetched — the exact bug this function exists to prevent — and epoch 0
+ * dates every bubble 1970.
+ *
+ * The throw is safe because every caller is inside a load's `try`: a malformed stamp fails
+ * the request that carried it, which is a state the sheet already renders. Nothing parses
+ * a server string during composition, where a throw would take the screen down.
+ */
+fun serverTimeMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+
+/**
+ * One row of the history sheet.
+ *
+ * A UI type rather than the generated [ConversationOut] it is built from, for the same
+ * boundary rule the transcript follows: the server's `updated_at` is a string, and parsing
+ * it belongs where a bad value can be reported — inside [ChatViewModel.openHistory]'s
+ * `try` — not in the composable that draws the row. [title] stays nullable because that is
+ * a real fact about a conversation, not a parsing problem; the sheet renders a placeholder.
+ */
+@Immutable
+data class ConversationRow(
+    val id: String,
+    val title: String?,
+    val updatedAtMillis: Long,
+)
+
+private fun ConversationPage.rows(): List<ConversationRow> =
+    items.map { ConversationRow(it.id, it.title, serverTimeMillis(it.updatedAt)) }
+
+/**
+ * The conversation list behind the history sheet, or null when the sheet is closed.
+ *
+ * Shaped after [StoreUiState] rather than freshly invented, down to the reason: an
+ * [error] carried *with* [Data] is a row tap or a "load more" that failed and must not
+ * blank a list the user is still reading, while [Error] is a first load that produced no
+ * list to keep. "Empty" needs no case of its own — it is [Data] with no items, which is a
+ * real state a first-run user is genuinely in.
+ */
+@Immutable
+sealed interface ChatHistory {
+    data object Loading : ChatHistory
+
+    data class Data(
+        val items: List<ConversationRow>,
+        /** Cursor for the next page, or null when the server has no more. */
+        val nextCursor: String? = null,
+        val error: UserMessage? = null,
+    ) : ChatHistory
+
+    data class Error(val message: UserMessage) : ChatHistory
+}
 
 /**
  * Maps a chat stream's terminal `error` event code to a user-facing message.
@@ -112,9 +262,25 @@ data class ChatUiState(
     val error: UserMessage? = null,
     /** Separate from [error]: an exhausted plan is a paywall, not a failure. */
     val quotaExhausted: Boolean = false,
+    /**
+     * The history sheet, or null while it is closed.
+     *
+     * Here rather than in a StateFlow of its own for the reason this class exists at all:
+     * loading a conversation replaces [messages] *and* dismisses the sheet, and as two
+     * flows nothing in the types would stop a recomposition observing the new transcript
+     * under the old sheet, or the reverse. One emission makes that combination
+     * unrepresentable. It also keeps [streaming] — which both top-bar actions read to
+     * disable themselves — in the same snapshot as the sheet those actions open.
+     */
+    val history: ChatHistory? = null,
 )
 
-class ChatViewModel(private val api: ChatApi) : ViewModel() {
+class ChatViewModel(
+    private val api: ChatApi,
+    // Injected so a test can pin both the message stamp and a tool's elapsed
+    // time; production always passes the real clock.
+    private val now: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
@@ -133,7 +299,7 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
         // turn, so the screen never shows last turn's failure under this turn's spinner.
         _state.update {
             it.copy(
-                messages = it.messages + ChatMessage(text.trim(), fromUser = true),
+                messages = it.messages + ChatMessage(text.trim(), fromUser = true, at = now()),
                 streaming = true,
                 error = null,
                 quotaExhausted = false,
@@ -151,8 +317,15 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
             // id-keyed map (or holding the streaming reply outside the list)
             // unless a real conversation length makes it show up.
             var replyIndex = -1
+            // Belongs to the turn, not the ViewModel: one start time per tool
+            // name, keyed by name because tool_finished carries no call id.
+            val startedAt = mutableMapOf<String, Long>()
             try {
                 api.send(text.trim(), conversationId).collect { event ->
+                    // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
+                    // any event whose type this build's enum doesn't decode, so an unknown
+                    // type never reaches here. A regenerated ChatEvent.Type with a new value
+                    // should fail this build, not silently drop the case.
                     when (event.type) {
                         ChatEvent.Type.text -> {
                             replyIndex = ensureReplyBubble(replyIndex)
@@ -171,11 +344,26 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                         ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
                         ChatEvent.Type.error ->
                             _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
-                        // tool_started / tool_finished are progress signals the
-                        // first version does not render; ignored, not an error,
-                        // and grouped under `else` so a future event type this
-                        // build doesn't know about is ignored the same way.
-                        else -> Unit
+                        ChatEvent.Type.tool_started -> {
+                            val tool = event.tool ?: return@collect
+                            replyIndex = ensureReplyBubble(replyIndex)
+                            // ponytail: one start time per tool name, so two
+                            // overlapping calls to the SAME tool would collide.
+                            // The agent loop calls tools one at a time
+                            // (server/agent/loop.py), so today they cannot
+                            // overlap; make this a per-call id if it ever runs
+                            // them in parallel.
+                            startedAt[tool] = now()
+                            updateReply(replyIndex) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
+                        }
+                        ChatEvent.Type.tool_finished -> {
+                            val tool = event.tool ?: return@collect
+                            if (replyIndex < 0) return@collect
+                            val elapsed = startedAt.remove(tool)?.let { now() - it }
+                            updateReply(replyIndex) { m ->
+                                m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false, elapsed))
+                            }
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -193,8 +381,172 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
                     _state.update { it.copy(error = e.toUserMessage()) }
                 }
             } finally {
-                _state.update { it.copy(streaming = false) }
+                val unresolvedIn = replyIndex
+                _state.update { current ->
+                    current.copy(
+                        streaming = false,
+                        messages = if (unresolvedIn < 0) {
+                            current.messages
+                        } else {
+                            current.messages.mapIndexed { i, m ->
+                                if (i == unresolvedIn) m.copy(steps = failUnresolvedSteps(m.steps)) else m
+                            }
+                        },
+                    )
+                }
             }
+        }
+    }
+
+    /**
+     * Opens the history sheet on its first page.
+     *
+     * Also the retry path out of [ChatHistory.Error]: a retry is a first load that
+     * happens to be the second attempt, so it needs no entry point of its own.
+     */
+    fun openHistory() {
+        _state.update { it.copy(history = ChatHistory.Loading) }
+        viewModelScope.launch {
+            val loaded = try {
+                api.conversations().let { ChatHistory.Data(it.rows(), it.nextCursor) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ChatHistory.Error(e.toUserMessage())
+            }
+            _state.update { it.copy(history = loaded) }
+        }
+    }
+
+    fun closeHistory() {
+        _state.update { it.copy(history = null) }
+    }
+
+    /**
+     * Appends the next page of conversations.
+     *
+     * By cursor, not page number, and de-duplicated by id exactly as
+     * `TodoViewModel.loadMore` does it: two taps a frame apart otherwise append the same
+     * page twice. Re-reading the state inside `update` rather than trusting the value
+     * read before the request is what makes that guard hold.
+     */
+    fun loadMoreHistory() {
+        val cursor = (_state.value.history as? ChatHistory.Data)?.nextCursor ?: return
+        viewModelScope.launch {
+            try {
+                val page = api.conversations(cursor = cursor)
+                // Parsed out here, not inside `update`: its lambda runs in a CAS retry
+                // loop, and a throw belongs to this `try`, not to a retry.
+                val fetched = page.rows()
+                _state.update { state ->
+                    val data = state.history as? ChatHistory.Data ?: return@update state
+                    val known = data.items.mapTo(mutableSetOf()) { it.id }
+                    state.copy(
+                        history = data.copy(
+                            items = data.items + fetched.filterNot { it.id in known },
+                            nextCursor = page.nextCursor,
+                            error = null,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showHistoryError(e)
+            }
+        }
+    }
+
+    /**
+     * Replaces the transcript with a stored conversation and adopts its id for the next turn.
+     *
+     * The adoption goes through the same [conversationId] the `done` event writes, so
+     * there is one answer to "which conversation is this" rather than two that can drift.
+     */
+    fun loadConversation(id: String) {
+        viewModelScope.launch {
+            try {
+                val loaded = api.messages(id).map { message ->
+                    ChatMessage(
+                        text = message.content,
+                        // Only "user" is the user's side. The server's role vocabulary is
+                        // wider than this screen's two sides, and anything that is not the
+                        // user speaking is something the assistant put in the transcript.
+                        fromUser = message.role == "user",
+                        // The server's own stamp, never the client clock -- see ChatMessage.at.
+                        at = serverTimeMillis(message.createdAt),
+                    )
+                }
+                conversationId = id
+                _state.update { it.copy(messages = loaded, error = null, history = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The transcript on screen is left exactly as it was. A conversation
+                // deleted from another device answers 404 here, which is a normal
+                // outcome, not a reason to blank what the user is reading.
+                showHistoryError(e)
+            }
+        }
+    }
+
+    /**
+     * Starts a fresh conversation.
+     *
+     * Sends nothing: `ChatRequest.conversation_id` is nullable, so the next [send] is what
+     * creates one server-side. A no-op when there is neither a transcript to clear nor a
+     * conversation to forget, so the action cannot manufacture a "change" out of nothing.
+     */
+    fun newConversation() {
+        if (conversationId == null && _state.value.messages.isEmpty()) return
+        conversationId = null
+        _state.update { it.copy(messages = emptyList(), error = null) }
+    }
+
+    /**
+     * Drops everything the account that just signed out left behind.
+     *
+     * This ViewModel is Activity-scoped (see `MainActivity`), which is what keeps a
+     * transcript alive across a tab switch — and also across a sign-out, since the
+     * shell is torn down but the Activity's ViewModelStore is not. Without this the
+     * next account to sign in on the device would open the app on the previous one's
+     * conversation.
+     *
+     * Not [newConversation]: that is a user action inside one account and deliberately
+     * leaves [ChatUiState.quotaExhausted] standing, because a plan's limit is not
+     * conversation state. Here every field goes, which is what `ChatUiState()` means.
+     *
+     * The turn in flight is cancelled rather than left to finish: its collector would
+     * otherwise append the previous account's reply into the transcript this just
+     * cleared. Cancellation lets the turn's `finally` run against the state published
+     * here, where the reply bubble it would touch no longer exists. The scope's children
+     * only -- `viewModelScope`'s own SupervisorJob survives for the next account -- and
+     * cancelling all of them rather than tracking the turn in a field of its own is what
+     * makes this and [StoreViewModel.signOut] one rule instead of two.
+     */
+    fun signOut() {
+        viewModelScope.coroutineContext.cancelChildren()
+        conversationId = null
+        _state.value = ChatUiState()
+    }
+
+    /**
+     * Surfaces a history failure inside the sheet, over the list rather than instead of it.
+     *
+     * `conversation_not_found` is mapped here rather than through [chatErrorMessage]: that
+     * one is the *stream's* error vocabulary and this is an HTTP status, and the two are
+     * kept apart on purpose. [toUserMessage] has no case for the code and would render
+     * "server error (404)" for what is really "someone deleted this conversation elsewhere".
+     */
+    private fun showHistoryError(e: Exception) {
+        val message = if (e is ApiException && e.error.code == "conversation_not_found") {
+            UserMessage(R.string.chat_error_conversation_gone)
+        } else {
+            e.toUserMessage()
+        }
+        _state.update { state ->
+            val data = state.history as? ChatHistory.Data ?: return@update state
+            state.copy(history = data.copy(error = message))
         }
     }
 
@@ -207,7 +559,7 @@ class ChatViewModel(private val api: ChatApi) : ViewModel() {
      */
     private fun ensureReplyBubble(replyIndex: Int): Int {
         if (replyIndex >= 0) return replyIndex
-        _state.update { it.copy(messages = it.messages + ChatMessage("", fromUser = false)) }
+        _state.update { it.copy(messages = it.messages + ChatMessage("", fromUser = false, at = now())) }
         return _state.value.messages.lastIndex
     }
 
