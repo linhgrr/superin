@@ -1,0 +1,90 @@
+package com.superin.platform.sdk.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.superin.platform.sdk.R
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.theme.Spacing
+
+@Composable
+fun SuperinLoading(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
+    }
+}
+
+/**
+ * A first load that produced nothing to keep: the message replaces the content,
+ * and the button is the only way back, so it is a filled [Button] rather than a
+ * text one.
+ */
+@Composable
+fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(vertical = Spacing.base),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.superin_error_prefix, message.resolve()),
+            color = MaterialTheme.colorScheme.error,
+        )
+        Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) }
+    }
+}
+
+/**
+ * A failure over content that still stands, so it is a line and not a screen.
+ *
+ * A live region because nothing else changes when it appears -- the content the user
+ * is reading is still there, so silence would read as the action having worked.
+ * Polite rather than Assertive: whatever is being read matters more than this row.
+ */
+@Composable
+fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.superin_error_prefix, message.resolve()),
+        color = MaterialTheme.colorScheme.error,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/** The caller owns the copy: "no tasks yet" and "no apps yet" are different sentences. */
+@Composable
+fun SuperinEmpty(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun SuperinLoadMoreRow(onLoadMore: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        TextButton(onClick = onLoadMore) {
+            Text(stringResource(R.string.superin_action_load_more))
+        }
+    }
+}

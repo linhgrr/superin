@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    id("superin.compose-test")
 }
 
 val jdk = libs.versions.jdk.get()
@@ -85,42 +86,23 @@ kotlin {
     compilerOptions { jvmTarget = JvmTarget.fromTarget(jdk) }
 }
 
-// The Android runtime Robolectric executes against, resolved by Gradle and staged
-// here rather than downloaded by Robolectric at test time, which would make the test
-// task hit the network and depend on ambient ~/.m2 state.
-//
-// A known upstream limitation this does NOT solve: Robolectric's native-runtime
-// loader builds a path from a URL and then uses it as a filesystem path, so any space
-// in the absolute path -- wherever the jar is staged -- arrives percent-encoded
-// (`C:\Users\Tuan%20Linh\...`) and the load fails. Unfixed in 4.16.1, and 4.17-beta-4
-// is worse (both tests fail rather than one). CI checks out under a space-free path,
-// so this only bites a working copy whose own path contains a space.
-val robolectricRuntime = configurations.create("robolectricRuntime")
-
-val copyRobolectricRuntime = tasks.register<Copy>("copyRobolectricRuntime") {
-    from(robolectricRuntime)
-    into(layout.buildDirectory.dir("robolectric-runtime"))
-}
+// The plugin ui modules this APK bundles. One list, read twice: once to depend on
+// them and once to tell AppEntryConformanceTest what it should find, so the test
+// cannot drift from the build.
+val bundledAppIds: List<String> = rootDir.resolve("apps").listFiles()
+    ?.filter { it.resolve("ui/build.gradle.kts").exists() }
+    ?.map { it.name }
+    ?.sorted()
+    .orEmpty()
 
 tasks.withType<Test>().configureEach {
-    // inputs.dir, not dependsOn: dependsOn orders the two tasks but leaves the runtime
-    // out of the test task's fingerprint, so bumping the android-all version would
-    // re-run the copy and then report the tests UP-TO-DATE against the old jar. The
-    // Provider carries the task dependency, so the ordering comes along for free.
-    val runtime = copyRobolectricRuntime.map { it.destinationDir }
-    inputs.dir(runtime).withPropertyName("robolectricRuntime")
-    systemProperty("robolectric.offline", "true")
-    systemProperty("robolectric.dependency.dir", runtime.get().absolutePath)
+    systemProperty("superin.bundledAppIds", bundledAppIds.joinToString(","))
 }
 
 dependencies {
     implementation(project(":platform-sdk"))
     // Auto-depend mọi plugin ui module
-    rootDir.resolve("apps").listFiles()?.sortedBy { it.name }?.forEach { dir ->
-        if (dir.resolve("ui/build.gradle.kts").exists()) {
-            add("implementation", project(":apps-${dir.name}-ui"))
-        }
-    }
+    bundledAppIds.forEach { id -> add("implementation", project(":apps-$id-ui")) }
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.androidx.appcompat)
@@ -139,9 +121,4 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.serialization.json)
-    testImplementation(libs.robolectric)
-    testImplementation(platform(libs.compose.bom))
-    testImplementation(libs.compose.ui.test.junit4)
-    debugImplementation(libs.compose.ui.test.manifest)
-    robolectricRuntime(libs.robolectric.android.all)
 }

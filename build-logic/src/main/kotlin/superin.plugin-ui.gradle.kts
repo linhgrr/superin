@@ -19,6 +19,7 @@ plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("superin.compose-test")
 }
 
 android {
@@ -34,6 +35,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(jdk)
         targetCompatibility = JavaVersion.toVersion(jdk)
+    }
+    testOptions {
+        // Robolectric needs the merged resources for the stringResource() lookups a
+        // composable under test performs -- TodoScreen's strings are the first.
+        unitTests { isIncludeAndroidResources = true }
     }
 }
 

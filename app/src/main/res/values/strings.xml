@@ -5,7 +5,6 @@
     <string name="tab_store">Store</string>
     <string name="tab_apps">My apps</string>
     <string name="tab_profile">Profile</string>
-    <string name="action_retry">Try again</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_install">Install</string>
     <string name="action_uninstall">Remove</string>
@@ -21,8 +20,6 @@
     <string name="store_filter_installed">Installed (%1$d)</string>
     <string name="store_badge_premium">Premium</string>
     <string name="action_open">Open</string>
-    <string name="action_load_more">Load more</string>
-    <string name="error_prefix">Error: %1$s</string>
     <string name="apps_empty">No apps yet — open the Store to install one</string>
     <string name="chat_input_placeholder">Message the assistant…</string>
     <string name="chat_thinking">Thinking…</string>

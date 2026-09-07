@@ -546,10 +546,17 @@ def test_error_code_rule_is_prefix_only_for_a_plugin_without_a_ui(tmp_path):
 
 
 SERVICE_REL = "ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry"
+ROBOLECTRIC_REL = "ui/src/test/resources/robolectric.properties"
 
 
 def _write_entry(base, app_id: str, *, declared: str | None = None, fqn: str | None = None) -> None:
-    """A plugin ui module that registers itself the way Todo does."""
+    """A plugin ui module that registers itself the way Todo does.
+
+    Including the Robolectric pin, which every plugin ui module carries and
+    `_robolectric_pin_violations` requires: without it here, every test built on this
+    helper would report a violation about a file none of them are about.
+    """
+    _write(base, f"{app_id}/{ROBOLECTRIC_REL}", "sdk=36" + chr(10))
     if declared is not None:
         _write(
             base,
@@ -599,6 +606,9 @@ def test_a_ui_module_that_implements_appentry_without_declaring_an_id_still_need
     # The `: AppEntry` half of the scoping: this module clearly means to be a
     # plugin even though the regex finds no appId literal to compare.
     _write(tmp_path, "good/ui/src/main/kotlin/E.kt", "class E : AppEntry" + chr(10))
+    # The pin is present so the single violation below is the missing service file,
+    # which is what this test is about.
+    _write(tmp_path, f"good/{ROBOLECTRIC_REL}", "sdk=36" + chr(10))
     violations = check_apps_dir(tmp_path)
     assert len(violations) == 1 and "META-INF/services" in violations[0]
 
@@ -607,6 +617,36 @@ def test_a_ui_module_with_unrelated_kotlin_is_not_treated_as_a_plugin(tmp_path):
     # Scaffolding, not a broken plugin: nothing here implements AppEntry.
     _write(tmp_path, "good/ui/src/main/kotlin/Util.kt", "fun helper() = 1" + chr(10))
     assert check_apps_dir(tmp_path) == []
+
+
+def test_a_plugin_ui_module_without_the_robolectric_pin_is_flagged(tmp_path):
+    # Without it, Robolectric resolves an android-all artifact for targetSdk 37 that
+    # does not exist, so the module's first Compose test fails on dependency
+    # resolution -- an error a long way from its cause.
+    _write(tmp_path, "good/ui/src/main/kotlin/E.kt", "class E : AppEntry" + chr(10))
+    _write(tmp_path, f"good/{SERVICE_REL}", "com.superin.apps.good.E" + chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "robolectric.properties" in violations[0]
+
+
+def test_a_plugin_ui_module_with_the_robolectric_pin_is_not_flagged(tmp_path):
+    # Same fixture, one file added. Presence only: what the file has to say is
+    # visible in the generator's template and in the three modules that ship it.
+    _write(tmp_path, "good/ui/src/main/kotlin/E.kt", "class E : AppEntry" + chr(10))
+    _write(tmp_path, f"good/{SERVICE_REL}", "com.superin.apps.good.E" + chr(10))
+    _write(tmp_path, f"good/{ROBOLECTRIC_REL}", "sdk=36" + chr(10))
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_a_ui_module_declaring_an_app_id_without_the_supertype_needs_the_pin_too(tmp_path):
+    # The appId half of _implements_entry. Both rules scope on that one predicate, so a
+    # module it recognises owes both of a plugin's two files -- scoping the pin on the
+    # `: AppEntry` supertype alone would have let this module off with only the services
+    # file, which is the mismatch the shared predicate exists to prevent.
+    _write(tmp_path, "good/ui/src/main/kotlin/E.kt", 'class E { override val appId = "good" }' + chr(10))
+    _write(tmp_path, f"good/{SERVICE_REL}", "com.superin.apps.good.E" + chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "robolectric.properties" in violations[0]
 
 
 def test_an_empty_service_file_is_flagged(tmp_path):

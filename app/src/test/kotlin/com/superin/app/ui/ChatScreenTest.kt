@@ -50,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.Date
+import com.superin.platform.sdk.R as SdkR
 
 /**
  * A copy of ChatViewModelTest's fake rather than a shared one: that file's is
@@ -381,7 +382,7 @@ class ChatScreenTest {
         )
         openHistory(vm)
 
-        compose.onNodeWithText(string(R.string.action_load_more)).assertDoesNotExist()
+        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertDoesNotExist()
     }
 
     @Test
@@ -391,7 +392,7 @@ class ChatScreenTest {
         )
         openHistory(vm)
 
-        compose.onNodeWithText(string(R.string.action_load_more)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertIsDisplayed()
     }
 
     @Test
@@ -444,7 +445,7 @@ class ChatScreenTest {
         vm.send("thêm việc")
         compose.waitForIdle()
 
-        compose.onNodeWithText(string(R.string.error_prefix, string(R.string.chat_error_llm_unavailable)))
+        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(R.string.chat_error_llm_unavailable)))
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
@@ -509,7 +510,7 @@ class ChatScreenTest {
         // device -- so the sheet says so and the transcript underneath is untouched.
         compose.onNodeWithText("thêm việc").assertIsDisplayed()
         compose.onNodeWithText(
-            string(R.string.error_prefix, string(R.string.chat_error_conversation_gone)),
+            string(SdkR.string.superin_error_prefix, string(R.string.chat_error_conversation_gone)),
         ).assertIsDisplayed()
     }
 

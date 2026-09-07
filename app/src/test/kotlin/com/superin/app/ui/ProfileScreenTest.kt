@@ -157,7 +157,7 @@ class ProfileScreenTest {
         // only report of the outcome the user was waiting on, so without a live region a
         // screen reader says nothing at all about a delete that failed -- and nothing
         // visible changes to reveal that the modifier was dropped.
-        val expected = string(R.string.error_prefix, string(SdkR.string.superin_error_network))
+        val expected = string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_network))
         compose.onNodeWithText(expected)
             .assertExists()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))

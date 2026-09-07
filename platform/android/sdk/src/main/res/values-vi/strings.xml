@@ -19,4 +19,8 @@
     <string name="superin_error_parse">Lỗi xử lý dữ liệu từ máy chủ.</string>
     <string name="superin_error_network">Lỗi kết nối.</string>
     <string name="superin_cd_back">Quay lại</string>
+
+    <string name="superin_error_prefix">Lỗi: %1$s</string>
+    <string name="superin_action_retry">Thử lại</string>
+    <string name="superin_action_load_more">Tải thêm</string>
 </resources>

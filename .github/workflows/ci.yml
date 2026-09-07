@@ -45,11 +45,38 @@ jobs:
         with: {distribution: temurin, java-version: "21"}
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug :app:assembleRelease
-      - name: Release APK keeps the plugin service file
+      - name: Release APK keeps every plugin's service file
         run: |
-          service=$(unzip -p app/build/outputs/apk/release/app-release-unsigned.apk \
+          # Release-only, and not covered by AppEntryConformanceTest: that test runs on the
+          # debug unit-test classpath, so R8 and resource shrinking never touch what it sees.
+          # This is the only gate on the shrinker dropping the merged ServiceLoader file out
+          # of the APK that actually ships.
+          #
+          # Derived from apps/*/ui rather than compared against one literal FQN: the old check
+          # named com.superin.apps.todo.TodoAppEntry, so plugin two would have failed a check
+          # about plugin one. Matched on the package prefix, which check_isolation.py already
+          # requires, rather than on the class name, which nothing does.
+          #
+          # Keyed on ui/build.gradle.kts, not just the ui/ directory existing, so this agrees
+          # with app/build.gradle.kts's bundledAppIds and settings.gradle.kts's auto-include:
+          # a ui/ without a build file is never a module and the APK never bundles it.
+          services=$(unzip -p app/build/outputs/apk/release/app-release-unsigned.apk \
             META-INF/services/com.superin.platform.sdk.AppEntry)
-          test "$service" = "com.superin.apps.todo.TodoAppEntry" || {
-            echo "expected com.superin.apps.todo.TodoAppEntry, got: $service"
-            exit 1
+          ok=1
+          for ui in apps/*/ui; do
+            [ -f "$ui/build.gradle.kts" ] || continue
+            id=$(basename "$(dirname "$ui")")
+            printf '%s\n' "$services" | grep -q "^com\.superin\.apps\.$id\." || {
+              echo "plugin '$id' has no AppEntry in the release APK"
+              ok=0
+            }
+          done
+          # Counted too, so a stale entry for a deleted plugin is caught as well as a missing one.
+          found=$(printf '%s\n' "$services" | grep -c .)
+          expected=$(ls -d apps/*/ui/build.gradle.kts | wc -l)
+          test "$found" -eq "$expected" || {
+            echo "expected $expected entries, got $found:"
+            printf '%s\n' "$services"
+            ok=0
           }
+          test "$ok" -eq 1

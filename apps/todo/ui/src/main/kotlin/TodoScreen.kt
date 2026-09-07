@@ -1,7 +1,6 @@
 package com.superin.apps.todo
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -29,7 +28,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -55,7 +53,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.todo.generated.TodoTaskOut
-import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -85,9 +87,7 @@ fun visibleTasks(tasks: List<TodoTaskOut>, filter: TodoFilter): List<TodoTaskOut
 @Composable
 fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
     LaunchedEffect(Unit) { vm.refresh() }
-    val tasks by vm.tasks.collectAsStateWithLifecycle()
-    val hasMore by vm.hasMore.collectAsStateWithLifecycle()
-    val error by vm.error.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
     // Saveable: a rotation must not silently drop the user back to "Tất cả".
     // TodoFilter is an enum, so the default Saver handles it.
@@ -100,43 +100,38 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin),
         ) {
-            error?.let {
-                Text(
-                    stringResource(R.string.todo_error_prefix, it.resolve()),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = Spacing.sm),
-                )
-            }
+            // No horizontal modifier on the inline error, and none needed on anything
+            // ScreenContent draws: the Column above already insets every child. Error
+            // line first, so a failure still shows over an empty list.
+            ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
+                error?.let { SuperinInlineError(it) }
 
-            if (tasks.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        stringResource(R.string.todo_empty),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (content.tasks.isEmpty()) {
+                    SuperinEmpty(stringResource(R.string.todo_empty), Modifier.weight(1f))
+                } else {
+                    TodoListSection(
+                        tasks = content.tasks,
+                        filter = filter,
+                        onFilterChange = { filter = it },
+                        highlightedTaskId = highlightedTaskId,
+                        hasMore = content.hasMore,
+                        onLoadMore = { vm.loadMore() },
+                        onToggle = { vm.toggle(it) },
+                        onDelete = { vm.remove(it) },
+                        listModifier = Modifier.weight(1f),
                     )
                 }
-            } else {
-                TodoListSection(
-                    tasks = tasks,
-                    filter = filter,
-                    onFilterChange = { filter = it },
-                    highlightedTaskId = highlightedTaskId,
-                    hasMore = hasMore,
-                    onLoadMore = { vm.loadMore() },
-                    onToggle = { vm.toggle(it) },
-                    onDelete = { vm.remove(it) },
-                )
             }
         }
 
         TodoComposer(
             input = input,
+            canAdd = state is ScreenState.Data,
             onInputChange = { input = it },
             onAdd = {
-                // Clear the draft only once add() (and the reload after it) has
-                // actually succeeded, so a failed add leaves the typed text in place
-                // instead of silently discarding it alongside the error message.
+                // Clear the draft only once add()'s local update has actually run, so a
+                // failed add leaves the typed text in place instead of silently discarding
+                // it alongside the error message.
                 vm.add(input.trim()) { input = "" }
             },
         )
@@ -154,6 +149,7 @@ private fun ColumnScope.TodoListSection(
     onLoadMore: () -> Unit,
     onToggle: (TodoTaskOut) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
+    listModifier: Modifier = Modifier,
 ) {
     val doneCount = tasks.count { it.done }
     val visible = visibleTasks(tasks, filter)
@@ -184,7 +180,7 @@ private fun ColumnScope.TodoListSection(
     )
     Spacer(Modifier.size(Spacing.sm))
     LazyColumn(
-        modifier = Modifier.weight(1f),
+        modifier = listModifier,
         state = listState,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
@@ -197,12 +193,7 @@ private fun ColumnScope.TodoListSection(
             )
         }
         if (hasMore) {
-            item {
-                TextButton(
-                    onClick = onLoadMore,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.todo_action_load_more)) }
-            }
+            item { SuperinLoadMoreRow(onLoadMore) }
         }
     }
 }
@@ -321,8 +312,13 @@ private fun TodoTaskRow(task: TodoTaskOut, highlighted: Boolean, onToggle: () ->
     }
 }
 
+/**
+ * @param canAdd false until the first load has landed: add() applies its result through the
+ *   ViewModel's update(), which is deliberately a no-op while the state is still Loading, so
+ *   a submit that beat the first load would create a task the list then never shows.
+ */
 @Composable
-private fun TodoComposer(input: String, onInputChange: (String) -> Unit, onAdd: () -> Unit) {
+private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String) -> Unit, onAdd: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(Spacing.screenMargin),
         verticalAlignment = Alignment.CenterVertically,
@@ -350,7 +346,7 @@ private fun TodoComposer(input: String, onInputChange: (String) -> Unit, onAdd: 
         }
         FilledIconButton(
             onClick = onAdd,
-            enabled = input.isNotBlank(),
+            enabled = input.isNotBlank() && canAdd,
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
             // 44dp is the design's visual size, not the touch target -- see the
             // same treatment on the chat composer's send button.

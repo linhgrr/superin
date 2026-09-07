@@ -1,17 +1,10 @@
 package com.superin.apps.todo
 
 import com.superin.apps.todo.generated.TodoTaskOut
-import com.superin.platform.sdk.PlatformHttp
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.MockEngineConfig
-import io.ktor.client.engine.mock.MockRequestHandler
+import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -25,31 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-// Real serialization + real HTTP wire format, driven by a Ktor MockEngine through the real
-// PlatformHttp/TodoApi (see StoreViewModelTest.kt in :app, which this mirrors) instead of a
-// hand-built client that only claimed to mirror PlatformHttp's config.
-private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-
-// MockEngine dispatches request handling on its own dispatcher by default (a real,
-// non-virtual dispatcher). Pinning it to the same TestDispatcher used by runTest keeps the
-// whole request/response round trip on virtual time, so advanceUntilIdle() is deterministic
-// instead of racing a real background thread.
-private fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp {
-    val engine = MockEngine(
-        MockEngineConfig().apply {
-            addHandler(handler)
-            this.dispatcher = dispatcher
-        },
-    )
-    return PlatformHttp(
-        baseUrl = "http://localhost",
-        tokenStore = com.superin.platform.sdk.InMemoryTokenStore(
-            com.superin.platform.sdk.generated.TokenPair("test-access", "test-refresh"),
-        ),
-        engine = engine,
-    )
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodoViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -57,6 +25,12 @@ class TodoViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
+
+    // The three old flows (tasks/hasMore/error) collapsed into one `state`; these two read
+    // it back as whichever branch a test expects, rather than every test casting inline.
+    private fun data(vm: TodoViewModel) = vm.state.value as ScreenState.Data<TodoContent>
+
+    private fun error(vm: TodoViewModel) = vm.state.value as ScreenState.Error
 
     @Test
     fun `refresh loads the task list from a real json response`() = runTest(dispatcher) {
@@ -74,64 +48,165 @@ class TodoViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(1, vm.tasks.value.size)
-        assertEquals("Mua sua", vm.tasks.value.single().title)
-        assertNull(vm.error.value)
+        assertEquals(1, data(vm).value.tasks.size)
+        assertEquals("Mua sua", data(vm).value.tasks.single().title)
+        assertNull(data(vm).error)
     }
 
     @Test
-    fun `add posts a new task then reloads the list`() = runTest(dispatcher) {
-        var created = false
+    fun `adding a task keeps the pages already loaded`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
             when {
-                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> {
-                    created = true
-                    respond(
-                        """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
-                        HttpStatusCode.Created,
-                        JSON_HEADERS,
-                    )
-                }
-                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    if (created) {
-                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
-                    } else {
-                        """{"items":[],"next_cursor":null}"""
-                    },
+                request.method == HttpMethod.Get && cursor == null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
                     HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Get && cursor == "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Post -> respond(
+                    """{"id":"3","title":"c","done":false,"created_at":"later"}""",
+                    HttpStatusCode.Created,
                     JSON_HEADERS,
                 )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
         val vm = TodoViewModel(TodoApi(http))
-
-        vm.add("Mua sua")
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(created)
-        assertEquals(1, vm.tasks.value.size)
-        assertNull(vm.error.value)
+        vm.add("c")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val titles = data(vm).value.tasks.map { it.title }
+        assertTrue("lost a loaded page: $titles", titles.containsAll(listOf("a", "b")))
     }
 
     @Test
-    fun `add invokes onSuccess only after create and reload succeed`() = runTest(dispatcher) {
+    fun `a new task appears at the head of the list, matching the server's newest-first order`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
-                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
-                    HttpStatusCode.Created,
-                    JSON_HEADERS,
-                )
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
                     """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
+                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"id":"2","title":"Mua banh","done":false,"created_at":"later"}""",
+                    HttpStatusCode.Created,
+                    JSON_HEADERS,
+                )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
         val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.add("Mua banh")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("Mua banh", "Mua sua"), data(vm).value.tasks.map { it.title })
+    }
+
+    @Test
+    fun `toggling a task on page two updates it in place`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
+            when {
+                request.method == HttpMethod.Get && cursor == null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Get && cursor == "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/2" -> respond(
+                    """{"id":"2","title":"b","done":true,"created_at":"now"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.toggle(TodoTaskOut(id = "2", title = "b", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // A reload of page one would drop "b" (page two) entirely instead of showing it toggled.
+        assertEquals(listOf("a" to false, "b" to true), data(vm).value.tasks.map { it.title to it.done })
+    }
+
+    @Test
+    fun `removing a task on page two makes it disappear`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
+            when {
+                request.method == HttpMethod.Get && cursor == null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Get && cursor == "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"},""" +
+                        """{"id":"3","title":"c","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Delete && request.url.encodedPath == "/v1/apps/todo/tasks/3" ->
+                    respond("", HttpStatusCode.NoContent)
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.remove(TodoTaskOut(id = "3", title = "c", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // "b" (page two's other task) surviving is what distinguishes this from a reload that
+        // would coincidentally also drop "c" -- a reload loses "b" too, which this test catches.
+        assertEquals(listOf("a", "b"), data(vm).value.tasks.map { it.title })
+    }
+
+    @Test
+    fun `add invokes onSuccess only after create succeeds`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"items":[],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
+                    HttpStatusCode.Created,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
         var onSuccessCalled = false
 
         vm.add("Mua sua") { onSuccessCalled = true }
@@ -156,26 +231,24 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(onSuccessCalled.not())
+        // Nothing had loaded before this add, so failing() has no Data to attach the error
+        // to and the state becomes Error outright -- see ScreenState.failing.
         // A plain JVM unit test cannot render string resources, so this compares the resource
         // id the "internal_error" code maps to, never rendered text.
-        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value!!.res)
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, error(vm).message.res)
     }
 
     @Test
-    fun `toggle marks a task done then reloads the list`() = runTest(dispatcher) {
-        var done = false
+    fun `toggle marks a task done in place`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
-                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> {
-                    done = true
-                    respond(
-                        """{"id":"1","title":"Mua sua","done":true,"created_at":"now"}""",
-                        HttpStatusCode.OK,
-                        JSON_HEADERS,
-                    )
-                }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":$done,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> respond(
+                    """{"id":"1","title":"Mua sua","done":true,"created_at":"now"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -183,42 +256,74 @@ class TodoViewModelTest {
             }
         }
         val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
 
         vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(done)
-        assertEquals(true, vm.tasks.value.single().done)
+        assertEquals(true, data(vm).value.tasks.single().done)
     }
 
     @Test
-    fun `remove deletes a task then reloads the list`() = runTest(dispatcher) {
-        var deleted = false
+    fun `a failed toggle over a loaded list surfaces the error without losing the list`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
-                request.method == HttpMethod.Delete && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> {
-                    deleted = true
-                    respond("", HttpStatusCode.NoContent)
-                }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    if (deleted) {
-                        """{"items":[],"next_cursor":null}"""
-                    } else {
-                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
-                    },
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> respond(
+                    """{"error":{"code":"todo_task_not_found","params":{}}}""",
+                    HttpStatusCode.NotFound,
                     JSON_HEADERS,
                 )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
         val vm = TodoViewModel(TodoApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // "error line, list intact" is two clauses. A catch that only guards the second
+        // (e.g. `if (it is ScreenState.Data) it else it.failing(...)`, dropping the message
+        // rather than attaching it) would leave the list assertion alone green while
+        // silently swallowing the failure -- this is the row that catches exactly that.
+        assertEquals("Mua sua", data(vm).value.tasks.single().title)
+        assertEquals(R.string.todo_task_not_found, data(vm).error!!.res)
+    }
+
+    @Test
+    fun `remove deletes a task from the list`() = runTest(dispatcher) {
+        var deleted = false
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Delete && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> {
+                    deleted = true
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
 
         vm.remove(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(deleted)
-        assertEquals(0, vm.tasks.value.size)
+        assertEquals(0, data(vm).value.tasks.size)
     }
 
     @Test
@@ -237,9 +342,10 @@ class TodoViewModelTest {
 
         // PlatformHttp's response validator turns the 403 into an ApiException carrying the
         // parsed error code, rather than the response being silently swallowed and treated as
-        // an empty task list. Assert the resource id, not rendered text — see above.
-        assertEquals(com.superin.platform.sdk.R.string.superin_error_app_not_installed, vm.error.value!!.res)
-        assertEquals(0, vm.tasks.value.size)
+        // an empty task list. Assert the resource id, not rendered text — see above. This is
+        // the first-ever load, so there is nothing to keep and the state is Error, not a
+        // Data with nothing in it.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_app_not_installed, error(vm).message.res)
     }
 
     @Test
@@ -263,7 +369,7 @@ class TodoViewModelTest {
         // Todo's own code, so Todo's own resource -- the SDK never learns a plugin's codes and
         // would have fallen back to a bare "Server error (404)". A plain JVM unit test cannot
         // render string resources, so this compares the id, never text.
-        assertEquals(R.string.todo_task_not_found, vm.error.value!!.res)
+        assertEquals(R.string.todo_task_not_found, error(vm).message.res)
     }
 
     @Test
@@ -290,14 +396,14 @@ class TodoViewModelTest {
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(listOf("1"), vm.tasks.value.map { it.id })
-        assertTrue(vm.hasMore.value)
+        assertEquals(listOf("1"), data(vm).value.tasks.map { it.id })
+        assertTrue(data(vm).value.hasMore)
 
         vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
         // Appended, not replaced — the bug a first-page-only client would have.
-        assertEquals(listOf("1", "2"), vm.tasks.value.map { it.id })
-        assertEquals(false, vm.hasMore.value)
+        assertEquals(listOf("1", "2"), data(vm).value.tasks.map { it.id })
+        assertEquals(false, data(vm).value.hasMore)
 
         // With no cursor left, loadMore is a no-op rather than a repeat request.
         vm.loadMore()

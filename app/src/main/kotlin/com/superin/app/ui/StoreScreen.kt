@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -38,11 +37,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.StoreUiState
+import com.superin.app.StoreContent
 import com.superin.app.StoreViewModel
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
@@ -57,48 +58,36 @@ import com.superin.platform.sdk.ui.theme.Spacing
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoreScreen(vm: StoreViewModel, bundled: Map<String, AppEntry>, onOpenApp: (appId: String) -> Unit) {
-    when (val state = vm.state.collectAsStateWithLifecycle().value) {
-        is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        is StoreUiState.Error -> Column(
-            Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(stringResource(R.string.error_prefix, state.message.resolve()))
-            Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
-        }
-        is StoreUiState.Data -> StoreData(state, vm, bundled, onOpenApp)
+    val state = vm.state.collectAsStateWithLifecycle().value
+    ScreenContent(
+        state,
+        onRetry = vm::refresh,
+        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+    ) { content, error ->
+        StoreData(content, error, vm, bundled, onOpenApp, modifier = Modifier.fillMaxSize())
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StoreData(
-    state: StoreUiState.Data,
+    content: StoreContent,
+    error: UserMessage?,
     vm: StoreViewModel,
     bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // Saveable: a rotation must not silently drop the user back to "All".
     var showInstalledOnly by rememberSaveable { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier) {
         TopAppBar(title = { Text(stringResource(R.string.store_title)) })
 
         // Inline and above the list, not instead of it: a failed install must not
         // blank a catalog the user is still reading. ChatScreen surfaces its errors
         // the same way, over a transcript that likewise survives.
-        val error = state.error
-        if (error != null) {
-            Text(
-                stringResource(R.string.error_prefix, error.resolve()),
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
-            )
-        }
+        error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
@@ -122,7 +111,7 @@ private fun StoreData(
             }
         }
 
-        val installedCount = state.apps.count { it.installed }
+        val installedCount = content.apps.count { it.installed }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -130,7 +119,7 @@ private fun StoreData(
             FilterChip(
                 selected = !showInstalledOnly,
                 onClick = { showInstalledOnly = false },
-                label = { Text(stringResource(R.string.store_filter_all, state.apps.size)) },
+                label = { Text(stringResource(R.string.store_filter_all, content.apps.size)) },
                 modifier = Modifier.minimumInteractiveComponentSize(),
             )
             FilterChip(
@@ -141,7 +130,7 @@ private fun StoreData(
             )
         }
 
-        val visibleApps = if (showInstalledOnly) state.apps.filter { it.installed } else state.apps
+        val visibleApps = if (showInstalledOnly) content.apps.filter { it.installed } else content.apps
         LazyColumn(
             contentPadding = PaddingValues(Spacing.screenMargin),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -152,7 +141,7 @@ private fun StoreData(
                     icon = appIconOf(app.id, bundled, app.icon),
                     // Absent from the map == this build has no code for the app.
                     descriptionRes = bundled[app.id]?.descriptionRes,
-                    busy = app.id in state.pending,
+                    busy = app.id in content.pending,
                     onOpenApp = onOpenApp,
                     onInstall = { vm.install(app.id) },
                 )

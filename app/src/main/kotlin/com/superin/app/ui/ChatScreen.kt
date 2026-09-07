@@ -42,16 +42,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.superin.app.ChatHistory
+import com.superin.app.ChatHistoryContent
 import com.superin.app.ChatMessage
 import com.superin.app.ChatViewModel
 import com.superin.app.ConversationRow
@@ -63,7 +61,11 @@ import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
@@ -173,13 +175,7 @@ fun ChatScreen(
         AnimatedVisibility(visible = state.error != null) {
             val message = state.error
             if (message != null) {
-                Text(
-                    stringResource(R.string.error_prefix, message.resolve()),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                SuperinInlineError(message, Modifier.padding(horizontal = Spacing.screenMargin))
             }
         }
 
@@ -372,15 +368,17 @@ private fun timeOf(at: Long): String {
 /**
  * The history sheet: every conversation this account has, newest first.
  *
- * Four states, all reachable and all rendered: loading, empty (a first-run user genuinely
- * has none), error over a retry, and the list. The list keeps its own inline error --
- * [ChatHistory.Data.error] -- for a row tap or a "load more" that failed, because neither
- * is a reason to blank a list the user is still reading.
+ * Four states, all reachable and all rendered: [ScreenContent] decides between loading,
+ * error over a retry, and the list, and this composable decides between the empty state (a
+ * first-run user genuinely has none) and the list. This sheet draws its own inline error --
+ * [ScreenState.Data.error] -- in its own slot before that empty/list branch, for a row tap
+ * or a "load more" that failed, because neither is a reason to blank a list the user is
+ * still reading; the same slot also covers an empty list that carries an error.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatHistorySheet(
-    history: ChatHistory,
+    history: ScreenState<ChatHistoryContent>,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onSelect: (conversationId: String) -> Unit,
@@ -391,26 +389,22 @@ private fun ChatHistorySheet(
             Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(Spacing.sm))
 
-            when (history) {
-                is ChatHistory.Loading -> Box(
-                    Modifier.fillMaxWidth().padding(Spacing.xxl),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+            // Error line first, then the empty/list branch -- so a Data carrying both an
+            // empty list and an error still shows the message, rather than the empty
+            // state silently outranking it. Matches TodoScreen's canonical draw order
+            // (Task 6); this sheet used to check emptiness first and drop the error for
+            // that combination.
+            ScreenContent(history, onRetry = onRetry) { content, error ->
+                // No horizontal modifier: ChatHistorySheet's Column above already insets
+                // every child, unlike StoreScreen's root, which is why StoreScreen passes
+                // one of its own into SuperinInlineError.
+                error?.let { SuperinInlineError(it) }
 
-                is ChatHistory.Error -> Column(
-                    Modifier.fillMaxWidth().padding(vertical = Spacing.base),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        stringResource(R.string.error_prefix, history.message.resolve()),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                if (content.items.isEmpty()) {
+                    SuperinEmpty(stringResource(R.string.chat_history_empty))
+                } else {
+                    ChatHistoryList(content, onSelect, onLoadMore)
                 }
-
-                is ChatHistory.Data -> ChatHistoryList(history, onSelect, onLoadMore)
             }
         }
     }
@@ -418,43 +412,18 @@ private fun ChatHistorySheet(
 
 @Composable
 private fun ChatHistoryList(
-    data: ChatHistory.Data,
+    content: ChatHistoryContent,
     onSelect: (conversationId: String) -> Unit,
     onLoadMore: () -> Unit,
 ) {
-    // Inline and above the list, not instead of it -- the same rule StoreScreen applies
-    // to a failed install.
-    data.error?.let { error ->
-        Text(
-            stringResource(R.string.error_prefix, error.resolve()),
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
-        )
-    }
-
-    if (data.items.isEmpty()) {
-        Box(Modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
-            Text(
-                stringResource(R.string.chat_history_empty),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
     LazyColumn(Modifier.fillMaxWidth()) {
-        items(data.items, key = { it.id }) { conversation ->
+        items(content.items, key = { it.id }) { conversation ->
             ChatHistoryRow(conversation, onSelect)
         }
         // Only while the server says there is another page. Cursor, not page number --
-        // same idiom as the Todo screen's todo_action_load_more row.
-        if (data.nextCursor != null) {
-            item {
-                TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.action_load_more))
-                }
-            }
+        // same idiom TodoViewModel.loadMore uses.
+        if (content.nextCursor != null) {
+            item { SuperinLoadMoreRow(onLoadMore) }
         }
     }
 }

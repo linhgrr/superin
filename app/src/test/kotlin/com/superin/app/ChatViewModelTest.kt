@@ -9,6 +9,7 @@ import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,9 @@ private class FakeChatApi(
     // by cursor, so a page's identity is "the answer to the Nth request", not a
     // page number the client could compute.
     private val pages: List<ConversationPage> = emptyList(),
+    // Thrown once `pages` runs out, so a test can script "the first N pages load, then
+    // the call after that fails" without a separate index parameter.
+    private val conversationsFail: Throwable? = null,
     private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
     private val messagesFail: Throwable? = null,
 ) : ChatApi {
@@ -65,6 +69,7 @@ private class FakeChatApi(
 
     override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage {
         cursors += cursor
+        if (page >= pages.size) conversationsFail?.let { throw it }
         return pages[page++]
     }
 
@@ -502,12 +507,12 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("thêm việc", "Đã thêm việc."), vm.state.value.messages.map { it.text })
-        val history = vm.state.value.history as ChatHistory.Data
+        val history = vm.state.value.history as ScreenState.Data
         // Its own message, not toUserMessage's "server error (404)": the conversation
         // was deleted from another device, which is a fact worth naming.
         assertEquals(UserMessage(R.string.chat_error_conversation_gone), history.error)
         // The list under the error survives too.
-        assertEquals(listOf("c1"), history.items.map { it.id })
+        assertEquals(listOf("c1"), history.value.items.map { it.id })
     }
 
     @Test
@@ -526,7 +531,7 @@ class ChatViewModelTest {
         vm.openHistory()
         advanceUntilIdle()
 
-        assertTrue(vm.state.value.history is ChatHistory.Error)
+        assertTrue(vm.state.value.history is ScreenState.Error)
     }
 
     @Test
@@ -538,7 +543,7 @@ class ChatViewModelTest {
         vm.openHistory()
         advanceUntilIdle()
 
-        assertTrue(vm.state.value.history is ChatHistory.Error)
+        assertTrue(vm.state.value.history is ScreenState.Error)
     }
 
     @Test
@@ -560,10 +565,31 @@ class ChatViewModelTest {
         vm.loadMoreHistory()
         advanceUntilIdle()
 
-        val history = vm.state.value.history as ChatHistory.Data
-        assertEquals(listOf("c1", "c2"), history.items.map { it.id })
-        assertNull(history.nextCursor)
+        val history = vm.state.value.history as ScreenState.Data
+        assertEquals(listOf("c1", "c2"), history.value.items.map { it.id })
+        assertNull(history.value.nextCursor)
         assertEquals(listOf(null, "cur1", "cur1"), api.cursors)
+    }
+
+    @Test
+    fun `a failed load-more keeps the rows already on screen`() = runTest(dispatcher) {
+        // The load-more failure is over standing rows, not a first load -- so it must
+        // attach as ScreenState.Data.error, not replace the sheet with ScreenState.Error
+        // and lose the page already fetched.
+        val api = FakeChatApi(
+            pages = listOf(ConversationPage(items = listOf(conversation("c1")), nextCursor = "cur1")),
+            conversationsFail = ApiException(ApiError("internal_error"), 500),
+        )
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.loadMoreHistory()
+        advanceUntilIdle()
+
+        val history = vm.state.value.history as ScreenState.Data
+        assertEquals(listOf("c1"), history.value.items.map { it.id })
+        assertEquals(UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down), history.error)
     }
 
     @Test

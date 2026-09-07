@@ -2,6 +2,7 @@ package com.superin.app
 
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.ScreenState
 
 /**
  * The destination a card opens, or null when the card must not be tappable.
@@ -66,9 +67,10 @@ fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Se
  * `AppEntry.titleRes`, so a Store request that never lands cannot leave a plugin
  * on a blank title bar.
  */
-fun appTitleForRoute(route: String?, state: StoreUiState): String? {
+fun appTitleForRoute(route: String?, state: ScreenState<StoreContent>): String? {
     if (route == null) return null
-    return (state as? StoreUiState.Data)
+    return (state as? ScreenState.Data)
+        ?.value
         ?.apps
         ?.firstOrNull { AppRegistry.routeOf(it.id) == route }
         ?.name

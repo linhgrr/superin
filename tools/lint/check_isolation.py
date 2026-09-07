@@ -206,6 +206,26 @@ _SERVICE_FILE = "META-INF/services/com.superin.platform.sdk.AppEntry"
 _IMPLEMENTS_ENTRY_PATTERN = re.compile(r":\s*AppEntry\b")
 
 
+def _implements_entry(ui_dir: Path) -> bool:
+    """Does this ui module mean to be a plugin?
+
+    Either half is enough: an `appId` literal, or an `: AppEntry` supertype. Two rules
+    scope themselves on this question -- `_entry_violations` and
+    `_robolectric_pin_violations` -- and they have to answer it the same way, or a module
+    ends up required to ship one of the two files a plugin needs and not the other. One
+    predicate rather than two spellings is what stops that drifting apart.
+
+    `appId` is read from the raw source and the supertype from `_kt_code_text`, for the
+    reasons `_entry_violations` documents: the appId value *is* a string literal, while
+    an `: AppEntry` inside a comment or a string literal is not a declaration.
+    """
+    for kt in ui_dir.rglob("*.kt"):
+        source = kt.read_text(encoding="utf-8")
+        if _APP_ID_PATTERN.search(source) or _IMPLEMENTS_ENTRY_PATTERN.search(_kt_code_text(source)):
+            return True
+    return False
+
+
 def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
     """A plugin UI that implements AppEntry must actually be registerable.
 
@@ -233,11 +253,9 @@ def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
         for kt in ui_dir.rglob("*.kt")
         for m in _APP_ID_PATTERN.finditer(kt.read_text(encoding="utf-8"))
     )
-    implements = declared or [
-        (kt, None)
-        for kt in ui_dir.rglob("*.kt")
-        if _IMPLEMENTS_ENTRY_PATTERN.search(_kt_code_text(kt.read_text(encoding="utf-8")))
-    ]
+    # bool(declared) is _implements_entry's appId half, already computed just above, so
+    # the call only runs -- and only re-reads the files -- for the supertype half.
+    implements = bool(declared) or _implements_entry(ui_dir)
 
     out: list[str] = []
     for kt, value in declared:
@@ -265,6 +283,40 @@ def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
         elif not implements:
             out.append(f"{ui_dir}: service file trỏ tới {fqn!r} nhưng không file .kt nào implement AppEntry")
     return out
+
+
+_ROBOLECTRIC_PROPERTIES = "src/test/resources/robolectric.properties"
+
+
+def _robolectric_pin_violations(ui_dir: Path) -> list[str]:
+    """A plugin UI that implements AppEntry pins Robolectric's SDK, or its first
+    Compose test fails somewhere else entirely.
+
+    Robolectric defaults to `targetSdk`, now 37, for which no `android-all` artifact
+    exists; the module's first Robolectric test then fails while *resolving that
+    dependency*, which reads as a broken build rather than a missing one-line file.
+    `:app`, `:platform-sdk` and every plugin ui module carry the same four-line file, and
+    `tools/new_app.py` stamps a new plugin's by copying `:app`'s, so the only way to be
+    without it is to have written the module by hand.
+
+    Presence only, not contents: the generator copies the canonical file rather than
+    re-declaring it, so the four lines are the same four lines by construction, and
+    parsing them to confirm `sdk=36` would gate the value rather than the mistake this
+    catches.
+
+    Scoped through the same `_implements_entry` predicate `_entry_violations` uses, for
+    the same reason: an empty or partial `ui/` is scaffolding, not a broken plugin. The
+    shared predicate is the point -- scoping on the supertype alone would have left a
+    module that declares an `appId` without a literal `: AppEntry` needing its services
+    file but not its pin.
+    """
+    if not _implements_entry(ui_dir) or (ui_dir / _ROBOLECTRIC_PROPERTIES).is_file():
+        return []
+    return [
+        f"{ui_dir}: thiếu {_ROBOLECTRIC_PROPERTIES} (sdk=36) — "
+        f"test Robolectric đầu tiên của module sẽ fail ở bước resolve dependency, "
+        f"cách xa nguyên nhân thật"
+    ]
 
 
 def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
@@ -350,6 +402,7 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
         if (app_dir / "ui").is_dir():
             violations += _kt_violations(app_dir.name, app_dir / "ui")
             violations += _entry_violations(app_dir.name, app_dir / "ui")
+            violations += _robolectric_pin_violations(app_dir / "ui")
     return violations
 
 

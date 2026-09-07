@@ -1,0 +1,201 @@
+package com.superin.apps.todo
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import com.superin.platform.sdk.R as SdkR
+
+private const val TASKS_PATH = "/v1/apps/todo/tasks"
+
+private fun loadedListBody(title: String) =
+    """{"items":[{"id":"1","title":"$title","done":false,"created_at":"now"}],"next_cursor":null}"""
+
+/**
+ * The first Compose screen tests this plugin has ever had, one per row of the migration's
+ * behaviour table. Row 1 -- a first load in flight reads as a spinner, not an empty list --
+ * is the defect this whole sub-project exists for: `_tasks` started empty and the screen
+ * read `if (tasks.isEmpty())`, so a user with tasks was told they had none for as long as
+ * the request took, and permanently if it failed. Rows 3-5 are no-regression requirements:
+ * `launchGuarded` already kept standing content on a failed mutation or refresh, and a
+ * migration copying the wrong prior art would have taken that away.
+ *
+ * Driven through the real [TodoApi] over a Ktor MockEngine (`TestPlatformHttp.kt`), not a
+ * hand-rolled fake -- the same choice `StoreScreenTest.installNeverAnswers` makes for the
+ * same reason: a fake at the API layer buys nothing a transport-layer hang/fail doesn't
+ * already give a screen test, and it would cost every future plugin (Task 10's generator
+ * stamps this module's shape) its wire-format coverage.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class TodoScreenTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val compose = createComposeRule(dispatcher)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    // Resolved rather than hard-coded: res/values-vi translates these, and the label a
+    // hermetic test asserts on must not depend on the JVM's default locale.
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun render(vm: TodoViewModel) {
+        compose.setContent { SuperinTheme { TodoScreen(vm) } }
+    }
+
+    @Test
+    fun `a first load in flight is a spinner, not an empty list`() {
+        // The defect this whole sub-project exists for: _tasks started empty and the
+        // screen read `if (tasks.isEmpty())`, so a user with tasks was told they had
+        // none for as long as the request took -- and for good, if it failed.
+        val hang = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            hang.await()
+            respond(loadedListBody("unreachable"), HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+
+        // Proves the spinner rendered, not just that the empty claim didn't -- a blank
+        // screen would pass the assertDoesNotExist below too.
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText(string(R.string.todo_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the add button is disabled while the first load is in flight, enabled once it lands`() {
+        // The regression this covers: add() no longer reloads (see TodoViewModel), so a tap
+        // that lands before the first refresh() does would create a task the screen never
+        // shows -- update() is a no-op against Loading, by design. TodoComposer's button must
+        // stay unreachable until then rather than the ViewModel papering over it.
+        val hang = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            hang.await()
+            respond(loadedListBody("unreachable"), HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        // Blank input alone would already disable the button -- type something first so the
+        // assertion below isolates the loading gate, not the isNotBlank() one.
+        compose.onNodeWithText(string(R.string.todo_input_placeholder)).performTextInput("Mua sua")
+
+        compose.onNodeWithContentDescription(string(R.string.todo_cd_add)).assertIsNotEnabled()
+
+        hang.complete(Unit)
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription(string(R.string.todo_cd_add)).assertIsEnabled()
+    }
+
+    @Test
+    fun `a failed first load offers a way out`() {
+        val http = platformHttp(dispatcher) { respond("", HttpStatusCode.InternalServerError) }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.todo_empty)).assertDoesNotExist()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed refresh over content keeps the content`() {
+        // No-regression: launchGuarded already behaved this way, and LaunchedEffect(Unit)
+        // makes it reachable on every entry -- a rotation while offline is this case.
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(loadedListBody("Mua sữa"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed add keeps the content`() {
+        // No-regression, same shape as the failed refresh above: a failed mutation must
+        // surface as Data.error over the standing list, never blank it.
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get && request.url.encodedPath == TASKS_PATH ->
+                    respond(loadedListBody("Mua sữa"), HttpStatusCode.OK, JSON_HEADERS)
+                request.method == HttpMethod.Post && request.url.encodedPath == TASKS_PATH ->
+                    respond("", HttpStatusCode.InternalServerError)
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        vm.add("Thêm sữa")
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a refresh in flight over content does not replace it with a spinner`() {
+        // No-regression: the worst thing this migration could ship is a refresh -- which
+        // LaunchedEffect(Unit) fires on every entry -- flipping standing content back to
+        // a spinner.
+        var call = 0
+        val hang = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(loadedListBody("Mua sữa"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                hang.await()
+                respond(loadedListBody("unreachable"), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+    }
+}

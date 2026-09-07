@@ -5,13 +5,22 @@ import androidx.lifecycle.viewModelScope
 import com.superin.apps.todo.generated.TodoTaskOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.failing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/**
+ * @param hasMore true while the server has more tasks than [tasks] holds. The cursor
+ *   itself stays private to [TodoViewModel] -- a fetch parameter, not something either
+ *   TodoScreen or a mutation needs to see -- so this Boolean is the one bit of paging
+ *   state the payload carries, the same role `ChatHistoryContent.nextCursor` and
+ *   `StoreContent.pending` play for their own screens.
+ */
+data class TodoContent(val tasks: List<TodoTaskOut>, val hasMore: Boolean = false)
 
 class TodoViewModel(private val api: TodoApi) : ViewModel() {
     // Todo's own error codes and their messages. The platform SDK maps only its own
@@ -20,27 +29,22 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     // of the same name in this module's res/values.
     private val messages = mapOf("todo_task_not_found" to UserMessage(R.string.todo_task_not_found))
 
-    private val _tasks = MutableStateFlow<List<TodoTaskOut>>(emptyList())
-    val tasks: StateFlow<List<TodoTaskOut>> = _tasks
+    private val _state = MutableStateFlow<ScreenState<TodoContent>>(ScreenState.Loading)
+    val state: StateFlow<ScreenState<TodoContent>> = _state
 
-    private val nextCursor = MutableStateFlow<String?>(null)
-
-    /** True while the server has more tasks than the client has loaded. */
-    val hasMore: StateFlow<Boolean> = nextCursor.map { it != null }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _error = MutableStateFlow<UserMessage?>(null)
-    val error: StateFlow<UserMessage?> = _error
+    // The server-issued cursor for the next page. Not part of TodoContent -- see its
+    // kdoc -- so reload()/loadMore() can carry it forward without a state write of their
+    // own; only the Boolean it implies goes out in the payload.
+    private var cursor: String? = null
 
     // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
-    // function inside this class. `onSuccess` runs only after both `block()` and the reload
-    // succeed, so a caller (e.g. TodoScreen clearing its text input) can rely on it never
-    // firing for a failed operation.
+    // function inside this class. `onSuccess` runs only after `block()` succeeds, so a caller
+    // (e.g. TodoScreen clearing its text input) can rely on it never firing for a failed
+    // operation.
     private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
-                _error.value = null
                 onSuccess()
             } catch (e: CancellationException) {
                 // Rethrow before the Exception catch below: CancellationException IS an
@@ -48,45 +52,71 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
                 // order would silently swallow cancellation and break structured concurrency.
                 throw e
             } catch (e: Exception) {
-                _error.value = e.toUserMessage(messages)
+                // failing(), not a bare ScreenState.Error: a failure over a standing list --
+                // a failed mutation, or a refresh that finds nothing wrong with what's
+                // already on screen -- must not blank it. Only a failure with nothing yet
+                // loaded (state is still Loading) becomes Error, which is exactly the
+                // transition failing() encodes.
+                _state.update { it.failing(e.toUserMessage(messages)) }
             }
         }
     }
 
-    /** Replaces the list with the first page. Any mutation ends here, which is
-     *  why a mutation returns the user to the top of a paged list. */
+    /** Replaces the list with the first page. Serves [refresh] alone -- a mutation applies
+     *  what it already knows locally instead (see [add], [toggle], [remove]), rather than
+     *  paying for a request whose answer would drop every page loaded after it. */
     private suspend fun reload() {
         val page = api.list(cursor = null)
-        _tasks.value = page.items
-        nextCursor.value = page.nextCursor
+        cursor = page.nextCursor
+        _state.value = ScreenState.Data(TodoContent(page.items, page.nextCursor != null))
+    }
+
+    /** Maps a mutation's known result into the standing payload. A mutation cannot succeed
+     *  against a screen that never loaded, so any other state is left alone -- provably,
+     *  not just assumed: [toggle] and [remove] only ever run on a [TodoTaskOut] taken from
+     *  a rendered row, which exists only inside a [ScreenState.Data], and TodoScreen gates
+     *  its add button on `state is ScreenState.Data` for exactly this reason. Widen that
+     *  gate and a mutation can again land on a screen with nothing to update -- silently,
+     *  since this function's no-op branch has no error to surface. */
+    private fun update(transform: (TodoContent) -> TodoContent) {
+        _state.update { state -> if (state is ScreenState.Data) state.copy(value = transform(state.value)) else state }
     }
 
     fun refresh() = launchGuarded { reload() }
 
     fun loadMore() {
-        val cursor = nextCursor.value ?: return
+        val requestCursor = cursor ?: return
         launchGuarded {
-            val page = api.list(cursor = cursor)
+            val page = api.list(cursor = requestCursor)
+            // Read fresh, after the await, not captured before launchGuarded started: a
+            // mutation racing this load-more must not be clobbered by a stale snapshot.
+            val current = (_state.value as? ScreenState.Data)?.value?.tasks.orEmpty()
             // Append rather than replace, and guard against a double-tap
             // appending the same page twice.
-            val known = _tasks.value.mapTo(mutableSetOf()) { it.id }
-            _tasks.value = _tasks.value + page.items.filterNot { it.id in known }
-            nextCursor.value = page.nextCursor
+            val known = current.mapTo(mutableSetOf()) { it.id }
+            val merged = current + page.items.filterNot { it.id in known }
+            cursor = page.nextCursor
+            _state.value = ScreenState.Data(TodoContent(merged, page.nextCursor != null))
         }
     }
 
     fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
-        api.create(title)
-        reload()
+        // Prepended, not appended: the server sorts -created_at, so the newest task is the
+        // first row. Applied locally rather than by reloading page one, which would drop
+        // every page after it.
+        val created = api.create(title)
+        update { it.copy(tasks = listOf(created) + it.tasks) }
     }
 
     fun toggle(task: TodoTaskOut) = launchGuarded {
-        api.setDone(task.id, !task.done)
-        reload()
+        // In place, by id: a reload of page one would leave a task on any later page
+        // showing its old checkbox.
+        val updated = api.setDone(task.id, !task.done)
+        update { c -> c.copy(tasks = c.tasks.map { if (it.id == task.id) updated else it }) }
     }
 
     fun remove(task: TodoTaskOut) = launchGuarded {
         api.delete(task.id)
-        reload()
+        update { c -> c.copy(tasks = c.tasks.filterNot { it.id == task.id }) }
     }
 }

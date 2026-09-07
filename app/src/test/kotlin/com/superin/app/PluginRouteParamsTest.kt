@@ -9,6 +9,7 @@ import androidx.navigation.compose.rememberNavController
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -85,7 +86,7 @@ class PluginRouteParamsTest {
                     // The catalogue never lands in this test, so the top bar falls back
                     // to the entry's own titleRes -- which is all this test needs it to
                     // do. appTitleForRoute's own branches are CardRoutingTest's.
-                    storeState = { StoreUiState.Loading },
+                    storeState = { ScreenState.Loading },
                     onBack = {},
                 )
             }

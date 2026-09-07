@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    id("superin.compose-test")
 }
 
 val jdk = libs.versions.jdk.get()
@@ -15,6 +16,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(jdk)
         targetCompatibility = JavaVersion.toVersion(jdk)
+    }
+    testOptions {
+        // Robolectric needs the merged resources for the stringResource() lookups a
+        // composable under test performs -- ScreenChrome's strings are the first.
+        unitTests { isIncludeAndroidResources = true }
     }
 }
 
