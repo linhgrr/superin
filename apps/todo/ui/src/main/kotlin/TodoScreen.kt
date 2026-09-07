@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -212,14 +211,16 @@ private fun TodoProgressCard(doneCount: Int, total: Int) {
     // Guarded even though the caller never shows this card for an empty list:
     // a fraction is cheap to make safe and this is the one place it is computed.
     val fraction = if (total > 0) doneCount / total.toFloat() else 0f
-    val context = LocalContext.current
+    // Resolved in composition, not inside the semantics lambda: that lambda runs outside
+    // composition, so a Context read there survives a locale change and would go on
+    // announcing the old language. This string is the card's whole accessibility label,
+    // so stale is the one thing it cannot be.
+    val progressDescription = stringResource(R.string.todo_progress_cd, doneCount, total)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                contentDescription = context.getString(R.string.todo_progress_cd, doneCount, total)
-            },
+            .semantics(mergeDescendants = true) { contentDescription = progressDescription },
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
