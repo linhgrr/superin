@@ -189,14 +189,24 @@ class TodoViewModelTest {
 
     @Test
     fun `add invokes onSuccess only after create succeeds`() = runTest(dispatcher) {
-        val http = platformHttp(dispatcher) {
-            respond(
-                """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
-                HttpStatusCode.Created,
-                JSON_HEADERS,
-            )
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"items":[],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
+                    HttpStatusCode.Created,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
         }
         val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
         var onSuccessCalled = false
 
         vm.add("Mua sua") { onSuccessCalled = true }

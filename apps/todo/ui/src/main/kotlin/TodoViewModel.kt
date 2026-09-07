@@ -112,7 +112,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         // In place, by id: a reload of page one would leave a task on any later page
         // showing its old checkbox.
         val updated = api.setDone(task.id, !task.done)
-        update { c -> c.copy(tasks = c.tasks.map { if (it.id == updated.id) updated else it }) }
+        update { c -> c.copy(tasks = c.tasks.map { if (it.id == task.id) updated else it }) }
     }
 
     fun remove(task: TodoTaskOut) = launchGuarded {
