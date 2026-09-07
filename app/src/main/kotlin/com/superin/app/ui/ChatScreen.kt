@@ -59,7 +59,6 @@ import com.superin.app.appNameForTool
 import com.superin.app.elapsedTotalMs
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
-import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
@@ -389,11 +388,21 @@ private fun ChatHistorySheet(
             Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(Spacing.sm))
 
+            // Error line first, then the empty/list branch -- so a Data carrying both an
+            // empty list and an error still shows the message, rather than the empty
+            // state silently outranking it. Matches TodoScreen's canonical draw order
+            // (Task 6); this sheet used to check emptiness first and drop the error for
+            // that combination.
             ScreenContent(history, onRetry = onRetry) { content, error ->
+                // No horizontal modifier: ChatHistorySheet's Column above already insets
+                // every child, unlike StoreScreen's root, which is why StoreScreen passes
+                // one of its own into SuperinInlineError.
+                error?.let { SuperinInlineError(it) }
+
                 if (content.items.isEmpty()) {
                     SuperinEmpty(stringResource(R.string.chat_history_empty))
                 } else {
-                    ChatHistoryList(content, error, onSelect, onLoadMore)
+                    ChatHistoryList(content, onSelect, onLoadMore)
                 }
             }
         }
@@ -403,21 +412,15 @@ private fun ChatHistorySheet(
 @Composable
 private fun ChatHistoryList(
     content: ChatHistoryContent,
-    error: UserMessage?,
     onSelect: (conversationId: String) -> Unit,
     onLoadMore: () -> Unit,
 ) {
-    // Inline and above the list, not instead of it -- the same rule StoreScreen applies
-    // to a failed install. No horizontal modifier, unlike StoreScreen's: SuperinInlineError
-    // applies none of its own, and ChatHistorySheet's Column already insets every child.
-    error?.let { SuperinInlineError(it) }
-
     LazyColumn(Modifier.fillMaxWidth()) {
         items(content.items, key = { it.id }) { conversation ->
             ChatHistoryRow(conversation, onSelect)
         }
         // Only while the server says there is another page. Cursor, not page number --
-        // same idiom as the Todo screen's todo_action_load_more row.
+        // same idiom TodoViewModel.loadMore uses.
         if (content.nextCursor != null) {
             item { SuperinLoadMoreRow(onLoadMore) }
         }
