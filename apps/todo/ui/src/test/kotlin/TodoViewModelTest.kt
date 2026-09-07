@@ -26,7 +26,7 @@ import org.junit.Before
 import org.junit.Test
 
 // Real serialization + real HTTP wire format, driven by a Ktor MockEngine through the real
-// PlatformHttp/TodoApi (see StoreViewModelTest.kt in :app, which this mirrors) instead of a
+// PlatformHttp/TodoApiImpl (see StoreViewModelTest.kt in :app, which this mirrors) instead of a
 // hand-built client that only claimed to mirror PlatformHttp's config.
 private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
 
@@ -69,7 +69,7 @@ class TodoViewModelTest {
                 JSON_HEADERS,
             )
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -104,7 +104,7 @@ class TodoViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.add("Mua sua")
         dispatcher.scheduler.advanceUntilIdle()
@@ -131,7 +131,7 @@ class TodoViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
         var onSuccessCalled = false
 
         vm.add("Mua sua") { onSuccessCalled = true }
@@ -149,7 +149,7 @@ class TodoViewModelTest {
                 JSON_HEADERS,
             )
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
         var onSuccessCalled = false
 
         vm.add("Mua sua") { onSuccessCalled = true }
@@ -182,7 +182,7 @@ class TodoViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
@@ -212,7 +212,7 @@ class TodoViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.remove(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
@@ -230,7 +230,7 @@ class TodoViewModelTest {
                 JSON_HEADERS,
             )
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -255,7 +255,7 @@ class TodoViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
@@ -286,7 +286,7 @@ class TodoViewModelTest {
                 else -> error("unexpected cursor $cursor")
             }
         }
-        val vm = TodoViewModel(TodoApi(http))
+        val vm = TodoViewModel(TodoApiImpl(http))
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()

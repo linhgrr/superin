@@ -19,7 +19,7 @@ class TodoAppEntry : AppEntry {
         // `taskId` is Todo's own key, set by the todo.add tool's card
         // (apps/todo/service/tools.py). The platform never reads it.
         TodoScreen(
-            viewModel { TodoViewModel(TodoApi(platform.http)) },
+            viewModel { TodoViewModel(TodoApiImpl(platform.http)) },
             highlightedTaskId = params["taskId"],
         )
     }
