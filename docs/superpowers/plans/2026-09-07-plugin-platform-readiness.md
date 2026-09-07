@@ -636,6 +636,8 @@ fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
     if (this is ScreenState.Data) copy(error = message) else ScreenState.Error(message)
 ```
 
+**If `copy(error = message)` does not typecheck, construct it instead: `ScreenState.Data(value, message)`.** `ScreenState<out T>` is covariant, so the smart cast inside a `ScreenState<T>` receiver yields an out-projected `Data<out T>`, on which `copy` may be unavailable. `value` is a `val` in out position and reads back as `T`, and `Data` has exactly two properties, so the constructor call is identical in meaning. **Do not drop `out` to make `copy` work** — `Loading` is a `ScreenState<Nothing>` and without covariance it cannot be assigned to a `ScreenState<StoreContent>`, which breaks every call site.
+
 - [ ] **Step 4: Write `ScreenContent.kt`**
 
 Route through `kta-compose-developer`.
@@ -726,7 +728,7 @@ So a refresh that fails over a catalogue the user is reading blanks it — contr
 **Test:** a new case that a failed refresh keeps the catalogue, plus the existing suite passing with its meaning intact.
 
 **Files:**
-- Modify: `app/src/main/kotlin/com/superin/app/StoreViewModel.kt`, `ui/StoreScreen.kt`, `ui/AppsScreen.kt`, `CardRouting.kt`, `MainActivity.kt`, `PluginDestinations.kt`, `ChatViewModel.kt` (one reference)
+- Modify: `app/src/main/kotlin/com/superin/app/StoreViewModel.kt`, `ui/StoreScreen.kt`, `ui/AppsScreen.kt`, `CardRouting.kt`, `MainActivity.kt`, `PluginDestinations.kt`, `ChatViewModel.kt` (a KDoc link at `:171`, not code)
 - Modify: `app/src/test/kotlin/com/superin/app/StoreViewModelTest.kt`, `ChatCardRoutingTest.kt`, `PluginRouteParamsTest.kt`, `ui/StoreScreenTest.kt`
 - Rename: `app/src/test/kotlin/com/superin/app/StoreUiStateTest.kt` → `InstalledAppsTest.kt`
 - Delete: `StoreUiState` (the sealed interface in `StoreViewModel.kt`)
@@ -836,13 +838,15 @@ Route through `kta-compose-developer`. In `ui/StoreScreen.kt` and `ui/AppsScreen
     }
 ```
 
-and inside each `Data` body draw `content.error?.let { SuperinInlineError(it) }` where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Delete `error_prefix`, `action_retry` and `action_load_more` from `app/src/main/res/values{,-vi}/strings.xml` and point their former call sites at the SDK's.
+and inside each `Data` body draw `content.error?.let { SuperinInlineError(it) }` where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Point these two screens' chrome at the SDK's strings.
+
+**Leave `error_prefix`, `action_retry` and `action_load_more` in `app/src/main/res/values{,-vi}/strings.xml`.** This task owns three of their seven main-source call sites; `ChatScreen` and `ProfileScreen` hold the rest, and `action_load_more` has no call site here at all. Task 5 deletes all three once the last caller is gone.
 
 Do not restructure either screen beyond this; the redesign's layout decisions stay.
 
 - [ ] **Step 5: Update the remaining references and the tests**
 
-`CardRouting.kt` (2), `MainActivity.kt` (1), `PluginDestinations.kt` (1) and `ChatViewModel.kt` (1) refer to `StoreUiState` only as a parameter or a cast; change the type and nothing else. In tests, `StoreUiState.Data(apps)` becomes `ScreenState.Data(StoreContent(apps))` — mechanical, and `StoreUiStateTest.kt` is renamed to `InstalledAppsTest.kt` with its three assertions unchanged in meaning.
+`CardRouting.kt` (`:69`, `:71`), `MainActivity.kt` (`:216`) and `PluginDestinations.kt` (`:52`) refer to `StoreUiState` only as a parameter or a cast; change the type and nothing else. `ChatViewModel.kt:171` is a **KDoc link**, not code — retarget it to `[ScreenState]` (Task 5 rewrites that paragraph when it removes `ChatHistory`). In tests, `StoreUiState.Data(apps)` becomes `ScreenState.Data(StoreContent(apps))` — mechanical, and `StoreUiStateTest.kt` is renamed to `InstalledAppsTest.kt` with its three assertions unchanged in meaning.
 
 - [ ] **Step 6: Run the whole `:app` suite**
 
@@ -860,7 +864,7 @@ Expected: PASS. The new test passes and the coherence test still passes for its 
 - [ ] **Step 8: `kta-code-review` the diff, then commit**
 
 ```bash
-git add app/src/main/kotlin/com/superin/app app/src/test/kotlin/com/superin/app app/src/main/res/values/strings.xml app/src/main/res/values-vi/strings.xml
+git add app/src/main/kotlin/com/superin/app app/src/test/kotlin/com/superin/app
 git commit -m "refactor(app): move the Store onto ScreenState, and stop blanking the catalogue"
 ```
 
@@ -872,11 +876,13 @@ git commit -m "refactor(app): move the Store onto ScreenState, and stop blanking
 
 **The boundary, restated because it is the thing most likely to be got wrong later.** `ChatUiState` itself does **not** migrate. It has no `Loading`/`Error` pair to model: it carries `messages`, `streaming`, `error`, `quotaExhausted` and `history` in one snapshot, and its own comment records why — "one emission makes that combination unrepresentable", after four separate flows let a render pair `streaming = true` with a `quotaExhausted` the same `send` was clearing. A streaming screen is not a fetch. The sheet is, and nests as `history: ScreenState<ChatHistoryContent>?` where `null` still means closed.
 
+**Two chrome sites outside the sheet come with it.** `ChatScreen.kt:177` (`state.error`) and `ProfileScreen.kt:198` (`deleteError`) are inline errors over standing content — the same shape as `SuperinInlineError`, down to the `liveRegion = Polite` each acquired separately — and `ChatScreen.kt:455` is the load-more row. They are the last callers of `error_prefix`, `action_retry` and `action_load_more`, so this task is where those three strings can finally be deleted. Task 4 deliberately left them alive.
+
 **Test:** the existing `ChatViewModelTest` history cases, retyped. No new behaviour — this task is a deletion.
 
 **Files:**
-- Modify: `app/src/main/kotlin/com/superin/app/ChatViewModel.kt`, `ui/ChatScreen.kt`, `app/src/test/kotlin/com/superin/app/ChatViewModelTest.kt`
-- Delete: `ChatHistory` (the sealed interface)
+- Modify: `app/src/main/kotlin/com/superin/app/ChatViewModel.kt`, `ui/ChatScreen.kt`, `ui/ProfileScreen.kt`, `app/src/main/res/values/strings.xml`, `app/src/main/res/values-vi/strings.xml`, `app/src/test/kotlin/com/superin/app/ChatViewModelTest.kt`, `ui/ChatScreenTest.kt`, `ui/ProfileScreenTest.kt`
+- Delete: `ChatHistory` (the sealed interface); the `error_prefix`, `action_retry` and `action_load_more` strings in both locales
 
 **Interfaces:**
 - Produces: `data class ChatHistoryContent(val items: List<ConversationRow>, val nextCursor: String? = null)`; `ChatUiState.history: ScreenState<ChatHistoryContent>?`.
@@ -937,23 +943,47 @@ Route through `kta-compose-developer`. In `ChatScreen.kt`, the `when (history)` 
 
 `ChatHistoryList`'s own inline `data.error?.let { ... }` becomes `SuperinInlineError`, and its load-more row becomes `SuperinLoadMoreRow`.
 
-- [ ] **Step 4: Run the suite**
+- [ ] **Step 4: Retire the last three app-level chrome strings**
+
+Route through `kta-compose-developer`. Three call sites, then the deletion:
+
+`ChatScreen.kt:177` — keep the `AnimatedVisibility(visible = state.error != null)` wrapper and the null-check inside it; only the `Text` becomes the leaf. The row is full-bleed in the chat column, so the horizontal margin travels in the modifier:
+
+```kotlin
+                SuperinInlineError(message, Modifier.padding(horizontal = Spacing.screenMargin))
+```
+
+Its vertical padding becomes the leaf's `Spacing.sm` instead of `Spacing.xs` — a deliberate 4dp normalisation, which is what the shared leaf is for. The long comment above it explaining *why* the row announces stays: it argues Polite over Assertive for this screen specifically, which the leaf's own KDoc cannot say.
+
+`ProfileScreen.kt:198` — the same swap, and this one needs no modifier: its padding is already the leaf's.
+
+`ChatScreen.kt:455` — the `TextButton` inside `if (data.nextCursor != null)` becomes `SuperinLoadMoreRow(onLoadMore)`.
+
+Then delete `error_prefix`, `action_retry` and `action_load_more` from `app/src/main/res/values/strings.xml` and `values-vi/strings.xml`, and retarget the test call sites (`ChatScreenTest.kt:384`, `:394`, `:447`, `:512`, `ProfileScreenTest.kt:160`) at the SDK's `superin_*` ids.
+
+A build failure here is the check: nothing may still reference the deleted ids.
+
+- [ ] **Step 5: Run the suite**
 
 Run: `./gradlew ktlintCheck :app:testDebugUnitTest`
 Expected: PASS, with `ChatViewModelTest`'s four history cases retyped and passing.
 
-- [ ] **Step 5: Mutation-verify**
+- [ ] **Step 6: Mutation-verify**
 
 | Mutation | Must kill |
 |---|---|
 | In `loadMoreHistory`, replace `failing(...)` with `ScreenState.Error(...)` | a `ChatViewModelTest` case that a failed load-more keeps the rows already on screen — add it if the existing four do not cover it |
 | Drop the dedupe-by-id guard in `loadMoreHistory` | the existing double-tap case |
 
-- [ ] **Step 6: `kta-code-review`, then commit**
+- [ ] **Step 7: `kta-code-review`, then commit**
+
+Two concerns, two commits — the sheet's retyping, then the chrome retirement:
 
 ```bash
-git add app/src/main/kotlin/com/superin/app/ChatViewModel.kt app/src/main/kotlin/com/superin/app/ui/ChatScreen.kt app/src/test/kotlin/com/superin/app/ChatViewModelTest.kt
+git add app/src/main/kotlin/com/superin/app/ChatViewModel.kt app/src/test/kotlin/com/superin/app/ChatViewModelTest.kt
 git commit -m "refactor(app): the chat history sheet is a fetch, so it uses ScreenState"
+git add app/src/main/kotlin/com/superin/app/ui app/src/test/kotlin/com/superin/app/ui app/src/main/res/values/strings.xml app/src/main/res/values-vi/strings.xml
+git commit -m "refactor(app): the shell's last hand-drawn chrome moves to the SDK"
 ```
 
 ---
@@ -1241,10 +1271,12 @@ val bundledAppIds: List<String> = rootDir.resolve("apps").listFiles()
     .orEmpty()
 ```
 
-Use it in `dependencies` in place of the inline loop, and add to the `Test` configuration:
+Use it in `dependencies` in place of the inline loop. Then add the property in its own block — Task 1 moved `:app`'s only `tasks.withType<Test>` block into the `superin.compose-test` convention, and this property must not go there, because it is about the shell's contents and every plugin module applies that convention. Gradle allows more than one `configureEach`:
 
 ```kotlin
+tasks.withType<Test>().configureEach {
     systemProperty("superin.bundledAppIds", bundledAppIds.joinToString(","))
+}
 ```
 
 - [ ] **Step 2: Write the test**
