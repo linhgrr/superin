@@ -18,13 +18,19 @@ a false negative is an undetected architecture violation. Here a false
 negative is one untranslated string and a false positive is a reworded
 comment, so a commented-out `Text("…")` is a known, documented false
 positive with `# noqa: i18n` as the escape hatch.
+
+Scanned as one string per file, not line by line: ktlint's 120-column wrap
+puts most `Text(` calls' first argument on the line after `Text(` itself, so
+a regex applied one line at a time never sees `Text(` and its literal in the
+same match.
 """
 
 import re
 import sys
 from pathlib import Path
 
-# Text( followed by a string literal — plain or raw.
+# Text( followed by a string literal — plain or raw. \s* matches the newline
+# ktlint wraps in as readily as the space it would leave on one line.
 _TEXT_LITERAL = re.compile(r'\bText\(\s*("""|")')
 _ALLOW = "noqa: i18n"
 _SKIP_PARTS = ("/build/", "/src/test/", "/src/androidTest/", "/generated/")
@@ -35,12 +41,20 @@ def check_composable_strings(repo_root: Path) -> list[str]:
     for kt in sorted(repo_root.rglob("*.kt")):
         if any(part in kt.as_posix() for part in _SKIP_PARTS):
             continue
-        for lineno, line in enumerate(kt.read_text(encoding="utf-8").splitlines(), start=1):
-            if _ALLOW in line or not _TEXT_LITERAL.search(line):
+        text = kt.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        for match in _TEXT_LITERAL.finditer(text):
+            call_lineno = text.count("\n", 0, match.start()) + 1
+            literal_lineno = text.count("\n", 0, match.start(1)) + 1
+            # The hatch works from either line -- next to `Text(` reads as
+            # covering the call, next to the (possibly wrapped) literal reads
+            # as covering the string -- both are where an author would
+            # naturally reach for it.
+            if _ALLOW in lines[call_lineno - 1] or _ALLOW in lines[literal_lineno - 1]:
                 continue
             violations.append(
-                f"{kt.relative_to(repo_root)}:{lineno}: Text() nhận chuỗi cứng "
-                f"— dùng stringResource(R.string.…): {line.strip()}"
+                f"{kt.relative_to(repo_root)}:{literal_lineno}: Text() nhận chuỗi cứng "
+                f"— dùng stringResource(R.string.…): {lines[literal_lineno - 1].strip()}"
             )
     return violations
 

@@ -57,3 +57,44 @@ def test_a_commented_out_example_is_a_known_false_positive(tmp_path):
     # positive is rewording a comment. The escape hatch is the marker below.
     _write(tmp_path, "app/src/main/kotlin/S.kt", '// Text("example")  # noqa: i18n\n')
     assert check_composable_strings(tmp_path) == []
+
+
+def test_literal_on_the_line_after_text_is_caught(tmp_path):
+    # ktlint's 120-column wrap puts most calls in this shape -- the case a
+    # per-line scan cannot see.
+    _write(
+        tmp_path,
+        "app/src/main/kotlin/S.kt",
+        'fun a() {\n    Text(\n        "Thêm"\n    )\n}\n',
+    )
+    violations = check_composable_strings(tmp_path)
+    assert len(violations) == 1
+    assert "S.kt:3:" in violations[0]  # the literal's line, not Text('s (line 2)
+    assert "Thêm" in violations[0]
+
+
+def test_noqa_next_to_text_suppresses_a_wrapped_literal(tmp_path):
+    _write(
+        tmp_path,
+        "app/src/main/kotlin/S.kt",
+        'fun a() {\n    Text( // noqa: i18n\n        "Thêm"\n    )\n}\n',
+    )
+    assert check_composable_strings(tmp_path) == []
+
+
+def test_noqa_next_to_the_literal_suppresses_a_wrapped_literal(tmp_path):
+    _write(
+        tmp_path,
+        "app/src/main/kotlin/S.kt",
+        'fun a() {\n    Text(\n        "Thêm" // noqa: i18n\n    )\n}\n',
+    )
+    assert check_composable_strings(tmp_path) == []
+
+
+def test_a_wrapped_string_resource_call_stays_clean(tmp_path):
+    _write(
+        tmp_path,
+        "app/src/main/kotlin/S.kt",
+        "fun a() {\n    Text(\n        stringResource(R.string.action_add)\n    )\n}\n",
+    )
+    assert check_composable_strings(tmp_path) == []
