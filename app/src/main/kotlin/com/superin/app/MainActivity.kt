@@ -126,15 +126,26 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
     // bundled app draws (appIconOf), and a set and a map of the same entries would be
     // two things to keep in step.
     val bundled = remember(entries) { entries.associate { it.appId to it.iconRes } }
-    // The whole stack, not just its top: a plugin route is a detail pushed over the tab
-    // it was opened from, not a fifth tab, so the tab underneath it stays selected. The
-    // old `currentRoute == tab.route` matched nothing at all on a plugin route, which
-    // left the bar with no selection and reading as broken. Derived from the stack
-    // rather than latched into a remembered variable so it is a fact about where the
-    // user is, not a memory of how they got there.
+    // The tab the user is *inside*, which on a plugin route is the tab that launched
+    // it: a plugin screen is a detail pushed over a tab, not a fifth tab. Lighting that
+    // tab is what makes the screen's two exits one model instead of two unexplained
+    // ones -- the top bar's back arrow returns to the tab below, and so does tapping
+    // that tab in the bar. It is also why the bar stays on screen on a plugin route
+    // rather than being hidden: it is usable from there, and now says where "there" is.
+    //
+    // Read off the back stack rather than latched into a remembered variable. The stack
+    // *is* the record of which tab launched the plugin; it is saved and restored across
+    // a configuration change and process death by NavController itself, and it cannot
+    // drift from where the user actually is the way a second copy of the fact could.
+    //
+    // The fallback covers the frames before the NavHost has set its graph, and a plugin
+    // route somehow entered with no tab beneath it: the start destination is the first
+    // tab (see NavHost below), so it lights the tab the stack is rooted in rather than
+    // leaving the bar blank -- which is the defect this replaced.
     val backStack by navController.currentBackStack.collectAsStateWithLifecycle()
     val selectedTab = backStack.lastOrNull { entry -> TABS.any { it.route == entry.destination.route } }
         ?.destination?.route
+        ?: TABS.first().route
     val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
     LaunchedEffect(Unit) { storeViewModel.refresh() }
     // A chat card routes on the user's actual per-app entitlement, not on what merely
@@ -168,7 +179,9 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
         // nav-bar-sized gap between the keyboard and the field. The NavigationBar
         // itself deliberately stays put behind the keyboard.
         Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-            NavHost(navController, startDestination = "chat") {
+            // The first tab, named once: openTab()'s pop target, the selected-tab
+            // fallback above and this all mean "the tab the stack is rooted in".
+            NavHost(navController, startDestination = TABS.first().route) {
                 composable("chat") {
                     ChatScreen(
                         chatViewModel,

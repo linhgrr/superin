@@ -161,6 +161,18 @@ class ShellNavigationTest {
     }
 
     @Test
+    fun `a plugin opened from another tab keeps that tab selected`() {
+        // "The tab it was opened from", not "the Store": the same plugin route reached
+        // from My apps must light My apps, which is the whole claim.
+        start()
+        tap(R.string.tab_apps)
+        tap(R.string.apps_action_open)
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+
+        compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
+    }
+
+    @Test
     fun `the chat transcript survives a tab switch`() {
         // What the dropped restoreState used to protect. The chat destination is now
         // recreated on every switch, so only the hoisted ViewModel can carry this.

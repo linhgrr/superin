@@ -266,6 +266,32 @@ vary by theme, and a local would add a lookup for nothing.
 - Plugin routes get a `TopAppBar` with a back arrow, titled with the app's name
   taken from `StoreViewModel`'s already-loaded catalogue.
 
+**Revised 2026-09-07 — tab navigation, and what the bar says on a plugin route.**
+Two rules, one model.
+
+A tab tap pops to the start destination and navigates: `popUpTo(start)` +
+`launchSingleTop`, no `saveState`/`restoreState`. The idiom this replaced is
+Google's, and is right for a graph where every destination sits inside one tab's
+nested graph — but a plugin route here is top-level and reachable from three tabs,
+so it was saved into whichever tab launched it and restored on the way back in.
+Tapping *Cửa hàng* from `apps/todo` landed the user back on `apps/todo`. The rule
+is now the user's own: a bar button returns you to that tab, reloading if that is
+what it takes.
+
+The bar's selection is the nearest tab route on the back stack, so on a plugin
+route the tab that launched it stays lit (it used to match nothing at all, leaving
+the bar blank). A plugin screen is a detail pushed over a tab, not a fifth tab:
+that is what makes its two exits agree — the top bar's back arrow returns to the
+tab below, and so does tapping that tab. The bar is **not** hidden on a plugin
+route; it is usable from there, and now says where "there" is.
+
+The cost of dropping `restoreState` is that a tab's destination is recreated on
+every switch. `ChatViewModel` therefore moves to the Activity's `ViewModelStore`
+(`MainActivity`), which is what keeps the transcript, the streaming turn and a
+loaded conversation across a switch — and, because that store outlives a sign-out
+too, `ChatViewModel.signOut()` clears it so the next account cannot inherit the
+previous one's conversation.
+
 ## §4 — Chat
 
 ### §4.1 Top bar
