@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive-icon foreground. A placeholder, deliberately assembled from what the
+  design system already ships rather than drawn: the glyph is
+  superin_ic_auto_awesome (the mark the assistant already wears throughout the
+  chat UI) and the colour pair is Iris primary/onPrimary. Replacing it with a
+  real brand mark is this file plus the colour in values/colors.xml.
+
+  108x108dp is the adaptive-icon canvas, of which only the central 66dp survives
+  every launcher mask. The nested groups place the glyph inside that: the source
+  is a 960-unit Material Symbol whose origin sits at the bottom left (hence the
+  inner translateY, see tools/assets/fetch_design_assets.py), scaled to 46dp and
+  centred, so it clears the circle, squircle and rounded-square masks alike.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateX="275.6" android:translateY="275.6">
+        <group android:scaleX="0.4259" android:scaleY="0.4259">
+            <group android:translateY="960">
+                <path
+                    android:fillColor="#FFFFFFFF"
+                    android:pathData="m760-600-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110Zm0 560-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110ZM360-160 260-380 40-480l220-100 100-220 100 220 220 100-220 100-100 220Zm0-194 40-86 86-40-86-40-40-86-40 86-86 40 86 40 40 86Zm0-126Z" />
+            </group>
+        </group>
+    </group>
+</vector>

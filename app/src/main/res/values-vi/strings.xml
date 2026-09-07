@@ -23,7 +23,7 @@
     <string name="action_load_more">Tải thêm</string>
     <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
-    <string name="chat_input_placeholder">Nhắn tin cho SUPERIN...</string>
+    <string name="chat_input_placeholder">Nhắn tin cho SUPERIN…</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
     <string name="chat_error_llm_unavailable">Trợ lý hiện không phản hồi được. Vui lòng thử lại.</string>
@@ -38,7 +38,9 @@
     <string name="chat_tool_elapsed">%1$d ms</string>
     <string name="chat_trace_header">Đã gọi %1$s (%2$d ms)</string>
     <string name="chat_trace_header_pending">Đã gọi %1$s</string>
-    <string name="chat_trace_steps">%1$d bước</string>
+    <plurals name="chat_trace_steps">
+        <item quantity="other">%1$d bước</item>
+    </plurals>
     <string name="chat_trace_steps_shown">Đang hiện các bước</string>
     <string name="chat_trace_steps_hidden">Đang ẩn các bước</string>
     <string name="chat_card_open">Mở trong %1$s</string>
@@ -54,6 +56,7 @@
     <string name="sign_in_title">Đăng nhập superin</string>
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
+    <string name="sign_in_no_google_account">Máy chưa có tài khoản Google nào. Thêm một tài khoản rồi đăng nhập lại.</string>
     <string name="settings_sign_out">Đăng xuất</string>
     <string name="profile_title">Hồ sơ</string>
     <string name="profile_signed_in">Đã đăng nhập</string>

@@ -1,7 +1,9 @@
 package com.superin.app
 
+import androidx.credentials.exceptions.NoCredentialException
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.UserMessage
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
@@ -95,5 +97,30 @@ class AuthViewModelTest {
         vm.signIn()
         testScheduler.advanceUntilIdle()
         assertTrue(vm.state.value !is SignInUiState.Error)
+    }
+
+    @Test
+    fun `no Google account on the device is not reported as a network failure`() = runTest(dispatcher) {
+        // Asserted on the message, not merely on Error: without its own arm this lands in
+        // the generic catch, where toUserMessage() calls anything it does not recognise a
+        // network error -- so the one user who can act on the answer ("add an account")
+        // is told to check their connection instead. `provider failure surfaces an error
+        // state` above cannot see that, because it only asks whether the state is Error.
+        val store = InMemoryTokenStore()
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getIdToken(): String = throw NoCredentialException("no accounts")
+            },
+            authService = authService(store),
+            deviceId = null,
+        )
+
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            SignInUiState.Error(UserMessage(R.string.sign_in_no_google_account)),
+            vm.state.value,
+        )
     }
 }

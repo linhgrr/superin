@@ -39,7 +39,10 @@
     <string name="chat_tool_elapsed">%1$d ms</string>
     <string name="chat_trace_header">Called %1$s (%2$d ms)</string>
     <string name="chat_trace_header_pending">Called %1$s</string>
-    <string name="chat_trace_steps">%1$d steps</string>
+    <plurals name="chat_trace_steps">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
     <string name="chat_trace_steps_shown">Steps shown</string>
     <string name="chat_trace_steps_hidden">Steps hidden</string>
     <string name="chat_card_open">Open in %1$s</string>
@@ -57,6 +60,7 @@
     <string name="sign_in_title">Sign in to superin</string>
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
+    <string name="sign_in_no_google_account">No Google account on this device. Add one, then sign in again.</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="profile_title">Profile</string>
     <string name="profile_signed_in">Signed in</string>

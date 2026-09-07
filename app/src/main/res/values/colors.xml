@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Iris `primary` from the SDK's light scheme (ui/theme/Color.kt), as a launcher
+         icon is one asset for both themes and cannot follow the system's. Kept as a
+         literal rather than referencing the Compose token, because resource XML cannot
+         read a Kotlin value, so if that token moves this is the second place. -->
+    <color name="ic_launcher_background">#FF183CE6</color>
+</resources>

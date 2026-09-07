@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -215,7 +216,10 @@ private fun TodoProgressCard(doneCount: Int, total: Int) {
     // composition, so a Context read there survives a locale change and would go on
     // announcing the old language. This string is the card's whole accessibility label,
     // so stale is the one thing it cannot be.
-    val progressDescription = stringResource(R.string.todo_progress_cd, doneCount, total)
+    //
+    // `total` is the quantity, not `doneCount`: the noun that inflects is "tasks", which
+    // agrees with the total, so a one-task list has to read "0 of 1 task done".
+    val progressDescription = pluralStringResource(R.plurals.todo_progress_cd, total, doneCount, total)
 
     Card(
         modifier = Modifier

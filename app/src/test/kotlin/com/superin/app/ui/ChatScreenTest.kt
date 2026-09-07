@@ -1,6 +1,13 @@
 package com.superin.app.ui
 
 import android.text.format.DateFormat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -32,6 +39,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -117,6 +126,11 @@ class ChatScreenTest {
     // Resolved, not hard-coded: res/values-vi translates these and a hermetic
     // test must not depend on the JVM's default locale.
     private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
+
+    // Two numbers, not one by accident: `quantity` only picks the form, and a plural whose
+    // visible number is not its count is ordinary, so getQuantityString keeps them apart.
+    private fun pluralString(id: Int, quantity: Int, vararg args: Any) =
+        RuntimeEnvironment.getApplication().resources.getQuantityString(id, quantity, *args)
 
     private fun render(
         vm: ChatViewModel,
@@ -304,7 +318,7 @@ class ChatScreenTest {
 
         compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).assertIsDisplayed()
         // How much it is holding, so the collapse hides no quantity either.
-        compose.onNodeWithText(string(R.string.chat_trace_steps, 3)).assertIsDisplayed()
+        compose.onNodeWithText(pluralString(R.plurals.chat_trace_steps, 3, 3)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.chat_tool_failed)).assertDoesNotExist()
 
         compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).performClick()
@@ -414,6 +428,63 @@ class ChatScreenTest {
         assertNotEquals(sent, replied)
         compose.onNodeWithText(sent).assertIsDisplayed()
         compose.onNodeWithText(replied).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed turn is announced, not merely shown`() {
+        // The one outcome on this screen with nothing else to report it: the status line
+        // goes back to "ready" without a word and the typing indicator simply stops, so
+        // to a screen reader a failed turn and a delivered one sound identical. Nothing
+        // visible changes when the modifier is dropped, which is why it needs asserting.
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"))),
+            now = { 0L },
+        )
+        render(vm)
+        vm.send("thêm việc")
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.error_prefix, string(R.string.chat_error_llm_unavailable)))
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test
+    fun `leaving the screen takes a failed turn's message with it, but not the transcript`() {
+        // Both halves matter, and they pull in opposite directions. This ViewModel is
+        // Activity-scoped so a transcript survives a tab switch -- but a failed turn is not
+        // the conversation, it is one visit's outcome, and left standing it greets the next
+        // visit as though it had just happened. Out loud, since that row is a live region.
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"))),
+            now = { 0L },
+        )
+        // Its own setContent rather than `render`: the property is what happens when the
+        // screen goes away, so the composition needs a switch that can take it out the way
+        // navigating to another tab does.
+        var onScreen by mutableStateOf(true)
+        compose.setContent {
+            SuperinTheme {
+                if (onScreen) {
+                    ChatScreen(
+                        vm,
+                        entitledAppIds = emptySet(),
+                        bundled = emptyMap(),
+                        apps = emptyList(),
+                        onOpen = {},
+                    )
+                }
+            }
+        }
+        vm.send("thêm việc")
+        compose.waitForIdle()
+        assertNotNull(vm.state.value.error)
+
+        onScreen = false
+        compose.waitForIdle()
+
+        assertNull(vm.state.value.error)
+        assertTrue(vm.state.value.messages.isNotEmpty())
     }
 
     @Test

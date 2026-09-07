@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +40,11 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -102,6 +106,16 @@ fun ChatScreen(
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
+    // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
+    // clear would still compose the stale row once before the effect ran -- and one frame is
+    // all a live region needs to speak. Disposing leaves nothing to announce. A rotation
+    // disposes this composition too and so drops the row as well: accepted, because after a
+    // recreate nothing tells that failure apart from one that just happened, so showing it
+    // again would be a claim the screen cannot support.
+    DisposableEffect(Unit) {
+        onDispose { vm.clearError() }
+    }
+
     // The sheet is a window of its own, so it sits outside the Column rather than
     // inside the transcript's layout. Null means closed -- see ChatUiState.history.
     state.history?.let { history ->
@@ -150,6 +164,12 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
             )
         }
+        // A live region because nothing else reports a failed turn: the status line above
+        // goes back to "ready" without announcing and the typing indicator simply stops, so
+        // silence here reads as a send that worked. Polite rather than Assertive because a
+        // reply the user is already reading is worth more than this row -- Polite queues
+        // behind that speech instead of cutting it off -- and `send` clears `error` before
+        // it can be set again, so a run of failures announces once per turn, not per frame.
         AnimatedVisibility(visible = state.error != null) {
             val message = state.error
             if (message != null) {
@@ -157,7 +177,8 @@ fun ChatScreen(
                     stringResource(R.string.error_prefix, message.resolve()),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
@@ -730,7 +751,9 @@ private fun ToolTraceHeader(
         )
         if (steps.size > 1) {
             Text(
-                stringResource(R.string.chat_trace_steps, steps.size),
+                // A plural although the guard above means English never selects `one`: the
+                // `one` class covers 21, 31, ... elsewhere, so the form has to exist to translate.
+                pluralStringResource(R.plurals.chat_trace_steps, steps.size, steps.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

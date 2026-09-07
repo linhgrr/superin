@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  In mipmap-anydpi with no version qualifier, no density-specific PNG fallbacks and no
+  `ic_launcher_round`: minSdk is 26, so every
+  device this ships to understands <adaptive-icon> and masks it itself. `android:roundIcon`
+  exists for API 25 launchers that wanted a pre-rounded bitmap, which none of ours are.
+
+  <monochrome> reuses the foreground because the glyph is already a single-colour shape
+  with an alpha channel, which is exactly what the themed-icon pipeline (API 33+) wants.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
