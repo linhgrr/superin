@@ -30,7 +30,7 @@ class ScreenContentTest {
         var calls = 0
         compose.setContent {
             SuperinTheme {
-                ScreenContent(state, onRetry) { value ->
+                ScreenContent(state, onRetry) { value, _ ->
                     calls++
                     Text(value)
                 }
@@ -93,5 +93,22 @@ class ScreenContentTest {
 
         assertEquals(1, calls())
         compose.onNodeWithText("xin chào").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the error reaches the slot as its second parameter`() {
+        // The only guard on ScreenContent's second parameter: a slot that ignores it
+        // (like `show`'s `{ value, _ -> ... }`) would pass every other test here too.
+        var seen: UserMessage? = null
+        compose.setContent {
+            SuperinTheme {
+                ScreenContent(ScreenState.Data("xin chào", error = network), onRetry = {}) { _, error ->
+                    seen = error
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertEquals(network, seen)
     }
 }

@@ -63,7 +63,9 @@ fun AppsScreen(
     onBrowseStore: () -> Unit,
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
-    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content ->
+    // This screen has no inline-error line, unlike StoreScreen, so the failed-action
+    // message ScreenContent hands the slot has nothing to draw here.
+    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content, _ ->
         AppsData(content, vm, bundled, onOpenApp, onBrowseStore, modifier = Modifier.fillMaxSize())
     }
 }

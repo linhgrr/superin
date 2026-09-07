@@ -43,7 +43,6 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
-import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -60,10 +59,7 @@ import com.superin.platform.sdk.ui.theme.Spacing
 @Composable
 fun StoreScreen(vm: StoreViewModel, bundled: Map<String, AppEntry>, onOpenApp: (appId: String) -> Unit) {
     val state = vm.state.collectAsStateWithLifecycle().value
-    // The failed-action message rides on Data, not inside StoreContent, and the content
-    // slot is handed only the payload -- so it is read off the state here and passed down.
-    val error = (state as? ScreenState.Data)?.error
-    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content ->
+    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content, error ->
         StoreData(content, error, vm, bundled, onOpenApp, modifier = Modifier.fillMaxSize())
     }
 }
