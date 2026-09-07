@@ -25,6 +25,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.superin.app.ui.AppsScreen
 import com.superin.app.ui.ChatScreen
@@ -148,13 +149,26 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
     // a configuration change and process death by NavController itself, and it cannot
     // drift from where the user actually is the way a second copy of the fact could.
     //
+    // The current entry and the one beneath it, not the whole stack: `currentBackStack`
+    // is @RestrictTo(LIBRARY_GROUP), so a navigation bump could change or drop it with
+    // no compile error here. Two entries is exhaustive rather than near enough --
+    // openTab pops to the start destination, and a plugin is handed a PlatformContext
+    // and params but never the NavController, so it cannot push anything of its own.
+    // Every reachable stack is therefore [chat], [chat, tab], [chat, tab, plugin] or
+    // [chat, plugin], and the entry under a plugin is always its launching tab.
+    //
+    // Not `visibleEntries`, which is also public and looks like the direct swap: it
+    // filters the stack by lifecycle, so it holds both entries mid-transition and only
+    // the plugin once one settles, which would make the lit tab follow the animation.
+    //
     // The fallback covers the frames before the NavHost has set its graph, and a plugin
     // route somehow entered with no tab beneath it: the start destination is the first
     // tab (see NavHost below), so it lights the tab the stack is rooted in rather than
     // leaving the bar blank -- which is the defect this replaced.
-    val backStack by navController.currentBackStack.collectAsStateWithLifecycle()
-    val selectedTab = backStack.lastOrNull { entry -> TABS.any { it.route == entry.destination.route } }
-        ?.destination?.route
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val selectedTab = listOfNotNull(currentEntry, navController.previousBackStackEntry)
+        .firstNotNullOfOrNull { entry -> TABS.find { it.route == entry.destination.route } }
+        ?.route
         ?: TABS.first().route
     // Refreshed on every entry, which is also what repopulates the catalogue after a
     // sign-out cleared it (see MainActivity).
