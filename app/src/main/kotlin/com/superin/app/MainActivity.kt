@@ -22,10 +22,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.superin.app.ui.AppsScreen
 import com.superin.app.ui.ChatScreen
@@ -60,8 +60,18 @@ class MainActivity : AppCompatActivity() {
         setContent {
             SuperinTheme {
                 val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
+                // Hoisted out of the NavHost -- see Shell for why the chat destination
+                // can no longer own it -- which puts it in the *Activity's*
+                // ViewModelStore, one that outlives a sign-out just as it outlives a
+                // tab switch. So the transcript has to be dropped explicitly, and here
+                // rather than at the sign-out button because a failed token refresh
+                // signs the user out too (PlatformHttp clears the store), and rather
+                // than inside Shell because Shell has already left the composition by
+                // the time the flag flips.
+                val chatViewModel: ChatViewModel = viewModel { ChatViewModel(graph.chatApi) }
+                LaunchedEffect(signedIn) { if (!signedIn) chatViewModel.signOut() }
                 if (signedIn) {
-                    Shell(graph)
+                    Shell(graph, chatViewModel)
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -80,13 +90,45 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+/**
+ * Navigates to a bottom-bar tab's own screen.
+ *
+ * Deliberately NOT the `saveState`/`restoreState` idiom from Google's samples. That one
+ * is written for a graph where every destination belongs to exactly one tab's nested
+ * graph; here a plugin route is a top-level destination reachable from three different
+ * tabs, so it is saved into whichever tab happened to launch it. With the stack
+ * `[chat, store, apps/todo]`, tapping *Store* popped both `apps/todo` and `store` into
+ * Store's saved back stack and `restoreState` put them straight back — the tab tap
+ * landed the user back on the plugin they were trying to leave (reproduced on device,
+ * and by `ShellNavigationTest`).
+ *
+ * Popping to the start destination makes the rule the user asked for — a bar button
+ * returns you to that tab — true by construction: the stack after a tap is `[chat]` or
+ * `[chat, tab]`, never a plugin. The cost is that the tab's screen is recreated on
+ * every switch, which is why the chat transcript now lives in an Activity-scoped
+ * ViewModel (see [MainActivity]) instead of in the destination.
+ */
+private fun NavController.openTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id)
+        launchSingleTop = true
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Shell(graph: AppGraph) {
+internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
     val navController = rememberNavController()
     val entries = remember { AppRegistry.load() }
-    val backStack by navController.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route
+    // The whole stack, not just its top: a plugin route is a detail pushed over the tab
+    // it was opened from, not a fifth tab, so the tab underneath it stays selected. The
+    // old `currentRoute == tab.route` matched nothing at all on a plugin route, which
+    // left the bar with no selection and reading as broken. Derived from the stack
+    // rather than latched into a remembered variable so it is a fact about where the
+    // user is, not a memory of how they got there.
+    val backStack by navController.currentBackStack.collectAsStateWithLifecycle()
+    val selectedTab = backStack.lastOrNull { entry -> TABS.any { it.route == entry.destination.route } }
+        ?.destination?.route
     val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
     LaunchedEffect(Unit) { storeViewModel.refresh() }
     // A chat card routes on the user's actual per-app entitlement, not on what merely
@@ -105,19 +147,8 @@ private fun Shell(graph: AppGraph) {
             NavigationBar {
                 TABS.forEach { tab ->
                     NavigationBarItem(
-                        selected = currentRoute == tab.route,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                // saveState/restoreState keep each tab's back stack and
-                                // ViewModel alive across switches, so returning to a tab
-                                // does not recreate its screen and refire its network call.
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        selected = tab.route == selectedTab,
+                        onClick = { navController.openTab(tab.route) },
                         icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                         label = { Text(stringResource(tab.label)) },
                     )
@@ -134,7 +165,7 @@ private fun Shell(graph: AppGraph) {
             NavHost(navController, startDestination = "chat") {
                 composable("chat") {
                     ChatScreen(
-                        viewModel { ChatViewModel(graph.chatApi) },
+                        chatViewModel,
                         entitledAppIds = entitledAppIds,
                         bundledAppIds = entries.map { it.appId }.toSet(),
                         apps = (storeState as? StoreUiState.Data)?.apps.orEmpty(),
@@ -149,13 +180,9 @@ private fun Shell(graph: AppGraph) {
                     AppsScreen(
                         storeViewModel,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
-                        onBrowseStore = {
-                            navController.navigate("store") {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        // The same tap the bar's Store button performs, through the same
+                        // function: two ways to reach one tab must not drift apart.
+                        onBrowseStore = { navController.openTab("store") },
                     )
                 }
                 composable("profile") {

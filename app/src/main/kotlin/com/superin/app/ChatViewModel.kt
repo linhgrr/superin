@@ -12,6 +12,7 @@ import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -282,6 +283,9 @@ class ChatViewModel(
 
     private var conversationId: String? = null
 
+    /** The turn in flight, kept only so [signOut] can cancel it. */
+    private var turn: Job? = null
+
     fun send(text: String) {
         // One turn at a time: a second stream would interleave its deltas
         // into the same reply bubble.
@@ -302,7 +306,7 @@ class ChatViewModel(
             )
         }
 
-        viewModelScope.launch {
+        turn = viewModelScope.launch {
             // The reply is appended as one message whose text grows, so the
             // UI shows a single bubble filling in rather than one per token.
             // ponytail: every text/card event rebuilds the whole message list via
@@ -497,6 +501,30 @@ class ChatViewModel(
         if (conversationId == null && _state.value.messages.isEmpty()) return
         conversationId = null
         _state.update { it.copy(messages = emptyList(), error = null) }
+    }
+
+    /**
+     * Drops everything the account that just signed out left behind.
+     *
+     * This ViewModel is Activity-scoped (see `MainActivity`), which is what keeps a
+     * transcript alive across a tab switch — and also across a sign-out, since the
+     * shell is torn down but the Activity's ViewModelStore is not. Without this the
+     * next account to sign in on the device would open the app on the previous one's
+     * conversation.
+     *
+     * Not [newConversation]: that is a user action inside one account and deliberately
+     * leaves [ChatUiState.quotaExhausted] standing, because a plan's limit is not
+     * conversation state. Here every field goes, which is what `ChatUiState()` means.
+     *
+     * The in-flight turn is cancelled rather than left to finish: its collector would
+     * otherwise append the previous account's reply into the transcript this just
+     * cleared. Cancellation lets the turn's `finally` run against the state published
+     * here, where the reply bubble it would touch no longer exists.
+     */
+    fun signOut() {
+        turn?.cancel()
+        conversationId = null
+        _state.value = ChatUiState()
     }
 
     /**

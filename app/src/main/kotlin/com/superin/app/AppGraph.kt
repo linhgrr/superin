@@ -1,6 +1,5 @@
 package com.superin.app
 
-import android.app.Application
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.TokenStore
@@ -9,14 +8,20 @@ import com.superin.platform.sdk.TokenStore
  * Every dependency the shell owns, built once, in one place.
  *
  * `val`s rather than the `lateinit var`s this replaced: Kotlin initialises
- * properties in declaration order, so `http` cannot be built before
- * `tokenStore` exists and the compiler proves it. The old shape had five
+ * properties in declaration order, so `authService` cannot be built before
+ * `http` exists and the compiler proves it. The old shape had five
  * `lateinit var`s whose ordering was only enforced by the sequence of
  * statements inside `onCreate`, which is exactly the arrangement where a
  * later edit reads one before it is assigned and fails at runtime.
  *
- * It also gives tests and previews a constructor: one object to build with
- * fakes instead of an `Application` subclass to stand up.
+ * The three Android-shaped dependencies are parameters rather than built here
+ * from an `Application`, so the promise this class has always made — "one
+ * object to build with fakes" — is one a test can actually take up. It could
+ * not: [EncryptedTokenStore] needs a hardware-backed AndroidKeyStore provider
+ * Robolectric does not shadow, so a graph that built its own could never be
+ * constructed in a JVM test, and `ShellNavigationTest` has to build one. The
+ * production wiring moved to [SuperinApp], which is the one place that has an
+ * `Application` to wire from.
  *
  * Deliberately NOT a DI framework. At this size the graph is seven lines deep
  * and flat, and a container would trade the compiler's proof of it for
@@ -26,17 +31,9 @@ import com.superin.platform.sdk.TokenStore
  * userId)`, which is the same split a Koin scope or a Dagger subcomponent
  * expresses, and each `val x = X(y)` becomes one `single { X(get()) }`.
  */
-class AppGraph(app: Application) {
-    val tokenStore: TokenStore = EncryptedTokenStore(app)
-    val http = PlatformHttp(BuildConfig.SERVER_BASE_URL, tokenStore)
-    val authService = AuthService(http, tokenStore)
-
-    /** The only thing a plugin is handed. Narrow on purpose — see [EncryptedTokenStore]. */
-    val platformContext = PlatformContext(http)
-
-    val storeApi = StoreApi(http)
-    val chatApi: ChatApi = ChatApiImpl(http)
-
+class AppGraph(
+    val tokenStore: TokenStore,
+    val http: PlatformHttp,
     /**
      * Kept only to hand the backend the device id ONCE on first sign-in, so it can
      * claim any data created under the old anonymous identity. No longer an identity
@@ -46,5 +43,13 @@ class AppGraph(app: Application) {
      * mints one when absent and never returns null, so the nullable type was a
      * promise about a failure mode that does not exist.
      */
-    val deviceId: String = PrefsDeviceIdStore(app).getOrCreate()
+    val deviceId: String,
+) {
+    val authService = AuthService(http, tokenStore)
+
+    /** The only thing a plugin is handed. Narrow on purpose — see [EncryptedTokenStore]. */
+    val platformContext = PlatformContext(http)
+
+    val storeApi = StoreApi(http)
+    val chatApi: ChatApi = ChatApiImpl(http)
 }

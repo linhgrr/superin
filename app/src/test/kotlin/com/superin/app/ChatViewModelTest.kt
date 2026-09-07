@@ -578,6 +578,44 @@ class ChatViewModelTest {
 
         assertEquals(ChatUiState(), vm.state.value)
     }
+
+    @Test
+    fun `signing out leaves nothing of the account behind`() = runTest(dispatcher) {
+        // This ViewModel is Activity-scoped, so it outlives the shell a sign-out tears
+        // down: whatever survives here is what the NEXT account sees on first launch.
+        val api = FakeChatApi(script = listOf(text("Đã thêm việc."), done("m1", "c9")))
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+
+        vm.signOut()
+
+        assertEquals(ChatUiState(), vm.state.value)
+
+        vm.send("việc mới")
+        advanceUntilIdle()
+
+        // The conversation id is private, so it is read the only way it is ever used:
+        // the next turn must open a new conversation rather than resume the last one.
+        assertNull(api.lastConversationId)
+    }
+
+    @Test
+    fun `a turn in flight when the account signs out cannot land in the next one`() = runTest(dispatcher) {
+        // Reachable in two taps: the Profile tab and its sign-out button are both live
+        // while a turn streams. Without the cancellation the collector would append the
+        // signed-out account's reply into the transcript signOut() just cleared.
+        val api = FakeChatApi(script = listOf(text("Đã thêm việc.")), hang = CompletableDeferred())
+        val vm = ChatViewModel(api)
+        vm.send("thêm việc")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.streaming)
+
+        vm.signOut()
+        advanceUntilIdle()
+
+        assertEquals(ChatUiState(), vm.state.value)
+    }
 }
 
 /**
