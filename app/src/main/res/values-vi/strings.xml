@@ -41,6 +41,8 @@
     <string name="chat_history_title">Lịch sử trò chuyện</string>
     <string name="chat_history_untitled">Hội thoại chưa đặt tên</string>
     <string name="chat_history_empty">Chưa có hội thoại nào</string>
+    <string name="chat_empty_title">Hỏi một câu, hoặc nhờ trợ lý làm giúp một việc</string>
+    <string name="chat_empty_body">Trợ lý làm việc qua các mini-app bạn đã cài — thêm app mới ở Cửa hàng.</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
     <string name="cd_new_conversation">Tạo hội thoại mới</string>

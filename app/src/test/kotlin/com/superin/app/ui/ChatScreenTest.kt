@@ -152,6 +152,27 @@ class ChatScreenTest {
     )
 
     @Test
+    fun `an empty transcript gets the empty state`() {
+        // The app's landing screen, and what a new account opens on: it used to be
+        // white space between the top bar and the composer.
+        render(ChatViewModel(FakeChatApi()))
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_empty_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `one message is enough to retire the empty state`() {
+        // The user's own bubble, before any reply -- the first moment the transcript
+        // stops being empty, and the one an `isEmpty` written over the wrong list
+        // would get wrong.
+        show(ChatViewModel(FakeChatApi()))
+
+        compose.onNodeWithText(string(R.string.chat_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText("thêm việc").assertIsDisplayed()
+    }
+
+    @Test
     fun `a running tool call is on screen while it runs`() {
         val vm = runningToolViewModel()
         show(vm)

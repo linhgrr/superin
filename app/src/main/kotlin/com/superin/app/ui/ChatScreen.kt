@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.ChatHistory
@@ -116,18 +117,22 @@ fun ChatScreen(
             onNewConversation = vm::newConversation,
         )
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            state = listState,
-            contentPadding = PaddingValues(Spacing.base),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            if (visible.isNotEmpty()) {
+        if (visible.isEmpty()) {
+            // A turn always puts the user's own bubble in `visible` first, so this is
+            // never the screen a streaming reply arrives on.
+            ChatEmptyState(Modifier.weight(1f))
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                contentPadding = PaddingValues(Spacing.base),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 item { DateDivider(visible.first().at) }
-            }
-            items(visible) { message -> ChatBubble(message, entitledAppIds, bundled, apps, onOpen) }
-            if (state.streaming) {
-                item { TypingIndicator() }
+                items(visible) { message -> ChatBubble(message, entitledAppIds, bundled, apps, onOpen) }
+                if (state.streaming) {
+                    item { TypingIndicator() }
+                }
             }
         }
 
@@ -241,6 +246,52 @@ private fun TopBarAction(@DrawableRes icon: Int, @StringRes description: Int, en
         modifier = Modifier.size(40.dp).minimumInteractiveComponentSize(),
     ) {
         Icon(painterResource(icon), contentDescription = stringResource(description))
+    }
+}
+
+/**
+ * What the chat shows before there is anything to show.
+ *
+ * This is the app's landing screen and the first thing a new account sees, and it
+ * was empty white space between the top bar and the composer -- every other list
+ * screen here has an empty state (`apps_empty`, `chat_history_empty`,
+ * `todo_empty`), and the one screen that opens on nothing had none.
+ *
+ * Two lines and no suggestion chips. §9 dropped the design's chips because no
+ * event backs them, and a chip that fabricates a prompt puts words in the user's
+ * mouth as well as the assistant's. The second line points at the Store in prose
+ * rather than with a button: the Store is a tab one tap away in the bar below, and
+ * a button here would need a tab-switch callback threaded through this screen for
+ * a journey the bar already makes.
+ *
+ * Restyled after AppsScreen's empty state rather than invented: icon, `bodyLarge`
+ * line, quieter `bodyMedium` line, all centred.
+ */
+@Composable
+private fun ChatEmptyState(modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(Spacing.screenMargin),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            stringResource(R.string.chat_empty_title),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.base),
+        )
+        Text(
+            stringResource(R.string.chat_empty_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.sm),
+        )
     }
 }
 

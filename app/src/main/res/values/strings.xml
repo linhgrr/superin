@@ -42,6 +42,8 @@
     <string name="chat_history_title">Chat history</string>
     <string name="chat_history_untitled">Untitled conversation</string>
     <string name="chat_history_empty">No conversations yet</string>
+    <string name="chat_empty_title">Ask a question, or ask for something to be done</string>
+    <string name="chat_empty_body">The assistant works through the mini-apps you have installed — add more in the Store.</string>
     <string name="cd_send">Send message</string>
     <string name="cd_copy_reply">Copy reply</string>
     <string name="cd_new_conversation">New conversation</string>

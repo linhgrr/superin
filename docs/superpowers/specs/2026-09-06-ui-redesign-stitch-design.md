@@ -310,6 +310,18 @@ the block's own `Arrangement.spacedBy(Spacing.sm)` rather than by a `Spacer` in
 front of each, which with the badge gone would have indented whichever part comes
 first.
 
+**Revised 2026-09-07 — an empty transcript gets an empty state.** With no messages
+the screen was white space between the top bar and the composer: the app's landing
+screen, the first thing a new account sees, and the only list screen here without
+an empty state (`apps_empty`, `chat_history_empty`, `todo_empty` all have one). It
+now shows `auto_awesome` in `primary`, a `bodyLarge` line naming what the assistant
+does, and a `bodyMedium` `onSurfaceVariant` line pointing at the Store — centred,
+after `AppsScreen`'s. §9 still holds: **no suggestion chips**, because no event
+backs them and a chip that fabricates a prompt is worse than no chip. The Store is
+named in prose rather than behind a button; it is a tab one tap away in the bar
+below, and a button would thread a tab-switch callback through this screen for a
+journey the bar already makes.
+
 **Timestamps.** `ChatMessage` gains `at: Long = System.currentTimeMillis()`,
 stamped where the bubble is created. Each bubble shows its time as `labelSmall`
 `onSurfaceVariant` on its own side, and a pill divider
