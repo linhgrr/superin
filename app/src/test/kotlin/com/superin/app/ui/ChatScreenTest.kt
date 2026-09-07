@@ -128,6 +128,18 @@ class ChatScreenTest {
         }
     }
 
+    /**
+     * Renders and sends one turn, so every assertion below has a transcript to look at.
+     *
+     * **Assert on the user's side of it, never on a reply's prose.** An assistant reply
+     * goes through the Markdown renderer, which publishes no text semantics under
+     * Robolectric: the bubble is in the tree and its text is not (verified by dumping
+     * the semantics tree). A positive assertion on rendered reply text therefore fails
+     * for the wrong reason, and — the real trap — a *negative* one (`assertDoesNotExist`,
+     * "the empty state is gone", "nothing leaked between accounts") passes vacuously
+     * whatever the screen actually shows. The user bubble, the trace rows and every
+     * `stringResource` are plain `Text` and assert normally.
+     */
     private fun show(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
         render(vm, apps)
         vm.send("thêm việc")
@@ -169,6 +181,8 @@ class ChatScreenTest {
         show(ChatViewModel(FakeChatApi()))
 
         compose.onNodeWithText(string(R.string.chat_empty_title)).assertDoesNotExist()
+        // The user's bubble, not the reply -- see show(): a reply's Markdown has no text
+        // semantics here, so asserting on one would prove nothing either way.
         compose.onNodeWithText("thêm việc").assertIsDisplayed()
     }
 
