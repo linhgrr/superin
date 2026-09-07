@@ -6,6 +6,7 @@ import com.superin.platform.sdk.generated.GoogleSignInIn
 import com.superin.platform.sdk.generated.RefreshIn
 import com.superin.platform.sdk.generated.TokenPair
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -39,5 +40,19 @@ class AuthService(private val http: PlatformHttp, private val tokenStore: TokenS
         } finally {
             tokenStore.clear()
         }
+    }
+
+    /**
+     * Deletes the account server-side, then ends the local session.
+     *
+     * Unlike [logout], a failure here is NOT swallowed. Signing out locally after a
+     * failed server call is harmless -- the tokens were going away anyway -- but
+     * doing the same after a failed delete would tell the user their account is gone
+     * while it is still there, and hand them no session to try again with. The
+     * caller shows the error; the session only ends once the server has confirmed.
+     */
+    suspend fun deleteAccount() {
+        http.client.delete("/v1/account")
+        tokenStore.clear()
     }
 }

@@ -23,7 +23,12 @@ async def claim_device_data(device_id: str, user_id: str) -> None:
         else:
             ua.user_id = user_id
             await ua.save()
-    # ponytail: only UserApp is reassigned for MVP; plugin-owned collections
-    # (todo.tasks, ...) still key on the old id. Migrate them here when a
-    # plugin's device-era data must survive sign-in — YAGNI until one does.
+    # ponytail: only UserApp is reassigned; plugin-owned collections (todo.tasks,
+    # ...) still key on the old id. The traversal to fix that now exists --
+    # `server/account.py` walks every user-owned Document off
+    # `app.state.extra_documents` -- so this becomes a loop over the same list
+    # doing `$set: {user_id}` instead of a delete. Still YAGNI: X-Device-Id stopped
+    # being an identity before launch, so nobody has device-era plugin data. The
+    # reason it is not free is the collision UserApp needed handling for above --
+    # a reassign can violate a unique index the delete never touches.
     await device_user.delete()

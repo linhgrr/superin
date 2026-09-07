@@ -5,6 +5,7 @@
     <string name="tab_apps">Ứng dụng</string>
     <string name="tab_settings">Cài đặt</string>
     <string name="action_retry">Thử lại</string>
+    <string name="action_cancel">Hủy</string>
     <string name="action_install">Cài đặt</string>
     <string name="action_uninstall">Gỡ</string>
     <string name="error_prefix">Lỗi: %1$s</string>
@@ -23,5 +24,8 @@
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
     <string name="settings_sign_out">Đăng xuất</string>
+    <string name="settings_delete_account">Xóa tài khoản</string>
+    <string name="settings_delete_account_warning">Việc này sẽ xóa vĩnh viễn tài khoản, lịch sử trò chuyện và toàn bộ dữ liệu của bạn trong mọi ứng dụng. Không thể hoàn tác.</string>
+    <string name="settings_delete_account_confirm">Xóa vĩnh viễn</string>
     <string name="store_needs_update">Cập nhật Superin để dùng app này</string>
 </resources>

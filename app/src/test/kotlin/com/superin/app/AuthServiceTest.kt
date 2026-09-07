@@ -6,6 +6,7 @@ import com.superin.platform.sdk.generated.TokenPair
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
@@ -58,6 +59,28 @@ class AuthServiceTest {
 
         assertEquals("/v1/auth/logout", seenPath)
         assertFalse(store.isSignedIn.value)
+    }
+
+    @Test
+    fun `a failed deleteAccount leaves the session intact`() = runBlocking {
+        // 500, not 401: a 401 is PlatformHttp's refresh-then-sign-out path, which clears
+        // the store regardless of what this method does.
+        var seen: Pair<HttpMethod, String>? = null
+        val store = InMemoryTokenStore(TokenPair("acc", "ref"))
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine { req ->
+                seen = req.method to req.url.encodedPath
+                respond("""{"error":{"code":"internal_error"}}""", HttpStatusCode.InternalServerError, JSON)
+            },
+        )
+
+        // The account is still there, so the caller has to be able to say so -- and the
+        // user has to be left with a session to try again with.
+        assertTrue(runCatching { AuthService(http, store).deleteAccount() }.isFailure)
+        assertEquals(HttpMethod.Delete to "/v1/account", seen)
+        assertTrue(store.isSignedIn.value)
     }
 
     @Test

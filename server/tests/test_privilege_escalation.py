@@ -11,6 +11,9 @@ proven false through the real app / real atomic counter — not a mock:
 3. A concurrent burst of `consume_ai_quota` calls at the limit cannot grant
    more than the limit's worth of usage — the atomic Mongo counter, not
    request ordering, is what enforces it.
+4. Account deletion acts on the caller and nobody else. It is the most
+   destructive operation in the app, and the one where an admin override and
+   an escalation bug would be the same code path.
 """
 
 import asyncio
@@ -18,6 +21,7 @@ import time
 
 import jwt
 from asgi_lifespan import LifespanManager
+from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
@@ -28,6 +32,7 @@ from server.config import Settings
 from server.entitlements import Entitlement
 from server.errors import AppError
 from server.main import create_app
+from server.models import User, UserApp
 from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, auth_headers, make_settings
 
 
@@ -153,3 +158,35 @@ async def test_a_plugin_route_that_declares_no_dependency_is_still_gated(clean_d
             await c.post("/v1/store/apps/demo/install", headers=auth_headers("u-open"))
             installed = await c.get("/v1/apps/demo/open", headers=auth_headers("u-open"))
             assert installed.status_code == 200
+
+
+async def test_account_deletion_cannot_be_aimed_at_another_user(clean_db):
+    # DELETE /v1/account takes the id from the verified token and has no parameter
+    # for one, so there is nothing to tamper with -- and this asserts that rather
+    # than trusting it, by supplying a second user's id everywhere a handler might
+    # plausibly read one and checking that user is still whole afterwards.
+    #
+    # In the escalation suite and not beside the other deletion tests on purpose:
+    # those prove deletion reaches far enough, which is a different failure. This
+    # proves it does not reach further, and nothing else would catch a handler that
+    # started honouring a caller-supplied id.
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            attacker, victim = str(PydanticObjectId()), str(PydanticObjectId())
+            for uid in (attacker, victim):
+                await User(id=PydanticObjectId(uid), google_sub=f"sub-{uid}").insert()
+                await c.post("/v1/store/apps/demo/install", headers=auth_headers(uid))
+
+            aimed = await c.request(
+                "DELETE",
+                f"/v1/account?user_id={victim}",
+                headers={**auth_headers(attacker), "X-User-Id": victim},
+                json={"user_id": victim},
+            )
+
+            assert aimed.status_code == 204  # the attacker's own account, deleted
+            assert await User.get(PydanticObjectId(victim)) is not None
+            assert await UserApp.find(UserApp.user_id == victim).count() == 1
+            assert await User.get(PydanticObjectId(attacker)) is None

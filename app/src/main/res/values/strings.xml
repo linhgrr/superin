@@ -6,6 +6,7 @@
     <string name="tab_apps">Apps</string>
     <string name="tab_settings">Settings</string>
     <string name="action_retry">Try again</string>
+    <string name="action_cancel">Cancel</string>
     <string name="action_install">Install</string>
     <string name="action_uninstall">Remove</string>
     <string name="error_prefix">Error: %1$s</string>
@@ -26,5 +27,8 @@
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
     <string name="settings_sign_out">Sign out</string>
+    <string name="settings_delete_account">Delete account</string>
+    <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. It cannot be undone.</string>
+    <string name="settings_delete_account_confirm">Delete forever</string>
     <string name="store_needs_update">Update Superin to use this app</string>
 </resources>

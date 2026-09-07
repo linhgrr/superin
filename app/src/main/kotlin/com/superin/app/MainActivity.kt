@@ -136,7 +136,12 @@ private fun Shell(graph: AppGraph) {
                 }
                 composable("settings") {
                     val scope = rememberCoroutineScope()
-                    SettingsScreen(onSignOut = { scope.launch { graph.authService.logout() } })
+                    SettingsScreen(
+                        onSignOut = { scope.launch { graph.authService.logout() } },
+                        // No scope here: deleteAccount's outcome is a message the screen
+                        // renders, so the screen owns the call's lifetime. The graph stays.
+                        onDeleteAccount = graph.authService::deleteAccount,
+                    )
                 }
                 pluginDestinations(entries, graph.platformContext)
             }

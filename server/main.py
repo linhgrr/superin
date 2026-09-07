@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_ai.models import infer_model
 
-from server import debug, health, store
+from server import account, debug, health, store
 from server.agent import api as agent_api
 from server.agent.models import AGENT_DOCUMENTS
 from server.auth import routes as auth_routes
@@ -93,6 +93,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(store.router)
     app.include_router(agent_api.router)
     app.include_router(auth_routes.router)
+    app.include_router(account.router)
     app.include_router(billing_router)
     # Install + live entitlement are checked here, on the mount, for every route
     # a plugin router has -- including one that declares no dependency at all.
