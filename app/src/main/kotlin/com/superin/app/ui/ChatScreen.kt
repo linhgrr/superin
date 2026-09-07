@@ -158,9 +158,9 @@ fun ChatScreen(
 }
 
 /**
- * Assistant identity strip: the same badge and title everywhere the assistant
- * speaks (here and in [AssistantBlock]), a live status line, and the two actions
- * that switch or discard the conversation.
+ * Assistant identity strip: the avatar and the assistant's name -- since §4.2's
+ * revision the only place either appears, the per-reply badge having gone -- a live
+ * status line, and the two actions that switch or discard the conversation.
  *
  * Both actions are disabled while [streaming]. That is not decoration standing in
  * for a message: switching or discarding a conversation mid-turn would strand the
@@ -461,61 +461,43 @@ private fun AssistantBlock(
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-            )
-        }
-        Text(
-            stringResource(R.string.chat_title),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = Spacing.sm),
-        )
-    }
-
-    if (message.steps.isNotEmpty()) {
-        Spacer(Modifier.height(Spacing.sm))
-        ToolTraceCard(message.steps, apps)
-    }
-
     // Trimmed, not raw: a model round usually ends in a newline, which
     // Markdown parses as a top-level EOL node and charges another block
     // spacer for at the bottom of the bubble. Trimming also collapses
     // the card-only message (a `card` event before any `text` event) to
     // just its cards instead of an empty 24.dp-tall card.
     val body = message.text.trim()
-    if (body.isNotEmpty()) {
-        Spacer(Modifier.height(Spacing.sm))
-        Card(
-            shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            // Copying a reply is the single most common thing anyone
-            // does with one. Per bubble rather than one container over
-            // the transcript: a SelectionContainer around the LazyColumn
-            // would also swallow the taps that open a ChatCardItem.
-            SelectionContainer {
-                MarkdownBubbleText(body)
+
+    // No identity badge above the block (spec §4.2, revised): this is a 1:1
+    // conversation with one assistant whose name and avatar are already in the top
+    // bar, and the bubble's side and colour say who is speaking. `spacedBy` rather
+    // than a Spacer in front of each part, which with the badge gone would have left
+    // whichever part comes first indented from the bubble above it.
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (message.steps.isNotEmpty()) {
+            ToolTraceCard(message.steps, apps)
+        }
+
+        if (body.isNotEmpty()) {
+            Card(
+                shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            ) {
+                // Copying a reply is the single most common thing anyone
+                // does with one. Per bubble rather than one container over
+                // the transcript: a SelectionContainer around the LazyColumn
+                // would also swallow the taps that open a ChatCardItem.
+                SelectionContainer {
+                    MarkdownBubbleText(body)
+                }
             }
         }
-    }
 
-    if (message.cards.isNotEmpty()) {
-        Spacer(Modifier.height(Spacing.sm))
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            message.cards.forEach { card ->
-                ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), apps, onOpen)
-            }
+        message.cards.forEach { card ->
+            ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), apps, onOpen)
         }
     }
 

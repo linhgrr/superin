@@ -287,11 +287,20 @@ re-addition of the buttons is buildable with no backend change.
 | user | `primaryFixed` / `onPrimaryFixed` | `RoundedCornerShape(16,16,4,16)` | literal text, unchanged |
 | assistant | `surfaceContainerLow` | `RoundedCornerShape(4,16,16,16)` | Markdown, unchanged renderer |
 
-Padding `Spacing.base`; max width 85% as today. The assistant bubble is preceded
-by a *SUPERIN Assistant* badge row (24dp `primary` avatar + `labelMedium`
-`primary`). `SelectionContainer` and the whole of `ChatMarkdown.kt` are
-untouched — only the container colour and shape change, which the existing
-previews already cover.
+Padding `Spacing.base`; max width 85% as today. `SelectionContainer` and the
+whole of `ChatMarkdown.kt` are untouched — only the container colour and shape
+change, which the existing previews already cover.
+
+**Revised 2026-09-07 — the assistant badge is removed.** The assistant bubble was
+preceded by a *SUPERIN Assistant* badge row (24dp `primary` avatar +
+`labelMedium` `primary`), copied from the design. It is gone. This is a 1:1
+conversation with one assistant whose name and avatar are already in the top bar
+(§4.1), so the badge repeated an identity the reader never doubted, once per
+reply, at the cost of a line of vertical space each time. Bubble side and colour
+already say who is speaking. The parts of an assistant block are now spaced by
+the block's own `Arrangement.spacedBy(Spacing.sm)` rather than by a `Spacer` in
+front of each, which with the badge gone would have indented whichever part comes
+first.
 
 **Timestamps.** `ChatMessage` gains `at: Long = System.currentTimeMillis()`,
 stamped where the bubble is created. Each bubble shows its time as `labelSmall`
