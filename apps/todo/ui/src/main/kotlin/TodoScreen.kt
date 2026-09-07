@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -33,9 +34,11 @@ import com.superin.platform.sdk.resolve
 
 /**
  * @param highlightedTaskId the task a tapped chat card was about, or null when Todo
- *   was opened from the Apps tab. Only marks the row: the point of a card's params is
- *   that the user lands on the thing they asked about rather than on a list where they
- *   have to find it again.
+ *   was opened from the Apps tab. Tints that row and scrolls it into view once the
+ *   loaded page holds it, so the user lands on the thing they asked about rather than
+ *   on a list where they have to find it again. A task that is not in the loaded page
+ *   is neither tinted nor scrolled to: the screen loads one page and does not page
+ *   through the rest hunting for it.
  */
 @Composable
 fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
@@ -44,6 +47,16 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    // Keyed on the resolved index, not the id alone: tasks arrives after the first frame,
+    // and the index is -1 both then and for a task on a page this screen never loaded, so
+    // one guard covers both. It scrolls when the row appears, and again only if the row
+    // moves -- deleting a task above it keeps it in view. Animated so the move is legible
+    // rather than looking like the row simply rendered at the top.
+    val highlightedIndex = tasks.indexOfFirst { it.id == highlightedTaskId }
+    LaunchedEffect(highlightedTaskId, highlightedIndex) {
+        if (highlightedIndex >= 0) listState.animateScrollToItem(highlightedIndex)
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         val title = "✅ " + stringResource(R.string.todo_title)
@@ -73,7 +86,7 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
                 },
             ) { Text(stringResource(R.string.todo_action_add)) }
         }
-        LazyColumn(Modifier.padding(top = 8.dp)) {
+        LazyColumn(Modifier.padding(top = 8.dp), state = listState) {
             items(tasks, key = { it.id }) { task ->
                 Row(
                     Modifier
