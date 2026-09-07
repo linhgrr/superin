@@ -59,8 +59,11 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
         // Encryption happens inside `apply`'s own commit, so a key that has gone bad
         // since construction surfaces here. The session already works from memory;
         // losing durability is not worth taking the process down for.
-        runCatching { prefs.edit().apply(edits).apply() }
-            .onFailure { Log.w(TAG, "could not persist tokens; this session will not survive a restart", it) }
+        try {
+            prefs.edit().apply(edits).apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "could not persist tokens; this session will not survive a restart", e)
+        }
     }
 
     companion object {
@@ -85,6 +88,12 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
          * on a malformed keyset) and being wrong about it on a device nobody tested
          * brings the crash back. A `BaseException` that is not an `Exception` still
          * propagates, which is what leaves a real OOM or a cancellation alone.
+         *
+         * Which is also why none of this uses `runCatching`, shorter though it is: that
+         * catches `Throwable`, so it would fold an OOM into "the keystore is unusable" and
+         * carry on, making the sentence above false. `PlatformHttp.decodeApiErrorOrUnknown`
+         * declines it for the same reason one step further out, at a suspend boundary where
+         * the `Throwable` in question is a `CancellationException`.
          */
         fun create(context: Context): TokenStore {
             val prefs = open(context) ?: run {
@@ -121,7 +130,7 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
          * that a small change when it comes -- `TokenStore` does not mention it, and
          * reads never reach it.
          */
-        private fun open(context: Context): SharedPreferences? = runCatching {
+        private fun open(context: Context): SharedPreferences? = try {
             EncryptedSharedPreferences.create(
                 context,
                 PREFS,
@@ -129,14 +138,22 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
             )
-        }.onFailure { Log.w(TAG, "could not open the encrypted token store", it) }.getOrNull()
+        } catch (e: Exception) {
+            Log.w(TAG, "could not open the encrypted token store", e)
+            null
+        }
 
         /** Reading decrypts, so this is the last place a bad key can be found. */
-        private fun read(prefs: SharedPreferences): TokenPair? = runCatching {
+        private fun read(prefs: SharedPreferences): TokenPair? = try {
             val access = prefs.getString(KEY_ACCESS, null)
             val refresh = prefs.getString(KEY_REFRESH, null)
             if (access == null || refresh == null) null else TokenPair(access, refresh)
-        }.getOrNull()
+        } catch (e: Exception) {
+            // Logged rather than dropped: a store that opens but will not decrypt its own
+            // values is the one failure here with no symptom other than a sign-in prompt.
+            Log.w(TAG, "the token store opened but its contents could not be read", e)
+            null
+        }
 
         /**
          * Both halves, because either one alone leaves the pair unopenable: the file
@@ -144,9 +161,15 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
          * unwraps those keysets is the AndroidKeyStore alias.
          */
         private fun wipe(context: Context) {
-            runCatching { context.deleteSharedPreferences(PREFS) }
-            runCatching {
+            try {
+                context.deleteSharedPreferences(PREFS)
+            } catch (e: Exception) {
+                Log.w(TAG, "could not delete the token store file", e)
+            }
+            try {
                 KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(MASTER_KEY_ALIAS)
+            } catch (e: Exception) {
+                Log.w(TAG, "could not delete the master key", e)
             }
         }
 
