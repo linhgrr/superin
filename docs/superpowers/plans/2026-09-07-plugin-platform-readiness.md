@@ -1293,7 +1293,7 @@ git commit -m "fix(todo): a mutation no longer discards the pages already loaded
 
 ### Task 8: A mis-declared tool reaches a user instead of failing at boot
 
-**The defect, stated narrowly because the wide version is false.** Cross-plugin tool-name collisions **are** caught: `server/agent/registry.py:52-58` raises with both names and `test_agent_registry.py::test_duplicate_wire_names_raise_loudly_naming_both_tools` pins it, and `test_plugin_conformance.py` already asserts the `<app_id>.` prefix over the real `apps/`. What is open is *when* — both fire when a toolset is first built, which is a user's first chat turn — and that a **within-plugin** duplicate (`todo.add` declared twice) is caught nowhere at all.
+**The defect, stated narrowly because the wide version is false.** Cross-plugin tool-name collisions **are** caught: `server/agent/registry.py:52-58` raises with both names and `test_agent_registry.py::test_duplicate_wire_names_raise_loudly_naming_both_tools` pins it, and `test_plugin_conformance.py` already asserts the `<app_id>.` prefix over the real `apps/`. What is open is *when* — both fire when a toolset is first built, which is a user's first chat turn — and that a **within-plugin** duplicate (`todo.add` declared twice) is caught nowhere at all. Those two are the whole delta: the refusal of an undecorated `TOOLS` entry already exists in `_tools`, and the review of this task caught the plan claiming otherwise.
 
 `_documents` (`server/loader.py:66-79`) already refuses a badly-namespaced collection at load. Tools get the same treatment, for the same reason: a plugin that cannot be served correctly should not boot.
 
