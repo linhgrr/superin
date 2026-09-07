@@ -12,8 +12,7 @@ import org.junit.Test
  * A plain unit test, in `:app`, over a stub entry: the resolver never needs to know
  * that the todo plugin is the app that happens to ship a drawable today, and
  * `:platform-sdk`'s tests and `:apps-todo-ui`'s stay mutually ignorant. That the
- * todo plugin actually wires its `iconRes` is `TodoEntryDiscoveryTest`'s business,
- * next to the resource it names.
+ * todo plugin actually wires its `iconRes` is `AppEntryConformanceTest`'s business.
  */
 class AppIconTest {
 
