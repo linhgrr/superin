@@ -4,7 +4,6 @@
     <string name="tab_store">Cửa hàng</string>
     <string name="tab_apps">App của tôi</string>
     <string name="tab_profile">Hồ sơ</string>
-    <string name="action_retry">Thử lại</string>
     <string name="action_cancel">Hủy</string>
     <string name="action_install">Cài đặt</string>
     <string name="action_uninstall">Gỡ bỏ</string>
@@ -20,8 +19,6 @@
     <string name="store_filter_installed">Đã cài (%1$d)</string>
     <string name="store_badge_premium">Nâng cao</string>
     <string name="action_open">Mở</string>
-    <string name="action_load_more">Tải thêm</string>
-    <string name="error_prefix">Lỗi: %1$s</string>
     <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
     <string name="chat_input_placeholder">Nhắn tin cho SUPERIN…</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
