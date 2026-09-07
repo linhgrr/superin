@@ -168,6 +168,39 @@ class TodoViewModelTest {
     }
 
     @Test
+    fun `a failed toggle over a loaded list surfaces the error without losing the list`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> respond(
+                    """{"error":{"code":"todo_task_not_found","params":{}}}""",
+                    HttpStatusCode.NotFound,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // "error line, list intact" is two clauses. A catch that only guards the second
+        // (e.g. `if (it is ScreenState.Data) it else it.failing(...)`, dropping the message
+        // rather than attaching it) would leave the list assertion alone green while
+        // silently swallowing the failure -- this is the row that catches exactly that.
+        assertEquals("Mua sua", data(vm).value.tasks.single().title)
+        assertEquals(R.string.todo_task_not_found, data(vm).error!!.res)
+    }
+
+    @Test
     fun `remove deletes a task then reloads the list`() = runTest(dispatcher) {
         var deleted = false
         val http = platformHttp(dispatcher) { request ->
