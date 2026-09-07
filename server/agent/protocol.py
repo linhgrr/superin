@@ -9,9 +9,9 @@ client's types" is a project rule with a CI gate behind it. A shape that
 generates cleanly wins over a shape that reads better in Python.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from server.agent.models import Conversation, Message
 from server.sdk import UtcMillis
@@ -61,7 +61,18 @@ class ChatCard(BaseModel):
     # strings because they travel through a navigation route, not because a
     # plugin can only ever want strings -- anything richer belongs behind an id
     # the plugin looks up itself.
-    params: dict[str, str] = Field(default_factory=dict)
+    #
+    # Bounded because of where it ends up: the client Base64-encodes this map into
+    # a navigation route, and that route string lives in the NavController back
+    # stack, which Android writes to saved instance state through a Binder
+    # transaction. A plugin passing a note body instead of a note id would crash
+    # the app with TransactionTooLargeException when the user backgrounds it --
+    # far from the tap, so it reads as an unrelated crash. An id is what belongs
+    # here, and 200 characters is generous for one.
+    params: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
+        default_factory=dict,
+        max_length=10,
+    )
 
 
 class ChatEvent(BaseModel):
@@ -99,7 +110,7 @@ class ChatEvent(BaseModel):
 
     # Constructors are named `text_delta`/`card_event` rather than `text`/
     # `card` because a classmethod cannot share a name with a field on the
-    # same model (R114) — the wire field names `text`/`card` are the actual
+    # same model — the wire field names `text`/`card` are the actual
     # contract and are unaffected.
     @classmethod
     def text_delta(cls, value: str) -> "ChatEvent":
