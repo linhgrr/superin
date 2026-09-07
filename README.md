@@ -342,7 +342,8 @@ feature. Ba việc làm ngay sau khi stamp:
    mà gate drift của CI (chạy codegen rồi `git diff --exit-code`) sẽ báo là diff bạn
    không viết. Sau khi chạy codegen: import DTO từ `com.superin.apps.<id>.generated` ở
    `<Id>Api.kt`, `<Id>ViewModel.kt` và `<Id>Screen.kt`, rồi **xoá** hai data class viết
-   tay. Giữ cả hai thì có hai type `<Id>ItemOut` ở hai package cạnh nhau, và import
+   tay cùng hai import `kotlinx.serialization.SerialName`/`Serializable` mà chỉ chúng
+   dùng. Giữ cả hai thì có hai type `<Id>ItemOut` ở hai package cạnh nhau, và import
    tường minh chỉ thắng trong đúng file khai nó.
 2. `ui/src/main/res/values{,-vi}/strings.xml`: `<id>_store_description` đang là
    placeholder, và nó là câu người dùng đọc ở row Store.

@@ -311,8 +311,9 @@ import kotlinx.serialization.Serializable
  * means CI's codegen-drift step reports two files the author never wrote, and keeping
  * both means two `__ID__ItemOut` types in sibling packages with the explicit import
  * winning in one file only. Run codegen, import the generated pair here and in
- * `__ID__ViewModel.kt` and `__ID__Screen.kt`, then delete these two: the wire format
- * gets exactly one source. README §"Thêm một app con (plugin) mới" step 1.
+ * `__ID__ViewModel.kt` and `__ID__Screen.kt`, then delete these two and the
+ * `kotlinx.serialization` imports above that only they used: the wire format gets
+ * exactly one source. README §"Thêm một app con (plugin) mới" step 1.
  */
 @Serializable
 data class __ID__ItemOut(
