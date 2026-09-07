@@ -12,6 +12,8 @@ import org.gradle.kotlin.dsl.getByType
 // `build-logic` included build, not the main build. We reach the catalog
 // explicitly instead.
 val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
+fun version(name: String) = libs.findVersion(name).get().requiredVersion
+val jdk = version("jdk")
 
 plugins {
     id("com.android.library")
@@ -20,8 +22,8 @@ plugins {
 }
 
 android {
-    compileSdk = 37
-    defaultConfig { minSdk = 26 }
+    compileSdk = version("compileSdk").toInt()
+    defaultConfig { minSdk = version("minSdk").toInt() }
     // Module path is apps/<id>/ui, so the plugin's id is the parent directory.
     // Derived rather than declared: a plugin author cannot forget it, and it
     // cannot disagree with the module's location.
@@ -30,13 +32,13 @@ android {
         abortOnError = true
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.toVersion(jdk)
+        targetCompatibility = JavaVersion.toVersion(jdk)
     }
 }
 
 kotlin {
-    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
+    compilerOptions { jvmTarget = JvmTarget.fromTarget(jdk) }
 }
 
 dependencies {

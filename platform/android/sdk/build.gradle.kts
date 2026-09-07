@@ -6,18 +6,20 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val jdk = libs.versions.jdk.get()
+
 android {
     namespace = "com.superin.platform.sdk"
-    compileSdk = 37
-    defaultConfig { minSdk = 26 }
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.toVersion(jdk)
+        targetCompatibility = JavaVersion.toVersion(jdk)
     }
 }
 
 kotlin {
-    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
+    compilerOptions { jvmTarget = JvmTarget.fromTarget(jdk) }
 }
 
 dependencies {

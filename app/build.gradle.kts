@@ -7,13 +7,15 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val jdk = libs.versions.jdk.get()
+
 android {
     namespace = "com.superin.app"
-    compileSdk = 37
+    compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         applicationId = "com.superin.app"
-        minSdk = 26
-        targetSdk = 37
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
 
@@ -39,8 +41,8 @@ android {
         abortOnError = true
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.toVersion(jdk)
+        targetCompatibility = JavaVersion.toVersion(jdk)
     }
     testOptions {
         // Compose UI tests run on the JVM under Robolectric, so they live in the
@@ -68,7 +70,7 @@ android {
 }
 
 kotlin {
-    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
+    compilerOptions { jvmTarget = JvmTarget.fromTarget(jdk) }
 }
 
 // The Android runtime Robolectric executes against, resolved by Gradle and staged

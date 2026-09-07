@@ -1,5 +1,16 @@
 [versions]
 ktlint = "14.2.0"
+# The Android and JVM levels every module compiles at, declared once because
+# they must agree: :app, :platform-sdk and every apps/<id>/ui (through the
+# superin.plugin-ui convention plugin) all read them from here. A plugin ui
+# module built against a different compileSdk than the app that loads it is a
+# runtime failure no build gate catches. targetSdk is separate from compileSdk
+# on purpose -- an SDK bump compiles against the new one first, and targets it
+# only once the behaviour changes have been dealt with.
+compileSdk = "37"
+targetSdk = "37"
+minSdk = "26"
+jdk = "17"
 activityCompose = "1.13.0"
 annotation = "1.10.0"
 agp = "9.4.0"
