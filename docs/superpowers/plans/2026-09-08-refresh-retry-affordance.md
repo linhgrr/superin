@@ -37,7 +37,7 @@
 | `platform/android/sdk/src/test/kotlin/.../ui/ScreenChromeTest.kt` | the action's presence, absence and click |
 | `app/src/main/kotlin/com/superin/app/StoreViewModel.kt` | `refreshJob` → `loadJob`, the shared slot, the trailing join, `refreshing()` in `refresh()` |
 | `app/src/main/kotlin/com/superin/app/ui/StoreScreen.kt` | `onRetry` on the inline error; `PullToRefreshBox` around the `LazyColumn` |
-| `app/src/main/kotlin/com/superin/app/ui/AppsScreen.kt` | same, plus one box around both branches and `verticalScroll` on the empty one |
+| `app/src/main/kotlin/com/superin/app/ui/AppsScreen.kt` | same, plus one `PullToRefreshBox` per branch and `verticalScroll` on the empty one |
 | `app/src/main/kotlin/com/superin/app/ui/ChatScreen.kt` | one call site's positional `Modifier` becomes named; no behaviour change |
 | `app/src/test/kotlin/com/superin/app/StoreViewModelTest.kt` | the load-job orderings |
 | `app/src/test/kotlin/com/superin/app/ui/{StoreScreenTest,AppsScreenTest}.kt` | the indicator, the failed-refresh case |
@@ -473,7 +473,7 @@ git commit -m "fix(app): give the Store's two loads one job slot before a pull c
 
 **Interfaces:**
 - Consumes: `ScreenState.Data.refreshing` (task 1), `refresh()` setting it (task 3), `SuperinInlineError`'s `onRetry` (task 2, already wired at both call sites).
-- Produces: `StoreData` and `AppsData` each gain a `refreshing: Boolean` parameter, declared **before** their trailing `modifier: Modifier = Modifier` so the modifier stays last, as it is in every other composable in this repo.
+- Produces: `StoreData(content, error, refreshing, vm, bundled, onOpenApp, modifier)` and `AppsData(content, error, refreshing, vm, bundled, onOpenApp, onBrowseStore, modifier)` — the flag at position three, beside the other state parameters, with `modifier` still last as it is in every other composable in this repo.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -510,7 +510,7 @@ Expected: FAIL — no indeterminate progress indicator exists while `Data` stand
 
 - [ ] **Step 3: Store — wrap the list**
 
-`StoreData` takes the flag, and `StoreScreen`'s slot reads it off the state it already has:
+`StoreData` takes the flag at position three — beside the other two state parameters, not after the collaborators — and `StoreScreen`'s slot reads it off the state it already has. Name every argument at the call site: mixing a named `refreshing =` in among positional ones compiles only while the named argument sits in its declared position, which is a trap for whoever next reorders the parameter list.
 
 ```kotlin
     ScreenContent(
@@ -519,15 +519,15 @@ Expected: FAIL — no indeterminate progress indicator exists while `Data` stand
         modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
     ) { content, error ->
         StoreData(
-            content,
-            error,
+            content = content,
+            error = error,
             // The slot hands down `value` and `error` only, so the flag is read from the
             // state here. Widening the slot to pass the whole ScreenState would give every
             // screen back the branch matching that ScreenContent exists to remove.
             refreshing = (state as? ScreenState.Data)?.refreshing == true,
-            vm,
-            bundled,
-            onOpenApp,
+            vm = vm,
+            bundled = bundled,
+            onOpenApp = onOpenApp,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -552,41 +552,51 @@ and the `LazyColumn` at `StoreScreen.kt:134` — the last child of `Column(modif
 
 `weight(1f)` and not `fillMaxSize()`: the `LazyColumn` is today the unweighted last child of a `fillMaxSize()` Column, so it already takes exactly what the header left. The box has to take that same space, and `weight(1f)` is how a Column child claims the remainder.
 
-- [ ] **Step 4: Apps — one box around both branches**
+- [ ] **Step 4: Apps — one box per branch**
 
-Apps' list branch is a header `Row` **then** a `LazyColumn` (`AppsScreen.kt:117-133`); its empty branch is a centred `Column` (`:101`). Two siblings in a `Box` would draw on top of each other, so the box gets an inner `Column(Modifier.fillMaxSize())` and the existing `if/else` moves inside it otherwise untouched:
+Apps' list branch is a header `Row` **then** a `LazyColumn` (`AppsScreen.kt:117-133`); its empty branch is a centred `Column` (`:101`). So each branch gets its own box, inside the existing `if/else`:
 
 ```kotlin
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier.weight(1f),
-        ) {
-            // A Column inside the box, not the branches directly: the list branch is a
-            // header Row followed by a LazyColumn, and two Box children would overlap.
-            // Inside a Column they stack exactly as they do today.
-            Column(Modifier.fillMaxSize()) {
-                if (installed.isEmpty()) {
-                    Column(
-                        // PullToRefreshBox only ever sees nested-scroll events, so a
-                        // non-scrollable empty state swallows the gesture and the pull
-                        // does nothing, silently. An empty Apps tab is exactly where a
-                        // user pulls to check whether an install landed.
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(Spacing.screenMargin),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        // unchanged: the Icon, SuperinEmpty, and the browse-Store Button
-                    }
-                } else {
-                    // unchanged: the header Row, then the LazyColumn
+        if (installed.isEmpty()) {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(
+                    // PullToRefreshBox only ever sees nested-scroll events, so a
+                    // non-scrollable empty state swallows the gesture and the pull does
+                    // nothing, silently. An empty Apps tab is exactly where a user pulls
+                    // to check whether an install landed.
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(Spacing.screenMargin),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // unchanged: the Icon, SuperinEmpty, and the browse-Store Button
                 }
+            }
+        } else {
+            // unchanged: the header Row, OUTSIDE the box
+            Row(...) { ... }
+
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f),
+            ) {
+                LazyColumn(
+                    // unchanged
+                ) { ... }
             }
         }
 ```
 
-`AppsData` gains the same `refreshing: Boolean` parameter before its `modifier`, and `AppsScreen`'s slot passes it exactly as Store's does.
+Two calls rather than one box around the whole `if/else`, and the reason is where the indicator lands: `PullToRefreshBox` draws it at the top of its own bounds, so a single box would put the "Đang hoạt động" section header inside the pull region and draw the spinner over that label instead of over the list. The spec names the pull region for Store and Apps as the `LazyColumn` plus the empty branch made scrollable, and gives not dragging the header as the reason — this is that, exactly. It also keeps the inner-`Column`-inside-the-box trick on Todo, the one surface the spec mandates it for, instead of spreading it to a screen whose layout does not need restructuring.
+
+The duplication is a four-line call with three identical arguments and no logic in it; do not extract a helper for two call sites in one file.
+
+`AppsData` gains the same `refreshing: Boolean` parameter at position three, and `AppsScreen`'s slot passes it with every argument named, exactly as Store's does.
 
 One consequence to accept knowingly and to say back in your report: Store and Apps share one `StoreViewModel` (`MainActivity` passes the same instance to both), so a pull on one sets the flag the other reads. The two are separate bottom-nav destinations and are never composed at once, so nothing is visible — but the coupling is real, and breaking it is not this task's job.
 
@@ -605,7 +615,8 @@ Expected: PASS, both screen classes whole. Every pre-existing test in them is th
 | Drop `catalog.update { it.refreshing() }` from task 3's `refresh()` | the same two tests — task 3's deferred row, so run it here and record it against task 3's change |
 | Restore `refreshing` in `failing()`'s `copy` (task 1's mutation, re-run at screen level) | `a failed refresh leaves no indicator spinning`, on both screens |
 | Drop `verticalScroll` from Apps' empty `Column` | nothing here — the gesture is not drivable in this suite. Task 7 kills this one; record it as deferred rather than claiming coverage |
-| Remove the inner `Column` from Apps' box | nothing to run — the header and the list then overlap, which no assertion in this repo can see. Verify by reading, and leave the comment that explains it |
+| Wrap only Apps' list branch, leaving the empty branch outside a box | nothing in this suite either, and task 7's Apps-empty swipe is what catches it. Record it as deferred |
+| Move Apps' header `Row` inside its box | nothing to run — indicator placement has no assertion, deliberately. The comment in step 4 is the record |
 
 - [ ] **Step 7: Commit**
 
