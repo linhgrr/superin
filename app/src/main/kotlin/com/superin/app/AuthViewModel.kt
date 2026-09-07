@@ -1,6 +1,7 @@
 package com.superin.app
 
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.UserMessage
@@ -36,6 +37,15 @@ class AuthViewModel(
                 _state.value = SignInUiState.Idle
             } catch (e: GetCredentialCancellationException) {
                 _state.value = SignInUiState.Idle // user dismissed the sheet; not an error
+            } catch (e: NoCredentialException) {
+                // Its own arm because the generic one below is wrong for it: nothing here
+                // is an ApiException or a SerializationException, so `toUserMessage()`
+                // falls through to the network message -- and "check your connection" is
+                // the one answer guaranteed not to help someone whose device simply has
+                // no Google account on it. Distinct from the dismissal above too:
+                // declining the sheet is a decision, having no account is a blocker with
+                // something to do about it.
+                _state.value = SignInUiState.Error(UserMessage(R.string.sign_in_no_google_account))
             } catch (e: CancellationException) {
                 // Rethrow so structured concurrency holds (mirrors AuthService/TodoViewModel).
                 throw e
