@@ -297,83 +297,87 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
 
 ## Thêm một app con (plugin) mới
 
-1. Tạo `apps/<id>/app.toml` với `id`, `name`, `icon`, `premium`. `id` phải khớp tên
-   thư mục. **Không có `description`:** mô tả là một câu, câu có ngôn ngữ, và backend
-   không biết locale của người gọi — nó là string resource của plugin (bước 3). `name`
-   thì ở lại: tên sản phẩm không phải prose.
-2. Tạo `apps/<id>/service/` — một package Python mà `__init__.py` export (tuỳ chọn,
-   lấy bằng `getattr` nên bỏ qua cũng không sao):
-   - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`. Platform
-     gate **mọi** route của router này theo install + entitlement ngay ở tầng mount
-     (`server/main.py`), nên route chỉ cần `Depends(get_app_context)` để lấy `user_id` —
-     không tự check được, và cũng không bỏ qua được.
-   - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), tự động
-     lộ cho chat AI khi user đã cài app — xem "Thêm một tool cho plugin" ở trên.
-   - `DOCUMENTS` — list các Beanie `Document` model, được đăng ký cùng Beanie ở
-     lifespan của app. Mỗi model **phải** có field `user_id` (ScopedRepo filter và
-     insert theo nó) và `Settings.name = "<id>.<collection>"`.
-   Loader fail ngay lúc boot nếu: một entry trong `TOOLS` không có `@tool`, một
-   `Document` thiếu `user_id` hoặc collection không mang prefix `<id>.`, hoặc `app.toml`
-   có key lạ (kể cả `description` cũ) — cùng lớp gate với `unknown_dotenv_keys`.
-   Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
-   `server`, và không import package của app con khác.
-   Mã lỗi plugin raise (`AppError("<id>_...")`) phải bắt đầu bằng `<id>_` và có một
-   `<string name="<id>_...">` cùng tên trong `ui/src/main/res/values/strings.xml`:
-   SDK chỉ map mã của platform, plugin tự render mã của nó qua
-   `toUserMessage(pluginMessages)` trong ViewModel. `check_isolation.py` gate cả hai.
-   Test backend của app con nằm ở `apps/<id>/tests/` (không có `__init__.py`: loader
-   import `service/` bằng file-location spec dưới tên `superin_apps.<id>.service`, nên
-   một package `apps.<id>.service` song song sẽ thành module thứ hai của cùng một file —
-   `@tool` đăng ký hai lần). Test **được** import platform để dựng app thật; luật
-   không-tham-chiếu-chéo vẫn bị lint. Fixture chung (`clean_db`, ...) tới từ conftest
-   ở root, re-export từ `server/tests/conftest.py`.
-3. Tạo `apps/<id>/ui/` — một module Gradle Android library dùng convention plugin
-   `superin.plugin-ui` (định nghĩa ở `build-logic/`, xem mục cấu trúc bên dưới), thay vì
-   tự khai báo `com.android.library` + các plugin Kotlin + dependency chung tay. Toàn bộ
-   `build.gradle.kts` chỉ cần:
-   ```kotlin
-   plugins {
-       id("superin.plugin-ui")
-   }
+Một lệnh:
 
-   android {
-       namespace = "com.superin.apps.<id>"
-   }
-   ```
-   `superin.plugin-ui` đã bao gồm `:platform-sdk` (dependency chung duy nhất một plugin
-   được phép có) cùng Compose, serialization, và test deps chuẩn. Đây không phải tuỳ
-   chọn: luật cô lập (`tools/lint/check_isolation.py`) fail bất kỳ `ui/build.gradle.kts`
-   nào tự khai `project(":...")`, đúng vì lý do dependency chung phải nằm trong convention
-   plugin chứ không rải trong từng plugin.
+```
+uv run python tools/new_app.py --app-id notes --name Notes --icon 📝
+```
 
-   Source Kotlin của `ui/` để **phẳng** — `src/main/kotlin/*.kt` (một thư mục `generated/`
-   con cho DTO codegen), không mirror theo package — dù `package com.superin.apps.<id>`
-   vẫn khai báo bình thường ở đầu mỗi file. Giữ theo layout này để nhất quán với plugin
-   Todo hiện có.
+(`--premium` nếu app chỉ dành cho user premium). Script stamp `apps/notes/` đã pass sẵn
+mọi gate: `app.toml`; `service/` với một Beanie document, một `GET` phân trang bằng cursor
+đi qua `ctx.repo`, một `@tool("notes.list", …)`; `tests/test_notes.py`; và module `ui/`
+(source Kotlin phẳng trong `src/main/kotlin/`) với `AppEntry`, một ViewModel trên
+`ScreenState`/`ScreenContent`, file `META-INF/services`, `robolectric.properties`
+(`sdk=36`), string `values/` + `values-vi/`, icon placeholder, và một screen test chạy
+`NotesApi` thật qua Ktor `MockEngine`.
 
-   Chuỗi user đọc để trong `src/main/res/values/strings.xml` (English) và
-   `values-vi/strings.xml`, tên bắt đầu bằng `<id>_` — `resourcePrefix` của convention
-   plugin bắt buộc thế, và Android lint fail build nếu thiếu bản dịch. Trong đó phải có
-   `<id>_store_description`: một câu cho row ở Store.
+`--app-id` phải khớp `[a-z][a-z0-9_]*`: nó vừa là tên thư mục, vừa là package segment
+Kotlin, vừa là `resourcePrefix`, vừa là prefix collection Mongo. Script từ chối ghi đè một
+`apps/<id>/` đã có.
 
-   Implement `AppEntry` (từ `:platform-sdk`) — `appId`, `descriptionRes`
-   (`R.string.<id>_store_description`), và `@Composable Content` — rồi đăng ký nó qua
-   `ServiceLoader`: tạo file
-   `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa tên
-   đầy đủ (fully-qualified) của class implement đó, ví dụ:
-   ```
-   com.superin.apps.<id>.<Id>AppEntry
-   ```
-   Module `ui/` chỉ được phụ thuộc `:platform-sdk`, không phụ thuộc module `ui` của
-   app con khác.
-4. Chạy `uv run python tools/codegen/generate.py` nếu có model mới cần DTO Kotlin phía
-   Android.
-5. Xong. Backend tự quét `apps/*/app.toml` khi khởi động — không cần sửa gì trong
-   `server/`. `settings.gradle.kts` tự `include()` module `ui` mới thành
-   `:apps-<id>-ui`, và `app/build.gradle.kts` tự thêm dependency `implementation` vào
-   nó — không cần sửa gì trong `app/` hay `platform/`.
+Ba thứ `service/__init__.py` export là toàn bộ bề mặt phía backend, và cả ba đều tuỳ chọn
+(loader lấy bằng `getattr`): `router` — một `fastapi.APIRouter` được mount tự động tại
+`/v1/apps/<id>`, và platform gate **mọi** route của nó theo install + entitlement ngay ở
+tầng mount (`server/main.py`), nên route chỉ cần `Depends(get_app_context)` để lấy
+`user_id` — không tự check được, và cũng không bỏ qua được; `TOOLS` — list hàm đã
+`@tool`, tự lộ cho chat AI khi user đã cài app (xem "Thêm một tool cho plugin" ở trên);
+`DOCUMENTS` — list Beanie `Document`, đăng ký cùng Beanie ở lifespan. `app.toml` chỉ có
+`id`, `name`, `icon`, `premium` — **không có `description`**: mô tả là một câu, câu có
+ngôn ngữ, và backend không biết locale của người gọi, nên nó là string resource của plugin
+đọc qua `AppEntry.descriptionRes`. `name` thì ở lại: tên sản phẩm không phải prose.
 
-Kiểm tra không phá luật cô lập: `uv run python tools/lint/check_isolation.py`.
+**Generator không quyết định thay bạn** model, tool và screen của plugin. Một endpoint,
+một tool, một list là để mọi chỗ *đấu dây* đã đúng sẵn một lần — chỗ để thay, không phải
+feature. Ba việc làm ngay sau khi stamp:
+
+1. `ui/src/main/res/values{,-vi}/strings.xml`: `<id>_store_description` đang là
+   placeholder, và nó là câu người dùng đọc ở row Store.
+2. Icon: thêm `apps/<id>/ui/src/main/res/drawable/<id>_ic_app.xml` vào `PLUGIN_ICONS`
+   trong `tools/assets/fetch_design_assets.py` với tên Material Symbol muốn dùng rồi chạy
+   lại script. Icon là licensed content, nên chỗ nó tới từ đâu được ghi ở đó chứ không
+   paste tay.
+3. Khi model đã chốt shape: `uv run python tools/codegen/generate.py`, rồi import DTO ở
+   `com.superin.apps.<id>.generated` và xoá hai data class viết tay trong `<Id>Api.kt` —
+   wire format chỉ được có một nguồn.
+
+Luật cô lập không đổi, và generator chỉ là cách nhanh nhất để không phạm:
+
+- `service/` chỉ được `import server.sdk` — không gì khác từ `server`, và không import
+  package của app con khác. Dữ liệu đi qua `ctx.repo(Model)`, không bao giờ
+  `Model.find(...)`: một filter `user_id` bị quên là rò dữ liệu chéo user.
+- `ui/` không được khai `project(":…")` nào — mọi dependency chung nằm trong convention
+  plugin `superin.plugin-ui` (xem mục cấu trúc bên dưới), nên `build.gradle.kts` của
+  plugin chỉ có `plugins { id("superin.plugin-ui") }` và `namespace`. Không tự tạo
+  `HttpClient`: dùng `platform.http` truyền vào `AppEntry.Content()`.
+- Mỗi `Document` phải có `user_id` và `Settings.name = "<id>.<collection>"`; mỗi tool phải
+  tên `"<id>.<something>"` và không trùng nhau; mã lỗi là `AppError("<id>_…")` kèm một
+  `<string name="<id>_…">` cùng tên trong `values/strings.xml` (SDK chỉ map mã của
+  platform, plugin tự render mã của nó qua `toUserMessage(pluginMessages)` trong
+  ViewModel). Loader fail ngay lúc boot nếu sai — kể cả khi `app.toml` có key lạ.
+- `ui/src/test/resources/robolectric.properties` phải tồn tại: thiếu nó, test Robolectric
+  đầu tiên của module fail ở bước resolve dependency, cách xa nguyên nhân thật.
+- Test backend nằm ở `apps/<id>/tests/`, và **không** thêm `__init__.py` dưới `apps/`:
+  loader import `service/` bằng file-location spec dưới tên `superin_apps.<id>.service`,
+  nên một package `apps.<id>.service` song song sẽ thành module thứ hai của cùng một file
+  — `@tool` đăng ký hai lần. Test **được** import platform để dựng app thật; fixture chung
+  (`clean_db`, …) tới từ conftest ở root, re-export từ `server/tests/conftest.py`.
+
+Mọi gạch đầu dòng trên đều có gate: `check_isolation.py` cho phần đọc được từ source, và
+loader cho phần khai báo lúc boot (gạch thứ ba). Chạy chúng là cách rẻ nhất để biết mình
+chưa phạm.
+
+Không cần sửa gì trong `server/`, `app/` hay `platform/`: backend tự quét `apps/*/app.toml`
+lúc khởi động, `settings.gradle.kts` tự `include()` module `ui` mới thành `:apps-<id>-ui`,
+và `app/build.gradle.kts` tự thêm `implementation` vào nó.
+
+Xong thì chạy gate:
+
+```
+uv run pytest
+uv run python tools/lint/check_isolation.py
+uv run python tools/lint/check_composable_strings.py
+./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug
+```
 
 ## Cấu trúc thư mục (tóm tắt)
 

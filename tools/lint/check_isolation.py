@@ -267,6 +267,39 @@ def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
     return out
 
 
+_ROBOLECTRIC_PROPERTIES = "src/test/resources/robolectric.properties"
+
+
+def _robolectric_pin_violations(ui_dir: Path) -> list[str]:
+    """A plugin UI that implements AppEntry pins Robolectric's SDK, or its first
+    Compose test fails somewhere else entirely.
+
+    Robolectric defaults to `targetSdk`, now 37, for which no `android-all` artifact
+    exists; the module's first Robolectric test then fails while *resolving that
+    dependency*, which reads as a broken build rather than a missing one-line file.
+    `:app`, `:platform-sdk` and every plugin ui module carry the same four-line file,
+    and `tools/new_app.py` stamps it, so the only way to be without it is to have
+    written the module by hand.
+
+    Presence only, not contents: what the file has to say is visible in the template
+    and in the three modules that already ship it, and parsing it to confirm `sdk=36`
+    would gate the value rather than the mistake this catches.
+
+    Scoped to a module that implements AppEntry, exactly as `_entry_violations` is and
+    for the same reason: an empty or partial `ui/` is scaffolding, not a broken plugin.
+    """
+    implements = any(
+        _IMPLEMENTS_ENTRY_PATTERN.search(_kt_code_text(kt.read_text(encoding="utf-8"))) for kt in ui_dir.rglob("*.kt")
+    )
+    if not implements or (ui_dir / _ROBOLECTRIC_PROPERTIES).is_file():
+        return []
+    return [
+        f"{ui_dir}: thiếu {_ROBOLECTRIC_PROPERTIES} (sdk=36) — "
+        f"test Robolectric đầu tiên của module sẽ fail ở bước resolve dependency, "
+        f"cách xa nguyên nhân thật"
+    ]
+
+
 def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     out: list[str] = []
     for kt in ui_dir.rglob("*.kt"):
@@ -350,6 +383,7 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
         if (app_dir / "ui").is_dir():
             violations += _kt_violations(app_dir.name, app_dir / "ui")
             violations += _entry_violations(app_dir.name, app_dir / "ui")
+            violations += _robolectric_pin_violations(app_dir / "ui")
     return violations
 
 
