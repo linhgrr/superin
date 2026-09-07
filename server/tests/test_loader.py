@@ -91,10 +91,11 @@ def test_app_id_must_match_directory_name(tmp_path):
         discover_apps(tmp_path)
 
 
-# The four checks below are the plugin contract at the loader boundary. Each
-# used to be a silent miss (a tool that never reached the model, a collection
-# beside the platform's, a 500 on first insert, a typo'd manifest key loading
-# a default) -- invisible until it costs a user's data, which is what makes a
+# The checks below are the plugin contract at the loader boundary. Each used to
+# be a silent miss (a tool that never reached the model, a tool without its
+# plugin's namespace or declared twice within one plugin, a collection beside
+# the platform's, a 500 on first insert, a typo'd manifest key loading a
+# default) -- invisible until it costs a user's data, which is what makes a
 # mechanical gate worth more than a review comment.
 
 
@@ -104,6 +105,34 @@ def test_an_undecorated_tools_entry_is_rejected(tmp_path):
     with pytest.raises(RuntimeError) as excinfo:
         discover_apps(tmp_path)
     assert "not decorated with @tool" in str(excinfo.value.__cause__)
+
+
+def test_a_tool_not_namespaced_under_its_app_fails_at_load(tmp_path):
+    # The prefix is what keeps two plugins' tools apart on the wire. Caught when the
+    # toolset is built today, which is a user's first chat turn; a plugin that cannot
+    # be served correctly should not boot.
+    src = "from server.sdk import tool\n@tool('list', 'x')\nasync def echo(ctx):\n    return {}\nTOOLS = [echo]\n"
+    _write_app(tmp_path / "notes", "notes", service=src)
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+    assert "tool 'list' must be named 'notes.<something>'" in str(excinfo.value.__cause__)
+
+
+def test_a_tool_declared_twice_fails_at_load(tmp_path):
+    src = (
+        "from server.sdk import tool\n"
+        "@tool('notes.add', 'x')\n"
+        "async def add(ctx):\n"
+        "    return {}\n"
+        "@tool('notes.add', 'y')\n"
+        "async def add2(ctx):\n"
+        "    return {}\n"
+        "TOOLS = [add, add2]\n"
+    )
+    _write_app(tmp_path / "notes", "notes", service=src)
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+    assert "declared twice" in str(excinfo.value.__cause__)
 
 
 def test_a_document_without_user_id_is_rejected(tmp_path):

@@ -53,12 +53,22 @@ def _import_service(app_id: str, service_dir: Path):
 
 def _tools(app_id: str, module) -> list[ToolDef]:
     tools: list[ToolDef] = []
+    seen: set[str] = set()
     for fn in getattr(module, "TOOLS", []):
         tool_def = getattr(fn, "__tool__", None)
         if tool_def is None:
             # Skipping it silently was the old behaviour: a forgotten @tool
             # meant a tool that quietly never reached the model.
             raise TypeError(f"{app_id}: TOOLS entry {getattr(fn, '__name__', fn)!r} is not decorated with @tool")
+        # Mirrors what _documents does for a collection name, and for the same
+        # reason: the prefix is the plugin's namespace, and a name without it is
+        # one plugin away from colliding. registry.py catches the collision when
+        # the toolset is built -- that is a user's first chat turn, not boot.
+        if not tool_def.name.startswith(f"{app_id}."):
+            raise TypeError(f"{app_id}: tool {tool_def.name!r} must be named '{app_id}.<something>'")
+        if tool_def.name in seen:
+            raise TypeError(f"{app_id}: tool {tool_def.name!r} is declared twice")
+        seen.add(tool_def.name)
         tools.append(tool_def)
     return tools
 
