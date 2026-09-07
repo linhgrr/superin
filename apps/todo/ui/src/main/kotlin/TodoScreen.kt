@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,20 +109,36 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
             ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
                 error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
 
-                if (content.tasks.isEmpty()) {
-                    SuperinEmpty(stringResource(R.string.todo_empty), Modifier.weight(1f))
-                } else {
-                    TodoListSection(
-                        tasks = content.tasks,
-                        filter = filter,
-                        onFilterChange = { filter = it },
-                        highlightedTaskId = highlightedTaskId,
-                        hasMore = content.hasMore,
-                        onLoadMore = { vm.loadMore() },
-                        onToggle = { vm.toggle(it) },
-                        onDelete = { vm.remove(it) },
-                        listModifier = Modifier.weight(1f),
-                    )
+                PullToRefreshBox(
+                    isRefreshing = (state as? ScreenState.Data)?.refreshing == true,
+                    onRefresh = vm::refresh,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    // A Column inside the box, not the if/else directly: BoxScope and
+                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                    // receiver is hidden here -- and both branches below need it, the
+                    // empty state for its weight and TodoListSection for being declared
+                    // on ColumnScope.
+                    Column(Modifier.fillMaxSize()) {
+                        if (content.tasks.isEmpty()) {
+                            SuperinEmpty(
+                                stringResource(R.string.todo_empty),
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            )
+                        } else {
+                            TodoListSection(
+                                tasks = content.tasks,
+                                filter = filter,
+                                onFilterChange = { filter = it },
+                                highlightedTaskId = highlightedTaskId,
+                                hasMore = content.hasMore,
+                                onLoadMore = { vm.loadMore() },
+                                onToggle = { vm.toggle(it) },
+                                onDelete = { vm.remove(it) },
+                                listModifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
         }

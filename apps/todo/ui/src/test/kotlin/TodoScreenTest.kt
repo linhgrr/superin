@@ -5,7 +5,10 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -197,5 +200,44 @@ class TodoScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a refresh over a standing list shows the pull indicator`() {
+        // Same contract as Store's, on the surface the generator copies.
+        var call = 0
+        val refreshHangs = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call > 1) refreshHangs.await()
+            respond(loadedListBody("Mua sữa"), HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+    }
+
+    @Test
+    fun `an empty list is scrollable, so the pull can reach it`() {
+        // PullToRefreshBox only sees nested-scroll events, so a non-scrollable empty
+        // state swallows the gesture -- and an empty Todo list is the one place where
+        // pulling to check for tasks added on another device is all a user can do.
+        val http = platformHttp(dispatcher) {
+            respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        // Scoped to the empty state's own node (by its descendant text) rather than any
+        // scrollable node in the tree, so a coincidental scroll action elsewhere in the
+        // composition -- e.g. inside TextField -- can't make this pass for the wrong reason.
+        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.todo_empty)))))
+            .assertExists()
     }
 }
