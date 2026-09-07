@@ -13,9 +13,15 @@ from server.agent.api import chat
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
-from server.models import UserApp
+from server.models import Entitlement, UserApp
 from server.sdk import AppContext
-from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings, sse_events
+from server.tests.conftest import (
+    FIXTURE_APPS,
+    auth_headers,
+    capture_system_prompt,
+    make_settings,
+    sse_events,
+)
 
 
 async def _client(app):
@@ -272,3 +278,81 @@ async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
                 task.cancel()
 
     assert calls["n"] <= calls_at_disconnect + 1
+
+
+# --- What the assistant is told it can do -----------------------------------
+#
+# The bug these cover: asked "which apps have I installed", the assistant said it
+# had no permission to inspect the apps on the user's phone and gave Android and
+# iPhone settings instructions. The installed list was never in the prompt and
+# there is no tool that returns it, so the model had nothing to answer from --
+# and a model with nothing to answer from does not say so, it invents.
+#
+# Asserted through the endpoint rather than against `run_turn` directly: the list
+# has to survive the whole path (install rows, entitlement filter, the endpoint,
+# the loop's prompt assembly), and the entitlement filter is only on that path.
+
+
+async def test_the_prompt_names_the_mini_apps_the_user_has_installed(clean_db):
+    seen: dict[str, str] = {}
+    app = _app()
+    app.state.model = capture_system_prompt(seen)
+
+    async for c in _client(app):
+        headers = auth_headers("u-installed")
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+        turn = await c.post("/v1/chat", json={"message": "cac app da tai"}, headers=headers)
+        assert turn.status_code == 200
+
+    # The manifest's display name, which is what the user sees in the Store and
+    # therefore the only name they can be expected to use in a question.
+    assert "Demo" in seen["prompt"]
+    # "minimal" is in the registry and NOT installed. This is the assertion that
+    # separates "the installed list" from "the catalogue": telling the user about
+    # a mini-app they never installed is the same class of mistake as the bug.
+    assert "Minimal" not in seen["prompt"]
+
+
+async def test_the_prompt_says_outright_when_nothing_is_installed(clean_db):
+    # The empty case has to be stated, not left as an absence. A prompt that
+    # simply omits the list is the state the bug was reported from: the model
+    # cannot tell "installed nothing" from "was not told", and it guessed.
+    seen: dict[str, str] = {}
+    app = _app()
+    app.state.model = capture_system_prompt(seen)
+
+    async for c in _client(app):
+        turn = await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("u-empty"))
+        assert turn.status_code == 200
+
+    line = seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
+    assert line.strip(), "the installed list is missing or blank instead of saying there is nothing"
+    assert "Demo" not in line and "Minimal" not in line
+
+
+async def test_a_mini_app_whose_entitlement_lapsed_is_not_named_either(clean_db):
+    # Same filter as the toolset, and it has to be the same one. Naming a premium
+    # mini-app the user can no longer use tells them about access they have lost
+    # -- and invites them to ask for something the tools can no longer do.
+    seen: dict[str, str] = {}
+    app = _app()
+    # Registry is built synchronously in create_app, before the lifespan starts,
+    # so flipping the manifest here makes "demo" premium for this test.
+    app.state.registry.apps["demo"].manifest.premium = True
+    app.state.model = capture_system_prompt(seen)
+
+    async for c in _client(app):
+        headers = auth_headers("u-lapsed")
+        await Entitlement(user_id="u-lapsed", premium_apps=True).insert()
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+
+        # Downgrade: entitlement gone, the install row untouched.
+        await Entitlement.find(Entitlement.user_id == "u-lapsed").delete()
+        turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
+        assert turn.status_code == 200
+        # Inside the client, because the Mongo connection closes with it. The
+        # install row surviving is what makes the assertion below about the
+        # entitlement filter rather than about an uninstall.
+        assert await UserApp.find(UserApp.user_id == "u-lapsed").count() == 1
+
+    assert "Demo" not in seen["prompt"]

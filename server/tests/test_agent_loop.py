@@ -7,7 +7,6 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
-    SystemPromptPart,
     TextPart,
     ToolCallPart,
 )
@@ -20,7 +19,7 @@ from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
 from server.sdk import AppContext, tool
-from server.tests.conftest import TEST_DB
+from server.tests.conftest import TEST_DB, capture_system_prompt
 
 CTX = AppContext(user_id="u1")
 
@@ -373,16 +372,6 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
 # --- The prompt the model actually receives ---------------------------------
 
 
-def _capture_system_prompt(into: dict):
-    """FunctionModel that records the system prompt it was handed."""
-
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        into["prompt"] = "\n".join(part.content for part in messages[0].parts if isinstance(part, SystemPromptPart))
-        return ModelResponse(parts=[TextPart("ok")])
-
-    return FunctionModel(respond)
-
-
 async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
     """Asserted on what the model receives, not on `Settings`.
 
@@ -422,7 +411,7 @@ async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
             [],
             Settings(),
             _Memory(),
-            model=_capture_system_prompt(seen),
+            model=capture_system_prompt(seen),
         )
     )
 
@@ -437,6 +426,29 @@ async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
     # asserting: the user's Vietnamese is data, the instructions around it are not.
     instructions = prompt.replace("chào bạn", "").replace("Xin chào", "")
     assert instructions.isascii(), f"non-ASCII instruction text in prompt: {instructions!r}"
+
+
+async def test_the_model_is_told_what_superin_is(agent_db):
+    """The prompt has to define the product, because the model has no idea.
+
+    Asked which apps were installed, it replied that it had no permission to
+    inspect the apps on the user's phone and offered Android and iPhone settings
+    instructions -- in an Android superapp, while holding an installed mini-app's
+    tools. Every part of that answer is wrong, and all of it follows from a prompt
+    that never said what Superin is or what "app" means inside it.
+
+    Pinned on Settings, like the language instruction below: it is a property of
+    the configured default, and a deployment overriding
+    SUPERIN_AGENT_SYSTEM_PROMPT owns its own wording.
+    """
+    prompt = Settings().agent_system_prompt.lower()
+    assert "superapp" in prompt
+    assert "mini-app" in prompt
+    # The specific answer that must never happen again.
+    assert "never answer with device or operating-system instructions" in prompt
+    # And the reason it happened at all: a missing capability got an invented
+    # explanation instead of a plain "I cannot do that".
+    assert "no tool for what is asked" in prompt
 
 
 async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
@@ -479,7 +491,7 @@ async def test_a_long_conversation_cannot_grow_the_prompt_without_bound(agent_db
             [],
             Settings(prompt_history_chars=3_000),
             NoopMemory(),
-            model=_capture_system_prompt(seen),
+            model=capture_system_prompt(seen),
         )
     )
 
@@ -515,7 +527,7 @@ async def test_history_survives_one_message_larger_than_the_whole_budget(agent_d
             [],
             Settings(prompt_history_chars=100),
             NoopMemory(),
-            model=_capture_system_prompt(seen),
+            model=capture_system_prompt(seen),
         )
     )
 

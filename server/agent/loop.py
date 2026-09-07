@@ -27,7 +27,7 @@ swallowed and reported as a normal completion.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
 from typing import Any
 
@@ -126,6 +126,7 @@ async def run_turn(
     tool_defs: list[ToolDef],
     settings: Settings,
     memory: MemoryProvider,
+    installed_apps: Sequence[str] = (),
     model: Model | str | None = None,
 ) -> AsyncIterator[ChatEvent]:
     # Setup raises too: a Mongo hiccup resolving the conversation, or a
@@ -165,6 +166,16 @@ async def run_turn(
         # model-facing, and a Vietnamese label inside an English prompt is one more
         # signal pulling the reply away from the user's own language.
         prompt_parts = [settings.agent_system_prompt]
+        # Appended on every turn, including when the list is empty. The model has
+        # no other way to learn what the user installed -- a mini-app with no
+        # tools contributes nothing to the toolset at all -- and left to infer the
+        # empty case it invents one, which is how "no apps installed" became a
+        # claim about phone permissions. An absence has to be stated.
+        prompt_parts.append(
+            f"Mini-apps installed: {', '.join(installed_apps)}"
+            if installed_apps
+            else "Mini-apps installed: none yet. The user can install some from Superin's Store."
+        )
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:

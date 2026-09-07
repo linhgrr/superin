@@ -124,9 +124,25 @@ class Settings(BaseSettings):
     # lists and emphasis are how a reply stays readable rather than noise on the
     # screen. Kept modest deliberately — a chat bubble is narrow, so headings and
     # tables read worse there than plain paragraphs.
+    #
+    # The product definition is in here rather than left to the model's guess
+    # because the model does not have one. Asked "which apps have I installed",
+    # it answered that it had no permission to inspect the apps on the user's
+    # phone and then gave Android *and iPhone* settings instructions -- inside
+    # an Android superapp, about mini-apps it was holding the tools of. Three
+    # sentences fix three separate failures: what Superin is, what "app" means
+    # here, and what to do when there is no tool for the question (say so,
+    # rather than invent a reason that sounds plausible).
     agent_system_prompt: str = (
-        "You are Superin's assistant. Use the available tools whenever the user "
-        "wants to read or change their own data. "
+        "You are Superin's assistant. Superin is an Android superapp: the user "
+        "installs mini-apps from its Store, and the tools you have are the ones "
+        'those installed mini-apps provide. "App" always means a mini-app inside '
+        "Superin, never an application on the user's phone or a phone setting, so "
+        "never answer with device or operating-system instructions. "
+        "Use the available tools whenever the user wants to read or change "
+        "their own data. "
+        "When you have no tool for what is asked, say plainly that you cannot do "
+        "it; never explain the refusal with a reason you are not sure of. "
         "Always reply in the same language the user wrote to you in. "
         "Keep answers short. Light Markdown is fine where it genuinely helps "
         "readability (bold, bullet lists, inline code); avoid headings and tables, "

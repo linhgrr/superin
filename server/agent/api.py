@@ -33,9 +33,10 @@ from server.agent.protocol import (
 from server.agent.quota import chat_quota
 from server.entitlements import resolve_entitlement
 from server.errors import AppError
+from server.loader import LoadedApp
 from server.models import UserApp
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
-from server.sdk import AppContext, ToolDef, get_app_context
+from server.sdk import AppContext, get_app_context
 
 router = APIRouter(prefix="/v1")
 
@@ -44,17 +45,22 @@ class ConversationPage(Page[ConversationOut]):
     """Declared so codegen emits a Kotlin page type for conversations."""
 
 
-async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
-    """Tools of the apps this user has installed AND currently entitled to.
+async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
+    """The mini-apps this user has installed AND is currently entitled to.
 
     Installed-only filtering (UserApp) is necessary but not sufficient: a
     premium app's own REST routes (`server/entitlements.py`'s
     `installed_context`, attached at mount) and its install route (`server/store.py`) both
     re-check live entitlement on every call — a lapsed subscription loses
     access immediately, not just at install. Chat is the third such surface.
-    Filters the toolset instead of
-    raising: one installed app losing entitlement must not break the rest of
-    the turn, only remove that app's tools from it.
+    Filters instead of raising: one installed app losing entitlement must not
+    break the rest of the turn, only remove that app from it.
+
+    Returns the apps rather than their tools because the turn needs two
+    projections of this one list -- the toolset, and the names that go into the
+    prompt so the assistant can answer "which apps have I installed?" -- and both
+    must come out of the same filter. Naming a premium mini-app whose
+    entitlement has lapsed would disclose something the user can no longer use.
     """
     installed = {row.app_id for row in await ctx.repo(UserApp).find().to_list()}
     registry = request.app.state.registry
@@ -67,7 +73,7 @@ async def _installed_tools(request: Request, ctx: AppContext) -> list[ToolDef]:
     if any(loaded.manifest.premium for loaded in apps):
         premium_ok = (await resolve_entitlement(ctx.user_id)).premium_apps
 
-    return [tool_def for loaded in apps if premium_ok or not loaded.manifest.premium for tool_def in loaded.tools]
+    return [loaded for loaded in apps if premium_ok or not loaded.manifest.premium]
 
 
 async def require_model(request: Request) -> None:
@@ -110,11 +116,19 @@ async def chat(
 ) -> EventSourceResponse:
     settings = request.app.state.settings
     model = request.app.state.model
-    tool_defs = await _installed_tools(request, ctx)
+    apps = await _live_apps(request, ctx)
 
     # Held outside `stream()` so the `background` task below can close this
     # same generator object.
-    events = run_turn(ctx, body, tool_defs, settings, NoopMemory(), model=model)
+    events = run_turn(
+        ctx,
+        body,
+        [tool_def for loaded in apps for tool_def in loaded.tools],
+        settings,
+        NoopMemory(),
+        installed_apps=[loaded.manifest.name for loaded in apps],
+        model=model,
+    )
 
     # `aclosing` here is harmless but NOT what makes closing happen on
     # disconnect -- it measures as a strict no-op, because sse-starlette

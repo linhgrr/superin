@@ -5,6 +5,8 @@ import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic_ai.messages import ModelMessage, ModelResponse, SystemPromptPart, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from server.auth.tokens import issue_access_token
 from server.config import Settings
@@ -96,3 +98,20 @@ async def demo_client(clean_db):
 def sse_events(body: str) -> list[dict]:
     """Every `data:` line of an SSE response body, decoded, in order."""
     return [json.loads(line[len("data: ") :]) for line in body.splitlines() if line.startswith("data: ")]
+
+
+def capture_system_prompt(into: dict) -> FunctionModel:
+    """A model that records the system prompt it was handed, into `into["prompt"]`.
+
+    Here rather than in one test module because the prompt is assembled from
+    pieces owned by different layers -- the configured text, the labels
+    `agent/loop.py` adds, and the installed-mini-app list the chat endpoint
+    passes down -- so both the loop tests and the endpoint tests need to read
+    what actually arrived.
+    """
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        into["prompt"] = "\n".join(part.content for part in messages[0].parts if isinstance(part, SystemPromptPart))
+        return ModelResponse(parts=[TextPart("ok")])
+
+    return FunctionModel(respond)
