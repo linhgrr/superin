@@ -449,6 +449,10 @@ async def test_the_model_is_told_what_superin_is(agent_db):
     # And the reason it happened at all: a missing capability got an invented
     # explanation instead of a plain "I cannot do that".
     assert "no tool for what is asked" in prompt
+    # The second thing it got wrong on a device: asked what Superin is, it talked
+    # about its own name and never named the product. The definition above was
+    # already there -- being present is not the same as being the answer.
+    assert "describe that product rather than yourself" in prompt
 
 
 async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
@@ -461,6 +465,12 @@ async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
     # output language, and naming one is how that reads.
     assert "vietnamese" not in prompt
     assert "in english" not in prompt
+    # "Same language" turned out to be readable as "same spelling": a user who typed
+    # without diacritics, as people do, was answered without them, which reads like a
+    # machine that cannot spell. Asserted on both halves because the second is the
+    # one a well-meaning edit would drop as redundant.
+    assert "never the user's typing" in prompt
+    assert "diacritics" in prompt
 
 
 async def test_a_long_conversation_cannot_grow_the_prompt_without_bound(agent_db):
