@@ -35,6 +35,7 @@
 | `platform/android/sdk/src/test/kotlin/.../ui/ScreenContentTest.kt` | The SDK's first Robolectric Compose test |
 | `app/src/test/kotlin/com/superin/app/AppEntryConformanceTest.kt` | Every bundled plugin is discovered and names its own resources |
 | `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt` | The first Compose screen test for a plugin |
+| `apps/todo/ui/src/test/resources/robolectric.properties` | Pins `sdk=36`; every module running a Robolectric test needs its own |
 | `tools/new_app.py` | Stamps `apps/<id>/` from the finished contract |
 | `tools/test_new_app.py` | Generates into `tmp_path` and lints the output |
 
@@ -63,11 +64,15 @@ Task order is a dependency order for tasks 1–7. Tasks 8 and 9 touch nothing ta
 
 **What the convention does and does not carry.** It carries the dependencies and the `Test`-task wiring, which are plain Gradle. It does **not** carry `isIncludeAndroidResources`, because that lives inside `android {}` and the shared script would have to reach a `CommonExtension` across both `com.android.application` and `com.android.library`; that is a cast worth avoiding for one line that is already present in `:app` and is one line to add elsewhere.
 
+It also cannot carry `src/test/resources/robolectric.properties`, which every module running a Robolectric test needs while `targetSdk` is 37: Robolectric picks its SDK from `targetSdk` and there is no android-all artifact for 37, so a module without the file fails with a dependency-resolution error rather than a legible one. `:app` has carried this file since its first Robolectric test. It stays a per-module file — that is where Robolectric looks, and the framework supports per-package files deliberately — so the convention's job is to *say so*, in its own comment, at the place an author applies it. Task 10's generator stamps it, and `check_isolation.py` makes its absence in a plugin module a lint failure rather than a confusing test error.
+
 **One change while extracting, and the shape it has to take.** `copyRobolectricRuntime` currently stages the android-all jar into the consuming module's own build directory. The jar is **204 MB**, so at today's three modules that is 612 MB of duplicated build output and about 1.2 GB once Notes and Expense land — plus a 204 MB copy per module per CI job. One shared directory is the goal.
 
 A shared *directory* is not enough on its own: N modules each registering their own `Copy` into it is N tasks in N projects claiming one output path, and Gradle rejects that as an implicit dependency the moment two of their `Test` tasks run in a single invocation — which the verification command below does, and which a plain `./gradlew test` will do as soon as Task 6 lands a Robolectric test in `:apps-todo-ui`. So the **producer is registered once, in the root build script**, and the convention plugin only consumes it by task path. Registering it on `rootProject` from inside the convention would be cross-project mutation, which works here only because project isolation is off; `dependsOn(":stageRobolectricRuntime")` is an ordinary task dependency and needs no such licence.
 
-**Test:** the build itself. `:platform-sdk:testDebugUnitTest` must run a Robolectric test offline after this task, which Task 3 provides; here the check is that all three modules configure and that `./gradlew ktlintCheck testDebugUnitTest` stays green with no new downloads.
+**Test:** the build itself. `:platform-sdk:testDebugUnitTest` must run a Robolectric test offline after this task, which Task 2 provides; here the check is that all three modules configure and that `./gradlew ktlintCheck testDebugUnitTest` stays green with no new downloads.
+
+Be honest about what this cannot prove: `:platform-sdk` and `:apps-todo-ui` have no Robolectric test yet, so a green run in those two modules shows only that they configure. Robolectric's SDK-picker does not run until a `RobolectricTestRunner` class exists, so the first test in each module is the real proof that the wiring works — Task 2 for the SDK, Task 6 for Todo.
 
 **Files:**
 - Create: `build-logic/src/main/kotlin/superin.compose-test.gradle.kts`
@@ -122,6 +127,14 @@ import org.gradle.kotlin.dsl.getByType
 // stays in each module's own build file, because reaching it from here means casting
 // to a CommonExtension across both the application and library plugins for the sake
 // of one line.
+//
+// Two things a module must still bring itself, because this script cannot:
+//  - `testOptions { unitTests { isIncludeAndroidResources = true } }`, per above.
+//  - `src/test/resources/robolectric.properties` pinning `sdk=36`. Robolectric picks
+//    its SDK from targetSdk, which is 37 here, and no android-all artifact exists for
+//    37 yet; without the file the first Robolectric test in the module fails on
+//    dependency resolution instead of saying what is wrong. Per-module because that is
+//    where Robolectric looks. Lint enforces it for plugin modules.
 val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
 fun library(name: String) = libs.findLibrary(name).get()
 
@@ -1022,8 +1035,10 @@ git commit -m "refactor(app): the shell's last hand-drawn chrome moves to the SD
 
 **Files:**
 - Modify: `apps/todo/ui/src/main/kotlin/TodoViewModel.kt`, `TodoScreen.kt`, `apps/todo/ui/src/main/res/values{,-vi}/strings.xml`
-- Create: `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt`
+- Create: `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt`, `apps/todo/ui/src/test/resources/robolectric.properties`
 - Modify: `apps/todo/ui/src/test/kotlin/TodoViewModelTest.kt`
+
+`TodoScreenTest` is this module's first Robolectric test, so it needs `src/test/resources/robolectric.properties` with `sdk=36` — copy `:app`'s file, comment included. Without it the test fails on dependency resolution rather than on anything you wrote. Task 1's convention documents this; Task 10 makes it automatic for plugins created afterwards.
 
 **Interfaces:**
 - Produces: `data class TodoContent(val tasks: List<TodoTaskOut>, val hasMore: Boolean = false)`; `TodoViewModel.state: StateFlow<ScreenState<TodoContent>>`.
@@ -1370,11 +1385,13 @@ git commit -m "test(app): notice a plugin the service loader failed to discover"
 
 **What keeps the template honest.** A test that generates into `tmp_path` and lints the output. Gradle-side drift — a template that no longer compiles — is **not** covered, and is caught only by the next real plugin. Recorded here rather than papered over.
 
+**One lint rule comes with it.** Every plugin ui module needs `src/test/resources/robolectric.properties` pinning `sdk=36` while `targetSdk` is 37, and a module without it fails its first Compose test on dependency resolution — a confusing error a long way from its cause. `check_isolation.py` already refuses a plugin whose `META-INF/services/com.superin.platform.sdk.AppEntry` is missing, for exactly this reason; this is the same guard for the same class of mistake, and it is what makes the generator's output the only shape that passes.
+
 **Do not stamp a per-plugin discovery test.** Task 9 covers every plugin at once.
 
 **Files:**
 - Create: `tools/new_app.py`, `tools/test_new_app.py`
-- Modify: `README.md` §"Thêm một app con (plugin) mới"
+- Modify: `tools/lint/check_isolation.py`, `tools/lint/test_check_isolation.py`, `README.md` §"Thêm một app con (plugin) mới"
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1397,7 +1414,7 @@ Expected: FAIL — `tools/new_app.py` does not exist.
 
 `tools/new_app.py` exposes `generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = False) -> None` and a `__main__` that takes them as arguments. It writes, with `app_id` substituted and the Kotlin class name title-cased:
 
-`app.toml`, `service/__init__.py`, `service/models.py` (one Beanie document with `user_id` and `Settings.name = "<app_id>.items"`), `service/api.py` (one cursor-paginated `GET` through `ctx.repo`), `service/tools.py` (one `@tool("<app_id>.list", ...)` with an English description), `tests/test_<app_id>.py`, `ui/build.gradle.kts`, `ui/src/main/AndroidManifest.xml`, `ui/src/main/kotlin/<Id>AppEntry.kt`, `<Id>Api.kt`, `<Id>ViewModel.kt` (a `StateFlow<ScreenState<<Id>Content>>` and a `launchGuarded` routing through `failing()`), `<Id>Screen.kt` (a `ScreenContent` with `SuperinInlineError` and `SuperinEmpty` in the `Data` slot), `ui/src/main/res/values{,-vi}/strings.xml` with `<app_id>_`-prefixed keys, `ui/src/main/res/drawable/<app_id>_ic_app.xml`, `ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry`, and `ui/src/test/kotlin/<Id>ScreenTest.kt` covering the first-load-spinner row.
+`app.toml`, `service/__init__.py`, `service/models.py` (one Beanie document with `user_id` and `Settings.name = "<app_id>.items"`), `service/api.py` (one cursor-paginated `GET` through `ctx.repo`), `service/tools.py` (one `@tool("<app_id>.list", ...)` with an English description), `tests/test_<app_id>.py`, `ui/build.gradle.kts`, `ui/src/main/AndroidManifest.xml`, `ui/src/main/kotlin/<Id>AppEntry.kt`, `<Id>Api.kt`, `<Id>ViewModel.kt` (a `StateFlow<ScreenState<<Id>Content>>` and a `launchGuarded` routing through `failing()`), `<Id>Screen.kt` (a `ScreenContent` with `SuperinInlineError` and `SuperinEmpty` in the `Data` slot), `ui/src/main/res/values{,-vi}/strings.xml` with `<app_id>_`-prefixed keys, `ui/src/main/res/drawable/<app_id>_ic_app.xml`, `ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry`, `ui/src/test/resources/robolectric.properties` (`sdk=36`, with `:app`'s comment), and `ui/src/test/kotlin/<Id>ScreenTest.kt` covering the first-load-spinner row.
 
 Refuse to overwrite an existing `apps/<app_id>/`, and reject an `app_id` that is not `[a-z][a-z0-9_]*` — the id becomes a Kotlin package segment, a resource prefix and a Mongo collection prefix.
 
@@ -1406,14 +1423,20 @@ Refuse to overwrite an existing `apps/<app_id>/`, and reject an `app_id` that is
 Run: `uv run pytest tools/test_new_app.py -v` — expected PASS.
 Then generate into the real tree once, run the full gate on it, and **revert it**: `uv run python tools/new_app.py --app-id scratch --name Scratch --icon 🧪`, `./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug`, `uv run pytest`, then `git clean -fd apps/scratch`. This is the only check that the template compiles.
 
-- [ ] **Step 5: Rewrite the README section**
+- [ ] **Step 5: Require the properties file in `check_isolation.py`**
+
+Add a check beside `_entry_violations`, in its style: a plugin ui module with no `src/test/resources/robolectric.properties` is a violation, with a message in the same Vietnamese register as the existing ones, naming the file and saying that its absence shows up as a dependency-resolution error in the module's first Robolectric test. Add the matching case to that lint's own test file — a fixture module missing the file must be reported, and one with it must not.
+
+This is what stops the pin from being something a plugin author has to know.
+
+- [ ] **Step 6: Rewrite the README section**
 
 Replace §"Thêm một app con (plugin) mới" with the one command, then what the generator does *not* decide (the plugin's own tools, models and screen), and keep the isolation rules. Sub-project 2d flagged this section as load-bearing because sub-project 4 follows it.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add tools/new_app.py tools/test_new_app.py README.md
+git add tools/new_app.py tools/test_new_app.py tools/lint README.md
 git commit -m "feat(tools): generate a plugin that starts from the contract"
 ```
 
