@@ -101,9 +101,8 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * rewrite. Null propagates deliberately -- see [installedApps] for why "not known
      * yet" and "nothing installed" must not collapse into the same value.
      *
-     * `Eagerly`, matching `TodoViewModel.hasMore`: the upstream is an in-memory
-     * StateFlow, so there is no subscription to release and nothing to pay for keeping
-     * it hot.
+     * `Eagerly`: the upstream is an in-memory StateFlow, so there is no subscription to
+     * release and nothing to pay for keeping it hot.
      */
     val entitledAppIds: StateFlow<Set<String>?> = catalog
         .map { snapshot -> installedApps(snapshot)?.mapTo(mutableSetOf()) { it.id } }
