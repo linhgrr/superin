@@ -1,8 +1,9 @@
 """Request-scoped logging context.
 
-Binds a request id into structlog's contextvars so every log line emitted
-while handling a request carries it — including lines from code that has no
-access to the request object. Emits exactly one access log line per request.
+Binds a request id — and, for a mini-app's own routes, which mini-app — into
+structlog's contextvars, so every log line emitted while handling a request
+carries them, including lines from code that has no access to the request
+object. Emits exactly one access log line per request.
 """
 
 import re
@@ -30,6 +31,22 @@ REQUEST_ID_HEADER = "X-Request-Id"
 # re-add CRLF-specific escaping to "fix" a vulnerability that isn't there.
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
+# Which mini-app a request belongs to, so a plugin's 403 or 500 is not
+# indistinguishable from the platform's own in an aggregator -- the operator's
+# first question about a misbehaving mini-app.
+#
+# Derived from the path here rather than bound in the dependency that already
+# knows it (`server/entitlements.py`'s `installed_context`), because a contextvar
+# set inside the app does not propagate back out to this middleware: the access
+# line below would never see it, which is the line worth having it on. Binding
+# before `call_next` reaches both directions. The mount prefix this matches is
+# built in `server/main.py`, and a plugin router cannot be mounted anywhere else.
+#
+# Only a plugin's own routes. `/v1/store/apps/<id>/install` is the platform
+# acting on a plugin, not the plugin running, and conflating the two would
+# attribute a store bug to whichever mini-app it was about.
+_PLUGIN_PATH = re.compile(r"^/v1/apps/(?P<app_id>[^/]+)")
+
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -37,6 +54,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         request_id = supplied if supplied and _SAFE_REQUEST_ID.match(supplied) else str(uuid.uuid4())
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
+        if plugin := _PLUGIN_PATH.match(request.url.path):
+            structlog.contextvars.bind_contextvars(app_id=plugin["app_id"])
         request.state.request_id = request_id
 
         started = time.perf_counter()

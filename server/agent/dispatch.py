@@ -24,6 +24,14 @@ from server.sdk import AppContext, ToolDef
 
 logger = get_logger(__name__)
 
+
+def _app_id(tool_def: ToolDef) -> str:
+    """The plugin a tool belongs to. `build_toolset` guarantees the `<app>.<tool>`
+    shape, so the prefix is the id -- and it is what makes a plugin's failures
+    filterable in the logs without the platform holding a second mapping."""
+    return tool_def.name.partition(".")[0]
+
+
 DEFAULT_MAX_RESULT_CHARS = 8_000
 
 
@@ -62,7 +70,7 @@ async def dispatch(
         # Log the detail, tell the model only that its arguments were wrong
         # plus which fields — enough to retry, without echoing back data.
         fields = [".".join(str(p) for p in e["loc"]) for e in exc.errors()]
-        logger.info("tool_invalid_arguments", tool=tool_def.name, fields=fields)
+        logger.info("tool_invalid_arguments", tool=tool_def.name, app_id=_app_id(tool_def), fields=fields)
         payload = {"error": "invalid_arguments", "fields": fields}
         serialized, _ = _serialize(payload, max_result_chars)
         return DispatchResult(ok=False, error_code="tool_invalid_arguments", serialized=serialized)
@@ -74,7 +82,7 @@ async def dispatch(
         # tool's message can carry another user's data or internal detail,
         # and it would go straight into the model's context and from there
         # into the reply text.
-        logger.exception("tool_failed", tool=tool_def.name)
+        logger.exception("tool_failed", tool=tool_def.name, app_id=_app_id(tool_def))
         payload = {"error": "tool_failed", "tool": tool_def.name}
         serialized, _ = _serialize(payload, max_result_chars)
         return DispatchResult(ok=False, error_code="tool_failed", serialized=serialized)
@@ -89,7 +97,7 @@ async def dispatch(
         try:
             card = ChatCard.model_validate(raw_card)
         except ValidationError:
-            logger.warning("tool_bad_display", tool=tool_def.name)
+            logger.warning("tool_bad_display", tool=tool_def.name, app_id=_app_id(tool_def))
 
     serialized, fit = _serialize(result, max_result_chars)
     return DispatchResult(ok=True, payload=result, serialized=serialized, card=card, truncated=not fit)

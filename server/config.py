@@ -68,6 +68,14 @@ class Settings(BaseSettings):
     # list; feeding it all to the model costs money and can blow the window.
     tool_max_result_chars: int = 8_000
 
+    # The other half of the prompt's size, and the half that was unbounded: history
+    # was capped at 20 messages, and a message is allowed 4,000 characters, so a
+    # long conversation could put 80,000 characters into a single turn. That is real
+    # money per turn and, on the cheap model everyone shares, close enough to the
+    # context window to matter. Same number as the tool cap above -- one bound to
+    # reason about rather than two.
+    prompt_history_chars: int = 8_000
+
     # One cheap model for every user — premium buys more messages, not a
     # better model. Provider-prefixed so switching provider is a config
     # change: "deepseek:deepseek-chat", "openai:gpt-4o-mini",

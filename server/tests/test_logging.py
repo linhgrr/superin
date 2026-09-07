@@ -36,7 +36,7 @@ from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, TEST_DB
+from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_settings
 
 
 async def test_request_id_is_returned_and_logged(clean_db, capsys):
@@ -120,3 +120,54 @@ async def test_request_id_reaches_a_logger_inside_a_handler(clean_db, capsys):
     ]
     assert len(handler_lines) == 1
     assert handler_lines[0]["request_id"] == "trace-handler"
+
+
+async def test_a_plugin_request_is_attributable_in_the_logs(clean_db, capsys):
+    """Which mini-app was this?
+
+    Without it, a plugin's 403 or 500 is indistinguishable from the platform's own
+    in an aggregator, and the operator's first question about a misbehaving mini-app
+    has no answer. Bound in the middleware, from the path, so it lands on the
+    access line covering the whole request and on a refusal too -- a contextvar set
+    deeper in, in the dependency that already knows the id, never propagates back
+    out to the middleware that writes that line.
+    """
+    from server.tests.conftest import auth_headers
+
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            capsys.readouterr()  # discard startup output
+            refused = await c.get("/v1/apps/demo/echo", headers=auth_headers("u-attr"))
+
+    assert refused.status_code == 403  # not installed; the refusal must be attributed too
+    lines = [
+        json.loads(line)
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("{") and '"http_request"' in line
+    ]
+    assert lines, "no access log line"
+    assert lines[-1]["app_id"] == "demo"
+
+
+async def test_a_platform_request_carries_no_app_id(clean_db, capsys):
+    # The other half: a contextvar that leaked would attribute the platform's own
+    # failures to whichever plugin was called last, which is worse than no field.
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            from server.tests.conftest import auth_headers
+
+            await c.get("/v1/apps/demo/echo", headers=auth_headers("u-attr"))
+            capsys.readouterr()
+            await c.get("/health")
+
+    lines = [
+        json.loads(line)
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("{") and '"http_request"' in line
+    ]
+    assert lines, "no access log line"
+    assert "app_id" not in lines[-1]

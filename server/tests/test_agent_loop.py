@@ -449,3 +449,75 @@ async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
     # output language, and naming one is how that reads.
     assert "vietnamese" not in prompt
     assert "in english" not in prompt
+
+
+async def test_a_long_conversation_cannot_grow_the_prompt_without_bound(agent_db):
+    """The cost control, asserted in characters rather than in messages.
+
+    History was bounded at 20 messages, and a message may be 4,000 characters
+    (`ChatRequest.message`), so the prompt could carry 80,000 characters of history
+    into every turn -- billed per turn, on the one cheap model every user shares.
+    Twenty is still the query bound; this is the one that decides the bill.
+    """
+    seen: dict[str, str] = {}
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    # Ten messages of 1,000 characters against a 3,000-character budget: far enough
+    # over that the cap has to drop most of them, and 3,000 rather than 2,000 because
+    # two surviving lines is the smallest number that can be in the wrong order.
+    for index in range(10):
+        await Message(
+            user_id=CTX.user_id,
+            conversation_id=str(conversation.id),
+            role="user",
+            content=f"{index}" * 1_000,
+        ).insert()
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hello", conversation_id=str(conversation.id)),
+            [],
+            Settings(prompt_history_chars=3_000),
+            NoopMemory(),
+            model=_capture_system_prompt(seen),
+        )
+    )
+
+    history = seen["prompt"].partition("Recent conversation:\n")[2]
+    assert len(history) <= 3_000, f"history is {len(history)} characters"
+    # The NEWEST turns are the ones kept: an assistant answering the oldest message
+    # in the buffer would be answering the wrong question.
+    assert "9" * 1_000 in history
+    assert "0" * 1_000 not in history
+    # And still oldest-first within what survived. The model reads this as a
+    # transcript, so reversed history is a different conversation, not a tidier one.
+    kept = [line.removeprefix("user: ")[0] for line in history.splitlines() if line]
+    assert kept == sorted(kept), f"history is out of order: {kept}"
+
+
+async def test_history_survives_one_message_larger_than_the_whole_budget(agent_db):
+    # The degenerate case, pinned so it degrades rather than breaks: no history at
+    # all is a worse answer than some, but a sentence cut in half is a worse answer
+    # than none, and the turn still has to run.
+    seen: dict[str, str] = {}
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    await Message(
+        user_id=CTX.user_id,
+        conversation_id=str(conversation.id),
+        role="assistant",
+        content="x" * 5_000,
+    ).insert()
+
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hello", conversation_id=str(conversation.id)),
+            [],
+            Settings(prompt_history_chars=100),
+            NoopMemory(),
+            model=_capture_system_prompt(seen),
+        )
+    )
+
+    assert events[-1].type == "done"
+    assert "Recent conversation" not in seen["prompt"]

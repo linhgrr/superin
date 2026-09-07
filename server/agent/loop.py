@@ -68,8 +68,8 @@ async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) ->
     return await ctx.repo(Conversation).get(conversation_id)
 
 
-async def _history(ctx: AppContext, conversation_id: str, limit: int = 20) -> list[str]:
-    """Recent turns as plain text, oldest first.
+async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, limit: int = 20) -> list[str]:
+    """Recent turns as plain text, oldest first, under both bounds.
 
     Text rather than replayed ModelMessages: the stored shape is ours, not
     Pydantic AI's, and pinning our storage to a library's message format
@@ -78,6 +78,12 @@ async def _history(ctx: AppContext, conversation_id: str, limit: int = 20) -> li
     Called BEFORE the current user message is inserted — the caller inserts
     it after, so it isn't read back into the prompt a second time as both the
     live message and the last line of "recent history".
+
+    Two bounds, because they do different jobs: `limit` keeps the query cheap and
+    is not worth a setting, `max_chars` keeps the prompt cheap and is the cost
+    lever, so only that one is configurable. Oldest lines are the ones dropped, since
+    recency is what the model needs, and a single line over the whole budget
+    yields no history at all rather than a sentence cut in half.
     """
     recent = (
         await ctx.repo(Message)
@@ -86,7 +92,18 @@ async def _history(ctx: AppContext, conversation_id: str, limit: int = 20) -> li
         .limit(limit)
         .to_list()
     )
-    return [f"{m.role}: {m.content}" for m in reversed(recent) if m.content]
+    lines: list[str] = []
+    budget = max_chars
+    for message in recent:  # newest first, as sorted above
+        if not message.content:
+            continue
+        line = f"{message.role}: {message.content}"
+        budget -= len(line)
+        if budget < 0:
+            break
+        lines.append(line)
+    lines.reverse()
+    return lines
 
 
 def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
@@ -128,7 +145,7 @@ async def run_turn(
         # History read BEFORE the insert below, so the message this turn is
         # about to answer isn't also replayed back as the last line of
         # "recent history" in the same prompt.
-        history = await _history(ctx, conversation_id)
+        history = await _history(ctx, conversation_id, max_chars=settings.prompt_history_chars)
         await ctx.repo(Message).insert(conversation_id=conversation_id, role="user", content=request.message)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
