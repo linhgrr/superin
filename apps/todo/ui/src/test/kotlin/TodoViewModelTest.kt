@@ -54,24 +54,85 @@ class TodoViewModelTest {
     }
 
     @Test
-    fun `add posts a new task then reloads the list`() = runTest(dispatcher) {
-        var created = false
+    fun `adding a task keeps the pages already loaded`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
+            when {
+                request.method == HttpMethod.Get && cursor == null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Get && cursor == "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Post -> respond(
+                    """{"id":"3","title":"c","done":false,"created_at":"later"}""",
+                    HttpStatusCode.Created,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.add("c")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val titles = data(vm).value.tasks.map { it.title }
+        assertTrue("lost a loaded page: $titles", titles.containsAll(listOf("a", "b")))
+    }
+
+    @Test
+    fun `a new task appears at the head of the list, matching the server's newest-first order`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
-                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> {
-                    created = true
-                    respond(
-                        """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
-                        HttpStatusCode.Created,
-                        JSON_HEADERS,
-                    )
-                }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    if (created) {
-                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
-                    } else {
-                        """{"items":[],"next_cursor":null}"""
-                    },
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"id":"2","title":"Mua banh","done":false,"created_at":"later"}""",
+                    HttpStatusCode.Created,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.add("Mua banh")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("Mua banh", "Mua sua"), data(vm).value.tasks.map { it.title })
+    }
+
+    @Test
+    fun `toggling a task on page two updates it in place`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
+            when {
+                request.method == HttpMethod.Get && cursor == null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Get && cursor == "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/2" -> respond(
+                    """{"id":"2","title":"b","done":true,"created_at":"now"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -79,31 +140,61 @@ class TodoViewModelTest {
             }
         }
         val vm = TodoViewModel(TodoApi(http))
-
-        vm.add("Mua sua")
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(created)
-        assertEquals(1, data(vm).value.tasks.size)
-        assertNull(data(vm).error)
+        vm.toggle(TodoTaskOut(id = "2", title = "b", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // A reload of page one would drop "b" (page two) entirely instead of showing it toggled.
+        assertEquals(listOf("a" to false, "b" to true), data(vm).value.tasks.map { it.title to it.done })
     }
 
     @Test
-    fun `add invokes onSuccess only after create and reload succeed`() = runTest(dispatcher) {
+    fun `removing a task on page two makes it disappear`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
             when {
-                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
-                    HttpStatusCode.Created,
-                    JSON_HEADERS,
-                )
-                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                request.method == HttpMethod.Get && cursor == null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
+                request.method == HttpMethod.Get && cursor == "c1" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"},""" +
+                        """{"id":"3","title":"c","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Delete && request.url.encodedPath == "/v1/apps/todo/tasks/3" ->
+                    respond("", HttpStatusCode.NoContent)
                 else -> respond("", HttpStatusCode.NotFound)
             }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.remove(TodoTaskOut(id = "3", title = "c", done = false, createdAt = "now"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // "b" (page two's other task) surviving is what distinguishes this from a reload that
+        // would coincidentally also drop "c" -- a reload loses "b" too, which this test catches.
+        assertEquals(listOf("a", "b"), data(vm).value.tasks.map { it.title })
+    }
+
+    @Test
+    fun `add invokes onSuccess only after create succeeds`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) {
+            respond(
+                """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
+                HttpStatusCode.Created,
+                JSON_HEADERS,
+            )
         }
         val vm = TodoViewModel(TodoApi(http))
         var onSuccessCalled = false
@@ -138,20 +229,16 @@ class TodoViewModelTest {
     }
 
     @Test
-    fun `toggle marks a task done then reloads the list`() = runTest(dispatcher) {
-        var done = false
+    fun `toggle marks a task done in place`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
-                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> {
-                    done = true
-                    respond(
-                        """{"id":"1","title":"Mua sua","done":true,"created_at":"now"}""",
-                        HttpStatusCode.OK,
-                        JSON_HEADERS,
-                    )
-                }
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":$done,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> respond(
+                    """{"id":"1","title":"Mua sua","done":true,"created_at":"now"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -159,11 +246,12 @@ class TodoViewModelTest {
             }
         }
         val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
 
         vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(done)
         assertEquals(true, data(vm).value.tasks.single().done)
     }
 
@@ -201,27 +289,25 @@ class TodoViewModelTest {
     }
 
     @Test
-    fun `remove deletes a task then reloads the list`() = runTest(dispatcher) {
+    fun `remove deletes a task from the list`() = runTest(dispatcher) {
         var deleted = false
         val http = platformHttp(dispatcher) { request ->
             when {
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
                 request.method == HttpMethod.Delete && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> {
                     deleted = true
                     respond("", HttpStatusCode.NoContent)
                 }
-                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    if (deleted) {
-                        """{"items":[],"next_cursor":null}"""
-                    } else {
-                        """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
-                    },
-                    HttpStatusCode.OK,
-                    JSON_HEADERS,
-                )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
         val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
 
         vm.remove(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()

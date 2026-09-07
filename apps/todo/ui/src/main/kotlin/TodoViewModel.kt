@@ -38,9 +38,9 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private var cursor: String? = null
 
     // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
-    // function inside this class. `onSuccess` runs only after both `block()` and the reload
-    // succeed, so a caller (e.g. TodoScreen clearing its text input) can rely on it never
-    // firing for a failed operation.
+    // function inside this class. `onSuccess` runs only after `block()` succeeds, so a caller
+    // (e.g. TodoScreen clearing its text input) can rely on it never firing for a failed
+    // operation.
     private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
@@ -62,12 +62,19 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         }
     }
 
-    /** Replaces the list with the first page. Any mutation ends here, which is
-     *  why a mutation returns the user to the top of a paged list. */
+    /** Replaces the list with the first page. Serves [refresh] alone -- a mutation applies
+     *  what it already knows locally instead (see [add], [toggle], [remove]), rather than
+     *  paying for a request whose answer would drop every page loaded after it. */
     private suspend fun reload() {
         val page = api.list(cursor = null)
         cursor = page.nextCursor
         _state.value = ScreenState.Data(TodoContent(page.items, page.nextCursor != null))
+    }
+
+    /** Maps a mutation's known result into the standing payload. A mutation cannot succeed
+     *  against a screen that never loaded, so any other state is left alone. */
+    private fun update(transform: (TodoContent) -> TodoContent) {
+        _state.update { state -> if (state is ScreenState.Data) state.copy(value = transform(state.value)) else state }
     }
 
     fun refresh() = launchGuarded { reload() }
@@ -89,17 +96,22 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     }
 
     fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
-        api.create(title)
-        reload()
+        // Prepended, not appended: the server sorts -created_at, so the newest task is the
+        // first row. Applied locally rather than by reloading page one, which would drop
+        // every page after it.
+        val created = api.create(title)
+        update { it.copy(tasks = listOf(created) + it.tasks) }
     }
 
     fun toggle(task: TodoTaskOut) = launchGuarded {
-        api.setDone(task.id, !task.done)
-        reload()
+        // In place, by id: a reload of page one would leave a task on any later page
+        // showing its old checkbox.
+        val updated = api.setDone(task.id, !task.done)
+        update { c -> c.copy(tasks = c.tasks.map { if (it.id == updated.id) updated else it }) }
     }
 
     fun remove(task: TodoTaskOut) = launchGuarded {
         api.delete(task.id)
-        reload()
+        update { c -> c.copy(tasks = c.tasks.filterNot { it.id == task.id }) }
     }
 }
