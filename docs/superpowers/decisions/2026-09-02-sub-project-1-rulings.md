@@ -254,6 +254,19 @@ is deliberately carried into sub-project 2.
   NOTE for sub-project 4: this is the single highest-value thing to re-verify when the second
   plugin lands, because a silent drop would look like "the plugin wasn't discovered" rather than
   like a packaging problem.
+  **SETTLED EMPIRICALLY, 2026-09-07, on AGP 9.4.0** (sub-project 3, the plugin-platform-readiness
+  branch). The re-verification this note asked for has been done, so sub-project 4 does not need to
+  repeat it. `tools/new_app.py` generated a second plugin into the tree, and
+  `app/src/test/kotlin/com/superin/app/AppEntryConformanceTest.kt` -- which compares the ServiceLoader's
+  id set against the id list injected from `app/build.gradle.kts` -- passed with both ids. That pass is
+  a real observation rather than a test agreeing with itself: renaming the second plugin's services file
+  aside produced `expected:<[scratch, todo]> but was:<[todo]>`. The **release** APK matters most, because
+  R8 and resource shrinking never touch the debug unit-test classpath that test reads, and unzipping it
+  showed both entries merged into one file. So R36's reading of AGP's defaults was correct, it still
+  holds two major versions later, and no packaging block is needed. What replaces this note: CI now runs
+  that same extraction on every build and asserts one entry per `apps/*/ui/build.gradle.kts`
+  (`.github/workflows/ci.yml`), so a future regression is caught by the build rather than by someone
+  remembering to look.
 
 ## Ruling R37: I verified the fix myself instead of dispatching a scoped re-review. — The fix diff is
   12 changed lines in one file implementing one named, well-understood pattern. I read the entire
