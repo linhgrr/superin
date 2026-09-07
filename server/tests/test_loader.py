@@ -132,7 +132,7 @@ def test_a_tool_declared_twice_fails_at_load(tmp_path):
     _write_app(tmp_path / "notes", "notes", service=src)
     with pytest.raises(RuntimeError) as excinfo:
         discover_apps(tmp_path)
-    assert "declared twice" in str(excinfo.value.__cause__)
+    assert "must be unique within the plugin" in str(excinfo.value.__cause__)
 
 
 def test_a_document_without_user_id_is_rejected(tmp_path):

@@ -67,7 +67,7 @@ def _tools(app_id: str, module) -> list[ToolDef]:
         if not tool_def.name.startswith(f"{app_id}."):
             raise TypeError(f"{app_id}: tool {tool_def.name!r} must be named '{app_id}.<something>'")
         if tool_def.name in seen:
-            raise TypeError(f"{app_id}: tool {tool_def.name!r} is declared twice")
+            raise TypeError(f"{app_id}: tool {tool_def.name!r} must be unique within the plugin")
         seen.add(tool_def.name)
         tools.append(tool_def)
     return tools
