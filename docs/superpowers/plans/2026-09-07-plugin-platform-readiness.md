@@ -1199,9 +1199,46 @@ git commit -m "fix(todo): a first load is a spinner, not a claim that the list i
 
 **Why here rather than earlier or later.** Task 6 rewrites `reload()` and every caller of it, so this is the one moment the fix is nearly free. Its own commit, because it is a behaviour change with a different rationale from the migration's.
 
-**The fix.** A mutation re-reads what is already on screen instead of restarting: keep the loaded page count and re-request that many pages, or re-request page one and merge by id. Choose the merge, because re-requesting N pages turns one tap into N requests and the server's cursor is not stable across a mutation.
+**The fix — and why it is not the merge this plan first proposed.** The obvious repairs are to re-request the N pages already loaded, or to re-request page one and merge it into the list by id. Re-requesting N pages turns one tap into N requests. But the merge is *wrong*, not merely costly, and the reason is worth spelling out because it is the trap in this task:
 
-**Test:** load two pages, add a task, assert both pages' items are still present.
+- `remove(task)` — a task on page 2 is not in page one, so a merge that keeps ids it already has keeps the deleted row forever. A ghost the user cannot dismiss.
+- `toggle(task)` — same shape: a task on page 2 is not in page one, so the merge keeps the stale, un-toggled copy and the checkbox visibly does not move. Worse than the bug being fixed.
+- `add(title)` — the only case a merge gets right, because the server sorts `-created_at, -_id` so a new task lands on page one.
+
+So each mutation applies what it already knows, and none of them reloads. `TodoApi` returns the updated object from `create` and `setDone` precisely so a client can do this:
+
+```kotlin
+    fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
+        // Prepended, not appended: the server sorts -created_at, so the newest task is the
+        // first row. Applied locally rather than by reloading page one, which would drop
+        // every page after it.
+        val created = api.create(title)
+        update { it.copy(tasks = listOf(created) + it.tasks) }
+    }
+
+    fun toggle(task: TodoTaskOut) = launchGuarded {
+        // In place, by id: a reload of page one would leave a task on any later page
+        // showing its old checkbox.
+        val updated = api.setDone(task.id, !task.done)
+        update { c -> c.copy(tasks = c.tasks.map { if (it.id == updated.id) updated else it }) }
+    }
+
+    fun remove(task: TodoTaskOut) = launchGuarded {
+        api.delete(task.id)
+        update { c -> c.copy(tasks = c.tasks.filterNot { it.id == task.id }) }
+    }
+```
+
+`update` is a small private helper that maps the payload inside a standing `ScreenState.Data` and leaves any other state alone — a mutation cannot succeed against a screen that never loaded, so there is nothing to do in the other branches. `reload()` survives for `refresh()` alone, and the clause in its KDoc that says "any mutation ends here, which is why a mutation returns the user to the top of a paged list" becomes false and goes. So does the part of `launchGuarded`'s comment that promises `onSuccess` runs only after "both `block()` and the reload" succeed. Pagination is untouched: `cursor` and the `hasMore` flag are the server's answer about pages, and a mutation is not a page.
+
+**Test:** four cases, not one — the plan's original single test would have passed against the broken merge.
+
+1. Adding a task keeps the pages already loaded (the original case).
+2. A new task appears at the **head** of the list, matching the server's `-created_at` order.
+3. Toggling a task that lives on page two updates it **in place** — the case a merge gets wrong, and the reason to write it is that it fails against the merge while case 1 passes.
+4. Removing a task that lives on page two makes it disappear — the ghost-row case.
+
+Task 6's assertion that a failed mutation keeps the list and sets `Data.error` must still hold now that no reload runs; check it rather than assume it.
 
 **Files:**
 - Modify: `apps/todo/ui/src/main/kotlin/TodoViewModel.kt`, `apps/todo/ui/src/test/kotlin/TodoViewModelTest.kt`
@@ -1229,14 +1266,23 @@ git commit -m "fix(todo): a first load is a spinner, not a claim that the list i
 Run: `./gradlew :apps-todo-ui:testDebugUnitTest --tests 'TodoViewModelTest'`
 Expected: FAIL — `tasks` holds page one only.
 
-- [ ] **Step 3: Merge instead of replacing**
+- [ ] **Step 3: Apply each mutation locally instead of reloading**
 
-Give `reload()` a merge that keeps ids it already has and takes the server's order for the first page, and update the KDoc to say what it now does and why a mutation no longer costs the user their scroll position.
+Write the three mutations and the `update` helper as above. Then correct the two comments the change falsifies: `reload()`'s "any mutation ends here" clause, and `launchGuarded`'s promise about `onSuccess` waiting on a reload. Leave `launchGuarded`'s `CancellationException`-rethrown-first comment exactly as it is — that reasoning is untouched.
 
 - [ ] **Step 4: Verify, mutation-verify, commit**
 
 Run: `./gradlew ktlintCheck :apps-todo-ui:testDebugUnitTest` — expected PASS.
-Mutation: restore the `_state` write in `reload()` to replace rather than merge; it must kill `adding a task keeps the pages already loaded` and nothing else.
+Mutations, one per case:
+
+| Mutation | Must kill |
+|---|---|
+| Put `reload()` back at the end of `add` | `adding a task keeps the pages already loaded` |
+| Append the created task instead of prepending | the head-of-list case |
+| Replace `toggle`'s local update with `reload()` | the toggle-on-page-two case |
+| Replace `remove`'s local update with `reload()` | the ghost-row case |
+
+The second and third rows are the ones that would have caught the merge this plan first proposed.
 
 ```bash
 git add apps/todo/ui
