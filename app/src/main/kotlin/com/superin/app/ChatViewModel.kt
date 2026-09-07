@@ -12,6 +12,7 @@ import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.failing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,27 +168,11 @@ private fun ConversationPage.rows(): List<ConversationRow> =
     items.map { ConversationRow(it.id, it.title, serverTimeMillis(it.updatedAt)) }
 
 /**
- * The conversation list behind the history sheet, or null when the sheet is closed.
- *
- * Shaped after [ScreenState] rather than freshly invented, down to the reason: an
- * [error] carried *with* [Data] is a row tap or a "load more" that failed and must not
- * blank a list the user is still reading, while [Error] is a first load that produced no
- * list to keep. "Empty" needs no case of its own — it is [Data] with no items, which is a
- * real state a first-run user is genuinely in.
+ * @param nextCursor cursor for the next page, or null when the server has no more.
+ *   Inside the payload for the same reason the Store's `pending` is: the sheet needs
+ *   the rows and the cursor to agree, and one value is what promises it.
  */
-@Immutable
-sealed interface ChatHistory {
-    data object Loading : ChatHistory
-
-    data class Data(
-        val items: List<ConversationRow>,
-        /** Cursor for the next page, or null when the server has no more. */
-        val nextCursor: String? = null,
-        val error: UserMessage? = null,
-    ) : ChatHistory
-
-    data class Error(val message: UserMessage) : ChatHistory
-}
+data class ChatHistoryContent(val items: List<ConversationRow>, val nextCursor: String? = null)
 
 /**
  * Maps a chat stream's terminal `error` event code to a user-facing message.
@@ -273,7 +258,7 @@ data class ChatUiState(
      * unrepresentable. It also keeps [streaming] — which both top-bar actions read to
      * disable themselves — in the same snapshot as the sheet those actions open.
      */
-    val history: ChatHistory? = null,
+    val history: ScreenState<ChatHistoryContent>? = null,
 )
 
 class ChatViewModel(
@@ -402,18 +387,21 @@ class ChatViewModel(
     /**
      * Opens the history sheet on its first page.
      *
-     * Also the retry path out of [ChatHistory.Error]: a retry is a first load that
+     * Also the retry path out of [ScreenState.Error]: a retry is a first load that
      * happens to be the second attempt, so it needs no entry point of its own.
      */
     fun openHistory() {
-        _state.update { it.copy(history = ChatHistory.Loading) }
+        _state.update { it.copy(history = ScreenState.Loading) }
         viewModelScope.launch {
             val loaded = try {
-                api.conversations().let { ChatHistory.Data(it.rows(), it.nextCursor) }
+                api.conversations().let { ScreenState.Data(ChatHistoryContent(it.rows(), it.nextCursor)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ChatHistory.Error(e.toUserMessage())
+                // ScreenState.Error directly, not failing(): this always starts from
+                // Loading, so there is never standing content to keep -- failing()
+                // would read as though there might be.
+                ScreenState.Error(e.toUserMessage())
             }
             _state.update { it.copy(history = loaded) }
         }
@@ -432,7 +420,7 @@ class ChatViewModel(
      * read before the request is what makes that guard hold.
      */
     fun loadMoreHistory() {
-        val cursor = (_state.value.history as? ChatHistory.Data)?.nextCursor ?: return
+        val cursor = (_state.value.history as? ScreenState.Data)?.value?.nextCursor ?: return
         viewModelScope.launch {
             try {
                 val page = api.conversations(cursor = cursor)
@@ -440,19 +428,22 @@ class ChatViewModel(
                 // loop, and a throw belongs to this `try`, not to a retry.
                 val fetched = page.rows()
                 _state.update { state ->
-                    val data = state.history as? ChatHistory.Data ?: return@update state
-                    val known = data.items.mapTo(mutableSetOf()) { it.id }
+                    val data = state.history as? ScreenState.Data ?: return@update state
+                    val known = data.value.items.mapTo(mutableSetOf()) { it.id }
                     state.copy(
-                        history = data.copy(
-                            items = data.items + fetched.filterNot { it.id in known },
-                            nextCursor = page.nextCursor,
-                            error = null,
+                        history = ScreenState.Data(
+                            ChatHistoryContent(
+                                items = data.value.items + fetched.filterNot { it.id in known },
+                                nextCursor = page.nextCursor,
+                            ),
                         ),
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // failing(), not ScreenState.Error: this failure is over rows already
+                // standing, and blanking them here is the bug this migration fixes.
                 showHistoryError(e)
             }
         }
@@ -561,8 +552,8 @@ class ChatViewModel(
             e.toUserMessage()
         }
         _state.update { state ->
-            val data = state.history as? ChatHistory.Data ?: return@update state
-            state.copy(history = data.copy(error = message))
+            val history = state.history as? ScreenState.Data ?: return@update state
+            state.copy(history = history.failing(message))
         }
     }
 
