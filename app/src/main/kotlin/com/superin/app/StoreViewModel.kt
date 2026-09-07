@@ -6,6 +6,7 @@ import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
+import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -124,21 +125,39 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
 
     private var refreshJob: Job? = null
 
+    /**
+     * Bumped by [loadCatalog] as each load starts, so a response can tell whether a newer
+     * load has begun since its own request went out.
+     *
+     * A plain `var` with no synchronisation: every read and write happens on
+     * `viewModelScope`'s main-confined dispatcher, so there is no concurrent
+     * read-modify-write to lose.
+     */
+    private var loadEpoch = 0
+
     fun refresh() {
         // Cancel rather than skip: the caller asking again means the caller
         // wants current data, and a stale in-flight response landing after a
         // newer one would show older state.
         //
-        // ponytail: only refresh-vs-refresh is serialised. [mutate]'s own post-write
-        // reload is deliberately NOT tracked here -- it has to be awaited before the
-        // in-flight id clears, or the button re-enables before the new list lands, and
-        // routing it through this job would make it fire-and-forget. That leaves an
-        // install's reload able to interleave with a refresh, last write wins. Today
-        // that is unreachable: the only refresh trigger besides first composition is
-        // the retry button, which renders only in [ScreenState.Error], and a failed
-        // mutation clears its id in the same dispatch that publishes that error. Add a
-        // pull-to-refresh and this needs a shared job with the await kept.
+        // [mutate]'s post-write reload stays inline and untracked here on purpose. Routing
+        // it through a shared job needs `join()`, and `join()` always resumes its waiter
+        // through a dispatch -- which opens a suspension point between that reload's
+        // catalogue write and [mutate]'s `inFlight` clear, and [state]'s KDoc explains why
+        // that is not available: `StoreViewModelTest`'s coherence test pins the adjacency.
+        // The interleaving is closed one layer down instead, by [loadCatalog]'s epoch guard.
+        //
+        // One window stays open: a pull issued *after* an install's reload supersedes it, so
+        // the reload's response is dropped and `pending` clears while the pre-install
+        // catalogue is still on screen until the pull's response lands. Accepted -- install
+        // and uninstall are both idempotent server-side (`server/store.py`), so the cost is
+        // one redundant no-op request and a briefly stale button. Closing it means moving
+        // `pending` inside the catalogue state, or applying the mutation locally instead of
+        // reloading at all.
         refreshJob?.cancel()
+        // Only refresh sets the flag, not mutate: an install's row already shows its own
+        // spinner through inFlight -> pending, and two indicators for one action is noise.
+        catalog.update { it.refreshing() }
         refreshJob = viewModelScope.launch(work) { loadCatalog() }
     }
 
@@ -206,14 +225,23 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
     }
 
     private suspend fun loadCatalog() {
+        val epoch = ++loadEpoch
         try {
+            val apps = api.listApps()
+            // A newer load started while this request was in flight, so this answer is
+            // already out of date -- assigning it would put a pre-install catalogue over a
+            // post-install one. Same guard shape as TodoViewModel.loadMore's cursor check.
+            if (epoch != loadEpoch) return
             // Assigned, not merged: a fresh catalogue replaces whatever stood before it,
             // so there is nothing here to preserve.
-            val apps = api.listApps()
             catalog.value = ScreenState.Data(StoreContent(apps))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Guarded too: an older request failing says nothing about the newer one that
+            // replaced it, and `failing()` keeps the payload -- so without this an error
+            // line appears over a catalogue that loaded fine.
+            if (epoch != loadEpoch) return
             // Outside the request, and with a pure lambda: `update` is a compare-and-set
             // loop that may re-invoke what it is given, which a network call must never be.
             val message = e.toUserMessage()

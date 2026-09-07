@@ -63,6 +63,89 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `a catalogue response a newer load superseded is dropped`() = runTest(dispatcher) {
+        // The ordering refresh()'s own comment predicted: a pull issued while an install's
+        // POST is still in flight asks the server a question whose answer is already out of
+        // date, and without the guard that answer lands last and the installed app reads as
+        // not installed.
+        val installGate = CompletableDeferred<Unit>()
+        val pullGate = CompletableDeferred<Unit>()
+        var installed = false
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/install") -> {
+                    installGate.await()
+                    installed = true
+                    respond("", HttpStatusCode.NoContent)
+                }
+                !installed -> {
+                    // The pull's own request, issued while the install's POST is still in
+                    // flight -- against pre-install server state. Held back so this stale
+                    // answer lands after the install's own post-write reload, the losing
+                    // order refresh()'s comment predicts.
+                    pullGate.await()
+                    respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+                }
+                else -> respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = StoreViewModel(StoreApi(http))
+
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        installGate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+        pullGate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.state.value as ScreenState.Data
+        assertEquals(true, state.value.apps.single().installed)
+    }
+
+    @Test
+    fun `a superseded load's failure does not stamp an error over the newer catalogue`() = runTest(dispatcher) {
+        // The catch needs the same guard as the success path. An older request failing says
+        // nothing about the newer one that replaced it, and `failing()` keeps the payload --
+        // so an unguarded catch adds an error line over a catalogue that loaded fine.
+        val installGate = CompletableDeferred<Unit>()
+        val pullFailure = CompletableDeferred<Unit>()
+        var installed = false
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/install") -> {
+                    installGate.await()
+                    installed = true
+                    respond("", HttpStatusCode.NoContent)
+                }
+                !installed -> {
+                    // The pull's own request, issued while the install's POST is still in
+                    // flight. It fails, and the failure is held back so it lands after the
+                    // install's own post-write reload has already succeeded.
+                    pullFailure.await()
+                    respond("", HttpStatusCode.InternalServerError)
+                }
+                else -> respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = StoreViewModel(StoreApi(http))
+
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        installGate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+        pullFailure.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.state.value as ScreenState.Data
+        assertNull(state.error)
+        assertEquals(true, state.value.apps.single().installed)
+    }
+
+    @Test
     fun `a failed refresh keeps the catalogue the user is reading`() = runTest(dispatcher) {
         // loadCatalog used to assign Error unconditionally, so a refresh failing over a
         // loaded catalogue blanked it -- against the rule the state's own KDoc states.
