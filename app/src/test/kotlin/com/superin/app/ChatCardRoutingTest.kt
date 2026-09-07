@@ -21,7 +21,7 @@ class ChatCardRoutingTest {
 
     @Test
     fun `a card is not tappable once uninstalled, even though its app is still bundled`() {
-        // R-T10a: the entitled set is known (the Store list loaded) and does not
+        // The entitled set is known (the Store list loaded) and does not
         // contain "todo" -- e.g. the user just tapped Uninstall in the Store tab.
         // The app's code is still bundled in this build, but that must not make
         // a stale card tappable: bundling is a build-time fact, not the user's
@@ -56,7 +56,7 @@ class ChatCardRoutingTest {
 
     @Test
     fun `an entitled app this build never bundled is still not tappable`() {
-        // R-T10b: bundling is a hard precondition, not something entitlement can
+        // Bundling is a hard precondition, not something entitlement can
         // substitute for. MainActivity registers a nav destination only for
         // bundledAppIds (AppRegistry.load()'s ServiceLoader entries), so a route to
         // an app that is entitled server-side but absent from this specific build

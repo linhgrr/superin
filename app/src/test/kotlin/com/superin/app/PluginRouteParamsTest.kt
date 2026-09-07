@@ -1,6 +1,7 @@
 package com.superin.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -23,14 +24,24 @@ import org.robolectric.annotation.Config
  *
  * `AppRegistryTest` proves the encoding round-trips and `ChatCardRoutingTest` proves
  * a card produces the right route string, but neither can see the step in between:
- * `MainActivity` registering `routePatternOf` and pulling `PARAMS_ARG` back off the
+ * registering `routePatternOf` and pulling `PARAMS_ARG` back off the
  * `NavBackStackEntry`. Get that wrong -- register `routeOf` instead of the pattern,
  * read the wrong argument name -- and navigation either throws or silently hands the
  * plugin an empty map. Both are invisible to every pure-logic test in this module,
  * which is the same gap the Store and Apps screen tests exist to close.
  *
- * Mirrors MainActivity's registration rather than launching MainActivity itself: the
- * real Activity builds AppGraph, which needs AndroidKeyStore (see StoreScreenTest).
+ * Calls `pluginDestinations`, the shell's real registration, rather than relisting it
+ * here. An earlier version of this test mirrored those lines by hand and so could not
+ * fail when the shell drifted from them. Only `MainActivity` itself is left out,
+ * because building the real Activity means building AppGraph, which needs
+ * AndroidKeyStore (see StoreScreenTest).
+ *
+ * What this cannot reach: the `remember(raw)` in `pluginDestinations` exists so a
+ * plugin gets one map instance per route rather than a fresh one per recomposition.
+ * The destination composes exactly once here and nothing a test can touch from
+ * outside invalidates that scope, so dropping the `remember` leaves this file green.
+ * Adding a seam to the shell purely to observe it would cost more than it proves --
+ * the KDoc on `AppEntry.Content` is the contract, and review is what holds it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -42,6 +53,7 @@ class PluginRouteParamsTest {
     @get:Rule
     val compose = createComposeRule(dispatcher)
 
+    /** One entry per composition of the plugin, in order. */
     private val received = mutableListOf<Map<String, String>>()
 
     private inner class FakeEntry : AppEntry {
@@ -54,21 +66,19 @@ class PluginRouteParamsTest {
         }
     }
 
-    /** The same three lines MainActivity's `entries.forEach` runs. */
+    /** Drives the shell's own plugin registration inside a real NavHost. */
     private fun show(startRoute: String) {
         val entry = FakeEntry()
+        val platform = PlatformContext(platformHttp(dispatcher) { error("no request expected") })
         compose.setContent {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "home") {
                 composable("home") { }
-                composable(AppRegistry.routePatternOf(entry.appId)) { backStackEntry ->
-                    entry.Content(
-                        PlatformContext(platformHttp(dispatcher) { error("no request expected") }),
-                        AppRegistry.decodeParams(backStackEntry.arguments?.getString(AppRegistry.PARAMS_ARG)),
-                    )
-                }
+                pluginDestinations(listOf(entry), platform)
             }
-            nav.navigate(startRoute)
+            // In a LaunchedEffect, not in the composition body: navigating is an
+            // effect, and inline it would run again on every recomposition.
+            LaunchedEffect(Unit) { nav.navigate(startRoute) }
         }
         compose.waitForIdle()
     }
@@ -84,7 +94,7 @@ class PluginRouteParamsTest {
 
     @Test
     fun `opening a plugin with no params hands it an empty map, not a crash`() {
-        // The Apps tab's case: MainActivity navigates to the bare route, and the
+        // The Apps tab's case: the shell navigates to the bare route, and the
         // pattern's optional argument has to absorb that rather than fail to match.
         show(AppRegistry.routeOf("fake"))
 

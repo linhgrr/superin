@@ -13,7 +13,7 @@ import com.superin.platform.sdk.generated.ChatCard
  * AppRegistry.load()) -- every plugin's code is always bundled regardless of
  * entitlement, so bundling alone must never be treated as "installed".
  *
- * Two separate guard clauses (R-T10b), deliberately not folded into one combined
+ * Two separate guard clauses, deliberately not folded into one combined
  * membership test:
  *
  * 1. Bundled is a **structural** precondition, checked unconditionally. `MainActivity`
@@ -24,7 +24,7 @@ import com.superin.platform.sdk.generated.ChatCard
  *    (`server/loader.py` vs. `settings.gradle.kts` at sync time), so this is not a
  *    hypothetical: an entitled-but-not-yet-bundled app is ordinary deployment skew.
  * 2. Entitlement is the **product rule**, applied only once bundling already holds, and
- *    only when known. Bundled but not entitled -> not tappable (R-T10a). Bundled and
+ *    only when known. Bundled but not entitled -> not tappable. Bundled and
  *    entitlement unknown -> tappable, falling back to "bundled" as the best available
  *    answer, so a slow or failed Store request does not silently kill every card.
  *
@@ -39,8 +39,10 @@ import com.superin.platform.sdk.generated.ChatCard
  * beyond picking a Modifier off this result.
  */
 fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Set<String>): String? {
-    // Bundled first and unconditionally, per (1) above.
-    routeForApp(card.appId, bundledAppIds) ?: return null
+    // Bundled first and unconditionally, per (1) above. Asked through routeForApp
+    // rather than `card.appId in bundledAppIds` so the precondition stays named in
+    // exactly one place; the route it returns is rebuilt below with the params.
+    if (routeForApp(card.appId, bundledAppIds) == null) return null
     if (entitledAppIds != null && card.appId !in entitledAppIds) return null
     // The card's own route, carrying what it is about -- routeForApp answers the
     // bundled question and deliberately never sees `params`, because the Apps tab
