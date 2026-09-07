@@ -80,22 +80,14 @@ def test_rewrite_package_and_header():
 
 
 def test_cross_group_reference_gets_import():
-    src = (
-        f"package {GEN_PKG}\n\n"
-        "@Serializable\n"
-        "data class TodoBundle(val store: StoreAppOut)\n"
-    )
+    src = f"package {GEN_PKG}\n\n@Serializable\ndata class TodoBundle(val store: StoreAppOut)\n"
     owners = {"TodoBundle": "todo", "StoreAppOut": "__platform__"}
     out = rewrite_file(src, "TodoBundle", GEN_PKG, owners)
     assert "import com.superin.platform.sdk.generated.StoreAppOut" in out
 
 
 def test_same_group_reference_gets_no_import():
-    src = (
-        f"package {GEN_PKG}\n\n"
-        "@Serializable\n"
-        "data class TodoBundle(val task: TodoTaskOut)\n"
-    )
+    src = f"package {GEN_PKG}\n\n@Serializable\ndata class TodoBundle(val task: TodoTaskOut)\n"
     owners = {"TodoBundle": "todo", "TodoTaskOut": "todo"}
     out = rewrite_file(src, "TodoBundle", GEN_PKG, owners)
     assert "import com.superin.apps.todo.generated.TodoTaskOut" not in out

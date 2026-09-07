@@ -1,11 +1,19 @@
 from fastapi import APIRouter, Depends
 
-from server.sdk import AppContext, installed_context
+from server.sdk import AppContext, get_app_context
+
 from .models import DemoEchoOut
 
 router = APIRouter()
 
 
 @router.get("/echo", response_model=DemoEchoOut)
-async def echo(ctx: AppContext = Depends(installed_context("demo"))) -> DemoEchoOut:
+async def echo(ctx: AppContext = Depends(get_app_context)) -> DemoEchoOut:
     return DemoEchoOut(message=f"hello {ctx.user_id}")
+
+
+# Declares no dependency at all: the route a forgetful plugin author writes.
+# test_privilege_escalation proves it is gated anyway, by the mount.
+@router.get("/open")
+async def open_route() -> dict:
+    return {"ok": True}

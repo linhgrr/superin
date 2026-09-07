@@ -14,7 +14,6 @@ class ChatCardRoutingTest {
     private fun app(id: String, name: String) = StoreAppOut(
         id = id,
         name = name,
-        description = "d",
         icon = "x",
         premium = false,
         installed = true,
@@ -34,7 +33,7 @@ class ChatCardRoutingTest {
 
     @Test
     fun `a card is not tappable once uninstalled, even though its app is still bundled`() {
-        // R-T10a: the entitled set is known (the Store list loaded) and does not
+        // The entitled set is known (the Store list loaded) and does not
         // contain "todo" -- e.g. the user just tapped Uninstall in the Store tab.
         // The app's code is still bundled in this build, but that must not make
         // a stale card tappable: bundling is a build-time fact, not the user's
@@ -69,7 +68,7 @@ class ChatCardRoutingTest {
 
     @Test
     fun `an entitled app this build never bundled is still not tappable`() {
-        // R-T10b: bundling is a hard precondition, not something entitlement can
+        // Bundling is a hard precondition, not something entitlement can
         // substitute for. MainActivity registers a nav destination only for
         // bundledAppIds (AppRegistry.load()'s ServiceLoader entries), so a route to
         // an app that is entitled server-side but absent from this specific build
@@ -82,6 +81,54 @@ class ChatCardRoutingTest {
                 bundledAppIds = setOf("todo"),
             ),
         )
+    }
+
+    @Test
+    fun `an installed app this build bundles routes to its destination`() {
+        assertEquals(AppRegistry.routeOf("todo"), routeForApp("todo", bundledAppIds = setOf("todo")))
+    }
+
+    @Test
+    fun `an installed app this build never bundled has no destination`() {
+        // The Apps tab lists what the server says is installed, so this is the case
+        // that used to crash: navigate() on a route MainActivity never registered.
+        assertNull(routeForApp("newapp", bundledAppIds = setOf("todo")))
+    }
+
+    @Test
+    fun `a card carries its params into the route`() {
+        // What the whole params contract is for: the card opens the task the tool
+        // just created, not Todo's list. The platform never reads "taskId" -- it is
+        // Todo's own key (apps/todo/service/tools.py).
+        val route = routeForCard(
+            ChatCard(appId = "todo", title = "t", params = mapOf("taskId" to "abc")),
+            entitledAppIds = setOf("todo"),
+            bundledAppIds = setOf("todo"),
+        )
+        assertEquals(mapOf("taskId" to "abc"), AppRegistry.decodeParams(route!!.substringAfter("=")))
+    }
+
+    @Test
+    fun `a card with no params routes exactly as it did before params existed`() {
+        // The generated DTO leaves an optional field null, and MainActivity's tab
+        // navigation compares route strings -- an empty query would not be equal.
+        assertEquals(
+            AppRegistry.routeOf("todo"),
+            routeForCard(
+                ChatCard(appId = "todo", title = "t"),
+                entitledAppIds = setOf("todo"),
+                bundledAppIds = setOf("todo"),
+            ),
+        )
+    }
+
+    @Test
+    fun `params never make an unbundled or unentitled card tappable`() {
+        // The two guards run before the route is built, so params cannot smuggle
+        // a card past them.
+        val card = ChatCard(appId = "todo", title = "t", params = mapOf("taskId" to "abc"))
+        assertNull(routeForCard(card, entitledAppIds = emptySet(), bundledAppIds = setOf("todo")))
+        assertNull(routeForCard(card, entitledAppIds = setOf("todo"), bundledAppIds = emptySet()))
     }
 
     @Test

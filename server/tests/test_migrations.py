@@ -28,6 +28,4 @@ def test_migration_filenames_sort_chronologically():
     scripts = [p.stem for p in MIGRATIONS_DIR.glob("*.py") if p.name != "__init__.py"]
     for stem in scripts:
         prefix = stem.split("_", 1)[0]
-        assert prefix.isdigit() and len(prefix) == 14, (
-            f"{stem}: expected a 14-digit YYYYMMDDHHMMSS prefix"
-        )
+        assert prefix.isdigit() and len(prefix) == 14, f"{stem}: expected a 14-digit YYYYMMDDHHMMSS prefix"

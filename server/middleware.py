@@ -34,11 +34,7 @@ _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         supplied = request.headers.get(REQUEST_ID_HEADER)
-        request_id = (
-            supplied
-            if supplied and _SAFE_REQUEST_ID.match(supplied)
-            else str(uuid.uuid4())
-        )
+        request_id = supplied if supplied and _SAFE_REQUEST_ID.match(supplied) else str(uuid.uuid4())
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
         request.state.request_id = request_id

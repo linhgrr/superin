@@ -3,7 +3,7 @@
 Mongo rather than Redis on purpose: the AI quota is billing-relevant, so it
 must be durable and auditable. A Redis counter that is lost hands users free
 quota, and it would add an infrastructure component to deploy for speed this
-project does not yet need. See sub-project 1's decision log for the reasoning.
+project does not yet need.
 
 The check and the increment are ONE `find_one_and_update` with a
 `used < limit` filter. Any read-then-write version lets N concurrent callers
@@ -40,9 +40,7 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
     inc = {"$inc": {"used": 1}}
     collection = RateCounter.get_motor_collection()
     try:
-        updated = await collection.find_one_and_update(
-            query, inc, upsert=True, return_document=ReturnDocument.AFTER
-        )
+        updated = await collection.find_one_and_update(query, inc, upsert=True, return_document=ReturnDocument.AFTER)
     except DuplicateKeyError:
         # The filter matched nothing, so the upsert tried to insert, and the
         # unique (user, bucket, window) key already existed. Two causes:
@@ -52,9 +50,7 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
         #      upsert against a unique index).
         # Retry as a plain conditional update. The document exists now, so
         # None here means "at limit" and nothing else.
-        updated = await collection.find_one_and_update(
-            query, inc, return_document=ReturnDocument.AFTER
-        )
+        updated = await collection.find_one_and_update(query, inc, return_document=ReturnDocument.AFTER)
     if updated is None:
         logger.info("rate_limited", bucket=bucket, limit=limit)
         raise AppError(

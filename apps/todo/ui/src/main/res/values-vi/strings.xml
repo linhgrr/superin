@@ -12,4 +12,6 @@
     <string name="todo_empty">Chưa có việc nào</string>
     <string name="todo_cd_delete">Xoá %1$s</string>
     <string name="todo_cd_add">Thêm việc</string>
+    <string name="todo_store_description">Quản lý công việc: thêm, hoàn thành, xóa task.</string>
+    <string name="todo_task_not_found">Task này không còn nữa.</string>
 </resources>

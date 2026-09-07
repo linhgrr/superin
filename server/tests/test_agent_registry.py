@@ -68,12 +68,11 @@ async def test_a_tool_call_receives_the_request_context_not_a_model_supplied_one
 
 
 async def test_a_tool_parameter_literally_named_run_ctx_is_callable_end_to_end():
-    # Finding 1 (task-4-review.md): the wrapper used to take a parameter
-    # named `run_ctx`, so a plugin tool with its own `run_ctx` parameter made
-    # the model's kwarg double-bind against it and raise a TypeError before
-    # dispatch() ever ran — a plugin doing nothing wrong, breaking the
-    # "zero changes to be usable from chat" constraint. This drives a real
-    # Agent + FunctionModel round trip, the same repro shape the review used,
+    # The wrapper must not take a parameter named `run_ctx`: a plugin tool with
+    # its own `run_ctx` parameter would then double-bind against it and raise
+    # a TypeError before dispatch() ever ran — a plugin doing nothing wrong,
+    # breaking the "zero changes to be usable from chat" constraint. Drives a
+    # real Agent + FunctionModel round trip,
     # and must complete without raising.
     tools, _ = build_toolset([runner_start.__tool__], AppContext(user_id="u1"), 8_000)
 
@@ -99,7 +98,7 @@ async def test_a_tool_parameter_literally_named_run_ctx_is_callable_end_to_end()
 
 
 def test_duplicate_wire_names_raise_loudly_naming_both_tools():
-    # Finding 2 (task-4-review.md): wire_name is not injective — "todo.add"
+    # wire_name is not injective — "todo.add"
     # and "todo__add" both map to "todo__add" — so build_toolset must refuse
     # to build a toolset that would otherwise silently shadow one ToolDef in
     # `by_wire` and hand pydantic_ai two identically-named Tool objects.
@@ -107,7 +106,9 @@ def test_duplicate_wire_names_raise_loudly_naming_both_tools():
     async def todo_add_collision(ctx: AppContext, title: str) -> dict:
         return {"title": title}
 
-    with pytest.raises(ValueError, match="todo.add") as exc_info:
+    # re.escape: the tool name contains a dot, and an unescaped one would also
+    # match a message naming some other tool like "todoXadd".
+    with pytest.raises(ValueError, match=re.escape("todo.add")) as exc_info:
         build_toolset(
             [todo_add.__tool__, todo_add_collision.__tool__],
             AppContext(user_id="u1"),

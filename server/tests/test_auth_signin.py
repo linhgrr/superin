@@ -1,5 +1,3 @@
-import pytest
-
 from server.auth.service import sign_in_with_google
 from server.auth.tokens import verify_access_token
 from server.config import Settings
@@ -11,6 +9,7 @@ SETTINGS = Settings(jwt_secret="s3cr3t", google_client_id="cid", quota_free_mont
 def _verifier(sub, email, verified=True):
     def verify(token, request, audience):
         return {"sub": sub, "email": email, "email_verified": verified, "aud": "cid"}
+
     return verify
 
 

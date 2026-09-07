@@ -5,9 +5,9 @@ Three jobs the agent loop must not have to think about:
 1. **Validate arguments** against the tool's own params model. The arguments
    come from a language model, so a missing required field or a wildly wrong
    type is routine. Before this existed, `ToolDef.params_schema` advertised
-   a contract nothing enforced (spec section 11).
+   a contract nothing enforced.
 2. **Never let a tool failure kill the turn.** A raising tool becomes a
-   structured error the model can read and react to (spec section 4).
+   structured error the model can read and react to.
 3. **Bound the result.** A tool can return an unbounded list; injecting all
    of it into the model's context costs money and can exceed the window.
 """
@@ -65,9 +65,7 @@ async def dispatch(
         logger.info("tool_invalid_arguments", tool=tool_def.name, fields=fields)
         payload = {"error": "invalid_arguments", "fields": fields}
         serialized, _ = _serialize(payload, max_result_chars)
-        return DispatchResult(
-            ok=False, error_code="tool_invalid_arguments", serialized=serialized
-        )
+        return DispatchResult(ok=False, error_code="tool_invalid_arguments", serialized=serialized)
 
     try:
         result = await tool_def.fn(ctx, **validated.model_dump())
@@ -94,6 +92,4 @@ async def dispatch(
             logger.warning("tool_bad_display", tool=tool_def.name)
 
     serialized, fit = _serialize(result, max_result_chars)
-    return DispatchResult(
-        ok=True, payload=result, serialized=serialized, card=card, truncated=not fit
-    )
+    return DispatchResult(ok=True, payload=result, serialized=serialized, card=card, truncated=not fit)

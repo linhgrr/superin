@@ -55,6 +55,33 @@ interface AppEntry {
     @get:DrawableRes
     val iconRes: Int
 
+    /**
+     * This plugin's one-line description, for the Store row.
+     *
+     * A resource and not a `String`, and supplied by the plugin rather than by the
+     * backend's manifest, because a description is a sentence and a sentence has a
+     * language. `app.toml` carried it once, which meant the Store showed every
+     * user the same untranslated text: the backend emits codes and data, the
+     * client renders prose. The plugin already ships
+     * `res/values{,-vi}/strings.xml`, so this costs it nothing.
+     *
+     * `name` stays in the manifest: a product name is not prose.
+     */
+    @get:StringRes
+    val descriptionRes: Int
+
+    /**
+     * @param platform the process-wide services a plugin may use.
+     * @param params what the [com.superin.platform.sdk.generated.ChatCard] the user
+     *   tapped carried, or empty when the plugin was opened from the Apps tab or by
+     *   a card with nothing to point at. A plugin defines its own keys; the platform
+     *   only carries them. Read it in a `LaunchedEffect(params)` rather than on every
+     *   recomposition — the same instance arrives again each time this recomposes.
+     *
+     * A parameter rather than a field on [PlatformContext]: the context is one
+     * process-wide object (see `AppGraph`), and per-navigation data on a shared
+     * object is exactly the kind of state that leaks between screens.
+     */
     @Composable
-    fun Content(platform: PlatformContext)
+    fun Content(platform: PlatformContext, params: Map<String, String>)
 }

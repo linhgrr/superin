@@ -9,9 +9,9 @@ client's types" is a project rule with a CI gate behind it. A shape that
 generates cleanly wins over a shape that reads better in Python.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from server.agent.models import Conversation, Message
 from server.sdk import UtcMillis
@@ -37,26 +37,54 @@ class ChatCard(BaseModel):
 
     Names an app rather than a URL: the client derives the destination with
     AppRegistry.routeOf(app_id). The backend does not know the client's route
-    strings, and should not — 2b changed them.
+    strings, and should not — a locale change rewrites them.
+
+    `title` and `subtitle` carry **data** — the user's own text, a date, a count —
+    and never a sentence the backend wrote: the backend emits codes, the client
+    renders prose, because only the client knows the locale. Todo's `todo.add`
+    once shipped `subtitle="Đã thêm"`, which put untranslated Vietnamese on
+    every user's screen; a plugin author reaching for a subtitle here should be
+    putting a value in it, not a message.
     """
 
     app_id: str
     title: str
     subtitle: str | None = None
+    # What the card is *about*, so tapping it can open that thing rather than
+    # just that app. Notes opening the note the user asked about, Expense the
+    # entry it just recorded -- without this a card can only ever land on a
+    # plugin's front page, and pinning the contract now is far cheaper than
+    # once three plugins depend on the current shape.
+    #
+    # Opaque to the platform: only the plugin knows what its keys mean, so the
+    # shell forwards them to `AppEntry.Content` uninterpreted. Values are
+    # strings because they travel through a navigation route, not because a
+    # plugin can only ever want strings -- anything richer belongs behind an id
+    # the plugin looks up itself.
+    #
+    # Bounded because of where it ends up: the client Base64-encodes this map into
+    # a navigation route, and that route string lives in the NavController back
+    # stack, which Android writes to saved instance state through a Binder
+    # transaction. A plugin passing a note body instead of a note id would crash
+    # the app with TransactionTooLargeException when the user backgrounds it --
+    # far from the tap, so it reads as an unrelated crash. An id is what belongs
+    # here, and 200 characters is generous for one.
+    params: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
+        default_factory=dict,
+        max_length=10,
+    )
 
 
 class ChatEvent(BaseModel):
     """One `data:` line of `POST /v1/chat`'s SSE stream.
 
-    Wire contract (R-T7f, Task 7 fix round 1 — pinned now, before the
-    Android client exists, since it is expensive to change once a client
-    depends on it): every stream ends with exactly one terminal event,
-    `done` or `error`. Nothing follows it. A stream that reaches EOF without
-    one is itself an error; the client must synthesize a local failure
-    rather than treat the turn as complete (this is Anthropic's and OpenAI's
-    own rule — their SDKs raise on a stream that ends before its terminal
-    event). Clients must ignore event `type`s they do not know, so a future
-    event type can be added without breaking an older client.
+    Wire contract: every stream ends with exactly one terminal event, `done`
+    or `error`. Nothing follows it. A stream that reaches EOF without one is
+    itself an error; the client must synthesize a local failure rather than
+    treat the turn as complete — Anthropic's and OpenAI's own SDKs raise on a
+    stream that ends before its terminal event. Clients must ignore event
+    `type`s they do not know, so a future event type can be added without
+    breaking an older client.
 
     `error`'s `error_code` is deliberately flat rather than the
     `{code, params, request_id}` shape `server/errors.py` uses for a normal
@@ -82,7 +110,7 @@ class ChatEvent(BaseModel):
 
     # Constructors are named `text_delta`/`card_event` rather than `text`/
     # `card` because a classmethod cannot share a name with a field on the
-    # same model (R114) — the wire field names `text`/`card` are the actual
+    # same model — the wire field names `text`/`card` are the actual
     # contract and are unaffected.
     @classmethod
     def text_delta(cls, value: str) -> "ChatEvent":

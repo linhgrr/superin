@@ -39,9 +39,25 @@ same file.
 - Never hand-edit anything under a `generated/` directory. Run
   `uv run python tools/codegen/generate.py`.
 - User-visible strings are resources: `values/` is English, `values-vi/` is Vietnamese, and
-  a plugin's names start with `<app_id>_`. No literal in `Text(`.
+  a plugin's names start with `<app_id>_`. No literal in `Text(`. `values/` being English is
+  settled by the overseas target market, not a preference. That includes a plugin's own
+  Store description — `<app_id>_store_description`, read through `AppEntry.descriptionRes`;
+  `app.toml` carries no prose, only `name`, which is a product name.
+- **Model-facing text is English; user-facing text is a resource.** Tool names and
+  descriptions, the agent system prompt and its labels all go to the LLM alongside
+  English JSON schemas, so they are written in English as literals. Anything a user reads
+  is a string resource on the client. The backend never emits prose — including in a
+  `ChatCard`'s `title`/`subtitle`, which carry data, never a sentence the backend wrote.
 - Errors: raise `AppError`, never `HTTPException`. The response envelope is
   `{"error": {"code", "params", "request_id"}}`. The backend never returns prose.
+- A `ChatCard`'s `params` are the plugin's own keys, carried uninterpreted to
+  `AppEntry.Content(platform, params)`. The platform never reads them, and a plugin
+  never parses the route itself — `AppRegistry` owns every route string.
+- Error codes have an owner. The platform's are `PLATFORM_ERROR_CODES` in
+  `server/errors.py`, and the SDK's `toUserMessage` maps exactly that set (pinned by
+  `server/tests/test_error_codes.py`). A plugin's codes start with `<app_id>_`, have a
+  string resource of the same name in the plugin's own `values/`, and are passed to
+  `toUserMessage(pluginMessages)` by the plugin's ViewModel — the SDK never learns them.
 - Kotlin work goes through the `kta-*` skills: `kta-compose-developer` for `@Composable`
   code (it refuses non-UI work), `kta-unit-test` for Kotlin tests, `kta-code-review` for
   any Kotlin diff.

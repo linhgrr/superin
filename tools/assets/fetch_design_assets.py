@@ -26,10 +26,27 @@ SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsou
 WEIGHTS = {"Regular": "regular", "Medium": "medium", "SemiBold": "semibold"}
 
 ICONS = [
-    "chat", "storefront", "apps", "account_circle", "arrow_back", "more_vert",
-    "send", "open_in_new", "check_circle", "progress_activity", "add_task",
-    "extension", "auto_awesome", "delete", "logout", "error",
-    "history", "add_comment", "content_copy", "sync", "expand_more",
+    "chat",
+    "storefront",
+    "apps",
+    "account_circle",
+    "arrow_back",
+    "more_vert",
+    "send",
+    "open_in_new",
+    "check_circle",
+    "progress_activity",
+    "add_task",
+    "extension",
+    "auto_awesome",
+    "delete",
+    "logout",
+    "error",
+    "history",
+    "add_comment",
+    "content_copy",
+    "sync",
+    "expand_more",
 ]
 
 # Icons a plugin owns rather than the SDK: an app's own identity, shipped in its
@@ -47,7 +64,7 @@ MIRRORED = {"arrow_back", "logout", "open_in_new", "send"}
 # No android:tint here on purpose: these are drawn by Compose's Icon(), which
 # applies LocalContentColor. A ?attr/ tint would need an AppCompat theme the
 # library module does not have.
-VECTOR = '''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+VECTOR = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="960"
@@ -59,7 +76,7 @@ VECTOR = '''<vector xmlns:android="http://schemas.android.com/apk/res/android"
             android:pathData="{d}" />
     </group>
 </vector>
-'''
+"""
 
 
 def get(url: str) -> bytes:
@@ -71,9 +88,7 @@ def fetch_fonts() -> None:
     out = SDK / "res/font"
     out.mkdir(parents=True, exist_ok=True)
     for upstream, local in WEIGHTS.items():
-        (out / f"superin_bevietnampro_{local}.ttf").write_bytes(
-            get(FONT_URL.format(w=upstream))
-        )
+        (out / f"superin_bevietnampro_{local}.ttf").write_bytes(get(FONT_URL.format(w=upstream)))
         print(f"font  superin_bevietnampro_{local}.ttf")
     licences = SDK / "assets/licenses"
     licences.mkdir(parents=True, exist_ok=True)

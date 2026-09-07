@@ -1,5 +1,4 @@
 id = "demo"
 name = "Demo"
-description = "Fixture app for loader tests"
 icon = "🧪"
 premium = false

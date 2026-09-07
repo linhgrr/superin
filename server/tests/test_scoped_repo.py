@@ -14,7 +14,7 @@ class Thing(Document):
 
 @pytest.fixture
 async def things(clean_db):
-    # Task 6 added a `core_db` fixture for CORE_DOCUMENTS; this test needs a
+    # conftest's `core_db` registers CORE_DOCUMENTS only; this test needs a
     # throwaway Document of its own registered too, so it initialises Beanie
     # itself rather than layering on core_db.
     from beanie import init_beanie
@@ -26,9 +26,7 @@ async def things(clean_db):
 
     client = AsyncIOMotorClient(Settings().mongodb_uri)
     try:
-        await init_beanie(
-            database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing]
-        )
+        await init_beanie(database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing])
         yield
     finally:
         client.close()

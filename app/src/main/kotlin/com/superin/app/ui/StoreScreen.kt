@@ -1,5 +1,6 @@
 package com.superin.app.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,14 +40,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.StoreUiState
 import com.superin.app.StoreViewModel
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
+/**
+ * @param bundled app id -> that plugin's `AppEntry`, for the plugins this build actually
+ *   ships. An id absent from the map is an app the server offers and this APK has no
+ *   code for; it gets no description (there is no resource to read) and cannot be
+ *   installed or opened, because installing would grant an entitlement for code the user
+ *   does not have. Told to update rather than hidden: a user who heard about a feature
+ *   should learn why it is missing instead of finding nothing.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StoreScreen(vm: StoreViewModel, bundled: Map<String, Int>, onOpenApp: (appId: String) -> Unit) {
+fun StoreScreen(vm: StoreViewModel, bundled: Map<String, AppEntry>, onOpenApp: (appId: String) -> Unit) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
@@ -68,7 +78,7 @@ fun StoreScreen(vm: StoreViewModel, bundled: Map<String, Int>, onOpenApp: (appId
 private fun StoreData(
     state: StoreUiState.Data,
     vm: StoreViewModel,
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
 ) {
     // Saveable: a rotation must not silently drop the user back to "All".
@@ -140,6 +150,8 @@ private fun StoreData(
                 StoreAppCard(
                     app = app,
                     icon = appIconOf(app.id, bundled, app.icon),
+                    // Absent from the map == this build has no code for the app.
+                    descriptionRes = bundled[app.id]?.descriptionRes,
                     busy = app.id in state.pending,
                     onOpenApp = onOpenApp,
                     onInstall = { vm.install(app.id) },
@@ -149,10 +161,18 @@ private fun StoreData(
     }
 }
 
+/**
+ * @param descriptionRes the plugin's own one-line description, or null when this build
+ *   does not bundle the app. Null also drops the row's action entirely: there is nothing
+ *   to open, and installing would grant an entitlement for code the user does not have.
+ *   Dropped rather than disabled -- a disabled Install reads as "try later", and the
+ *   supporting line already says what to do instead.
+ */
 @Composable
 private fun StoreAppCard(
     app: StoreAppOut,
     icon: AppIcon,
+    @StringRes descriptionRes: Int?,
     busy: Boolean,
     onOpenApp: (appId: String) -> Unit,
     onInstall: () -> Unit,
@@ -193,38 +213,41 @@ private fun StoreAppCard(
                     }
                 }
                 Text(
-                    app.description,
+                    stringResource(descriptionRes ?: R.string.store_needs_update),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            if (app.installed) {
-                FilledTonalButton(
-                    onClick = { onOpenApp(app.id) },
-                    enabled = !busy,
-                    shape = PillShape,
-                    modifier = Modifier.height(48.dp),
-                ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
-                        contentDescription = null,
-                    )
-                    Text(stringResource(R.string.action_open), Modifier.padding(start = Spacing.sm))
-                }
-            } else {
-                Button(
-                    onClick = onInstall,
-                    enabled = !busy,
-                    shape = PillShape,
-                    modifier = Modifier.height(48.dp),
-                ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add_task),
-                        contentDescription = null,
-                    )
-                    Text(stringResource(R.string.action_install), Modifier.padding(start = Spacing.sm))
-                }
+            when {
+                // Nothing to install into, and nothing to open.
+                descriptionRes == null -> Unit
+                app.installed ->
+                    FilledTonalButton(
+                        onClick = { onOpenApp(app.id) },
+                        enabled = !busy,
+                        shape = PillShape,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
+                            contentDescription = null,
+                        )
+                        Text(stringResource(R.string.action_open), Modifier.padding(start = Spacing.sm))
+                    }
+                else ->
+                    Button(
+                        onClick = onInstall,
+                        enabled = !busy,
+                        shape = PillShape,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add_task),
+                            contentDescription = null,
+                        )
+                        Text(stringResource(R.string.action_install), Modifier.padding(start = Spacing.sm))
+                    }
             }
         }
     }

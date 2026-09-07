@@ -1,10 +1,13 @@
 """Subscription state resolved to entitlements, read at request time.
 
-Never cached in a JWT (spec §5): a cancelled subscription must lose access
+Never cached in a JWT: a cancelled subscription must lose access
 immediately, so entitlement is a fresh DB read on every gated request."""
 
+from fastapi import Depends, Request
+
 from server.errors import AppError
-from server.models import Entitlement
+from server.models import Entitlement, UserApp
+from server.sdk.context import AppContext, get_app_context
 
 
 async def resolve_entitlement(user_id: str) -> Entitlement:
@@ -21,6 +24,34 @@ async def require_app_entitlement(manifest, user_id: str) -> None:
         ent = await resolve_entitlement(user_id)
         if not ent.premium_apps:
             raise AppError("premium_required", status_code=403, app_id=manifest.id)
+
+
+def installed_context(app_id: str):
+    """Dependency that admits only a user who has installed `app_id` and is
+    currently entitled to it.
+
+    Attached by `create_app` to every plugin router at mount time
+    (`include_router(dependencies=[...])`), so the check is a property of the
+    mount, not of each route: a plugin route that declares nothing at all is
+    still gated, and one that declares `Depends(get_app_context)` for the user
+    id gets the cached result of the same call rather than a second token
+    verification. Deliberately not exported from `server.sdk` -- a plugin has
+    no reason to reach for it and no way to opt out of it.
+    """
+
+    async def dep(request: Request, ctx: AppContext = Depends(get_app_context)) -> AppContext:
+        installed = await UserApp.find_one(UserApp.user_id == ctx.user_id, UserApp.app_id == app_id)
+        if installed is None:
+            raise AppError("app_not_installed", status_code=403, app_id=app_id)
+        # A premium app must re-check live entitlement on every call, not just
+        # at install: a user who downgrades loses access at once, the install
+        # row alone never keeps it. Fresh DB read (see require_app_entitlement).
+        app = request.app.state.registry.apps.get(app_id)
+        if app is not None:
+            await require_app_entitlement(app.manifest, ctx.user_id)
+        return ctx
+
+    return dep
 
 
 def monthly_quota(tier: str, settings) -> int:

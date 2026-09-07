@@ -48,7 +48,7 @@ async def test_quota_is_per_user(core_db):
 
 
 async def test_parallel_turns_cannot_exceed_the_limit(core_db):
-    # Spec section 5 rule 4 names this scenario explicitly.
+    # The reason the check and the increment are one atomic update.
     settings = Settings(quota_free_monthly=3)
     results = await asyncio.gather(
         *(_run(chat_quota, settings, "u1") for _ in range(10)),
@@ -73,7 +73,7 @@ async def test_premium_tier_gets_the_higher_limit(core_db):
 
 async def test_downgrade_takes_effect_immediately(core_db):
     """A lapsed premium subscription must lose the higher limit at once, not
-    on a cached value from an earlier read (spec §5 / this task's brief)."""
+    on a cached value from an earlier read."""
     settings = Settings(quota_free_monthly=1, quota_premium_monthly=5)
     await Entitlement(user_id="u1", ai_quota_tier="premium").insert()
     for _ in range(3):

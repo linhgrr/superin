@@ -51,9 +51,9 @@ sealed interface StoreUiState {
  * distinction).
  *
  * One pure, tested source of truth for this translation rather than two composables
- * (`Shell`, `AppsScreen`) each unwrapping [StoreUiState] the same way: the same class of
- * gap that produced Task 9's bug and Task 10's first two fix rounds is "correct pure
- * logic fed an untested or duplicated value".
+ * (`Shell`, `AppsScreen`) each unwrapping [StoreUiState] the same way. Every routing
+ * bug this branch has shipped was of one shape: correct pure logic fed a duplicated
+ * or untested value.
  */
 fun installedApps(state: StoreUiState): List<StoreAppOut>? =
     (state as? StoreUiState.Data)?.apps?.filter { it.installed }

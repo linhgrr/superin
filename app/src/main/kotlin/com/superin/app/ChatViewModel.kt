@@ -194,12 +194,12 @@ sealed interface ChatHistory {
  * Kept separate from [toUserMessage]: a stream error code is `server/agent`'s
  * own small vocabulary, not the HTTP `ApiError.code` toUserMessage branches
  * on, and the two must not collide by coincidence. Lives here in `:app`
- * rather than `:platform-sdk` because its strings are chat-specific and
- * unprefixed, like the rest of this feature's `chat_*` resources —
- * `:platform-sdk` resources all carry the `superin_` prefix (see
- * ErrorMessages.kt) to avoid colliding with a shell/plugin resource, and
- * `chat_error_*` deliberately does not since it belongs to the shell, not the
- * SDK.
+ * rather than `:platform-sdk` because the messages it reaches for are
+ * chat-specific — the `chat_error_*` resources, unprefixed because they belong
+ * to the shell, where `:platform-sdk` resources all carry `superin_` to avoid
+ * colliding with a shell or plugin resource. The fallback is the SDK's
+ * `superin_error_server_down`, since "the server is having trouble" is not a
+ * chat-specific thing to say.
  */
 private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     "llm_unavailable" -> UserMessage(R.string.chat_error_llm_unavailable)
@@ -213,8 +213,11 @@ private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     // it to history then failed. The user must be told the reply is NOT in
     // their history, not left to assume it saved.
     "turn_persist_failed" -> UserMessage(R.string.chat_error_not_saved)
-    // R here is com.superin.app's own generated R class (this file's package),
-    // which has no superin_ prefixed entries -- those live in platform-sdk's R.
+    // `internal_error` is deliberately absent: run_turn's setup failure has nothing
+    // more useful to tell the user than the fallback already says, and an arm
+    // identical to `else` is dead code. The decision is recorded where it can be
+    // checked -- GENERICALLY_RENDERED_STREAM_CODES in test_error_codes.py -- so a
+    // NEW stream code still cannot reach the fallback unnoticed.
     else -> UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down)
 }
 
@@ -288,7 +291,7 @@ class ChatViewModel(
         // into the same reply bubble.
         if (_state.value.streaming || text.isBlank()) return
 
-        // R-T9a: the server is the only authority on quota. Clearing quotaExhausted here
+        // The server is the only authority on quota. Clearing quotaExhausted here
         // is what keeps the client's copy a cache of the server's last answer rather than
         // a lock -- a retry (or a mid-session upgrade) reaches the server again, and a
         // still-exhausted quota just re-sets it one round trip later, which is the

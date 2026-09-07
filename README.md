@@ -1,9 +1,9 @@
 # Superin
 
 Superapp Android: chat AI làm màn hình chính, app con phân phối qua store in-app.
-Sub-project 1 (platform core + plugin skeleton) đã xong: backend tự quét plugin, Android
-shell + platform SDK, và một plugin thật (Todo) chứng minh thêm app con không cần sửa
-platform.
+Nền tảng đã chạy: backend tự quét plugin, Android shell + platform SDK, chat agent gọi
+được tool của plugin, sign-in Google + entitlement, và một plugin thật (Todo) chứng minh
+thêm app con không cần sửa platform.
 
 Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md`
 
@@ -69,7 +69,7 @@ uv run python -m beanie.executors.migrate new-migration -n <tên-migration> -p s
 File sinh ra có tên `YYYYMMDDHHMMSS_<tên-migration>.py` với hai class `Forward` và
 `Backward` — `beanie` áp dụng migration theo thứ tự tên file, nên giữ đúng prefix
 14 số. `20260902000000_baseline.py` là migration đầu tiên, thân rỗng — nó chỉ đánh dấu
-điểm bắt đầu lịch sử migration (schema sub-project 1) trong collection
+điểm bắt đầu lịch sử migration (schema ban đầu) trong collection
 `migrations_log` mà `beanie` tự quản lý, không tạo hay ghi gì thêm.
 
 Chạy migration:
@@ -96,6 +96,11 @@ Cũng cần session Mongo (nên cũng cần replica set) như phần trên — l
   `{"error": {"code", "params", "request_id"}}`, ví dụ gọi route của app con chưa cài:
   `{"error": {"code": "app_not_installed", "params": {"app_id": "demo"}, "request_id":
   "..."}}`. Client luôn branch theo `code`, không parse message tiếng Anh.
+- **Mongo chết giữa request**: trả 503 `service_unavailable` kèm `Retry-After`, không
+  phải 500 `internal_error` — client và load balancer xử lý hai cái này khác nhau. Chỉ
+  áp cho nhóm lỗi *khả dụng* (`ConnectionFailure` và họ hàng, `ExecutionTimeout`,
+  `WTimeoutError`); `DuplicateKeyError`/`ConfigurationError` vẫn là 500 vì chúng là bug,
+  retry bao nhiêu lần cũng hỏng y hệt.
 - **`X-Request-Id`**: client có thể tự gửi header này (chấp nhận nếu hợp lệ, không thì
   server tự sinh); giá trị cuối cùng được echo lại ở response header và ở `request_id`
   của mọi dòng log — kể cả các request khác nhau đến cùng lúc — nên dùng để nối log với
@@ -148,7 +153,7 @@ chế độ giả lập — cấp entitlement premium mà không gọi Google Pl
 **Chỉ dùng khi dev/test, không bao giờ bật ở deployment thật** — mặc định `false` chính
 là để không ai vô tình cấp premium miễn phí.
 
-Android sign-in client đã có (sub-project 3b): `CredentialManagerGoogleIdTokenProvider`
+Android sign-in client đã có: `CredentialManagerGoogleIdTokenProvider`
 lấy Google ID token, `EncryptedTokenStore` giữ cặp token trong
 `EncryptedSharedPreferences`, và plugin `Auth` của Ktor trong `PlatformHttp` tự
 refresh khi gặp 401 rồi retry request gốc.
@@ -178,7 +183,7 @@ Màn hình chính của app là chat. Endpoint trả **SSE**, mỗi dòng một 
 | `done` | `message_id`, `conversation_id` | Kết thúc thành công. |
 | `error` | `error_code` | Kết thúc lỗi. |
 
-**Hợp đồng wire (pin từ Task 7, trước khi có client):** mọi stream kết thúc bằng **đúng
+**Hợp đồng wire:** mọi stream kết thúc bằng **đúng
 một** event terminal — `done` hoặc `error` — và không có gì theo sau. Stream tới EOF mà
 thiếu terminal event *tự nó* là lỗi: client phải tự sinh một failure cục bộ, không được
 coi lượt đó là hoàn tất. Client **phải bỏ qua `type` nó không biết**, để thêm event type
@@ -196,13 +201,24 @@ Không cần khai báo gì thêm ngoài hai thứ: decorate hàm, và export nó
 ```python
 from server.sdk import tool
 
-@tool("todo.add", "Thêm một task mới vào danh sách việc cần làm")
+
+@tool("todo.add", "Add a new task to the user's to-do list.")
 async def todo_add(ctx: AppContext, task: TodoTaskCreate) -> dict:
     out = to_out(await create_task(ctx, task))
     # `display` bị platform bóc ra trước khi model thấy kết quả, và biến thành một
     # `card` event. Model không tự sinh card được -- nó không biết route của client.
-    out["display"] = {"app_id": "todo", "title": task.title, "subtitle": "Đã thêm"}
+    # title/subtitle là DATA (text của user, ngày, số) — không bao giờ là một câu
+    # backend viết, vì backend không biết locale của user.
+    # `params` là key của riêng plugin: platform chuyển nguyên xi vào
+    # `AppEntry.Content(platform, params)` nên card mở đúng thứ user vừa nói tới,
+    # không phải trang chủ của plugin.
+    out["display"] = {
+        "app_id": "todo",
+        "title": task.title,
+        "params": {"taskId": str(task.id)},
+    }
     return out
+
 
 TOOLS = [todo_add]
 ```
@@ -215,6 +231,17 @@ TOOLS = [todo_add]
 - Schema tham số sinh từ type hint, nên tool và REST dùng chung model Pydantic thì dùng
   chung luôn ràng buộc (`test_todo_add_tool_schema_shares_rest_title_constraint`).
 - Kết quả bị cắt ở `SUPERIN_TOOL_MAX_RESULT_CHARS`.
+- **Card mở được đúng một item.** `params` của `display` đi qua route dưới dạng một
+  token Base64url duy nhất (`AppRegistry.encodeParams`) và tới `Content` đã decode
+  thành `Map<String, String>`. Platform không đọc key nào trong đó. Base64url chứ
+  không phải percent-encoding vì Navigation Compose tự decode một lớp — bản đầu dùng
+  `encodeURLParameter` round-trip đúng trong unit test nhưng làm `&` trong value bị
+  đọc thành cấu trúc query khi chạy qua NavHost thật.
+- **Tên và mô tả tool viết bằng tiếng Anh.** Chúng đi vào tool schema đưa cho model, cạnh
+  JSON Schema sinh từ type hint — cùng một đối tượng đọc, cùng một ngôn ngữ. Ngược lại, mọi
+  chuỗi *user* đọc phải là string resource phía client: backend không bao giờ trả prose,
+  kể cả trong `display` — `title`/`subtitle` của card chứa **dữ liệu**
+  (chữ của chính user, một ngày, một con số), không phải câu do backend viết.
 - **Test của tool nằm trong `apps/<id>/tests/`**, không phải `server/tests` — cùng chỗ với
   code của plugin. Ví dụ đầy đủ (install → tool tới model → ghi DB → đọc lại qua REST):
   `apps/todo/tests/test_todo_chat.py`. Đừng thêm `__init__.py` dưới `apps/`.
@@ -270,17 +297,30 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
 
 ## Thêm một app con (plugin) mới
 
-1. Tạo `apps/<id>/app.toml` với `id`, `name`, `description`, `icon`, `premium`. `id`
-   phải khớp tên thư mục.
+1. Tạo `apps/<id>/app.toml` với `id`, `name`, `icon`, `premium`. `id` phải khớp tên
+   thư mục. **Không có `description`:** mô tả là một câu, câu có ngôn ngữ, và backend
+   không biết locale của người gọi — nó là string resource của plugin (bước 3). `name`
+   thì ở lại: tên sản phẩm không phải prose.
 2. Tạo `apps/<id>/service/` — một package Python mà `__init__.py` export (tuỳ chọn,
    lấy bằng `getattr` nên bỏ qua cũng không sao):
-   - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`.
+   - `router` — một `fastapi.APIRouter`, được mount tự động tại `/v1/apps/<id>`. Platform
+     gate **mọi** route của router này theo install + entitlement ngay ở tầng mount
+     (`server/main.py`), nên route chỉ cần `Depends(get_app_context)` để lấy `user_id` —
+     không tự check được, và cũng không bỏ qua được.
    - `TOOLS` — list các hàm đã decorate thành tool (có thuộc tính `__tool__`), tự động
      lộ cho chat AI khi user đã cài app — xem "Thêm một tool cho plugin" ở trên.
    - `DOCUMENTS` — list các Beanie `Document` model, được đăng ký cùng Beanie ở
-     lifespan của app.
+     lifespan của app. Mỗi model **phải** có field `user_id` (ScopedRepo filter và
+     insert theo nó) và `Settings.name = "<id>.<collection>"`.
+   Loader fail ngay lúc boot nếu: một entry trong `TOOLS` không có `@tool`, một
+   `Document` thiếu `user_id` hoặc collection không mang prefix `<id>.`, hoặc `app.toml`
+   có key lạ (kể cả `description` cũ) — cùng lớp gate với `unknown_dotenv_keys`.
    Bên trong `service/`, chỉ được `import server.sdk` — không import gì khác từ
    `server`, và không import package của app con khác.
+   Mã lỗi plugin raise (`AppError("<id>_...")`) phải bắt đầu bằng `<id>_` và có một
+   `<string name="<id>_...">` cùng tên trong `ui/src/main/res/values/strings.xml`:
+   SDK chỉ map mã của platform, plugin tự render mã của nó qua
+   `toUserMessage(pluginMessages)` trong ViewModel. `check_isolation.py` gate cả hai.
    Test backend của app con nằm ở `apps/<id>/tests/` (không có `__init__.py`: loader
    import `service/` bằng file-location spec dưới tên `superin_apps.<id>.service`, nên
    một package `apps.<id>.service` song song sẽ thành module thứ hai của cùng một file —
@@ -311,9 +351,16 @@ Yêu cầu JDK (đã liệt kê ở phần yêu cầu) vì openapi-generator là
    vẫn khai báo bình thường ở đầu mỗi file. Giữ theo layout này để nhất quán với plugin
    Todo hiện có.
 
-   Implement `AppEntry` (từ `:platform-sdk`) và đăng ký nó qua `ServiceLoader`: tạo
-   file `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa
-   tên đầy đủ (fully-qualified) của class implement đó, ví dụ:
+   Chuỗi user đọc để trong `src/main/res/values/strings.xml` (English) và
+   `values-vi/strings.xml`, tên bắt đầu bằng `<id>_` — `resourcePrefix` của convention
+   plugin bắt buộc thế, và Android lint fail build nếu thiếu bản dịch. Trong đó phải có
+   `<id>_store_description`: một câu cho row ở Store.
+
+   Implement `AppEntry` (từ `:platform-sdk`) — `appId`, `descriptionRes`
+   (`R.string.<id>_store_description`), và `@Composable Content` — rồi đăng ký nó qua
+   `ServiceLoader`: tạo file
+   `src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` chứa tên
+   đầy đủ (fully-qualified) của class implement đó, ví dụ:
    ```
    com.superin.apps.<id>.<Id>AppEntry
    ```

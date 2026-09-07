@@ -80,8 +80,8 @@ private fun conversation(id: String, title: String? = null, updatedAt: String = 
 private fun message(id: String, role: String, content: String, createdAt: String) =
     MessageOut(id = id, role = role, content = content, createdAt = createdAt)
 
-// ChatEvent.type is a generated enum (ChatEvent.Type), not a String -- see the
-// 2026-09-05 amendment to task-9-brief.md. ChatEvent(type = "text", ...) does not compile.
+// ChatEvent.type is a generated enum (ChatEvent.Type), not a String, so
+// ChatEvent(type = "text", ...) does not compile.
 private fun text(t: String) = ChatEvent(type = ChatEvent.Type.text, text = t)
 private fun done(id: String, conv: String) =
     ChatEvent(type = ChatEvent.Type.done, messageId = id, conversationId = conv)
@@ -90,9 +90,8 @@ private fun done(id: String, conv: String) =
 class ChatViewModelTest {
     // Every existing ViewModel test in this module (AuthViewModelTest, StoreViewModelTest)
     // pins viewModelScope to a StandardTestDispatcher via Dispatchers.setMain -- without it,
-    // viewModelScope.launch throws "Module with the Main dispatcher had failed to initialize"
-    // in a plain JVM unit test. task-9-brief.md's ChatViewModelTest snippet omits this; the
-    // repo's established pattern wins (see task-9-report.md).
+    // viewModelScope.launch throws "Module with the Main dispatcher had failed to
+    // initialize" in a plain JVM unit test.
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
@@ -194,9 +193,9 @@ class ChatViewModelTest {
         assertTrue(vm.state.value.error != null)
     }
 
-    // fix-1 / F2: chatErrorMessage's per-code mapping had zero coverage of *which*
-    // resource each code resolves to -- a mutation collapsing every branch into the
-    // generic fallback left the whole suite green (task-9-review.md finding T2). These
+    // chatErrorMessage's per-code mapping needs coverage of *which* resource each
+    // code resolves to, not just that some message appears: a mutation collapsing
+    // every branch into the generic fallback otherwise leaves the suite green. These
     // three pin each branch to its own resource id, so a collapse or a swap fails here.
     @Test
     fun `llm_unavailable maps to its own specific message, not the generic fallback`() = runTest(dispatcher) {
@@ -228,7 +227,24 @@ class ChatViewModelTest {
         assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.state.value.error?.res)
     }
 
-    // fix-1 / F3: server/agent/loop.py's run_turn emits turn_limit_exceeded when the
+    @Test
+    fun `internal_error reaches the fallback on purpose, and still ends the turn`() = runTest(dispatcher) {
+        // A code the loop really emits (run_turn's setup failure) that chatErrorMessage
+        // deliberately does NOT name: a turn that died before the model was asked has
+        // nothing more useful to say than the fallback already says, and an arm
+        // identical to `else` would be dead code. Asserted here so "falls back" stays a
+        // decision rather than an oversight -- server/tests/test_error_codes.py holds
+        // the other half, that no NEW stream code can join it unnoticed.
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "internal_error"))),
+        )
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.state.value.error?.res)
+        assertFalse(vm.state.value.streaming)
+    }
+
+    // server/agent/loop.py's run_turn emits turn_limit_exceeded when the
     // round cap trips (the model never stopped calling tools), and turn_persist_failed
     // when the DB write that saves the turn fails after the reply already streamed to
     // the client -- the one case where the user must be told their history does NOT
@@ -255,10 +271,10 @@ class ChatViewModelTest {
 
     @Test
     fun `a truncated stream ends the turn with an error, not silently`() = runTest(dispatcher) {
-        // Amendment point 3: ChatApi.send() throws ChatStreamTruncatedException on a
-        // dropped connection rather than emitting an event. The ViewModel's catch (Exception)
-        // must treat it like any other failure -- ending the turn with an error -- and, since
-        // it is not an ApiException, it can never collide with the internal_error branch.
+        // ChatApi.send() throws ChatStreamTruncatedException on a dropped connection
+        // rather than emitting an event. The ViewModel's catch (Exception)
+        // must treat it like any other failure -- ending the turn with an error -- and,
+        // since it is not an ApiException, it never reaches toUserMessage's code mapping.
         val vm = ChatViewModel(FakeChatApi(emptyList(), ChatStreamTruncatedException()))
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
@@ -269,7 +285,7 @@ class ChatViewModelTest {
 
     @Test
     fun `cancellation is rethrown, not shown as an error`() = runTest(dispatcher) {
-        // Amendment point 4, mirroring AuthViewModelTest's "cancellation is rethrown" test:
+        // Mirrors AuthViewModelTest's "cancellation is rethrown" test:
         // catch (e: CancellationException) { throw e } must run before the general catch, or
         // leaving the screen mid-turn would surface a spurious error instead of just stopping.
         val vm = ChatViewModel(FakeChatApi(emptyList(), CancellationException("cancelled")))
@@ -280,7 +296,7 @@ class ChatViewModelTest {
         assertFalse(vm.state.value.quotaExhausted)
     }
 
-    // fix-1 / F1 (R-T9a): the server is the only authority on quota; the client may
+    // The server is the only authority on quota; the client may
     // cache its last answer but must never turn that cache into a lock.
     @Test
     fun `after a quota refusal, a later send still reaches the api`() = runTest(dispatcher) {
@@ -652,7 +668,6 @@ class ToolTraceHeaderTest {
     private fun app(id: String, name: String) = StoreAppOut(
         id = id,
         name = name,
-        description = "",
         icon = "",
         premium = false,
         installed = true,

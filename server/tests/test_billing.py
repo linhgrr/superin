@@ -1,6 +1,6 @@
-from httpx import ASGITransport, AsyncClient
-from asgi_lifespan import LifespanManager
 import pytest
+from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
 
 from server.billing import StubPlayVerifier, apply_purchase
 from server.config import Settings
@@ -12,9 +12,7 @@ from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers
 
 def _app(billing_stub_enabled: bool):
     return create_app(
-        settings=Settings(
-            mongo_db=TEST_DB, jwt_secret=JWT_SECRET, billing_stub_enabled=billing_stub_enabled
-        )
+        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET, billing_stub_enabled=billing_stub_enabled)
     )
 
 
@@ -29,6 +27,7 @@ async def test_failed_verification_grants_nothing(core_db):
     class RejectAll:
         async def verify(self, purchase_token: str) -> bool:
             return False
+
     with pytest.raises(AppError):
         await apply_purchase("u1", "bad", RejectAll())
     assert (await resolve_entitlement("u1")).premium_apps is False

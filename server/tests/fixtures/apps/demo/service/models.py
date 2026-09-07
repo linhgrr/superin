@@ -7,6 +7,7 @@ class DemoEchoOut(BaseModel):
 
 
 class DemoThing(Document):
+    user_id: str
     label: str
 
     class Settings:

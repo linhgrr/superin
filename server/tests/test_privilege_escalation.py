@@ -1,4 +1,4 @@
-"""Spec section 5, Entitlement 4: the mandatory privilege-escalation suite.
+"""The privilege-escalation suite.
 
 Three ways a caller might try to get more than they are entitled to, each
 proven false through the real app / real atomic counter — not a mock:
@@ -6,8 +6,8 @@ proven false through the real app / real atomic counter — not a mock:
 1. A token that is expired, or signed with the wrong secret, is rejected on
    every route, not just the ones a developer remembered to test.
 2. A premium app's own route is unreachable without an install, and install
-   itself is unreachable without the premium entitlement (Task 12 covers the
-   entitlement gate in more depth; this asserts both route paths together).
+   itself is unreachable without the premium entitlement -- both route paths
+   asserted together.
 3. A concurrent burst of `consume_ai_quota` calls at the limit cannot grant
    more than the limit's worth of usage — the atomic Mongo counter, not
    request ordering, is what enforces it.
@@ -28,7 +28,7 @@ from server.config import Settings
 from server.entitlements import Entitlement
 from server.errors import AppError
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers, make_settings
+from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, auth_headers, make_settings
 
 
 async def test_expired_or_wrongly_signed_token_is_rejected_everywhere(clean_db):
@@ -70,22 +70,20 @@ async def test_premium_route_and_install_both_refuse_without_entitlement(clean_d
             assert no_install.json()["error"]["code"] == "app_not_installed"
 
             # Installing a premium app with no entitlement: premium_required.
-            install = await c.post(
-                "/v1/store/apps/demo/install", headers=auth_headers("u-noent")
-            )
+            install = await c.post("/v1/store/apps/demo/install", headers=auth_headers("u-noent"))
             assert install.status_code == 403
             assert install.json()["error"]["code"] == "premium_required"
 
 
 async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_db):
-    # F1 (Critical, task-7-fix-1.md): a premium app's own REST route (test
-    # above) and its install route both re-check live entitlement on every
+    # A premium app's own REST route (test above) and its install route both
+    # re-check live entitlement on every
     # call -- chat's toolset was the one hole, built from `UserApp`
     # (installed) alone, so a lapsed subscription kept its tools reachable
     # through chat even though the same app's REST route already 403s
-    # premium_required. Ruling R-T7a: chat re-checks too, but FILTERS the
-    # toolset instead of raising -- one lapsed app must not break the rest
-    # of the turn.
+    # premium_required. So chat re-checks too -- but by FILTERING the
+    # toolset rather than raising, since one lapsed app must not break the
+    # rest of the turn.
     seen = {}
 
     def record(messages, info):
@@ -106,9 +104,7 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
             install = await c.post("/v1/store/apps/demo/install", headers=headers)
             assert install.status_code == 204
 
-            entitled_turn = await c.post(
-                "/v1/chat", json={"message": "hi"}, headers=headers
-            )
+            entitled_turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
             assert entitled_turn.status_code == 200
             assert "demo__echo" in seen["tools"]
 
@@ -117,11 +113,9 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
             # chat instead of the app's REST route.
             await Entitlement.find(Entitlement.user_id == "u-priv").delete()
 
-            lapsed_turn = await c.post(
-                "/v1/chat", json={"message": "hi"}, headers=headers
-            )
-            # The whole turn still works (R-T7a: filter, don't 403 the chat)
-            # -- only the lapsed app's tool disappears from the toolset.
+            lapsed_turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
+            # The whole turn still works -- only the lapsed app's tool
+            # disappears from the toolset.
             assert lapsed_turn.status_code == 200
             assert "demo__echo" not in seen["tools"]
 
@@ -137,3 +131,25 @@ async def test_parallel_quota_cannot_exceed_limit(core_db):
     assert len(ok) == 5  # exactly the limit; no over-grant under concurrency
     assert len(errors) == 15
     assert all(isinstance(e, AppError) and e.code == "rate_limited" for e in errors)
+
+
+async def test_a_plugin_route_that_declares_no_dependency_is_still_gated(clean_db):
+    # The install gate is attached to the router at mount (server/main.py), so
+    # it holds for a route the plugin author forgot to protect -- the demo
+    # fixture's /open declares nothing. Before this, the gate was a per-route
+    # habit and `server.sdk` exported the ungated `get_app_context` beside it.
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            anonymous = await c.get("/v1/apps/demo/open")
+            assert anonymous.status_code == 401
+            assert anonymous.json()["error"]["code"] == "missing_token"
+
+            not_installed = await c.get("/v1/apps/demo/open", headers=auth_headers("u-open"))
+            assert not_installed.status_code == 403
+            assert not_installed.json()["error"]["code"] == "app_not_installed"
+
+            await c.post("/v1/store/apps/demo/install", headers=auth_headers("u-open"))
+            installed = await c.get("/v1/apps/demo/open", headers=auth_headers("u-open"))
+            assert installed.status_code == 200

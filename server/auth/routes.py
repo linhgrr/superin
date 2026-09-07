@@ -2,7 +2,7 @@ from fastapi import APIRouter, Header, Request, Response
 from pydantic import BaseModel
 
 from server.auth.refresh import _hash, revoke_family
-from server.auth.service import TokenPair, sign_in_with_google, refresh_tokens
+from server.auth.service import TokenPair, refresh_tokens, sign_in_with_google
 from server.models import RefreshToken
 
 router = APIRouter(prefix="/v1/auth")
@@ -17,12 +17,8 @@ class RefreshIn(BaseModel):
 
 
 @router.post("/google", response_model=TokenPair)
-async def google_sign_in(
-    body: GoogleSignInIn, request: Request, x_device_id: str = Header(default="")
-) -> TokenPair:
-    return await sign_in_with_google(
-        body.id_token, request.app.state.settings, device_id=x_device_id or None
-    )
+async def google_sign_in(body: GoogleSignInIn, request: Request, x_device_id: str = Header(default="")) -> TokenPair:
+    return await sign_in_with_google(body.id_token, request.app.state.settings, device_id=x_device_id or None)
 
 
 @router.post("/refresh", response_model=TokenPair)

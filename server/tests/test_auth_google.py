@@ -10,6 +10,7 @@ def _fake_verifier(payload):
     def verify(token, request, audience):
         assert audience == CLIENT_ID
         return payload
+
     return verify
 
 
@@ -29,6 +30,7 @@ def test_unverified_email_is_rejected():
 def test_verifier_raising_is_rejected():
     def boom(token, request, audience):
         raise ValueError("bad signature")
+
     with pytest.raises(AppError) as ei:
         verify_google_id_token("tok", CLIENT_ID, _verifier=boom)
     assert ei.value.code == "invalid_google_token"

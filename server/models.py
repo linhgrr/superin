@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from beanie import Document
 from pydantic import Field
@@ -6,12 +6,13 @@ from pymongo import IndexModel
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class User(Document):
-    # device_id: provisional SP1 identity, now optional. Kept only as the key
-    # for the one-time device-data claim (SP3 Ca F); never an identity source.
+    # device_id: the identity the app used before sign-in existed, now
+    # optional. Kept only as the key for the one-time device-data claim
+    # (server/auth/claim.py); never an identity source.
     device_id: str | None = None
     google_sub: str | None = None
     email_normalized: str | None = None
@@ -59,9 +60,7 @@ class RateCounter(Document):
     class Settings:
         name = "rate_counters"
         indexes = [
-            IndexModel(
-                [("user_id", 1), ("bucket", 1), ("window_key", 1)], unique=True
-            ),
+            IndexModel([("user_id", 1), ("bucket", 1), ("window_key", 1)], unique=True),
         ]
 
 

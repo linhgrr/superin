@@ -1,9 +1,9 @@
 """Google sign-in: verify token → resolve user by google_sub → issue tokens.
 
-Email is a display/link field, never the match key (spec §5): a returning
-user is found by google_sub, so a changed Google email keeps the login. On a
-changed email that another account already holds, the old email is kept and
-no merge happens (Ca C)."""
+Email is a display/link field, never the match key: a returning user is found
+by google_sub, so a changed Google email keeps the login. If the new email is
+one another account already holds, the old email is kept and no merge
+happens -- merging two real accounts is not something a sign-in may decide."""
 
 from pydantic import BaseModel
 
@@ -49,6 +49,7 @@ async def sign_in_with_google(id_token: str, settings, device_id: str | None, _v
 
 async def refresh_tokens(raw_refresh: str, settings) -> TokenPair:
     from server.auth.refresh import rotate_refresh_token
+
     user_id, new_raw = await rotate_refresh_token(raw_refresh)
     access = issue_access_token(user_id, settings.jwt_secret, settings.jwt_access_ttl_seconds)
     return TokenPair(access_token=access, refresh_token=new_raw)

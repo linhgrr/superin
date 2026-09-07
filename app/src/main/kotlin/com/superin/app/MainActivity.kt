@@ -7,7 +7,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -124,17 +123,19 @@ private fun NavController.openTab(route: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel: StoreViewModel) {
     val navController = rememberNavController()
     val entries = remember { AppRegistry.load() }
-    // appId -> the drawable that plugin ships, for every app on this build's classpath.
-    // One value rather than two because the screens want both halves of it: the keys
-    // are "what this build bundles" (routeForCard) and the values are the icon each
-    // bundled app draws (appIconOf), and a set and a map of the same entries would be
-    // two things to keep in step.
-    val bundled = remember(entries) { entries.associate { it.appId to it.iconRes } }
+    // appId -> that plugin's whole AppEntry, for every app on this build's classpath.
+    // One value rather than a bundled-id set plus a lookup table per field: the keys are
+    // "what this build bundles" (routeForCard, routeForApp) and the entry carries every
+    // per-plugin fact the screens then want off it -- `iconRes` for appIconOf, and
+    // `descriptionRes` for the Store row, which lives in the plugin's own values/ so it
+    // translates with the plugin rather than from the host's strings.xml. A set and one
+    // map per field would be three things to keep in step. Remembered so the identity is
+    // stable across recompositions of Shell.
+    val bundled = remember(entries) { entries.associateBy { it.appId } }
     // The tab the user is *inside*, which on a plugin route is the tab that launched
     // it: a plugin screen is a detail pushed over a tab, not a fifth tab. Lighting that
     // tab is what makes the screen's two exits one model instead of two unexplained
@@ -164,8 +165,9 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
     // belong in a file a screen redesign may rewrite. Null means "not known yet", which
     // routeForCard falls back from rather than reading as "nothing is installed".
     val entitledAppIds by storeViewModel.entitledAppIds.collectAsStateWithLifecycle()
-    // Task 7 reuses this same collector for the Chat screen's plugin-card titles, so it
-    // lives here rather than being collected a second time downstream.
+    // One collector, three readers: the chat cards' app names, the plugin route's top
+    // bar title, and the Chat screen's catalogue. Collected here rather than a second
+    // time downstream, where two copies of one flow would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -219,37 +221,12 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
                     val scope = rememberCoroutineScope()
                     ProfileScreen(onSignOut = { scope.launch { graph.authService.logout() } })
                 }
-                entries.forEach { entry ->
-                    composable(AppRegistry.routeOf(entry.appId)) {
-                        Column {
-                            TopAppBar(
-                                title = {
-                                    // The route this destination IS, not the shell's current
-                                    // route -- reading the latter titled the bar from whatever
-                                    // the back stack happened to be showing. The catalogue name
-                                    // wins so the title matches the Store listing; the entry's
-                                    // own title covers the catalogue not having loaded, or
-                                    // never loading because the request failed.
-                                    Text(
-                                        appTitleForRoute(AppRegistry.routeOf(entry.appId), storeState)
-                                            ?: stringResource(entry.titleRes),
-                                    )
-                                },
-                                navigationIcon = {
-                                    IconButton(onClick = { navController.popBackStack() }) {
-                                        Icon(
-                                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_arrow_back),
-                                            contentDescription = stringResource(
-                                                com.superin.platform.sdk.R.string.superin_cd_back,
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
-                            entry.Content(graph.platformContext)
-                        }
-                    }
-                }
+                pluginDestinations(
+                    entries = entries,
+                    platform = graph.platformContext,
+                    storeState = { storeState },
+                    onBack = { navController.popBackStack() },
+                )
             }
         }
     }

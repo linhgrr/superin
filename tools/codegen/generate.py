@@ -1,5 +1,6 @@
 """Generate Kotlin DTOs from OpenAPI via openapi-generator (pinned). Requires a JDK.
 Run: uv run python tools/codegen/generate.py"""
+
 import importlib
 import json
 import os
@@ -55,6 +56,7 @@ def _server_platform_modules() -> list[ModuleType]:
     # not core platform-owned DTOs — so they're excluded from the map.
     return _walk_imported(server_pkg, skip_prefix="server.tests")
 
+
 GEN_VERSION = "7.10.0"
 JAR_URL = (
     "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/"
@@ -107,14 +109,20 @@ def main() -> None:
     out_arg = out_dir.relative_to(REPO).as_posix()
     subprocess.run(
         [
-            "java", "-jar", str(ensure_jar()), "generate",
-            "-g", "kotlin",
-            "-i", spec_arg,
-            "-o", out_arg,
-            "--global-property", "models,modelDocs=false,modelTests=false",
+            "java",
+            "-jar",
+            str(ensure_jar()),
+            "generate",
+            "-g",
+            "kotlin",
+            "-i",
+            spec_arg,
+            "-o",
+            out_arg,
+            "--global-property",
+            "models,modelDocs=false,modelTests=false",
             "--additional-properties",
-            "packageName=com.superin.codegen,"
-            "serializationLibrary=kotlinx_serialization,dateLibrary=string",
+            "packageName=com.superin.codegen,serializationLibrary=kotlinx_serialization,dateLibrary=string",
         ],
         check=True,
         cwd=REPO,

@@ -13,8 +13,8 @@ ASGI exception handler can do, named here so nobody has to rediscover them:
   headers are already on the wire by the time the generator raises, so no
   handler can rewrite them into an envelope — the client sees a 200 with a
   truncated body. `POST /v1/chat` is exactly that case (sse-starlette's
-  `EventSourceResponse`), and sub-project 2c built the mid-stream framing this
-  module cannot provide: a stream ends with exactly one terminal event, `done`
+  `EventSourceResponse`), and it carries its own mid-stream framing instead:
+  a stream ends with exactly one terminal event, `done`
   or `error`, and `error` carries a flat `error_code` rather than this envelope
   (see `server/agent/protocol.py`'s `ChatEvent`). A stream that reaches EOF
   without a terminal event is itself a failure the client must synthesize.
@@ -24,8 +24,8 @@ ASGI exception handler can do, named here so nobody has to rediscover them:
   module — ever runs.
 
 `code` is a stable machine token; `params` carries structured values the
-client needs to render a message. User-facing prose never appears here (spec
-section 4b): the backend emits codes, the client renders text.
+client needs to render a message. User-facing prose never appears here: the
+backend emits codes, the client renders text.
 
 The response is built through the Pydantic models below rather than as a bare
 dict, so the shape is declared in exactly one place and appears in the OpenAPI
@@ -39,11 +39,47 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from pymongo.errors import ConnectionFailure, ExecutionTimeout, WTimeoutError
 from starlette.exceptions import HTTPException
 
 from server.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+# Every code the platform itself can put in an envelope. The client SDK maps
+# exactly this set and nothing else (server/tests/test_error_codes.py pins the
+# two against each other), so a code added here without a Kotlin arm, or a
+# Kotlin arm for a code nothing raises, fails the suite. Plugin codes are not
+# here by design: they start with `<app_id>_` and the plugin maps them itself
+# (tools/lint/check_isolation.py enforces both halves).
+PLATFORM_ERROR_CODES: frozenset[str] = frozenset(
+    {
+        "app_not_installed",
+        "bad_request",
+        "billing_disabled",
+        "conflict",
+        "conversation_not_found",
+        "forbidden",
+        "http_error",
+        "internal_error",
+        "invalid_cursor",
+        "invalid_google_token",
+        "invalid_token",
+        "method_not_allowed",
+        "missing_token",
+        "not_found",
+        "not_ready",
+        "premium_required",
+        "purchase_verification_failed",
+        "quota_exceeded",
+        "rate_limited",
+        "service_unavailable",
+        "token_reuse_detected",
+        "unauthorized",
+        "unknown_app",
+        "validation_error",
+    }
+)
 
 # Framework-raised HTTPExceptions carry English prose in `detail`, not a code.
 # Map the statuses Starlette itself raises onto codes of our own.
@@ -271,6 +307,33 @@ def register_exception_handlers(app: FastAPI) -> None:
         fields = [{"loc": list(e["loc"]), "type": e["type"]} for e in exc.errors()]
         logger.info("validation_error", fields=fields)
         return _response(request, 422, "validation_error", {"fields": fields})
+
+    # A database outage is not an internal error: 503 tells the client (and a load
+    # balancer) that retrying later is worth it, and `Retry-After` says roughly when.
+    #
+    # Deliberately NOT every `PyMongoError`. `DuplicateKeyError` is one too, and
+    # it is a schema or logic bug rather than an outage -- answering it with
+    # "try again later" is false (the retry
+    # fails identically forever) and dressing a bug as a transient blip is how it
+    # stays unfixed. Same for `InvalidOperation` and `ConfigurationError`. Those keep
+    # falling through to the 500 below, which is the honest answer.
+    #
+    # `ConnectionFailure` covers the whole availability family by MRO --
+    # `AutoReconnect`, `ServerSelectionTimeoutError`, `NetworkTimeout`,
+    # `NotPrimaryError`, `WaitQueueTimeoutError`. `ExecutionTimeout` (maxTimeMS) and
+    # `WTimeoutError` (write-concern timeout, i.e. replica lag) are availability too
+    # but sit under `OperationFailure` beside `DuplicateKeyError`, so they have to be
+    # named individually. Verified against the installed pymongo 4.17 rather than
+    # assumed; re-check if that major version moves.
+    async def _db_unavailable(request: Request, exc: Exception):
+        # warning, not exception: during an outage this fires once per request, and a
+        # traceback per request buries the one line an operator needs. The type name
+        # is the part that distinguishes "cannot reach Mongo" from "Mongo is slow".
+        logger.warning("db_unavailable", path=request.url.path, error=type(exc).__name__)
+        return _response(request, 503, "service_unavailable", {}, headers={"Retry-After": "5"})
+
+    for _db_error in (ConnectionFailure, ExecutionTimeout, WTimeoutError):
+        app.add_exception_handler(_db_error, _db_unavailable)
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):

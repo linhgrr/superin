@@ -1,4 +1,4 @@
-"""Verify a Google ID token server-side (spec §5: never trust client email).
+"""Verify a Google ID token server-side; never trust a client-sent email.
 
 The heavy lifting is google-auth's verify_oauth2_token, which checks the
 signature against Google's JWKS and validates iss/aud/exp. It is injected as
@@ -25,8 +25,11 @@ _CLOCK_SKEW_SECONDS = 10
 def _default_verifier(token, request, audience):
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token
+
     return id_token.verify_oauth2_token(
-        token, request or google_requests.Request(), audience,
+        token,
+        request or google_requests.Request(),
+        audience,
         clock_skew_in_seconds=_CLOCK_SKEW_SECONDS,
     )
 
@@ -41,11 +44,12 @@ def verify_google_id_token(token: str, client_id: str, _verifier=None) -> Google
         raise AppError("invalid_google_token", status_code=401) from exc
     if not payload.get("email_verified"):
         # Google has not proven ownership of this email; refuse it as the
-        # linking key (spec §5 "chỉ một email đã verify").
+        # linking key -- only a verified email may link an account.
         raise AppError("invalid_google_token", status_code=401)
     try:
         return GoogleClaims(
-            sub=payload["sub"], email=payload["email"],
+            sub=payload["sub"],
+            email=payload["email"],
             email_verified=payload["email_verified"],
         )
     except KeyError as exc:

@@ -11,7 +11,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import kotlinx.coroutines.CancellationException
 
-/** Talks to the SP3a auth endpoints and keeps [tokenStore] in sync. Token
+/** Talks to the `/v1/auth` endpoints and keeps [tokenStore] in sync. Token
  *  refresh itself is owned by PlatformHttp's Auth plugin, not duplicated here. */
 class AuthService(private val http: PlatformHttp, private val tokenStore: TokenStore) {
 

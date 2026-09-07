@@ -1,5 +1,3 @@
-import pytest
-
 from server.agent.dispatch import dispatch
 from server.sdk import AppContext, tool
 
@@ -68,7 +66,7 @@ async def test_a_display_key_becomes_a_card_and_leaves_the_payload():
 
 
 async def test_a_tool_exception_is_a_structured_failure_not_a_crash():
-    # Spec section 4: a tool raising must not kill the chat turn; the model
+    # A tool raising must not kill the chat turn; the model
     # gets a structured error and decides what to do.
     result = await dispatch(boom.__tool__, CTX, {})
     assert not result.ok

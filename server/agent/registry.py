@@ -52,8 +52,7 @@ def build_toolset(
         name = wire_name(tool_def.name)
         if name in by_wire:
             raise ValueError(
-                f"tool name collision on the wire: {by_wire[name].name!r} and "
-                f"{tool_def.name!r} both map to {name!r}"
+                f"tool name collision on the wire: {by_wire[name].name!r} and {tool_def.name!r} both map to {name!r}"
             )
         by_wire[name] = tool_def
         tools.append(_as_agent_tool(tool_def, name, ctx, max_result_chars))
@@ -61,9 +60,7 @@ def build_toolset(
     return tools, by_wire
 
 
-def _as_agent_tool(
-    tool_def: ToolDef, name: str, ctx: AppContext, max_result_chars: int
-) -> Tool:
+def _as_agent_tool(tool_def: ToolDef, name: str, ctx: AppContext, max_result_chars: int) -> Tool:
     # No `RunContext` parameter here (and `takes_ctx` stays False, below):
     # this wrapper never reads pydantic-ai's context, only the request's own
     # `ctx`, closed over above. Keeping the wrapper free of any reserved

@@ -6,11 +6,11 @@ from server.config import Settings
 
 def test_auth_settings_have_safe_defaults():
     s = Settings(_env_file=None)  # in-code defaults, not a developer's local .env
-    # A blank signing secret must never silently sign real tokens; the auth
-    # service refuses to start on it (Task 3), but the default is blank so a
-    # real value must be provided by env, not baked into the image.
+    # A blank signing secret must never silently sign real tokens: the auth
+    # service refuses to start on it, and the default stays blank so a real
+    # value has to come from the environment rather than the image.
     assert s.jwt_secret == ""
-    assert 0 < s.jwt_access_ttl_seconds <= 3600      # short access token
+    assert 0 < s.jwt_access_ttl_seconds <= 3600  # short access token
     assert s.jwt_refresh_ttl_seconds >= 7 * 24 * 3600
     assert s.google_client_id == ""
     assert s.quota_free_monthly > 0
@@ -21,15 +21,13 @@ def test_auth_settings_have_safe_defaults():
 
 
 def test_settings_ignores_non_superin_keys_in_env_file(tmp_path):
-    # N1 (fix round 2, blocking): a .env written exactly per .env.example's
-    # own instructions -- SUPERIN_ keys plus a bare provider key such as
-    # OPENAI_API_KEY (R-T7e) -- used to make Settings() itself raise
-    # `extra_forbidden`, since pydantic-settings reads EVERY key out of a
-    # dotenv file, not just SUPERIN_-prefixed ones, and rejects unknown keys
-    # by default. That took down every entrypoint: create_app, the test
-    # suite, codegen. It was invisible until now because the repo's own real
-    # .env happens to hold nothing but SUPERIN_ keys, so this exact path had
-    # never actually run against a real non-prefixed key.
+    # A .env written exactly per .env.example -- SUPERIN_ keys plus a bare
+    # provider key such as OPENAI_API_KEY -- must not make Settings() itself
+    # raise `extra_forbidden`, which is the default: pydantic-settings reads
+    # EVERY key out of a dotenv file, not just the prefixed ones, and rejects
+    # unknown ones. That failure takes down every entrypoint at once
+    # (create_app, the test suite, codegen), and the repo's own .env happens
+    # to hold nothing but SUPERIN_ keys, so only this test exercises it.
     env_file = tmp_path / ".env"
     env_file.write_text("SUPERIN_MONGO_DB=isolated_test_db\nOPENAI_API_KEY=sk-fake-not-real\n")
     s = Settings(_env_file=str(env_file))
@@ -66,8 +64,8 @@ def test_llm_api_key_accepts_the_bare_and_prefixed_names(monkeypatch):
 
 
 def test_llm_api_key_is_exported_under_the_name_the_provider_reads(monkeypatch):
-    # The whole point of re-introducing this setting after R-T7e deleted it as
-    # dead config: it must actually reach the provider. pydantic-ai's
+    # A config knob that never reaches the provider is worse than none, and an
+    # earlier key of this name was deleted for exactly that. pydantic-ai's
     # DeepSeekProvider reads DEEPSEEK_API_KEY and nothing else, so create_app
     # deriving that name from the model prefix is what makes one LLM_API_KEY
     # work for whichever provider llm_model names.

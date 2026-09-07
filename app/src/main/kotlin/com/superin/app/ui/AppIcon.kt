@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import com.superin.platform.sdk.AppEntry
 
 /** What an app's tile draws: an asset this build ships, or the catalogue's emoji. */
 @Immutable
@@ -24,8 +25,9 @@ sealed interface AppIcon {
  * .iconRes]):
  *
  * 1. **The bundled plugin's own drawable.** A real vector asset at the right density,
- *    shipped by the plugin whose identity it is. [bundled] is `appId -> iconRes` over
- *    the `AppEntry`s on this build's classpath.
+ *    shipped by the plugin whose identity it is. [bundled] is `appId -> AppEntry` over
+ *    the `AppEntry`s on this build's classpath, so an id in it always has an
+ *    `iconRes`.
  * 2. **The catalogue's emoji.** The Store lists apps this build does not bundle, and
  *    for those the server's emoji is the only picture that exists. Blank counts as
  *    absent — `StoreAppOut.icon` is a non-null String, so "" is how "none" arrives.
@@ -36,8 +38,8 @@ sealed interface AppIcon {
  * Pure and shared rather than a `when` inside each tile: three call sites drew the
  * emoji before this existed, which is three places for the order to drift.
  */
-fun appIconOf(appId: String, bundled: Map<String, Int>, emoji: String?): AppIcon {
-    val own = bundled[appId]
+fun appIconOf(appId: String, bundled: Map<String, AppEntry>, emoji: String?): AppIcon {
+    val own = bundled[appId]?.iconRes
     return when {
         own != null -> AppIcon.Drawable(own)
         !emoji.isNullOrBlank() -> AppIcon.Emoji(emoji)

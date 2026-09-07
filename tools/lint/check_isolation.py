@@ -25,6 +25,7 @@ sandbox. It is meant to catch the mistakes a plugin author makes by not
 noticing they've reached outside their folder — not a determined attempt to
 bypass isolation.
 """
+
 import ast
 import re
 import sys
@@ -64,16 +65,16 @@ def _py_violations(app_id: str, py_dir: Path, *, service: bool = True) -> list[s
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 names = [node.module]
             for name in names:
-                if service and (name == "server" or name.startswith("server.")) and not (
-                    name == ALLOWED_SERVER_PREFIX
-                    or name.startswith(ALLOWED_SERVER_PREFIX + ".")
+                if (
+                    service
+                    and (name == "server" or name.startswith("server."))
+                    and not (name == ALLOWED_SERVER_PREFIX or name.startswith(ALLOWED_SERVER_PREFIX + "."))
                 ):
                     out.append(f"{py}: import '{name}' (chỉ được server.sdk)")
                 for prefix in ("superin_apps", "apps"):
                     own = f"{prefix}.{app_id}"
                     if name == prefix or (
-                        name.startswith(prefix + ".")
-                        and not (name == own or name.startswith(own + "."))
+                        name.startswith(prefix + ".") and not (name == own or name.startswith(own + "."))
                     ):
                         out.append(f"{py}: import chéo app '{name}'")
 
@@ -89,6 +90,54 @@ def _py_violations(app_id: str, py_dir: Path, *, service: bool = True) -> list[s
                 out.append(
                     f"{py}: truy vấn thẳng {doc_name}.{node.func.attr}() — "
                     f"phải đi qua ctx.repo({doc_name}) để luôn scope theo user_id"
+                )
+    return out
+
+
+_STRING_NAME_PATTERN = re.compile(r'<string\s+name="([^"]+)"')
+
+
+def _error_code_violations(app_id: str, service_dir: Path, ui_dir: Path | None) -> list[str]:
+    """A plugin's error codes carry its id, and the plugin renders them itself.
+
+    The client SDK maps exactly the platform's codes (server/errors.py's
+    PLATFORM_ERROR_CODES) and nothing else, so a plugin code it has never heard
+    of would reach the user as a bare "Server error (404)". Two mechanical
+    halves close that: the code starts with `<app_id>_`, so it can never be
+    mistaken for a platform code or another plugin's; and the plugin's own
+    `res/values/strings.xml` has a string of the same name, so the message
+    exists in every language the plugin ships (Android lint's FATAL
+    MissingTranslation covers `values-vi/`). Whether the plugin's ViewModel
+    actually passes that string to `toUserMessage` is left to review: the
+    failure is a visible wrong message, not a silent one.
+
+    Only a literal first argument is checked; a code built at runtime is out
+    of scope for an accident-catching lint.
+    """
+    strings_xml = ui_dir / "src/main/res/values/strings.xml" if ui_dir is not None else None
+    names: set[str] | None = None
+    if strings_xml is not None and strings_xml.is_file():
+        names = set(_STRING_NAME_PATTERN.findall(strings_xml.read_text(encoding="utf-8")))
+
+    out: list[str] = []
+    for py in service_dir.rglob("*.py"):
+        for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)):
+                continue
+            func = node.func
+            callee = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+            code = node.args[0].value
+            if callee != "AppError" or not isinstance(code, str):
+                continue
+            if not code.startswith(f"{app_id}_"):
+                out.append(
+                    f"{py}: mã lỗi {code!r} phải bắt đầu bằng '{app_id}_' — "
+                    f"SDK chỉ map mã của platform, mã plugin phải tự nhận diện được"
+                )
+            elif names is not None and code not in names:
+                out.append(
+                    f'{py}: mã lỗi {code!r} chưa có <string name="{code}"> trong {strings_xml} — '
+                    f"plugin tự render mã của nó, nên phải ship chuỗi cho nó"
                 )
     return out
 
@@ -152,6 +201,72 @@ def _kt_code_text(source: str) -> str:
     return "".join(parts)
 
 
+_APP_ID_PATTERN = re.compile(r'\boverride\s+val\s+appId\s*(?::\s*String\s*)?=\s*"([^"]*)"')
+_SERVICE_FILE = "META-INF/services/com.superin.platform.sdk.AppEntry"
+_IMPLEMENTS_ENTRY_PATTERN = re.compile(r":\s*AppEntry\b")
+
+
+def _entry_violations(app_id: str, ui_dir: Path) -> list[str]:
+    """A plugin UI that implements AppEntry must actually be registerable.
+
+    `AppRegistry.load()` is a `ServiceLoader` over the classpath, so a plugin
+    whose service file is missing or names the wrong class simply is not there:
+    the Store row loses its description and its Install button, the Apps row
+    stops being tappable (`routeForApp` returns null), and nothing raises. An
+    `appId` that disagrees with the directory name is worse than absent -- the
+    backend serves the manifest under one id and the client registers a route
+    under another, so the two halves of the same plugin never meet.
+
+    Scoped to a module that implements AppEntry, so an empty or partial `ui/`
+    is not treated as a broken plugin. The remaining hole is a `ui/` with
+    Kotlin but no AppEntry at all, deliberately left ungated: the whole plugin
+    is then missing from Store and Apps, which is the most visible failure
+    possible -- a gate is worth spending on what is invisible instead.
+
+    `appId` is read from the raw source, not `_kt_code_text`: the value being
+    checked *is* a string literal. A commented-out `override val appId = "..."`
+    would therefore be flagged -- the accepted trade for reading the value at
+    all, and a shape nobody writes by accident.
+    """
+    declared = sorted(
+        (kt, m.group(1))
+        for kt in ui_dir.rglob("*.kt")
+        for m in _APP_ID_PATTERN.finditer(kt.read_text(encoding="utf-8"))
+    )
+    implements = declared or [
+        (kt, None)
+        for kt in ui_dir.rglob("*.kt")
+        if _IMPLEMENTS_ENTRY_PATTERN.search(_kt_code_text(kt.read_text(encoding="utf-8")))
+    ]
+
+    out: list[str] = []
+    for kt, value in declared:
+        if value != app_id:
+            out.append(
+                f"{kt}: appId {value!r} != tên thư mục {app_id!r} — "
+                f"backend serve manifest theo tên thư mục, client đăng ký route theo appId"
+            )
+
+    service_file = ui_dir / "src/main/resources" / _SERVICE_FILE
+    if not service_file.is_file():
+        if implements:
+            out.append(
+                f"{ui_dir}: thiếu {_SERVICE_FILE} — ServiceLoader không thấy plugin, "
+                f"app biến mất khỏi Store/Apps mà không có lỗi nào"
+            )
+        return out
+
+    classes = [line.strip() for line in service_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not classes:
+        out.append(f"{service_file}: rỗng — phải ghi tên đầy đủ của class implement AppEntry")
+    for fqn in classes:
+        if not fqn.startswith(f"com.superin.apps.{app_id}."):
+            out.append(f"{service_file}: {fqn!r} không nằm trong package com.superin.apps.{app_id}")
+        elif not implements:
+            out.append(f"{ui_dir}: service file trỏ tới {fqn!r} nhưng không file .kt nào implement AppEntry")
+    return out
+
+
 def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     out: list[str] = []
     for kt in ui_dir.rglob("*.kt"):
@@ -166,7 +281,7 @@ def _kt_violations(app_id: str, ui_dir: Path) -> list[str]:
     gradle = ui_dir / "build.gradle.kts"
     if gradle.is_file() and _PROJECT_DEP_PATTERN.search(gradle.read_text(encoding="utf-8")):
         out.append(
-            f"{gradle}: không được khai báo project(\":...\") — "
+            f'{gradle}: không được khai báo project(":...") — '
             "mọi dependency chung phải nằm trong build-logic convention plugin"
         )
     main_dir = ui_dir / "src" / "main"
@@ -228,10 +343,13 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
     for app_dir in sorted(p for p in apps_dir.iterdir() if p.is_dir()):
         if (app_dir / "service").is_dir():
             violations += _py_violations(app_dir.name, app_dir / "service")
+            ui_dir = app_dir / "ui" if (app_dir / "ui").is_dir() else None
+            violations += _error_code_violations(app_dir.name, app_dir / "service", ui_dir)
         if (app_dir / "tests").is_dir():
             violations += _py_violations(app_dir.name, app_dir / "tests", service=False)
         if (app_dir / "ui").is_dir():
             violations += _kt_violations(app_dir.name, app_dir / "ui")
+            violations += _entry_violations(app_dir.name, app_dir / "ui")
     return violations
 
 

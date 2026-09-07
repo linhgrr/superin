@@ -1,5 +1,8 @@
 import json
 
+import pytest
+from pydantic import ValidationError
+
 from server.agent.protocol import ChatCard, ChatEvent, ChatRequest
 
 
@@ -12,8 +15,8 @@ def test_a_text_event_carries_only_text():
 
 
 def test_a_card_event_names_an_app_not_a_url():
-    # The client owns route strings (AppRegistry.routeOf); a URL here would
-    # have been silently invalidated by 2b's route change.
+    # The client owns route strings (AppRegistry.routeOf); a URL here would be
+    # silently invalidated the next time those strings change.
     event = ChatEvent.card_event(ChatCard(app_id="todo", title="Mua sữa"))
     payload = json.loads(event.to_sse_data())
     assert payload["card"]["app_id"] == "todo"
@@ -58,8 +61,33 @@ def test_a_chat_request_without_a_conversation_id_starts_a_new_one():
 
 
 def test_an_empty_message_is_rejected():
-    import pytest
-    from pydantic import ValidationError
-
     with pytest.raises(ValidationError):
         ChatRequest(message="   ")
+
+
+@pytest.mark.parametrize(
+    ("params", "why"),
+    [
+        pytest.param({"body": "x" * 201}, "one oversized value", id="value-too-long"),
+        pytest.param({f"k{i}": "v" for i in range(11)}, "too many keys", id="too-many-keys"),
+    ],
+)
+def test_an_unbounded_card_param_is_rejected(params, why):
+    """`params` is bounded because of where it ends up, not for tidiness.
+
+    The client Base64-encodes this map into a navigation route; that route lives in
+    the NavController back stack, which Android writes to saved instance state
+    through a Binder transaction. A plugin passing a note *body* instead of a note
+    *id* would crash the app with TransactionTooLargeException when the user
+    backgrounds it -- a crash far from the tap that caused it. Rejecting the card
+    here blames the plugin that produced it instead.
+    """
+    with pytest.raises(ValidationError):
+        ChatCard(app_id="todo", title="t", params=params)
+
+
+def test_a_card_param_at_the_limit_is_accepted():
+    # The bound has to leave room for a real id: a Mongo ObjectId is 24 chars, and
+    # a compound key a plugin invents is still nowhere near 200.
+    card = ChatCard(app_id="todo", title="t", params={"taskId": "x" * 200})
+    assert len(card.params["taskId"]) == 200

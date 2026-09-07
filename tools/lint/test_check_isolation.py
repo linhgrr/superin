@@ -267,10 +267,7 @@ def test_kotlin_own_package_reference_still_passes_after_tokeniser_fix(tmp_path)
     _write(
         tmp_path,
         "todo/ui/src/main/kotlin/A.kt",
-        "package com.superin.apps.todo\n\n"
-        "class A {\n"
-        "    fun make() = com.superin.apps.todo.Thing()\n"
-        "}\n",
+        "package com.superin.apps.todo\n\nclass A {\n    fun make() = com.superin.apps.todo.Thing()\n}\n",
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -285,9 +282,7 @@ def test_kotlin_raw_triple_quoted_string_reference_not_caught(tmp_path):
     _write(
         tmp_path,
         "good/ui/src/main/kotlin/A.kt",
-        'val doc = """\n'
-        "    Example: com.superin.apps.other.Thing\n"
-        '"""\n',
+        'val doc = """\n    Example: com.superin.apps.other.Thing\n"""\n',
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -339,8 +334,7 @@ def test_http_client_as_constructor_parameter_type_is_allowed(tmp_path):
     _write(
         tmp_path,
         "good/ui/src/main/kotlin/A.kt",
-        "import io.ktor.client.HttpClient\n\n"
-        "class A internal constructor(private val client: HttpClient)\n",
+        "import io.ktor.client.HttpClient\n\nclass A internal constructor(private val client: HttpClient)\n",
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -450,7 +444,7 @@ def test_non_plugin_build_files_missing_dirs_is_clean(tmp_path):
     assert check_non_plugin_build_files(tmp_path) == []
 
 
-# --- Task 8: a plugin must query its collections through ctx.repo() -------
+# --- A plugin must query its collections through ctx.repo() ---------------
 
 
 def test_raw_document_query_in_plugin_is_caught(tmp_path):
@@ -471,9 +465,7 @@ def test_scoped_repo_query_passes(tmp_path):
     _write(
         tmp_path,
         "todo/service/api.py",
-        "from .models import TodoTask\n"
-        "async def f(ctx):\n"
-        "    return await ctx.repo(TodoTask).find().to_list()\n",
+        "from .models import TodoTask\nasync def f(ctx):\n    return await ctx.repo(TodoTask).find().to_list()\n",
     )
     assert check_apps_dir(tmp_path) == []
 
@@ -497,8 +489,7 @@ def test_query_method_in_a_comment_or_string_is_not_flagged(tmp_path):
     reason="a Groovy build.gradle (non-.kts) is not scanned at all — this "
     "repo has none today; documented non-goal, see module docstring"
 )
-def test_groovy_build_file_not_scanned():
-    ...
+def test_groovy_build_file_not_scanned(): ...
 
 
 def test_plugin_tests_may_import_the_platform_but_not_another_plugin(tmp_path):
@@ -518,3 +509,108 @@ def test_a_plugin_test_querying_a_document_directly_is_allowed(tmp_path):
     # push plugin authors into not asserting on their own persistence.
     _write(tmp_path, "good/tests/test_it.py", "async def t():\n    await Task.find_one()\n")
     assert check_apps_dir(tmp_path) == []
+
+
+STRINGS = '<resources><string name="good_thing_missing">Gone.</string></resources>'
+
+
+def test_prefixed_error_code_with_its_string_passes(tmp_path):
+    _write(tmp_path, "good/service/api.py", 'raise AppError("good_thing_missing", status_code=404)')
+    _write(tmp_path, "good/ui/src/main/res/values/strings.xml", STRINGS)
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_error_code_without_the_app_prefix_is_flagged(tmp_path):
+    # The exact leak this rule exists for: Todo raised `task_not_found` and the
+    # platform SDK grew an arm for it.
+    _write(tmp_path, "good/service/api.py", 'raise AppError("thing_missing", status_code=404)')
+    _write(tmp_path, "good/ui/src/main/res/values/strings.xml", STRINGS)
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "good_" in violations[0]
+
+
+def test_error_code_without_a_string_resource_is_flagged(tmp_path):
+    _write(tmp_path, "good/service/api.py", 'raise AppError("good_other", status_code=404)')
+    _write(tmp_path, "good/ui/src/main/res/values/strings.xml", STRINGS)
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "strings.xml" in violations[0]
+
+
+def test_error_code_rule_is_prefix_only_for_a_plugin_without_a_ui(tmp_path):
+    # A backend-only plugin has no strings.xml to check against; the prefix rule
+    # still holds because it is what keeps the code out of the platform's set.
+    _write(tmp_path, "good/service/api.py", 'raise AppError("good_thing", status_code=404)')
+    assert check_apps_dir(tmp_path) == []
+    _write(tmp_path, "bad/service/api.py", 'raise AppError("thing", status_code=404)')
+    assert len(check_apps_dir(tmp_path)) == 1
+
+
+SERVICE_REL = "ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry"
+
+
+def _write_entry(base, app_id: str, *, declared: str | None = None, fqn: str | None = None) -> None:
+    """A plugin ui module that registers itself the way Todo does."""
+    if declared is not None:
+        _write(
+            base,
+            f"{app_id}/ui/src/main/kotlin/Entry.kt",
+            f'class Entry : AppEntry {{ override val appId = "{declared}" }}' + chr(10),
+        )
+    if fqn is not None:
+        _write(base, f"{app_id}/{SERVICE_REL}", fqn + chr(10))
+
+
+def test_a_correctly_registered_entry_passes(tmp_path):
+    _write_entry(tmp_path, "good", declared="good", fqn="com.superin.apps.good.Entry")
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_an_app_id_that_disagrees_with_the_directory_is_flagged(tmp_path):
+    # The backend serves the manifest under the directory name; the client
+    # registers its route under appId. Disagreeing means the two never meet.
+    _write_entry(tmp_path, "good", declared="notes", fqn="com.superin.apps.good.Entry")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "appId" in violations[0]
+
+
+def test_a_missing_service_file_is_flagged(tmp_path):
+    # ServiceLoader finds nothing, so the plugin is simply absent from the
+    # build with no error anywhere.
+    _write_entry(tmp_path, "good", declared="good")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "META-INF/services" in violations[0]
+
+
+def test_a_service_file_naming_another_package_is_flagged(tmp_path):
+    _write_entry(tmp_path, "good", declared="good", fqn="com.superin.apps.other.Entry")
+    # The service file is not a .kt, so the cross-app source scan never sees it —
+    # this rule is the only thing that does.
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "com.superin.apps.good" in violations[0]
+
+
+def test_a_service_file_with_no_kotlin_entry_behind_it_is_flagged(tmp_path):
+    _write_entry(tmp_path, "good", fqn="com.superin.apps.good.Entry")
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "implement AppEntry" in violations[0]
+
+
+def test_a_ui_module_that_implements_appentry_without_declaring_an_id_still_needs_the_file(tmp_path):
+    # The `: AppEntry` half of the scoping: this module clearly means to be a
+    # plugin even though the regex finds no appId literal to compare.
+    _write(tmp_path, "good/ui/src/main/kotlin/E.kt", "class E : AppEntry" + chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "META-INF/services" in violations[0]
+
+
+def test_a_ui_module_with_unrelated_kotlin_is_not_treated_as_a_plugin(tmp_path):
+    # Scaffolding, not a broken plugin: nothing here implements AppEntry.
+    _write(tmp_path, "good/ui/src/main/kotlin/Util.kt", "fun helper() = 1" + chr(10))
+    assert check_apps_dir(tmp_path) == []
+
+
+def test_an_empty_service_file_is_flagged(tmp_path):
+    _write_entry(tmp_path, "good", declared="good")
+    _write(tmp_path, f"good/{SERVICE_REL}", chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "rỗng" in violations[0]

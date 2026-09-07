@@ -1,5 +1,4 @@
 id = "todo"
 name = "Todo"
-description = "Quản lý công việc: thêm, hoàn thành, xóa task"
 icon = "✅"
 premium = false

@@ -1,5 +1,6 @@
 package com.superin.app.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,6 +13,8 @@ import com.superin.app.R
 import com.superin.app.StoreApi
 import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
+import com.superin.apps.todo.TodoAppEntry
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -41,9 +44,9 @@ import org.robolectric.annotation.Config
  * app's own button rather than to `pending.isNotEmpty()` — a mistake that leaves the
  * whole pure-logic suite green while every button on the screen greys out together.
  *
- * Three shipped bugs on this branch lived in exactly that gap (Task 9's quota lock,
- * Task 9's untestable `enabled`, Task 10's routing), which is why the infrastructure
- * is here now.
+ * Three shipped bugs lived in exactly that gap -- a client-side quota lock, an
+ * `enabled` no test could reach, and card routing -- which is why the
+ * infrastructure is here now.
  *
  * Runs on the JVM under Robolectric — no emulator, no separate `androidTest` source
  * set, and therefore inside the same `./gradlew test` gate as everything else.
@@ -76,15 +79,27 @@ class StoreScreenTest {
 
     // Resolved rather than hard-coded: res/values-vi translates these, and the label a
     // hermetic test asserts on must not depend on the JVM's default locale.
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
     private val installLabel: String
-        get() = RuntimeEnvironment.getApplication().getString(R.string.action_install)
+        get() = string(R.string.action_install)
+
+    // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
+    // Both fixture apps point at the same real entry because these tests are about
+    // which button is disabled, not about which sentence is rendered -- and a stub
+    // naming made-up resource ids would fail to resolve under Robolectric. The screen
+    // looks an entry up by the map key, never by its own appId.
+    private val bundled: Map<String, AppEntry> = mapOf(
+        "todo" to TodoAppEntry(),
+        "notes" to TodoAppEntry(),
+    )
 
     private fun viewModel(): StoreViewModel {
         // Two apps, neither installed, so both rows render the same "Install" label and
         // the only thing separating them is which one is pending.
         val apps = """
-            [{"id":"todo","name":"Todo","description":"d","icon":"x","premium":false,"installed":false},
-             {"id":"notes","name":"Notes","description":"d","icon":"y","premium":false,"installed":false}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Post) installNeverAnswers.await()
@@ -97,8 +112,8 @@ class StoreScreenTest {
         // One installed, one not: the redesign gives them different buttons, and
         // conflating the two states is the mistake this catches.
         val apps = """
-            [{"id":"todo","name":"Todo","description":"d","icon":"x","premium":false,"installed":true},
-             {"id":"notes","name":"Notes","description":"d","icon":"y","premium":false,"installed":false}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
         return StoreViewModel(StoreApi(http))
@@ -110,7 +125,7 @@ class StoreScreenTest {
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm, emptyMap()) {} } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -123,9 +138,23 @@ class StoreScreenTest {
     }
 
     @Test
+    fun `an app this build does not bundle cannot be installed`() {
+        // Deployment skew: the server offers "notes", this APK has no code for it.
+        // Installing would grant an entitlement for code the user does not have, so
+        // the row must lose its button and say why instead.
+        val vm = viewModel()
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled - "notes") {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+        compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
+    }
+
+    @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm, emptyMap()) {} } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -138,7 +167,7 @@ class StoreScreenTest {
     fun `an installed app offers open and an uninstalled one offers install`() {
         val vm = mixedViewModel()
         var opened: String? = null
-        compose.setContent { SuperinTheme { StoreScreen(vm, emptyMap()) { appId -> opened = appId } } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) { appId -> opened = appId } } }
         vm.refresh()
         compose.waitForIdle()
 

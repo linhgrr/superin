@@ -55,6 +55,7 @@ import com.superin.app.ToolStep
 import com.superin.app.appNameForTool
 import com.superin.app.elapsedTotalMs
 import com.superin.app.routeForCard
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
@@ -68,11 +69,11 @@ fun ChatScreen(
     vm: ChatViewModel,
     entitledAppIds: Set<String>?,
     /**
-     * The apps this build bundles, as `appId -> the drawable that plugin ships`. Both
-     * facts a card needs: its keys are what [routeForCard] means by bundled, and its
-     * values are the first choice in [appIconOf]'s order.
+     * The apps this build bundles: `appId` -> that plugin's [AppEntry]. Both facts a
+     * card needs -- its keys are what [routeForCard] means by bundled, and an entry's
+     * `iconRes` is the first choice in [appIconOf]'s order.
      */
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -467,7 +468,7 @@ private fun ChatHistoryRow(conversation: ConversationRow, onSelect: (conversatio
 internal fun ChatBubble(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -518,7 +519,7 @@ private fun UserBubble(message: ChatMessage) {
 private fun AssistantBlock(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -839,7 +840,7 @@ private fun ResolvedStepRow(
 private fun ChatCardItem(
     card: ChatCard,
     route: String?,
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -942,7 +943,7 @@ private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streami
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
                 ),
-                // R-T9a: the server is the only authority on quota, and the client's
+                // The server is the only authority on quota, and the client's
                 // cached quotaExhausted must never become a lock on the feature --
                 // only an in-flight turn disables the input.
                 enabled = !streaming,

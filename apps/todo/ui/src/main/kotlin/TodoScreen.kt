@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -73,8 +74,16 @@ fun visibleTasks(tasks: List<TodoTaskOut>, filter: TodoFilter): List<TodoTaskOut
     TodoFilter.DONE -> tasks.filter { it.done }
 }
 
+/**
+ * @param highlightedTaskId the task a tapped chat card was about, or null when Todo
+ *   was opened from the Apps tab. Tints that row and scrolls it into view once the
+ *   loaded page holds it, so the user lands on the thing they asked about rather than
+ *   on a list where they have to find it again. A task that is not in the loaded page
+ *   is neither tinted nor scrolled to: the screen loads one page and does not page
+ *   through the rest hunting for it.
+ */
 @Composable
-fun TodoScreen(vm: TodoViewModel) {
+fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
     LaunchedEffect(Unit) { vm.refresh() }
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
@@ -112,6 +121,7 @@ fun TodoScreen(vm: TodoViewModel) {
                     tasks = tasks,
                     filter = filter,
                     onFilterChange = { filter = it },
+                    highlightedTaskId = highlightedTaskId,
                     hasMore = hasMore,
                     onLoadMore = { vm.loadMore() },
                     onToggle = { vm.toggle(it) },
@@ -139,12 +149,29 @@ private fun ColumnScope.TodoListSection(
     tasks: List<TodoTaskOut>,
     filter: TodoFilter,
     onFilterChange: (TodoFilter) -> Unit,
+    highlightedTaskId: String?,
     hasMore: Boolean,
     onLoadMore: () -> Unit,
     onToggle: (TodoTaskOut) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
 ) {
     val doneCount = tasks.count { it.done }
+    val visible = visibleTasks(tasks, filter)
+    val listState = rememberLazyListState()
+    // Keyed on the resolved index, not the id alone: `tasks` arrives after the first
+    // frame, and the index is -1 both then and for a task on a page this screen never
+    // loaded, so one guard covers both. It scrolls when the row appears, and again only
+    // if the row moves -- deleting a task above it keeps it in view. Animated so the
+    // move is legible rather than looking like the row simply rendered at the top.
+    //
+    // Resolved against the *visible* list rather than `tasks`, because that is what the
+    // LazyColumn indexes. A chip that filters the highlighted task out therefore neither
+    // tints nor scrolls to it, which is the same answer as "not in the loaded page" and
+    // the right one: the filter is the user's own more recent choice.
+    val highlightedIndex = visible.indexOfFirst { it.id == highlightedTaskId }
+    LaunchedEffect(highlightedTaskId, highlightedIndex) {
+        if (highlightedIndex >= 0) listState.animateScrollToItem(highlightedIndex)
+    }
 
     TodoProgressCard(doneCount = doneCount, total = tasks.size)
     Spacer(Modifier.size(Spacing.base))
@@ -158,10 +185,16 @@ private fun ColumnScope.TodoListSection(
     Spacer(Modifier.size(Spacing.sm))
     LazyColumn(
         modifier = Modifier.weight(1f),
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        items(visibleTasks(tasks, filter), key = { it.id }) { task ->
-            TodoTaskRow(task, onToggle = { onToggle(task) }, onDelete = { onDelete(task) })
+        items(visible, key = { it.id }) { task ->
+            TodoTaskRow(
+                task,
+                highlighted = task.id == highlightedTaskId,
+                onToggle = { onToggle(task) },
+                onDelete = { onDelete(task) },
+            )
         }
         if (hasMore) {
             item {
@@ -242,10 +275,19 @@ private fun TodoFilterChips(
 }
 
 @Composable
-private fun TodoTaskRow(task: TodoTaskOut, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun TodoTaskRow(task: TodoTaskOut, highlighted: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
     Card(
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(
+            // The card already owns this row's background, so the highlight is its
+            // container colour rather than a Modifier.background underneath it --
+            // two backgrounds would leave the tint clipped to the card's corners.
+            containerColor = if (highlighted) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ),
     ) {
         Row(
             Modifier
@@ -338,6 +380,7 @@ private fun TodoListSectionPreview(darkTheme: Boolean) {
                 tasks = tasks,
                 filter = TodoFilter.ALL,
                 onFilterChange = {},
+                highlightedTaskId = "2",
                 hasMore = true,
                 onLoadMore = {},
                 onToggle = {},

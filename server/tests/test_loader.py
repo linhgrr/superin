@@ -8,18 +8,16 @@ from httpx import ASGITransport, AsyncClient
 from server.config import Settings
 from server.loader import discover_apps
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_settings
+from server.tests.conftest import FIXTURE_APPS, TEST_DB
 
 
-def _write_app(app_dir: Path, app_id: str) -> None:
+def _write_app(app_dir: Path, app_id: str, *, service: str = "", manifest_extra: str = "") -> None:
     """Write a minimal, valid-shaped plugin directory for loader-behavior tests."""
     app_dir.mkdir(parents=True, exist_ok=True)
-    (app_dir / "app.toml").write_text(
-        f'id = "{app_id}"\nname = "{app_id}"\ndescription = "test fixture"\n'
-    )
+    (app_dir / "app.toml").write_text(f'id = "{app_id}"\nname = "{app_id}"\n{manifest_extra}')
     service_dir = app_dir / "service"
     service_dir.mkdir(exist_ok=True)
-    (service_dir / "__init__.py").write_text("")
+    (service_dir / "__init__.py").write_text(service)
 
 
 async def test_discovers_demo_app(demo_client):
@@ -56,11 +54,11 @@ async def test_debug_tools_404_when_flag_disabled(clean_db):
 
 async def test_demo_document_round_trips_through_plugin_documents(demo_client):
     # DemoThing is registered via DOCUMENTS -> app.state.extra_documents ->
-    # init_beanie (Task 2's lifespan). Reaching it through sys.modules (rather
-    # than a normal import) mirrors how the loader actually exposes it: the
+    # init_beanie in the lifespan. Reaching it through sys.modules rather
+    # than a normal import mirrors how the loader exposes it: the
     # fixtures tree is not itself an importable package.
     models = sys.modules["superin_apps.demo.service.models"]
-    thing = models.DemoThing(label="widget")
+    thing = models.DemoThing(user_id="u1", label="widget")
     await thing.insert()
     found = await models.DemoThing.find_one(models.DemoThing.label == "widget")
     assert found is not None
@@ -91,3 +89,69 @@ def test_app_id_must_match_directory_name(tmp_path):
     _write_app(tmp_path / "todo", "notes")
     with pytest.raises(RuntimeError, match="failed to load app"):
         discover_apps(tmp_path)
+
+
+# The four checks below are the plugin contract at the loader boundary. Each
+# used to be a silent miss (a tool that never reached the model, a collection
+# beside the platform's, a 500 on first insert, a typo'd manifest key loading
+# a default) -- invisible until it costs a user's data, which is what makes a
+# mechanical gate worth more than a review comment.
+
+
+def test_an_undecorated_tools_entry_is_rejected(tmp_path):
+    src = "async def echo(ctx, text: str):\n    return text\nTOOLS = [echo]\n"
+    _write_app(tmp_path / "x", "x", service=src)
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+    assert "not decorated with @tool" in str(excinfo.value.__cause__)
+
+
+def test_a_document_without_user_id_is_rejected(tmp_path):
+    src = (
+        "from beanie import Document"
+        + chr(10)
+        + "class Thing(Document):"
+        + chr(10)
+        + "    label: str"
+        + chr(10)
+        + "    class Settings:"
+        + chr(10)
+        + "        name = 'x.things'"
+        + chr(10)
+        + "DOCUMENTS = [Thing]"
+        + chr(10)
+    )
+    _write_app(tmp_path / "x", "x", service=src)
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+    assert "user_id" in str(excinfo.value.__cause__)
+
+
+@pytest.mark.parametrize("settings", ["", "    class Settings:\n        name = 'things'\n"])
+def test_a_collection_must_carry_the_app_prefix(tmp_path, settings):
+    # Both the absent Settings (Beanie would use the class name) and a bare name
+    # would put a plugin's rows in the platform's own namespace.
+    src = (
+        "from beanie import Document"
+        + chr(10)
+        + "class Thing(Document):"
+        + chr(10)
+        + "    user_id: str"
+        + chr(10)
+        + settings
+        + "DOCUMENTS = [Thing]"
+        + chr(10)
+    )
+    _write_app(tmp_path / "x", "x", service=src)
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+    assert "Settings.name = 'x.<collection>'" in str(excinfo.value.__cause__)
+
+
+def test_an_unknown_manifest_key_is_rejected(tmp_path):
+    # `description` is the key 2d removed; a manifest still carrying it used to
+    # load fine, which is also how `premuim = true` would have loaded fine.
+    _write_app(tmp_path / "x", "x", manifest_extra='description = "stale"' + chr(10))
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+    assert "extra_forbidden" in str(excinfo.value.__cause__)

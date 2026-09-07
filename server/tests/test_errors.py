@@ -5,6 +5,13 @@ from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
+from pymongo.errors import (
+    ConfigurationError,
+    DuplicateKeyError,
+    ExecutionTimeout,
+    ServerSelectionTimeoutError,
+    WTimeoutError,
+)
 
 from server.errors import AppError, register_exception_handlers
 
@@ -33,6 +40,18 @@ def build_app() -> FastAPI:
     async def validated(body: Body):
         return {"ok": body.n}
 
+    @app.get("/db/{kind}")
+    async def db(kind: str):
+        raise {
+            # Not ConnectionFailure itself: the point is that the handler is reached
+            # through the MRO by the subclass a real outage actually raises.
+            "selection": ServerSelectionTimeoutError("no server"),
+            "maxtime": ExecutionTimeout("maxTimeMS exceeded"),
+            "wtimeout": WTimeoutError("write concern timed out", 64, None),
+            "duplicate": DuplicateKeyError("E11000 duplicate key"),
+            "config": ConfigurationError("bad option"),
+        }[kind]
+
     return app
 
 
@@ -48,6 +67,28 @@ async def _request(app, method: str, path: str, **kwargs):
         transport = ASGITransport(app=manager.app, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             return await c.request(method, path, **kwargs)
+
+
+@pytest.mark.parametrize("kind", ["selection", "maxtime", "wtimeout"])
+async def test_a_database_outage_is_a_503_not_an_internal_error(kind):
+    # A DB outage is transient: 503 plus Retry-After tells the client and any load
+    # balancer that retrying is worth it, where 500 says the request itself is broken.
+    resp = await _request(build_app(), "GET", f"/db/{kind}")
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "service_unavailable"
+    assert resp.headers["Retry-After"] == "5"
+
+
+@pytest.mark.parametrize("kind", ["duplicate", "config"])
+async def test_a_pymongo_bug_is_still_a_500_not_a_fake_outage(kind):
+    # The counterpart, and the reason the handler is not registered on PyMongoError
+    # wholesale: DuplicateKeyError and ConfigurationError are both PyMongoError, and
+    # both are bugs. Answering them with 503 would promise a retry that fails
+    # identically forever, and would hide the bug behind a transient-looking blip.
+    resp = await _request(build_app(), "GET", f"/db/{kind}")
+    assert resp.status_code == 500
+    assert resp.json()["error"]["code"] == "internal_error"
+    assert "Retry-After" not in resp.headers
 
 
 async def test_app_error_renders_code_and_nested_params():
@@ -102,14 +143,12 @@ async def test_http_exception_headers_survive():
 
 
 async def test_every_error_code_is_a_machine_token(clean_db):
-    # Spec section 4b: the backend never returns text for a user to read.
+    # The backend never returns text for a user to read.
     from server.config import Settings
     from server.main import create_app
     from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers
 
-    app = create_app(
-        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS
-    )
+    app = create_app(settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS)
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
@@ -118,9 +157,7 @@ async def test_every_error_code_is_a_machine_token(clean_db):
             # POST .../install, not GET .../{app_id}: there is no such GET
             # route, so a GET would return the framework's not_found and this
             # test would pass without ever exercising `unknown_app`.
-            missing = await c.post(
-                "/v1/store/apps/nope/install", headers=auth_headers("d1")
-            )
+            missing = await c.post("/v1/store/apps/nope/install", headers=auth_headers("d1"))
             unmatched = await c.get("/v1/nope")
 
     for resp in (unauthorized, forbidden, missing, unmatched):
@@ -133,9 +170,7 @@ async def test_request_id_is_echoed_into_the_error_body(clean_db):
     from server.main import create_app
     from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers
 
-    app = create_app(
-        settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS
-    )
+    app = create_app(settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET), apps_dir=FIXTURE_APPS)
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
@@ -207,9 +242,7 @@ async def test_wrong_method_on_existing_route_maps_to_method_not_allowed():
     ("status_code", "expected_code"),
     [(401, "unauthorized"), (403, "forbidden")],
 )
-async def test_explicit_http_exception_status_maps_to_the_expected_code(
-    status_code, expected_code
-):
+async def test_explicit_http_exception_status_maps_to_the_expected_code(status_code, expected_code):
     # A real request through a route that raises a plain (codeless)
     # HTTPException, so this exercises _STATUS_CODES rather than calling the
     # handler function directly. Deleting _STATUS_CODES entirely (returning
@@ -261,8 +294,7 @@ async def test_non_string_nested_dict_key_is_rendered_as_a_string():
     # under JSON logging, before _json_safe ever ran -- see
     # test_app_error_nested_dict_key_survives_json_logging below, which pins
     # that specific failure. Now that _app_error logs _json_safe(exc.params),
-    # this exercises the same _json_safe key coercion end to end through the
-    # path the brief's own example names.
+    # this exercises the same _json_safe key coercion end to end.
     from bson import ObjectId
 
     app = build_app()
@@ -295,9 +327,8 @@ async def test_app_error_nested_dict_key_survives_json_logging():
     # locally and under every test that doesn't force JSON logging.
     import logging
 
-    from bson import ObjectId
-
     import structlog
+    from bson import ObjectId
 
     from server.logging_config import configure_logging
 
@@ -354,9 +385,7 @@ async def test_nested_exploding_value_inside_list_inside_dict_is_contained():
 
     @app.get("/nested-explode")
     async def nested_explode():
-        raise AppError(
-            "rate_limited", status_code=429, meta={"items": [Exploding()]}
-        )
+        raise AppError("rate_limited", status_code=429, meta={"items": [Exploding()]})
 
     resp = await _request(app, "GET", "/nested-explode")
     assert resp.status_code == 429
@@ -445,8 +474,7 @@ async def test_none_dict_key_renders_as_json_null():
 from pathlib import Path
 
 _KT_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ApiError.kt"
+    Path(__file__).resolve().parents[2] / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ApiError.kt"
 )
 
 
@@ -490,6 +518,4 @@ def test_kotlin_envelope_field_names_match_the_pydantic_model():
     # runtime on a user's phone as a silently-null error code.
     from server.errors import ApiErrorBody
 
-    assert _kotlin_wire_names(_KT_PATH.read_text(encoding="utf-8")) == set(
-        ApiErrorBody.model_fields
-    )
+    assert _kotlin_wire_names(_KT_PATH.read_text(encoding="utf-8")) == set(ApiErrorBody.model_fields)

@@ -17,14 +17,10 @@ async def test_todo_crud(todo_client):
     listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
     assert [t["id"] for t in listed["items"]] == [task_id]
 
-    updated = await todo_client.patch(
-        f"/v1/apps/todo/tasks/{task_id}", json={"done": True}
-    )
+    updated = await todo_client.patch(f"/v1/apps/todo/tasks/{task_id}", json={"done": True})
     assert updated.json()["done"] is True
 
-    assert (
-        await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}")
-    ).status_code == 204
+    assert (await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}")).status_code == 204
     assert (await todo_client.get("/v1/apps/todo/tasks")).json() == {
         "items": [],
         "next_cursor": None,
@@ -43,22 +39,16 @@ async def test_cannot_patch_or_delete_another_users_task(todo_client):
     # Privilege-escalation guard: dev-second must not be able to mutate or
     # remove a task it merely guessed the id of, even though the id is
     # well-formed and does exist for another user.
-    created = await todo_client.post(
-        "/v1/apps/todo/tasks", json={"title": "của dev-todo"}
-    )
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "của dev-todo"})
     task_id = created.json()["id"]
 
     headers = auth_headers(user_id="dev-second")
     await todo_client.post("/v1/store/apps/todo/install", headers=headers)
 
-    patched = await todo_client.patch(
-        f"/v1/apps/todo/tasks/{task_id}", json={"done": True}, headers=headers
-    )
+    patched = await todo_client.patch(f"/v1/apps/todo/tasks/{task_id}", json={"done": True}, headers=headers)
     assert patched.status_code == 404
 
-    deleted = await todo_client.delete(
-        f"/v1/apps/todo/tasks/{task_id}", headers=headers
-    )
+    deleted = await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}", headers=headers)
     assert deleted.status_code == 404
 
     # the task is untouched and still owned by dev-todo
@@ -76,9 +66,7 @@ async def test_cannot_patch_or_delete_another_users_task(todo_client):
 @pytest.mark.parametrize("method", ["patch", "delete"])
 async def test_malformed_task_id_is_404(todo_client, method):
     kwargs = {"json": {"done": True}} if method == "patch" else {}
-    resp = await getattr(todo_client, method)(
-        "/v1/apps/todo/tasks/not-an-object-id", **kwargs
-    )
+    resp = await getattr(todo_client, method)("/v1/apps/todo/tasks/not-an-object-id", **kwargs)
     assert resp.status_code == 404
 
 
@@ -95,9 +83,7 @@ async def test_todo_tools_registered(todo_client):
 
 
 async def test_patch_unknown_task_404(todo_client):
-    resp = await todo_client.patch(
-        "/v1/apps/todo/tasks/000000000000000000000000", json={"done": True}
-    )
+    resp = await todo_client.patch("/v1/apps/todo/tasks/000000000000000000000000", json={"done": True})
     assert resp.status_code == 404
 
 
@@ -119,15 +105,13 @@ async def test_todo_add_tool_schema_shares_rest_title_constraint(todo_client):
 
 
 async def test_todo_complete_tool_raises_for_unknown_task(todo_client):
-    # Per the design doc (section 4, "Loi & quota"): tools raise on failure,
-    # the platform's future tool-execution layer catches and structures the
-    # error for the model. There is no such layer yet (sub-project 2), so
-    # this calls the plain async function directly.
+    # A tool raises on failure and the platform's dispatcher turns that into a
+    # structured error for the model. This asserts the raising half, by calling
+    # the plain async function -- the dispatcher's half is server-side, in
+    # server/tests/test_tool_dispatch.py.
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     with pytest.raises(LookupError):
-        await tools_mod.todo_complete(
-            AppContext(user_id="anyone"), "000000000000000000000000"
-        )
+        await tools_mod.todo_complete(AppContext(user_id="anyone"), "000000000000000000000000")
 
 
 async def test_todo_complete_tool_raises_for_malformed_id(todo_client):

@@ -1728,6 +1728,18 @@ async def chat_quota(
 > `server/errors.py`): map `PyMongoError` to a 503 `service_unavailable` at the root
 > so DB outages stop borrowing `internal_error`, and add the matching
 > `superin_error_server_down` branch on the client.
+>
+> **Done, with the scope narrowed.** Registering on `PyMongoError` wholesale would
+> have been wrong: `DuplicateKeyError` and `ConfigurationError` are `PyMongoError`
+> too, and both are bugs — a 503 promises a retry that fails identically forever and
+> hides the bug behind a transient-looking blip. The handler covers the availability
+> family only: `ConnectionFailure`, which reaches `AutoReconnect` /
+> `ServerSelectionTimeoutError` / `NetworkTimeout` / `NotPrimaryError` /
+> `WaitQueueTimeoutError` by MRO, plus `ExecutionTimeout` and `WTimeoutError`, which
+> sit under `OperationFailure` beside `DuplicateKeyError` and so are named
+> individually. It also sends `Retry-After`. Everything else keeps falling through to
+> the 500. `test_a_pymongo_bug_is_still_a_500_not_a_fake_outage` pins the narrowing,
+> and fails if a future change follows this bullet's original wording.
 
 - [ ] **Step 3: Run and commit**
 

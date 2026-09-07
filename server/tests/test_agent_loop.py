@@ -4,14 +4,20 @@ import gc
 import pytest
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    SystemPromptPart,
+    TextPart,
+    ToolCallPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from server.agent.loop import run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, Conversation, Message
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
-from server.agent.loop import run_turn
 from server.config import Settings
 from server.sdk import AppContext, tool
 from server.tests.conftest import TEST_DB
@@ -65,9 +71,7 @@ async def _collect(events):
 
 async def test_a_text_only_turn_streams_text_then_done(agent_db):
     model = _replies(ModelResponse(parts=[TextPart("Xin chào")]))
-    events = await _collect(
-        run_turn(CTX, ChatRequest(message="hi"), [], Settings(), NoopMemory(), model=model)
-    )
+    events = await _collect(run_turn(CTX, ChatRequest(message="hi"), [], Settings(), NoopMemory(), model=model))
     assert [e.type for e in events] == ["text", "done"]
     assert "".join(e.text or "" for e in events) == "Xin chào"
 
@@ -96,7 +100,7 @@ async def test_a_tool_call_emits_started_finished_and_a_card(agent_db):
 
 
 async def test_a_failing_tool_does_not_end_the_turn(agent_db):
-    # Spec section 4: the model gets a structured error and carries on.
+    # The model gets a structured error and carries on.
     model = _replies(
         ModelResponse(parts=[ToolCallPart(wire_name("todo.boom"), {})]),
         ModelResponse(parts=[TextPart("Xin lỗi, không thực hiện được")]),
@@ -122,9 +126,7 @@ async def test_the_round_cap_is_enforced(agent_db):
     model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]))
     settings = Settings(agent_max_rounds=3)
     events = await _collect(
-        run_turn(
-            CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model
-        )
+        run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model)
     )
     assert sum(1 for e in events if e.type == "tool_started") <= 3
     # And it still terminates with an event the client can act on.
@@ -228,12 +230,12 @@ async def test_memory_recall_is_consulted_and_a_failure_does_not_break_the_turn(
     assert events[-1].type == "done"
 
 
-# --- Fix round 1 regressions (task-5-review.md findings 1-3) ---------------
+# --- Nothing escapes run_turn as a raw exception ---------------------------
 
 
 async def test_a_persistence_failure_after_the_first_event_becomes_an_error_event(agent_db, monkeypatch):
-    # Finding 1: once the stream has started, a DB failure while persisting
-    # the assistant message must not escape run_turn as a raw exception — the
+    # Once the stream has started, a DB failure while persisting the
+    # assistant message must not escape run_turn as a raw exception — the
     # client is already reading a stream and can no longer receive an
     # envelope, only a ChatEvent{type: "error"}.
     calls = {"n": 0}
@@ -260,17 +262,12 @@ async def test_a_persistence_failure_after_the_first_event_becomes_an_error_even
     assert events[-1].type == "error"
 
 
-async def test_a_persistence_failure_before_the_first_event_also_becomes_an_error_event(
-    agent_db, monkeypatch
-):
-    # Task 7 fix round 1, ruling R-T7c (supersedes this test's old name and
-    # assertion): a failure before the first event used to propagate as a
-    # real exception, on the theory that Task 7's endpoint had a `try` to
-    # turn it into a normal envelope. It never did — `EventSourceResponse`
-    # commits the 200 status line before `run_turn` is ever iterated, so by
-    # the time this failure happens there is no HTTP envelope left to become.
-    # It must now be a terminal `ChatEvent{type: "error"}` exactly like a
-    # post-first-event failure, and `run_turn` must not raise.
+async def test_a_persistence_failure_before_the_first_event_also_becomes_an_error_event(agent_db, monkeypatch):
+    # "Before the first event" is not the safe half: `EventSourceResponse`
+    # commits the 200 status line before `run_turn` is ever iterated, so even
+    # here there is no HTTP envelope left for a raised exception to become.
+    # A terminal `ChatEvent{type: "error"}`, exactly like a post-first-event
+    # failure, and `run_turn` must not raise.
     async def always_fails(self):
         raise RuntimeError("mongo is down")
 
@@ -298,9 +295,7 @@ async def test_the_round_cap_persists_the_turn(agent_db):
     model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]))
     settings = Settings(agent_max_rounds=3)
     events = await _collect(
-        run_turn(
-            CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model
-        )
+        run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], settings, NoopMemory(), model=model)
     )
     assert events[-1].type == "error"
 
@@ -324,9 +319,7 @@ async def test_abandoning_the_stream_mid_turn_leaves_no_dangling_task(agent_db):
     )
     before = {t for t in asyncio.all_tasks() if not t.done()}
 
-    gen = run_turn(
-        CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model
-    )
+    gen = run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
     first = await gen.__anext__()
     assert first.type in {"text", "tool_started"}
     await gen.aclose()  # simulates a client disconnecting mid-stream
@@ -337,8 +330,8 @@ async def test_abandoning_the_stream_mid_turn_leaves_no_dangling_task(agent_db):
 
 
 async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, caplog):
-    # Ruling R-T5d (fix round 2): _stream's cleanup cancels its producer task
-    # and awaits it to drain. If a cancellation aimed at the *enclosing* task
+    # _stream's cleanup cancels its producer task and awaits it to drain.
+    # If a cancellation aimed at the *enclosing* task
     # (whatever task is actually driving run_turn/aclose()) lands on that
     # very `await` -- which it can, since draining a genuinely mid-teardown
     # producer (agent.iter()'s own nested `async with` layers) doesn't
@@ -350,9 +343,7 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
     # every other test's tools return instantly, which is exactly why this
     # needs its own tool and doesn't reproduce with `todo.add`.
     model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.slow"), {"title": "x"})]))
-    gen = run_turn(
-        CTX, ChatRequest(message="x"), [todo_slow.__tool__], Settings(), NoopMemory(), model=model
-    )
+    gen = run_turn(CTX, ChatRequest(message="x"), [todo_slow.__tool__], Settings(), NoopMemory(), model=model)
     first = await gen.__anext__()
     assert first.type == "tool_started"
 
@@ -377,3 +368,84 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
     del closer_task
     gc.collect()
     assert "never retrieved" not in caplog.text
+
+
+# --- The prompt the model actually receives ---------------------------------
+
+
+def _capture_system_prompt(into: dict):
+    """FunctionModel that records the system prompt it was handed."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        into["prompt"] = "\n".join(part.content for part in messages[0].parts if isinstance(part, SystemPromptPart))
+        return ModelResponse(parts=[TextPart("ok")])
+
+    return FunctionModel(respond)
+
+
+async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
+    """Asserted on what the model receives, not on `Settings`.
+
+    `run_turn` assembles the prompt from three sources -- the configured system
+    prompt plus a memory label and a history label built in this module -- and only
+    the first is reachable from `Settings`. Checking the assembled result is what
+    catches a Vietnamese label being reintroduced in either of the other two.
+
+    ASCII is the property under test rather than any particular wording: Vietnamese
+    cannot be written without diacritics, so `isascii()` fails the moment any part of
+    the prompt goes back to Vietnamese, and it keeps passing through every rewording
+    of the English. A test pinning the exact sentence would fail on a comma.
+    """
+    seen: dict[str, str] = {}
+    recalled = ["prefers short answers"]
+
+    class _Memory(NoopMemory):
+        async def recall(self, ctx, message):
+            return recalled
+
+    # Two prior turns, so the history label is in the prompt too. Their content is
+    # Vietnamese on purpose: the user's own words are data and must NOT be what makes
+    # this assertion fail, so they are excluded from the ASCII check below.
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    for role, content in (("user", "chào bạn"), ("assistant", "Xin chào")):
+        await Message(
+            user_id=CTX.user_id,
+            conversation_id=str(conversation.id),
+            role=role,
+            content=content,
+        ).insert()
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hello", conversation_id=str(conversation.id)),
+            [],
+            Settings(),
+            _Memory(),
+            model=_capture_system_prompt(seen),
+        )
+    )
+
+    prompt = seen["prompt"]
+    assert prompt, "no system prompt reached the model"
+    # The labels this module contributes are present, so the ASCII assertion below is
+    # actually covering them rather than passing because they were absent.
+    assert "What you know about this user" in prompt
+    assert "Recent conversation" in prompt
+
+    # The stored messages are echoed into the prompt verbatim, so strip them before
+    # asserting: the user's Vietnamese is data, the instructions around it are not.
+    instructions = prompt.replace("chào bạn", "").replace("Xin chào", "")
+    assert instructions.isascii(), f"non-ASCII instruction text in prompt: {instructions!r}"
+
+
+async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
+    # The behaviour a user in any locale depends on. Pinned on Settings rather than
+    # end-to-end because it is a property of the configured default, and a deployment
+    # that overrides SUPERIN_AGENT_SYSTEM_PROMPT owns its own instruction.
+    prompt = Settings().agent_system_prompt.lower()
+    assert "same language" in prompt
+    # The instruction this replaced. A regression would most likely reinstate a fixed
+    # output language, and naming one is how that reads.
+    assert "vietnamese" not in prompt
+    assert "in english" not in prompt

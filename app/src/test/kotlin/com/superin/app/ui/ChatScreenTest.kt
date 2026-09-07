@@ -74,7 +74,6 @@ private class FakeChatApi(
 private val todoApp = StoreAppOut(
     id = "todo",
     name = "Viec can lam",
-    description = "",
     icon = "",
     premium = false,
     installed = true,

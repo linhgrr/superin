@@ -25,6 +25,7 @@ dev = [
     # lexer instead of a comment/string-literal regex) when scanning plugin
     # code for cross-app references.
     "pygments>=2.18",
+    "ruff>=0.14",
 ]
 
 [tool.pytest.ini_options]
@@ -43,6 +44,51 @@ filterwarnings = [
     # beanie's lazy_model dependency accesses a deprecated pydantic API internally;
     # not fixable from project code at the pinned beanie version (>=1.27,<2).
     "ignore:Accessing the 'model_fields' attribute on the instance is deprecated:DeprecationWarning:lazy_model\\.parser\\.new",
+]
+
+[tool.ruff]
+# 120, matching `max_line_length` in .editorconfig: one number for the repo rather
+# than a different limit depending on which language a file is in.
+line-length = 120
+# ruff formats fenced Python inside Markdown too. A plan document quotes code as
+# an illustration, often mid-refactor or deliberately abbreviated, so a formatter
+# reflowing it makes the explanation worse and rewrites a historical record.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    # Beanie declares indexes as `Settings.indexes = [...]`, a mutable class
+    # attribute by design. The rule's advice (ClassVar, or move to __init__)
+    # would break the framework that reads it.
+    "RUF012",
+    # PEP 695 `class Page[T]` instead of `Generic[T]`. A rewrite of working
+    # pydantic/Beanie generics for no behaviour change, and generic Pydantic
+    # models are exactly where the new syntax has been least well trodden.
+    "UP046",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Imports deliberately placed after code: these files configure logging, patch
+# sys.path, or define a fixture the import below depends on.
+"server/tests/test_errors.py" = ["E402"]
+"server/tests/test_logging.py" = ["E402"]
+"server/tests/test_sdk_datetime.py" = ["E402"]
+"tools/codegen/generate.py" = ["E402"]
+# A migration's docstring carries the exact command to run it. Wrapping a
+# copy-pasteable shell line to fit a column makes it worse, not tidier.
+"server/migrations/*" = ["E501"]
+
+[tool.ruff.lint.flake8-bugbear]
+# `ctx: AppContext = Depends(...)`, `limit: int = Query(...)` -- a function call in
+# a default argument is how FastAPI declares a dependency, not the mutable-default
+# bug B008 is about.
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Depends",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
 ]
 
 [tool.uv]

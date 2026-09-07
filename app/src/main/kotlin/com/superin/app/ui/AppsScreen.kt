@@ -1,5 +1,6 @@
 package com.superin.app.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,16 +42,24 @@ import com.superin.app.R
 import com.superin.app.StoreUiState
 import com.superin.app.StoreViewModel
 import com.superin.app.installedApps
+import com.superin.app.routeForApp
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
+/**
+ * @param bundled app id -> that plugin's `AppEntry`, for the plugins this build ships.
+ *   An installed app absent from the map has no nav destination registered, so its row
+ *   must not be openable — see [routeForApp] — and it has no `descriptionRes` to read
+ *   either, so it is told to update instead of being described.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(
     vm: StoreViewModel,
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
@@ -75,7 +84,7 @@ fun AppsScreen(
 private fun AppsData(
     state: StoreUiState.Data,
     vm: StoreViewModel,
-    bundled: Map<String, Int>,
+    bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
@@ -126,11 +135,18 @@ private fun AppsData(
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 items(installed, key = { it.id }) { app ->
+                    // Ask routeForApp rather than testing the map directly: the bundled
+                    // precondition stays named in exactly one place, and the card offers
+                    // Open only when a destination really is registered.
+                    val route = routeForApp(app.id, bundled.keys)
                     InstalledAppCard(
                         app = app,
                         icon = appIconOf(app.id, bundled, app.icon),
+                        // Null == this build has no code for the app, so there is no
+                        // description resource to read and nothing to open.
+                        descriptionRes = bundled[app.id]?.descriptionRes,
                         busy = app.id in state.pending,
-                        onOpenApp = onOpenApp,
+                        onOpenApp = if (route == null) null else onOpenApp,
                         onUninstall = { vm.uninstall(app.id) },
                     )
                 }
@@ -139,12 +155,20 @@ private fun AppsData(
     }
 }
 
+/**
+ * @param descriptionRes the plugin's own one-line description, or null when this build
+ *   does not bundle the app — the row then says to update instead.
+ * @param onOpenApp null when there is no destination to open, which is the same
+ *   condition. The action is dropped rather than disabled: a disabled Open reads as
+ *   "try again later", and the supporting line already says what to do instead.
+ */
 @Composable
 private fun InstalledAppCard(
     app: StoreAppOut,
     icon: AppIcon,
+    @StringRes descriptionRes: Int?,
     busy: Boolean,
-    onOpenApp: (appId: String) -> Unit,
+    onOpenApp: ((appId: String) -> Unit)?,
     onUninstall: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -169,11 +193,14 @@ private fun InstalledAppCard(
                     )
                 }
 
-                Text(
-                    app.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).padding(horizontal = Spacing.base),
-                )
+                Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {
+                    Text(app.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(descriptionRes ?: R.string.store_needs_update),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
@@ -203,19 +230,21 @@ private fun InstalledAppCard(
                 }
             }
 
-            FilledTonalButton(
-                onClick = { onOpenApp(app.id) },
-                enabled = !busy,
-                shape = PillShape,
-                // padding BEFORE height: the other order applies the gap inside the
-                // fixed height and leaves a 32dp button with a clipped label.
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp),
-            ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
-                    contentDescription = null,
-                )
-                Text(stringResource(R.string.apps_action_open), Modifier.padding(start = Spacing.sm))
+            if (onOpenApp != null) {
+                FilledTonalButton(
+                    onClick = { onOpenApp(app.id) },
+                    enabled = !busy,
+                    shape = PillShape,
+                    // padding BEFORE height: the other order applies the gap inside the
+                    // fixed height and leaves a 32dp button with a clipped label.
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp),
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
+                        contentDescription = null,
+                    )
+                    Text(stringResource(R.string.apps_action_open), Modifier.padding(start = Spacing.sm))
+                }
             }
         }
     }

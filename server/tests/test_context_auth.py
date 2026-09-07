@@ -1,4 +1,3 @@
-import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -46,8 +45,8 @@ async def test_device_id_header_no_longer_authenticates():
 
 
 async def test_401_carries_www_authenticate_bearer(core_db):
-    from server.tests.conftest import make_settings
     from server.main import create_app
+    from server.tests.conftest import make_settings
 
     app = create_app(settings=make_settings())
     async with LifespanManager(app) as m:

@@ -1,6 +1,7 @@
 import inspect
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import BaseModel, create_model
 
@@ -9,10 +10,8 @@ from pydantic import BaseModel, create_model
 class ToolDef:
     name: str
     description: str
-    # The callable the tool-execution engine invokes. Unread today — the only
-    # current consumer (server/debug.py) lists name/description/params_schema —
-    # but consumed by 2c's chat agent, which dispatches tool calls to `fn`.
-    # Kept rather than cut so 2c need not re-wire every @tool decorator.
+    # The plugin function a tool call actually runs (server/agent/dispatch.py
+    # validates the model's arguments against params_model, then awaits this).
     fn: Callable
     params_model: type[BaseModel]
 
@@ -43,9 +42,7 @@ def _params_model(fn: Callable) -> type[BaseModel]:
 
 def tool(name: str, description: str):
     def deco(fn: Callable) -> Callable:
-        fn.__tool__ = ToolDef(
-            name=name, description=description, fn=fn, params_model=_params_model(fn)
-        )
+        fn.__tool__ = ToolDef(name=name, description=description, fn=fn, params_model=_params_model(fn))
         return fn
 
     return deco

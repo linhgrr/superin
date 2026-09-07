@@ -1,5 +1,3 @@
-import time
-
 import pytest
 
 from server.auth.tokens import issue_access_token, verify_access_token

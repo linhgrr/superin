@@ -8,26 +8,21 @@ write, a mid-stream disconnect — takes down a turn the user has already paid
 quota for.
 
 The model is a parameter with a default rather than a module global so every
-test can pass a FunctionModel. No test in this repo may reach a real provider
-(spec section 7). The `Agent`/model is built INSIDE `run_turn`, never at
-import time: the CI codegen gate calls `app.openapi()` with no API key or DB,
-and constructing a real provider model eagerly would break that gate.
+test can pass a FunctionModel; no test in this repo may reach a real provider.
+The `Agent`/model is built INSIDE `run_turn`, never at import time: the CI
+codegen gate calls `app.openapi()` with no API key or DB, and constructing a
+real provider model eagerly would break that gate.
 
-R-T7c (binding; supersedes R-T5a): no exception may escape `run_turn` at all,
-not merely after its first yield. `EventSourceResponse` commits the response
-status line before this generator is ever iterated (Task 7 fix round 1
-finding F2), so by the time `chat()` even calls `run_turn(...)`, there is no
-longer any HTTP envelope left to turn a pre-first-yield failure into either —
-R-T5a's carve-out ("failures before the first yield still propagate so Task 7
-can turn them into a normal envelope") is withdrawn; it described a state
-Task 7 never actually reached; `chat()` had no `try` to catch that
-propagation. Every exit from this function, whatever failed and whenever, is
-a `ChatEvent{type: "error"}` yielded and a clean return — never a raised
-exception. The one exception to "no exception" is exactly that: an actual
-`BaseException` that is not an `Exception` (`CancelledError`, `GeneratorExit`)
-must keep propagating, never be caught here — that is what lets a client
-disconnect or a task cancellation actually stop the turn (R-T5c/R-T5d) rather
-than being swallowed and reported as a normal completion.
+No exception may escape `run_turn` at all — not merely after its first yield.
+`EventSourceResponse` commits the response status line before this generator
+is ever iterated, so by the time `chat()` calls `run_turn(...)` there is no
+HTTP envelope left to turn any failure into. Every exit, whatever failed and
+whenever, is a `ChatEvent{type: "error"}` yielded and a clean return.
+
+The one thing that must still propagate is a `BaseException` that is not an
+`Exception` (`CancelledError`, `GeneratorExit`): that is what lets a client
+disconnect or a task cancellation actually stop the turn, instead of being
+swallowed and reported as a normal completion.
 """
 
 import asyncio
@@ -116,34 +111,28 @@ async def run_turn(
     memory: MemoryProvider,
     model: Model | str | None = None,
 ) -> AsyncIterator[ChatEvent]:
-    # R-T7c: everything through building `agent` used to be able to raise a
-    # raw exception "before the first yield" — fine under the withdrawn R-T5a
-    # (Task 7 had a `try` to catch it), a live bug now that it does not: a
-    # Mongo hiccup resolving/reading the conversation, or a wire-name
-    # collision in `build_toolset`, would otherwise escape `run_turn` after
-    # `EventSourceResponse` already committed the 200 (F2). Only `Exception`:
-    # a cancellation (`CancelledError`/`GeneratorExit`, both `BaseException`)
-    # must keep propagating (R-T5c/R-T5d), not be caught here.
+    # Setup raises too: a Mongo hiccup resolving the conversation, or a
+    # wire-name collision in `build_toolset`. Both land before the first
+    # yield, which is exactly where an escape is unrecoverable — the 200 is
+    # already committed. Only `Exception`, so a cancellation
+    # (`CancelledError`/`GeneratorExit`) still propagates.
     try:
         conversation = await _resolve_conversation(ctx, request.conversation_id)
         if conversation is None:
-            # Not an exception, so unaffected by the `except` below — this
-            # was already an event, not a raised error (task-5-review.md
-            # finding 10), and stays one.
+            # An unknown conversation id is a client mistake, not a
+            # failure: an event, so the `except` below never sees it.
             yield ChatEvent.error("conversation_not_found")
             return
 
         conversation_id = str(conversation.id)
         # History read BEFORE the insert below, so the message this turn is
         # about to answer isn't also replayed back as the last line of
-        # "recent history" in the same prompt (task-5-review.md finding 4).
+        # "recent history" in the same prompt.
         history = await _history(ctx, conversation_id)
-        await ctx.repo(Message).insert(
-            conversation_id=conversation_id, role="user", content=request.message
-        )
+        await ctx.repo(Message).insert(conversation_id=conversation_id, role="user", content=request.message)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
-        # caller's own toolset. The model can never widen it (R112): a
+        # caller's own toolset. The model can never widen it: a
         # ToolCallPart naming anything else is unknown to pydantic-ai and
         # never reaches `dispatch`.
         tools, by_wire = build_toolset(tool_defs, ctx, settings.tool_max_result_chars)
@@ -155,11 +144,14 @@ async def run_turn(
             logger.exception("memory_recall_failed")
             recalled = []
 
+        # English for the same reason as `agent_system_prompt`: these labels are
+        # model-facing, and a Vietnamese label inside an English prompt is one more
+        # signal pulling the reply away from the user's own language.
         prompt_parts = [settings.agent_system_prompt]
         if recalled:
-            prompt_parts.append("Ghi nhớ về user: " + "; ".join(recalled))
+            prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:
-            prompt_parts.append("Lịch sử gần đây:\n" + "\n".join(history))
+            prompt_parts.append("Recent conversation:\n" + "\n".join(history))
 
         agent = Agent(
             model or settings.llm_model,
@@ -175,8 +167,8 @@ async def run_turn(
     tool_records: list[ToolCallRecord] = []
     error_code: str | None = None
 
-    # From here on, same invariant as above (R-T7c): nothing may escape as a
-    # raw exception. `aclosing` guarantees `_stream`'s generator is closed
+    # Same invariant as above: nothing may escape as a raw exception.
+    # `aclosing` guarantees `_stream`'s generator is closed
     # (and so its background producer task cancelled and drained — see
     # `_stream`'s docstring) no matter how this loop exits: normal
     # completion, an exception here, or `run_turn` itself being abandoned by
@@ -188,25 +180,25 @@ async def run_turn(
                     reply_chunks.append(event.text)
                 yield event
     except UsageLimitExceeded:
-        # The round cap (spec section 4) tripped: the model never stopped
-        # calling tools on its own. Distinct from a genuine model/provider
+        # The round cap tripped: the model never stopped calling tools on
+        # its own. Distinct from a genuine model/provider
         # failure so the client (and our logs) can tell the two apart.
         logger.info("agent_round_cap_hit", conversation_id=conversation_id)
         error_code = "turn_limit_exceeded"
     except Exception:
         logger.exception("agent_run_failed")
         error_code = "llm_unavailable"
-        # ponytail: no refund for the quota unit this turn already burned
-        # (R-T7g -- industry meters the attempt, not just the success: OpenAI
-        # counts an unsuccessful request against the per-minute limit too).
+        # ponytail: no refund for the quota unit this turn already burned.
+        # Metering the attempt rather than the success is the industry norm —
+        # OpenAI counts a failed request against the per-minute limit too.
         # Ceiling: if `llm_unavailable` with an empty reply shows up in
         # metrics as a real user complaint, the upgrade is one `$inc: -1` on
         # the same ai_chat RateCounter bucket, right here in this except.
 
-    # R-T5b: persist on EVERY exit above, including the two error_code cases —
-    # tools may already have changed the user's data by the time a round cap
-    # or model failure ends the loop, and that must not vanish from the
-    # conversation record (task-5-review.md finding 2).
+    # Persist on EVERY exit above, the two error_code cases included: tools
+    # may already have changed the user's data by the time a round cap or a
+    # model failure ends the loop, and that must not vanish from the
+    # conversation record.
     reply = "".join(reply_chunks)
     try:
         assistant = await ctx.repo(Message).insert(
@@ -252,8 +244,8 @@ async def _stream(
 ) -> AsyncIterator[ChatEvent]:
     """Walk the run graph, translating nodes into ChatEvents.
 
-    `UsageLimits(request_limit=...)` is the round cap from spec section 4 — a
-    library-enforced bound rather than a counter of our own, so it cannot
+    `UsageLimits(request_limit=...)` is the round cap — a library-enforced
+    bound rather than a counter of our own, so it cannot
     drift from the retries Pydantic AI does internally. It raises
     `UsageLimitExceeded` once the next model request would exceed it; the
     caller (`run_turn`) turns that into an `error` event.
@@ -283,7 +275,7 @@ async def _stream(
     It was not used here: it always drives the model through
     `model.request_stream(...)`, which `pydantic_ai.models.function.
     FunctionModel` only supports when constructed with a `stream_function` —
-    every test in this repo (per the brief) constructs `FunctionModel(respond)`
+    every test in this repo constructs `FunctionModel(respond)`
     without one, so adopting it would mean rewriting every fixture, a far
     bigger change than this fix warrants. This function borrows the same
     *shape* — a background task owns `agent.iter()` end to end; this
@@ -300,9 +292,7 @@ async def _stream(
                     if not Agent.is_call_tools_node(node):
                         continue
 
-                    text = "".join(
-                        part.content for part in node.model_response.parts if isinstance(part, TextPart)
-                    )
+                    text = "".join(part.content for part in node.model_response.parts if isinstance(part, TextPart))
                     if text:
                         await queue.put(ChatEvent.text_delta(text))
 
@@ -311,13 +301,9 @@ async def _stream(
                         async for event in handle_stream:
                             if isinstance(event, FunctionToolCallEvent):
                                 calls_by_id[event.part.tool_call_id] = event.part
-                                await queue.put(
-                                    ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name))
-                                )
+                                await queue.put(ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name)))
                             elif isinstance(event, FunctionToolResultEvent):
-                                async for chat_event in _tool_finished(
-                                    event, calls_by_id, by_wire, tool_records
-                                ):
+                                async for chat_event in _tool_finished(event, calls_by_id, by_wire, tool_records):
                                     await queue.put(chat_event)
         except Exception as exc:
             # Not `BaseException`: a cancellation (ours, cleaning up below, or
@@ -348,8 +334,8 @@ async def _stream(
         try:
             await task
         except asyncio.CancelledError:
-            # R-T5d: when the producer isn't already done, this await
-            # genuinely suspends — and a cancellation aimed at the task
+            # When the producer isn't already done, this await genuinely
+            # suspends — and a cancellation aimed at the task
             # *driving this generator* (not the producer) can land right
             # here. `Task.cancelling()` (3.11+; repo requires >=3.12) is the
             # documented way to tell "my own pending cancellation" from "a

@@ -57,4 +57,5 @@
     <string name="profile_title">Hồ sơ</string>
     <string name="profile_signed_in">Đã đăng nhập</string>
     <string name="profile_section_settings">Cài đặt</string>
+    <string name="store_needs_update">Cập nhật Superin để dùng app này</string>
 </resources>

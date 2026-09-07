@@ -43,18 +43,16 @@ async def chat_client(clean_db):
         # calls: the round the agent is on is a fact about the message list, and a
         # counter would keep calling the tool if the loop ever retried a round.
         answered = any(
-            isinstance(part, ToolReturnPart)
-            for message in messages
-            for part in getattr(message, "parts", [])
+            isinstance(part, ToolReturnPart) for message in messages for part in getattr(message, "parts", [])
         )
         if answered:
             return ModelResponse(parts=[TextPart("Đã thêm việc.")])
         return ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})])
 
     app = create_app(settings=make_settings())
-    # Set after create_app, like the other chat tests: production resolves the model
-    # eagerly in create_app (R-T7b) and there is no test-only attribute the endpoint
-    # branches on.
+    # Set after create_app, like the other chat tests: production resolves the
+    # model eagerly in create_app, and the endpoint has no test-only attribute
+    # to branch on.
     app.state.model = FunctionModel(add_then_answer)
     async with LifespanManager(app) as manager:
         transport = ASGITransport(app=manager.app)
@@ -93,3 +91,8 @@ async def test_a_chat_turn_creates_a_real_task_through_the_plugin(chat_client):
     # readable through the plugin's own endpoint, not just reported in the tool result.
     listed = (await client.get("/v1/apps/todo/tasks")).json()
     assert [t["title"] for t in listed["items"]] == ["Mua sữa"]
+
+    # And the card points at that row rather than at Todo's list. `taskId` is
+    # Todo's own key; the platform carries it without reading it, and
+    # TodoAppEntry is what turns it back into a highlighted task.
+    assert cards[0]["params"] == {"taskId": listed["items"][0]["id"]}

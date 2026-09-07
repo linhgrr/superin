@@ -12,4 +12,6 @@
     <string name="todo_empty">Nothing here yet</string>
     <string name="todo_cd_delete">Delete %1$s</string>
     <string name="todo_cd_add">Add task</string>
+    <string name="todo_store_description">Keep track of what you have to do: add, complete, delete.</string>
+    <string name="todo_task_not_found">That task no longer exists.</string>
 </resources>

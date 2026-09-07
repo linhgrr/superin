@@ -25,9 +25,7 @@ def test_cors_middleware_absent_when_no_origins_configured():
 
 def test_cors_middleware_present_when_origins_configured():
     app = create_app(
-        settings=Settings(
-            mongo_db=TEST_DB, jwt_secret="s", cors_origins=["https://app.example.com"]
-        ),
+        settings=Settings(mongo_db=TEST_DB, jwt_secret="s", cors_origins=["https://app.example.com"]),
         apps_dir=FIXTURE_APPS,
     )
     names = [m.cls.__name__ for m in app.user_middleware]

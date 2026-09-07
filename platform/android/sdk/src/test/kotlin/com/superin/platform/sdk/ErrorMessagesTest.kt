@@ -17,27 +17,36 @@ import org.junit.Test
 class ErrorMessagesTest {
     @Test
     fun `every mapped error code resolves to its own resource id`() {
-        // One entry per code the `when` in ErrorMessages.kt matches on — including both aliases
-        // of a shared message (missing_device_id/unauthorized, task_not_found/not_found,
-        // internal_error/not_ready, validation_error/bad_request) — so renaming, removing, or
-        // merging any single arm fails here instead of silently regressing to the `else`
-        // fallback for one specific code.
+        // One entry per code the `when` in ErrorMessages.kt matches on -- including every
+        // alias of a shared message -- so renaming, removing, or merging any single arm fails
+        // here instead of silently regressing to the `else` fallback for one specific code.
+        // server/tests/test_error_codes.py separately pins the set of arms to the backend's
+        // PLATFORM_ERROR_CODES; this test pins which resource each arm resolves to.
         val expectedResByCode = mapOf(
-            "missing_device_id" to R.string.superin_error_device,
-            "unauthorized" to R.string.superin_error_device,
+            "missing_token" to R.string.superin_error_session_expired,
+            "invalid_token" to R.string.superin_error_session_expired,
+            "token_reuse_detected" to R.string.superin_error_session_expired,
+            "unauthorized" to R.string.superin_error_session_expired,
+            "invalid_google_token" to R.string.superin_error_google_sign_in,
             "app_not_installed" to R.string.superin_error_app_not_installed,
+            "premium_required" to R.string.superin_error_premium_required,
             "forbidden" to R.string.superin_error_forbidden,
             "unknown_app" to R.string.superin_error_unknown_app,
-            "task_not_found" to R.string.superin_error_not_found,
             "not_found" to R.string.superin_error_not_found,
+            "conversation_not_found" to R.string.superin_error_not_found,
             "rate_limited" to R.string.superin_error_rate_limited,
             "quota_exceeded" to R.string.superin_error_quota_exceeded,
             "invalid_cursor" to R.string.superin_error_invalid_cursor,
             "validation_error" to R.string.superin_error_invalid_input,
             "bad_request" to R.string.superin_error_invalid_input,
             "conflict" to R.string.superin_error_conflict,
+            "billing_disabled" to R.string.superin_error_billing_unavailable,
+            "purchase_verification_failed" to R.string.superin_error_purchase_failed,
             "internal_error" to R.string.superin_error_server_down,
             "not_ready" to R.string.superin_error_server_down,
+            "service_unavailable" to R.string.superin_error_server_down,
+            "method_not_allowed" to R.string.superin_error_server,
+            "http_error" to R.string.superin_error_server,
         )
 
         expectedResByCode.forEach { (code, expectedRes) ->
@@ -55,6 +64,25 @@ class ErrorMessagesTest {
         val notInstalled = ApiException(ApiError("app_not_installed"), 403).toUserMessage()
         val forbidden = ApiException(ApiError("forbidden"), 403).toUserMessage()
         assertTrue(notInstalled.res != forbidden.res)
+    }
+
+    @Test
+    fun `a plugin's own code resolves through the map the plugin passes`() {
+        // The SDK never learns a plugin's codes; the plugin hands over its own map. The
+        // stand-in resource id only has to be something the SDK would never pick itself.
+        val pluginMessages = mapOf("todo_task_not_found" to UserMessage(12345))
+        assertEquals(12345, ApiException(ApiError("todo_task_not_found"), 404).toUserMessage(pluginMessages).res)
+    }
+
+    @Test
+    fun `a plugin map cannot reword a platform code`() {
+        // Consulted only after the platform arms: a plugin that lists app_not_installed
+        // must not be able to change what the shell says about it.
+        val pluginMessages = mapOf("app_not_installed" to UserMessage(12345))
+        assertEquals(
+            R.string.superin_error_app_not_installed,
+            ApiException(ApiError("app_not_installed"), 403).toUserMessage(pluginMessages).res,
+        )
     }
 
     @Test
@@ -79,8 +107,8 @@ class ErrorMessagesTest {
 
     @Test
     fun `no message carries prose from the SDK`() {
-        // Guards the R47 reversal: a String return type is how Vietnamese
-        // prose got into the SDK in the first place.
+        // Guards the return type: a `String` here is how Vietnamese prose got
+        // into the SDK in the first place, readable in exactly one locale.
         val message = ApiException(ApiError("rate_limited"), 429).toUserMessage()
         assertTrue(message.res != 0)
     }

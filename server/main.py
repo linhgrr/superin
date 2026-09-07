@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_ai.models import infer_model
 
@@ -12,6 +12,7 @@ from server.auth import routes as auth_routes
 from server.billing_routes import router as billing_router
 from server.config import Settings, unknown_dotenv_keys
 from server.db import db_lifespan
+from server.entitlements import installed_context
 from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
 from server.logging_config import configure_logging, get_logger
@@ -47,7 +48,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
 
-    # Resolved once at startup, never per-request (R-T7b): the chat endpoint
+    # Resolved once at startup, never per-request: the chat endpoint
     # used to build `Agent(settings.llm_model, ...)` on every turn, so a
     # missing provider key raised INSIDE `run_turn`, after `EventSourceResponse`
     # had already committed the 200 -- the client got zero events, no `done`,
@@ -81,7 +82,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
             allow_headers=["*"],
         )
 
-    registry = discover_apps(apps_dir or REPO_APPS_DIR)
+    registry = discover_apps(apps_dir or REPO_APPS_DIR, app.state.settings.disabled_apps)
     app.state.registry = registry
     app.state.extra_documents = registry.all_documents() + AGENT_DOCUMENTS
 
@@ -93,10 +94,20 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(agent_api.router)
     app.include_router(auth_routes.router)
     app.include_router(billing_router)
+    # Install + live entitlement are checked here, on the mount, for every route
+    # a plugin router has -- including one that declares no dependency at all.
+    # Until now each plugin route had to remember `Depends(installed_context(id))`
+    # itself, and `server.sdk` also exported the ungated `get_app_context`, so a
+    # route that reached for the wrong one was reachable without an install and
+    # no lint could tell. One closure per plugin, created once: FastAPI caches a
+    # dependency per request by callable, so a route's own `get_app_context`
+    # reuses the verification this one already did.
     for loaded in registry.apps.values():
         if loaded.router is not None:
             app.include_router(
-                loaded.router, prefix=f"/v1/apps/{loaded.manifest.id}"
+                loaded.router,
+                prefix=f"/v1/apps/{loaded.manifest.id}",
+                dependencies=[Depends(installed_context(loaded.manifest.id))],
             )
 
     return app

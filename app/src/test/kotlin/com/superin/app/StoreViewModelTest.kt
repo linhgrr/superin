@@ -19,9 +19,9 @@ import org.junit.Before
 import org.junit.Test
 
 private const val LIST_BODY_NOT_INSTALLED =
-    """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":false}]"""
+    """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":false}]"""
 private const val LIST_BODY_INSTALLED =
-    """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":true}]"""
+    """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":true}]"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreViewModelTest {
@@ -223,7 +223,7 @@ class StoreViewModelTest {
                 respond("", HttpStatusCode.NoContent)
             } else {
                 respond(
-                    """[{"id":"todo","name":"todo","description":"","icon":"x","premium":false,"installed":false},{"id":"notes","name":"notes","description":"","icon":"x","premium":false,"installed":false}]""",
+                    """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":false},{"id":"notes","name":"notes","icon":"x","premium":false,"installed":false}]""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )

@@ -1,4 +1,4 @@
-"""Rotating, reuse-detecting refresh tokens (spec §5 Ca E).
+"""Rotating, reuse-detecting refresh tokens.
 
 The raw token is opaque high-entropy; only its SHA-256 hash is stored, so a
 DB leak cannot be replayed. Every use rotates: the old row is marked used and
@@ -34,9 +34,7 @@ async def issue_refresh_token(user_id: str, ttl_seconds: int, family_id: str | N
 
 
 async def revoke_family(family_id: str) -> None:
-    await RefreshToken.find(RefreshToken.family_id == family_id).update(
-        {"$set": {"revoked": True}}
-    )
+    await RefreshToken.find(RefreshToken.family_id == family_id).update({"$set": {"revoked": True}})
 
 
 async def rotate_refresh_token(raw: str) -> tuple[str, str]:
@@ -44,8 +42,8 @@ async def rotate_refresh_token(raw: str) -> tuple[str, str]:
     # Atomic claim, same shape as ratelimit.consume's find_one_and_update: the
     # used:False->True flip and the read of who won it are ONE operation. A
     # read-row-then-save version lets N concurrent replays of a stolen token
-    # all pass the "not used yet" check and all "succeed" — exactly what Ca E
-    # reuse detection exists to prevent.
+    # all pass the "not used yet" check and all "succeed" — exactly what reuse
+    # detection exists to prevent.
     claimed = await RefreshToken.get_motor_collection().find_one_and_update(
         {"token_hash": token_hash, "used": False, "revoked": False},
         {"$set": {"used": True}},

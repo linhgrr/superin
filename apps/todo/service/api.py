@@ -8,13 +8,16 @@ from server.sdk import (
     AppError,
     decode_cursor,
     encode_cursor,
-    installed_context,
+    get_app_context,
 )
 
 from .models import TodoTask, TodoTaskCreate, TodoTaskOut, TodoTaskPage, TodoTaskUpdate, to_out
 
 router = APIRouter()
-Ctx = Depends(installed_context("todo"))
+# Identity only. The platform gates every route of this router on install +
+# entitlement at mount time (server/main.py); a plugin cannot skip that check
+# and has nothing to add to it.
+Ctx = Depends(get_app_context)
 
 
 @router.get("/tasks", response_model=TodoTaskPage)
@@ -38,17 +41,10 @@ async def list_tasks(
             }
         )
     # Fetch one extra to learn whether another page exists without a count().
-    rows = (
-        await repo.find(*clauses)
-        .sort("-created_at", "-_id")
-        .limit(limit + 1)
-        .to_list()
-    )
+    rows = await repo.find(*clauses).sort("-created_at", "-_id").limit(limit + 1).to_list()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    next_cursor = (
-        encode_cursor(rows[-1].created_at, str(rows[-1].id)) if has_more and rows else None
-    )
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if has_more and rows else None
     return TodoTaskPage(items=[to_out(t) for t in rows], next_cursor=next_cursor)
 
 
@@ -61,14 +57,12 @@ async def create_task(body: TodoTaskCreate, ctx: AppContext = Ctx) -> TodoTaskOu
 async def _owned_or_404(task_id: str, ctx: AppContext) -> TodoTask:
     task = await ctx.repo(TodoTask).get(task_id)
     if task is None:
-        raise AppError("task_not_found", status_code=404)
+        raise AppError("todo_task_not_found", status_code=404)
     return task
 
 
 @router.patch("/tasks/{task_id}", response_model=TodoTaskOut)
-async def update_task(
-    task_id: str, body: TodoTaskUpdate, ctx: AppContext = Ctx
-) -> TodoTaskOut:
+async def update_task(task_id: str, body: TodoTaskUpdate, ctx: AppContext = Ctx) -> TodoTaskOut:
     task = await _owned_or_404(task_id, ctx)
     if body.title is not None:
         task.title = body.title
