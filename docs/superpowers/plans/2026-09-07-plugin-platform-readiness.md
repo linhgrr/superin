@@ -465,7 +465,7 @@ git commit -m "feat(sdk): ship the screen chrome every screen was drawing by han
 
 **Interfaces:**
 - Consumes: Task 2's `SuperinLoading`, `SuperinErrorRetry`.
-- Produces: `ScreenState<T>` with `ScreenState.Loading`, `ScreenState.Data<T>(value: T, error: UserMessage? = null)`, `ScreenState.Error(message: UserMessage)`; `fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T>`; `@Composable fun <T> ScreenContent(state: ScreenState<T>, onRetry: () -> Unit, modifier: Modifier = Modifier, content: @Composable (T) -> Unit)`.
+- Produces: `ScreenState<T>` with `ScreenState.Loading`, `ScreenState.Data<T>(value: T, error: UserMessage? = null)`, `ScreenState.Error(message: UserMessage)`; `fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T>`; `@Composable fun <T> ScreenContent(state: ScreenState<T>, onRetry: () -> Unit, modifier: Modifier = Modifier, content: @Composable (T, UserMessage?) -> Unit)`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -540,7 +540,7 @@ class ScreenContentTest {
         var calls = 0
         compose.setContent {
             SuperinTheme {
-                ScreenContent(state, onRetry) { value ->
+                ScreenContent(state, onRetry) { value, _ ->
                     calls++
                     Text(value)
                 }
@@ -591,14 +591,26 @@ class ScreenContentTest {
     }
 
     @Test
-    fun `Data with an error still hands over the payload`() {
+    fun `Data with an error hands the slot both the payload and the failure`() {
         // Data.error is the caller's to draw, so the slot must still run -- the
         // alternative is a failed action blanking the list, which is the bug this
-        // type exists to prevent.
-        val calls = show(ScreenState.Data("xin chào", error = network))
+        // type exists to prevent. The message must reach the slot too, since the
+        // second parameter is the only route by which a caller can draw it.
+        var seen: UserMessage? = null
+        var calls = 0
+        compose.setContent {
+            SuperinTheme {
+                ScreenContent(ScreenState.Data("xin chào", error = network), onRetry = {}) { value, error ->
+                    calls++
+                    seen = error
+                    Text(value)
+                }
+            }
+        }
         compose.waitForIdle()
 
-        assertEquals(1, calls())
+        assertEquals(1, calls)
+        assertEquals(network, seen)
         compose.onNodeWithText("xin chào").assertIsDisplayed()
     }
 }
@@ -681,9 +693,13 @@ import androidx.compose.ui.Modifier
  * Draws the two states a screen cannot draw better than the platform can, and hands
  * over only when there is something to hand over.
  *
- * @param content called for [ScreenState.Data] and nowhere else. That is the contract:
- *   a screen cannot render its list, or its "nothing here yet" message, while the
- *   first request is still in flight.
+ * @param content called for [ScreenState.Data] and nowhere else, with that state's payload
+ *   and the failure that arrived over it. That the slot runs only for `Data` is the
+ *   contract: a screen cannot render its list, or its "nothing here yet" message,
+ *   while the first request is still in flight. The error is a parameter rather than
+ *   something drawn here because a caller's own header may sit above it -- the Store's
+ *   `TopAppBar` does -- so placement is the caller's, with [SuperinInlineError]. A slot
+ *   with nothing to draw for it writes `{ value, _ -> … }`.
  * @param modifier needed by both known callers -- a plugin screen puts this under
  *   `weight(1f)` above its composer, and the chat history sheet nests it in a
  *   `ModalBottomSheet`'s column.
@@ -697,12 +713,12 @@ fun <T> ScreenContent(
     state: ScreenState<T>,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable (T) -> Unit,
+    content: @Composable (T, UserMessage?) -> Unit,
 ) {
     when (state) {
         is ScreenState.Loading -> SuperinLoading(modifier)
         is ScreenState.Error -> SuperinErrorRetry(state.message, onRetry, modifier)
-        is ScreenState.Data -> content(state.value)
+        is ScreenState.Data -> content(state.value, state.error)
     }
 }
 ```
@@ -720,6 +736,7 @@ Expected: PASS, 8 tests.
 | In `failing()`, drop the `is ScreenState.Data` branch so every failure becomes `Error` | `a failure over standing content keeps the content` |
 | In `failing()`, return `this` unchanged for `Data` | `a failure over standing content keeps the content` |
 | In `ScreenContent`, draw `SuperinErrorRetry` without `onRetry` (pass `{}`) | `retry is reachable from the error state` |
+| In `ScreenContent`, call `content(state.value, null)` | `Data with an error hands the slot both the payload and the failure` |
 
 - [ ] **Step 7: Run `kta-code-review` over the diff, then commit**
 
@@ -843,34 +860,40 @@ And `loadCatalog` stops choosing for itself — this is the fix:
 
 ```kotlin
     private suspend fun loadCatalog() {
-        catalog.update { current ->
-            try {
-                ScreenState.Data(StoreContent(api.listApps()))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                current.failing(e.toUserMessage())
-            }
+        try {
+            // Assigned, not merged: a fresh catalogue replaces whatever stood before
+            // it, so there is nothing here to preserve.
+            val apps = api.listApps()
+            catalog.value = ScreenState.Data(StoreContent(apps))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Outside the request, and with a pure lambda: `update` is a compare-and-set
+            // loop that may re-invoke what it is given, which a network call must never be.
+            val message = e.toUserMessage()
+            catalog.update { it.failing(message) }
         }
     }
 ```
 
-Note the change from `catalog.value =` to `catalog.update { current -> }`: `failing()` needs the state it is failing over, which the old assignment form did not read.
+The failure path needs `failing()`, which needs the state it is failing over — but the request must stay outside `update`. `MutableStateFlow.update` is a compare-and-set loop and may run its lambda more than once, so a suspend call inside it can fire twice under contention: a concurrent install of a second app is enough. Work outside, pure lambda inside — the same shape `mutate` already has thirty lines up.
 
 - [ ] **Step 4: Migrate the two screens onto `ScreenContent`**
 
 Route through `kta-compose-developer`. In `ui/StoreScreen.kt` and `ui/AppsScreen.kt`, replace the hand-written three-way `when` (`StoreScreen.kt:60-72`, `AppsScreen.kt:66-78`) with:
 
 ```kotlin
-    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content ->
-        StoreData(content, vm, ..., modifier = Modifier.weight(1f))
+    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
+        StoreData(content, error, vm, ..., modifier = Modifier.weight(1f))
     }
 ```
+
+The failure comes from the slot's second parameter, not from a `(state as? ScreenState.Data)?.error` cast at the top of the screen: three screens each writing that cast is the unwrapping this sub-project exists to delete.
 
 **Where the layout modifier goes.** `ScreenContent`'s `modifier` reaches only the states the platform draws — loading and error. The content slot is emitted in the caller's own layout scope, which is what lets a slot emit several siblings and lets `Modifier.weight` resolve inside it, so **the slot's own root carries the layout modifier**. A slot that omits it gets a weighted spinner and then an unweighted list, which squeezes whatever sits below.
 
 
-and inside each `Data` body draw `content.error?.let { SuperinInlineError(it) }` where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Point these two screens' chrome at the SDK's strings.
+and inside each `Data` body draw `error?.let { SuperinInlineError(it) }` — the slot's second parameter — where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Point these two screens' chrome at the SDK's strings.
 
 **Leave `error_prefix`, `action_retry` and `action_load_more` in `app/src/main/res/values{,-vi}/strings.xml`.** This task owns three of their seven main-source call sites; `ChatScreen` and `ProfileScreen` hold the rest, and `action_load_more` has no call site here at all. Task 5 deletes all three once the last caller is gone.
 
@@ -964,16 +987,16 @@ In `ChatUiState`, `history: ChatHistory?` becomes `history: ScreenState<ChatHist
 Route through `kta-compose-developer`. In `ChatScreen.kt`, the `when (history)` inside `ChatHistorySheet` becomes:
 
 ```kotlin
-            ScreenContent(history, onRetry = onRetry) { content ->
+            ScreenContent(history, onRetry = onRetry) { content, error ->
                 if (content.items.isEmpty()) {
                     SuperinEmpty(stringResource(R.string.chat_history_empty))
                 } else {
-                    ChatHistoryList(content, onSelect, onLoadMore)
+                    ChatHistoryList(content, error, onSelect, onLoadMore)
                 }
             }
 ```
 
-`ChatHistoryList`'s own inline `data.error?.let { ... }` becomes `SuperinInlineError`, and its load-more row becomes `SuperinLoadMoreRow`.
+`ChatHistoryList` takes the failure as a parameter now — it used to read `data.error` off its own state object — and draws it with `SuperinInlineError`; its load-more row becomes `SuperinLoadMoreRow`.
 
 The sheet passes no layout modifier, so nothing extra is needed here — but note the rule it is relying on: `ScreenContent`'s `modifier` governs only the loading and error states, and the slot is emitted in the caller's own scope. The sheet's slot emits one child that sizes itself, which is why it needs nothing; Tasks 4 and 6 do not have that luxury.
 
@@ -1116,8 +1139,8 @@ Keep the `messages` map (`:21`) as it is — a plugin's own error codes are its 
 Route through `kta-compose-developer`. The content column becomes:
 
 ```kotlin
-        ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content ->
-            content.error?.let { SuperinInlineError(it) }
+        ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
+            error?.let { SuperinInlineError(it) }
             if (content.tasks.isEmpty()) {
                 SuperinEmpty(stringResource(R.string.todo_empty), Modifier.weight(1f))
             } else {
