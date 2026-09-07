@@ -56,7 +56,24 @@ def _kotlin_when_codes(source: str, subject: str) -> set[str]:
     """Every string literal inside the `when (<subject>) { ... else ->` block."""
     match = re.search(rf"when \({re.escape(subject)}\) \{{(.*?)\n\s*else ->", source, re.S)
     assert match, f"no `when ({subject})` block with an else arm"
-    return set(re.findall(r'"([a-z0-9_]+)"', match.group(1)))
+    # Comments stripped first: these blocks are heavily commented, and a comment
+    # quoting one lowercase word ("installed") would otherwise register as a code
+    # the client maps -- failing this test with a message blaming the wrong file.
+    body = re.sub(r"//[^\n]*", "", match.group(1))
+    return set(re.findall(r'"([a-z0-9_]+)"', body))
+
+
+def _stream_codes_emitted() -> set[str]:
+    """Every `error_code` a chat stream can carry (server/agent/loop.py)."""
+    loop = (SERVER / "agent/loop.py").read_text(encoding="utf-8")
+    return _server_calls("ChatEvent.error", 0) | set(re.findall(r'error_code = "([a-z0-9_]+)"', loop))
+
+
+# Stream codes the client renders through chatErrorMessage's fallback on purpose,
+# because there is nothing more specific worth saying. Listed here rather than as a
+# `when` arm identical to `else`, which would be dead code in the client; what the
+# test still guarantees is that a NEW code cannot join them silently.
+GENERICALLY_RENDERED_STREAM_CODES = frozenset({"internal_error"})
 
 
 def test_platform_vocabulary_is_exactly_what_the_server_can_emit():
@@ -97,10 +114,19 @@ def test_kotlin_sdk_maps_the_platform_vocabulary_and_nothing_else():
 def test_chat_stream_error_codes_agree_across_the_wire():
     # The SSE stream has its own flat `error_code` (server/agent/protocol.py),
     # rendered by ChatViewModel rather than the SDK: same drift, second surface.
-    loop = (SERVER / "agent/loop.py").read_text(encoding="utf-8")
-    emitted = _server_calls("ChatEvent.error", 0) | set(re.findall(r'error_code = "([a-z0-9_]+)"', loop))
+    emitted = _stream_codes_emitted()
     mapped = _kotlin_when_codes(CHAT_VIEW_MODEL_KT.read_text(encoding="utf-8"), "code")
-    assert mapped == emitted, (
+    expected = emitted - GENERICALLY_RENDERED_STREAM_CODES
+    assert mapped == expected, (
         f"client maps stream codes the loop never emits: {sorted(mapped - emitted)}; "
-        f"stream codes the client shows generically: {sorted(emitted - mapped)}"
+        f"stream codes the client shows generically: {sorted(expected - mapped)}"
+    )
+
+
+def test_generically_rendered_stream_codes_are_all_really_emitted():
+    # An allow-list that outlives the code it excuses is how a gate rots: it would
+    # quietly stop covering a code the loop no longer emits under that name.
+    emitted = _stream_codes_emitted()
+    assert GENERICALLY_RENDERED_STREAM_CODES.issubset(emitted), (
+        f"excused but never emitted: {sorted(GENERICALLY_RENDERED_STREAM_CODES - emitted)}"
     )
