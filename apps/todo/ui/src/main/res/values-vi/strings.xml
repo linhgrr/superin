@@ -2,8 +2,6 @@
 <resources>
     <string name="todo_title">Việc cần làm</string>
     <string name="todo_input_placeholder">Việc cần làm…</string>
-    <string name="todo_action_load_more">Tải thêm</string>
-    <string name="todo_error_prefix">Lỗi: %1$s</string>
     <string name="todo_progress">Đã xong %1$d / %2$d việc</string>
     <plurals name="todo_progress_cd">
         <item quantity="other">Đã xong %1$d trên %2$d việc</item>

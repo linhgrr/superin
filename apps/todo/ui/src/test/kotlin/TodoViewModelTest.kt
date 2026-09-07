@@ -2,6 +2,7 @@ package com.superin.apps.todo
 
 import com.superin.apps.todo.generated.TodoTaskOut
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandler
@@ -58,6 +59,12 @@ class TodoViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
+    // The three old flows (tasks/hasMore/error) collapsed into one `state`; these two read
+    // it back as whichever branch a test expects, rather than every test casting inline.
+    private fun data(vm: TodoViewModel) = vm.state.value as ScreenState.Data<TodoContent>
+
+    private fun error(vm: TodoViewModel) = vm.state.value as ScreenState.Error
+
     @Test
     fun `refresh loads the task list from a real json response`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
@@ -74,9 +81,9 @@ class TodoViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(1, vm.tasks.value.size)
-        assertEquals("Mua sua", vm.tasks.value.single().title)
-        assertNull(vm.error.value)
+        assertEquals(1, data(vm).value.tasks.size)
+        assertEquals("Mua sua", data(vm).value.tasks.single().title)
+        assertNull(data(vm).error)
     }
 
     @Test
@@ -110,8 +117,8 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(created)
-        assertEquals(1, vm.tasks.value.size)
-        assertNull(vm.error.value)
+        assertEquals(1, data(vm).value.tasks.size)
+        assertNull(data(vm).error)
     }
 
     @Test
@@ -156,9 +163,11 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(onSuccessCalled.not())
+        // Nothing had loaded before this add, so failing() has no Data to attach the error
+        // to and the state becomes Error outright -- see ScreenState.failing.
         // A plain JVM unit test cannot render string resources, so this compares the resource
         // id the "internal_error" code maps to, never rendered text.
-        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, vm.error.value!!.res)
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_server_down, error(vm).message.res)
     }
 
     @Test
@@ -188,7 +197,7 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(done)
-        assertEquals(true, vm.tasks.value.single().done)
+        assertEquals(true, data(vm).value.tasks.single().done)
     }
 
     @Test
@@ -218,7 +227,7 @@ class TodoViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(deleted)
-        assertEquals(0, vm.tasks.value.size)
+        assertEquals(0, data(vm).value.tasks.size)
     }
 
     @Test
@@ -237,9 +246,10 @@ class TodoViewModelTest {
 
         // PlatformHttp's response validator turns the 403 into an ApiException carrying the
         // parsed error code, rather than the response being silently swallowed and treated as
-        // an empty task list. Assert the resource id, not rendered text — see above.
-        assertEquals(com.superin.platform.sdk.R.string.superin_error_app_not_installed, vm.error.value!!.res)
-        assertEquals(0, vm.tasks.value.size)
+        // an empty task list. Assert the resource id, not rendered text — see above. This is
+        // the first-ever load, so there is nothing to keep and the state is Error, not a
+        // Data with nothing in it.
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_app_not_installed, error(vm).message.res)
     }
 
     @Test
@@ -263,7 +273,7 @@ class TodoViewModelTest {
         // Todo's own code, so Todo's own resource -- the SDK never learns a plugin's codes and
         // would have fallen back to a bare "Server error (404)". A plain JVM unit test cannot
         // render string resources, so this compares the id, never text.
-        assertEquals(R.string.todo_task_not_found, vm.error.value!!.res)
+        assertEquals(R.string.todo_task_not_found, error(vm).message.res)
     }
 
     @Test
@@ -290,14 +300,14 @@ class TodoViewModelTest {
 
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(listOf("1"), vm.tasks.value.map { it.id })
-        assertTrue(vm.hasMore.value)
+        assertEquals(listOf("1"), data(vm).value.tasks.map { it.id })
+        assertTrue(data(vm).value.hasMore)
 
         vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
         // Appended, not replaced — the bug a first-page-only client would have.
-        assertEquals(listOf("1", "2"), vm.tasks.value.map { it.id })
-        assertEquals(false, vm.hasMore.value)
+        assertEquals(listOf("1", "2"), data(vm).value.tasks.map { it.id })
+        assertEquals(false, data(vm).value.hasMore)
 
         // With no cursor left, loadMore is a no-op rather than a repeat request.
         vm.loadMore()

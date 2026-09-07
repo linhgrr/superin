@@ -2,8 +2,6 @@
 <resources>
     <string name="todo_title">Todo</string>
     <string name="todo_input_placeholder">Something to do…</string>
-    <string name="todo_action_load_more">Load more</string>
-    <string name="todo_error_prefix">Error: %1$s</string>
     <string name="todo_progress">%1$d / %2$d done</string>
     <plurals name="todo_progress_cd">
         <item quantity="one">%1$d of %2$d task done</item>
