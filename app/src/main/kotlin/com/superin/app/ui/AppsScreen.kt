@@ -43,9 +43,11 @@ import com.superin.app.StoreViewModel
 import com.superin.app.installed
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
@@ -64,10 +66,8 @@ fun AppsScreen(
     onBrowseStore: () -> Unit,
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
-    // This screen has no inline-error line, unlike StoreScreen, so the failed-action
-    // message ScreenContent hands the slot has nothing to draw here.
-    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content, _ ->
-        AppsData(content, vm, bundled, onOpenApp, onBrowseStore, modifier = Modifier.fillMaxSize())
+    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content, error ->
+        AppsData(content, error, vm, bundled, onOpenApp, onBrowseStore, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -75,6 +75,7 @@ fun AppsScreen(
 @Composable
 private fun AppsData(
     content: StoreContent,
+    error: UserMessage?,
     vm: StoreViewModel,
     bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
@@ -85,6 +86,12 @@ private fun AppsData(
 
     Column(modifier) {
         TopAppBar(title = { Text(stringResource(R.string.apps_title)) })
+
+        // Inline and above the list, not instead of it -- `mutate` sets Data.error for
+        // uninstall same as install, and uninstall is this tab's own action. This
+        // screen's root Column has no inset of its own -- same as StoreScreen's, unlike
+        // ChatHistorySheet's -- so the margin is passed in here too.
+        error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
 
         if (installed.isEmpty()) {
             Column(
