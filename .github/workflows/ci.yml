@@ -56,10 +56,15 @@ jobs:
           # named com.superin.apps.todo.TodoAppEntry, so plugin two would have failed a check
           # about plugin one. Matched on the package prefix, which check_isolation.py already
           # requires, rather than on the class name, which nothing does.
+          #
+          # Keyed on ui/build.gradle.kts, not just the ui/ directory existing, so this agrees
+          # with app/build.gradle.kts's bundledAppIds and settings.gradle.kts's auto-include:
+          # a ui/ without a build file is never a module and the APK never bundles it.
           services=$(unzip -p app/build/outputs/apk/release/app-release-unsigned.apk \
             META-INF/services/com.superin.platform.sdk.AppEntry)
           ok=1
           for ui in apps/*/ui; do
+            [ -f "$ui/build.gradle.kts" ] || continue
             id=$(basename "$(dirname "$ui")")
             printf '%s\n' "$services" | grep -q "^com\.superin\.apps\.$id\." || {
               echo "plugin '$id' has no AppEntry in the release APK"
@@ -68,7 +73,7 @@ jobs:
           done
           # Counted too, so a stale entry for a deleted plugin is caught as well as a missing one.
           found=$(printf '%s\n' "$services" | grep -c .)
-          expected=$(ls -d apps/*/ui | wc -l)
+          expected=$(ls -d apps/*/ui/build.gradle.kts | wc -l)
           test "$found" -eq "$expected" || {
             echo "expected $expected entries, got $found:"
             printf '%s\n' "$services"
