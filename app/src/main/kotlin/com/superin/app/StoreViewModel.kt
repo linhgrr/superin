@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
  */
 data class StoreContent(val apps: List<StoreAppOut>, val pending: Set<String> = emptySet())
 
+/** The installed subset of a catalogue. */
+fun StoreContent.installed(): List<StoreAppOut> = apps.filter { it.installed }
+
 /**
  * The apps this user has installed (per-user `UserApp` entitlement), or null when that
  * is not known yet.
@@ -37,13 +40,14 @@ data class StoreContent(val apps: List<StoreAppOut>, val pending: Set<String> = 
  * a request is merely slow or fails (see routeForCard's entitledAppIds, which relies on
  * this distinction).
  *
- * One pure, tested source of truth for this translation rather than two composables
- * (`Shell`, `AppsScreen`) each unwrapping [ScreenState] the same way. Every routing
- * bug this branch has shipped was of one shape: correct pure logic fed a duplicated
- * or untested value.
+ * One predicate, [StoreContent.installed], with two entry points: this function for a
+ * caller holding a [ScreenState] (routing, `entitledAppIds`), and [StoreContent.installed]
+ * directly for a caller already holding the payload (a `ScreenContent` slot never sees
+ * anything else). Both route through the one filter rather than each re-writing
+ * `apps.filter { it.installed }`.
  */
 fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
-    (state as? ScreenState.Data)?.value?.apps?.filter { it.installed }
+    (state as? ScreenState.Data)?.value?.installed()
 
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
     private val catalog = MutableStateFlow<ScreenState<StoreContent>>(ScreenState.Loading)

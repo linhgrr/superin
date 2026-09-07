@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.StoreContent
 import com.superin.app.StoreViewModel
+import com.superin.app.installed
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
@@ -80,7 +81,7 @@ private fun AppsData(
     onBrowseStore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val installed = content.apps.filter { it.installed }
+    val installed = content.installed()
 
     Column(modifier) {
         TopAppBar(title = { Text(stringResource(R.string.apps_title)) })
@@ -96,7 +97,7 @@ private fun AppsData(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SuperinEmpty(stringResource(R.string.apps_empty), Modifier.padding(top = Spacing.base))
+                SuperinEmpty(stringResource(R.string.apps_empty))
                 Button(onClick = onBrowseStore, modifier = Modifier.padding(top = Spacing.base)) {
                     Text(stringResource(R.string.apps_action_browse_store))
                 }
