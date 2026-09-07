@@ -27,7 +27,7 @@ import com.superin.platform.sdk.TokenStore
  * expresses, and each `val x = X(y)` becomes one `single { X(get()) }`.
  */
 class AppGraph(app: Application) {
-    val tokenStore: TokenStore = EncryptedTokenStore(app)
+    val tokenStore: TokenStore = EncryptedTokenStore.create(app)
     val http = PlatformHttp(BuildConfig.SERVER_BASE_URL, tokenStore)
     val authService = AuthService(http, tokenStore)
 

@@ -1,13 +1,15 @@
 package com.superin.app
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.TokenStore
 import com.superin.platform.sdk.generated.TokenPair
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import java.security.KeyStore
 
 // Lives in :app, not :platform-sdk, on purpose. Plugin UI modules get
 // `implementation(project(":platform-sdk"))` from superin.plugin-ui.gradle.kts, so
@@ -21,39 +23,134 @@ import kotlinx.coroutines.flow.asStateFlow
 // it is hygiene the compiler enforces instead of a reviewer, which is the same
 // Gradle-visibility tool AGENTS.md already uses to keep plugins apart.
 //
-/** Production store: the pair lives in [EncryptedSharedPreferences]. The
- *  encryption is Android-framework and not unit-tested; the behaviour contract
- *  is covered by [InMemoryTokenStore]'s tests. */
-class EncryptedTokenStore(context: Context) : TokenStore {
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        "superin_auth",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
-    private val _isSignedIn = MutableStateFlow(load() != null)
-    override val isSignedIn: StateFlow<Boolean> = _isSignedIn.asStateFlow()
+/**
+ * Production store: the pair is held in memory and mirrored into
+ * [EncryptedSharedPreferences] so it survives a restart.
+ *
+ * Reads are served from memory rather than decrypted per call, which is both faster
+ * (Ktor asks on every request) and the reason no read can throw. Persistence is
+ * best-effort: a device whose keystore has stopped cooperating costs the user
+ * durability, never the session they are in the middle of.
+ *
+ * The encryption itself is Android-framework and not unit-tested; the behaviour
+ * contract is covered by [InMemoryTokenStore]'s tests, and the failure behaviour by
+ * [EncryptedTokenStoreTest].
+ */
+class EncryptedTokenStore @VisibleForTesting internal constructor(
+    private val prefs: SharedPreferences?,
+    private val memory: InMemoryTokenStore,
+) : TokenStore by memory {
 
-    override fun load(): TokenPair? {
-        val access = prefs.getString(KEY_ACCESS, null) ?: return null
-        val refresh = prefs.getString(KEY_REFRESH, null) ?: return null
-        return TokenPair(accessToken = access, refreshToken = refresh)
-    }
     override fun save(tokens: TokenPair) {
-        prefs.edit()
-            .putString(KEY_ACCESS, tokens.accessToken)
-            .putString(KEY_REFRESH, tokens.refreshToken)
-            .apply()
-        _isSignedIn.value = true
-    }
-    override fun clear() {
-        prefs.edit().clear().apply()
-        _isSignedIn.value = false
+        memory.save(tokens)
+        write {
+            putString(KEY_ACCESS, tokens.accessToken)
+            putString(KEY_REFRESH, tokens.refreshToken)
+        }
     }
 
-    private companion object {
-        const val KEY_ACCESS = "access_token"
-        const val KEY_REFRESH = "refresh_token"
+    override fun clear() {
+        memory.clear()
+        write { clear() }
+    }
+
+    private inline fun write(edits: SharedPreferences.Editor.() -> Unit) {
+        val prefs = prefs ?: return
+        // Encryption happens inside `apply`'s own commit, so a key that has gone bad
+        // since construction surfaces here. The session already works from memory;
+        // losing durability is not worth taking the process down for.
+        runCatching { prefs.edit().apply(edits).apply() }
+            .onFailure { Log.w(TAG, "could not persist tokens; this session will not survive a restart", it) }
+    }
+
+    companion object {
+        private const val TAG = "TokenStore"
+        private const val PREFS = "superin_auth"
+        private const val KEY_ACCESS = "access_token"
+        private const val KEY_REFRESH = "refresh_token"
+
+        /**
+         * Opens the store, and never throws.
+         *
+         * The way in for everything but a test: the graph is built in
+         * `Application.onCreate`, so a throw from there is not a caught error, it is
+         * a launch loop the user can only escape by clearing app data.
+         * Every production token store fails soft for that reason -- Mozilla's
+         * `SecureAbove22Preferences` wipes and returns null, Auth0's
+         * `SecureCredentialsManager` clears and forces a re-login, Firebase Auth does
+         * not encrypt at all. The worst outcome here is one sign-in.
+         *
+         * `Exception`, not a list of crypto types. The list is long
+         * (`GeneralSecurityException`, `IOException`, Tink's `IllegalArgumentException`
+         * on a malformed keyset) and being wrong about it on a device nobody tested
+         * brings the crash back. A `BaseException` that is not an `Exception` still
+         * propagates, which is what leaves a real OOM or a cancellation alone.
+         */
+        fun create(context: Context): TokenStore {
+            val prefs = open(context) ?: run {
+                // The usual cause is a keyset that no longer matches its key: the file
+                // is restored from cloud backup or device transfer while the key,
+                // living in AndroidKeyStore, is not. Excluded from both in
+                // res/xml/backup_rules.xml, but a device that has already done it once
+                // still has to get out of it -- so wipe both halves and retry, or the
+                // user re-signs-in on every cold start forever.
+                wipe(context)
+                open(context)
+            }
+            if (prefs == null) {
+                Log.w(TAG, "keystore unusable; tokens will live only as long as this process")
+            }
+            return EncryptedTokenStore(prefs, InMemoryTokenStore(prefs?.let(::read)))
+        }
+
+        /**
+         * The only function in the app that touches `androidx.security:security-crypto`,
+         * which is why all nine of its deprecation warnings point here.
+         *
+         * 1.1.0 is simultaneously the latest stable release and the one that deprecated
+         * every API in it ("in favour of existing platform APIs and direct use of
+         * Android Keystore"), so there is no newer version to move to.
+         * `androidx.datastore:datastore-tink` is the successor and is still alpha.
+         * OWASP MASVS-STORAGE names EncryptedSharedPreferences as an acceptable
+         * mechanism, so this is a deprecated implementation of a compliant pattern,
+         * not a compliance gap.
+         *
+         * Staying put, with a trigger instead of a schedule: migrate when the warnings
+         * become errors, when datastore-tink reaches stable, or when a field crash gets
+         * past the fail-soft above. Confining the API to this one function is what makes
+         * that a small change when it comes -- `TokenStore` does not mention it, and
+         * reads never reach it.
+         */
+        private fun open(context: Context): SharedPreferences? = runCatching {
+            EncryptedSharedPreferences.create(
+                context,
+                PREFS,
+                MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }.onFailure { Log.w(TAG, "could not open the encrypted token store", it) }.getOrNull()
+
+        /** Reading decrypts, so this is the last place a bad key can be found. */
+        private fun read(prefs: SharedPreferences): TokenPair? = runCatching {
+            val access = prefs.getString(KEY_ACCESS, null)
+            val refresh = prefs.getString(KEY_REFRESH, null)
+            if (access == null || refresh == null) null else TokenPair(access, refresh)
+        }.getOrNull()
+
+        /**
+         * Both halves, because either one alone leaves the pair unopenable: the file
+         * holds the keysets that encrypt its own entries, and the master key that
+         * unwraps those keysets is the AndroidKeyStore alias.
+         */
+        private fun wipe(context: Context) {
+            runCatching { context.deleteSharedPreferences(PREFS) }
+            runCatching {
+                KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(MASTER_KEY_ALIAS)
+            }
+        }
+
+        /** `MasterKey.DEFAULT_MASTER_KEY_ALIAS`, which is not public API. */
+        private const val MASTER_KEY_ALIAS = "_androidx_security_master_key_"
     }
 }

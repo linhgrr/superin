@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup rules for API 30 and below (android:fullBackupContent). API 31+ reads
+  data_extraction_rules.xml instead; both must exclude the same file.
+
+  superin_auth holds the access/refresh pair AND the Tink keysets that encrypt it,
+  while the master key that unwraps those keysets lives in AndroidKeyStore and is
+  never backed up. So a restored copy is ciphertext without its key: undecryptable
+  on the new device, and the exact corruption EncryptedTokenStore.create has to
+  recover from. Excluding it means a restored device asks for a sign-in, which is
+  the correct outcome for a credential anyway.
+
+  Everything else still backs up, deviceId included. That one is not a credential,
+  and keeping it lets the server claim pre-sign-in data once.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="superin_auth.xml" />
+</full-backup-content>

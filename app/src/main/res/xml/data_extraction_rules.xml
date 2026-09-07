@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 31+ (android:dataExtractionRules). Two independent paths, and a rule in one
+  says nothing about the other: <cloud-backup> is Google's servers,
+  <device-transfer> is a phone-to-phone move. Both have to exclude the token store
+  for the reason in backup_rules.xml: the keyset travels, the AndroidKeyStore
+  master key does not.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="superin_auth.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="superin_auth.xml" />
+    </device-transfer>
+</data-extraction-rules>

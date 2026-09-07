@@ -50,10 +50,11 @@ import com.superin.apps.todo.R as TodoR
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-// The real SuperinApp builds AppGraph in onCreate, which builds
-// EncryptedTokenStore, which needs AndroidKeyStore -- a hardware-backed provider
-// Robolectric does not shadow. A screen test has no business booting the app graph;
-// it constructs the one ViewModel it needs by hand.
+// A screen test has no business booting the app graph; it constructs the one
+// ViewModel it needs by hand. AppGraph would survive being built here now
+// (EncryptedTokenStoreTest covers exactly that -- Robolectric does not shadow
+// AndroidKeyStore, so the token store falls back to memory), but it would still
+// stand up an HTTP client and a device id this test never uses.
 @Config(application = android.app.Application::class)
 class StoreScreenTest {
 
