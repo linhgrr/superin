@@ -28,6 +28,13 @@ robolectric = "4.16.1"
 robolectricAndroidAll = "16-robolectric-13921718-i7"
 credentials = "1.6.0"
 googleid = "1.2.0"
+# compose-ui-test-junit4 pulls espresso-core:3.5.0 in transitively, and that version
+# calls the now-removed reflective android.hardware.input.InputManager.getInstance() to
+# inject touch events -- a NoSuchMethodException on this device's API level.
+# espresso-core 3.6.1 switched to getSystemService() instead; pinned here as an explicit
+# androidTestImplementation so Gradle's highest-version-wins resolves to this one instead
+# of the older transitive default.
+espressoCore = "3.7.0"
 securityCrypto = "1.1.0"
 markdownRenderer = "0.45.0"
 
@@ -62,6 +69,7 @@ robolectric-android-all = { module = "org.robolectric:android-all-instrumented",
 # createComposeRule() hosts the composition in, and is debug-only so it never ships.
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "espressoCore" }
 ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
 androidx-security-crypto = { module = "androidx.security:security-crypto", version.ref = "securityCrypto" }
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }

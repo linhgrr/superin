@@ -29,6 +29,7 @@ android {
             "GOOGLE_WEB_CLIENT_ID",
             "\"${localProps.getProperty("SUPERIN_GOOGLE_WEB_CLIENT_ID", "")}\"",
         )
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { buildConfig = true }
     androidResources {
@@ -80,6 +81,14 @@ android {
             )
         }
     }
+    sourceSets {
+        // One copy of TestPlatformHttp.kt, compiled into both test source sets.
+        // Kotlin `internal` is per-compilation and androidTest is not a friend of
+        // test, so a shared directory is the only way the instrumented suite reaches
+        // platformHttp() without a second copy of it drifting from the first.
+        getByName("test") { kotlin.srcDir("src/sharedTest/kotlin") }
+        getByName("androidTest") { kotlin.srcDir("src/sharedTest/kotlin") }
+    }
 }
 
 kotlin {
@@ -121,4 +130,14 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.serialization.json)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.ktor.client.mock)
+    androidTestImplementation(libs.ktor.client.content.negotiation)
+    androidTestImplementation(libs.ktor.serialization.json)
+    // Forces espresso-core above the 3.5.0 compose-ui-test-junit4 pulls in transitively --
+    // see the version catalog comment for why that one crashes touch injection on this
+    // device's API level.
+    androidTestImplementation(libs.androidx.test.espresso.core)
 }

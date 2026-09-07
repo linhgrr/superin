@@ -23,6 +23,14 @@ internal val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Appli
  * non-virtual dispatcher). Pinning it to the same TestDispatcher the test drives keeps
  * the whole request/response round trip on virtual time, so advanceUntilIdle() and the
  * Compose test clock are deterministic instead of racing a real background thread.
+ *
+ * Lives under `src/sharedTest` and is added as an extra `kotlin.srcDir` to both `test`
+ * and `androidTest` (see `app/build.gradle.kts`) so the JVM suite and the instrumented
+ * suite compile the one file rather than two copies that can drift apart -- `internal`
+ * is per-compilation, and `androidTest` is not a friend of `test`, so a shared directory
+ * is the only way both reach [platformHttp] without a second definition of it. The
+ * instrumented suite passes a real [CoroutineDispatcher] here, since there is no virtual
+ * clock on a device to pin the mock engine to.
  */
 internal fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp = PlatformHttp(
     baseUrl = "http://localhost",
