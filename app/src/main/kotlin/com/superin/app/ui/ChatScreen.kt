@@ -370,9 +370,10 @@ private fun timeOf(at: Long): String {
  *
  * Four states, all reachable and all rendered: [ScreenContent] decides between loading,
  * error over a retry, and the list, and this composable decides between the empty state (a
- * first-run user genuinely has none) and the list. The list keeps its own inline error --
- * [ScreenState.Data.error] -- for a row tap or a "load more" that failed, because neither
- * is a reason to blank a list the user is still reading.
+ * first-run user genuinely has none) and the list. This sheet draws its own inline error --
+ * [ScreenState.Data.error] -- in its own slot before that empty/list branch, for a row tap
+ * or a "load more" that failed, because neither is a reason to blank a list the user is
+ * still reading; the same slot also covers an empty list that carries an error.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
