@@ -83,7 +83,7 @@ private fun StoreData(
         // Inline and above the list, not instead of it: a failed install must not
         // blank a catalog the user is still reading. ChatScreen surfaces its errors
         // the same way, over a transcript that likewise survives.
-        error?.let { SuperinInlineError(it) }
+        error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
