@@ -17,3 +17,24 @@ subprojects {
         filter { exclude { it.file.path.replace("\\", "/").contains("/generated/") } }
     }
 }
+
+// Robolectric downloads its android-all jar on first use unless told otherwise, which
+// would make the test gate depend on the network. Staged from a resolved configuration
+// instead, and pointed at with robolectric.offline in `superin.compose-test`.
+//
+// One task for the whole build, here, rather than one per consuming module. The jar is
+// 204 MB, so a per-module copy costs that again for every plugin ui module -- but a
+// shared *directory* alone is not enough either: N modules each registering their own
+// copy into it is N tasks in N projects claiming one output path, which Gradle rejects
+// as an implicit dependency the moment two of their Test tasks run in one invocation.
+// One producer, N consumers.
+val robolectricRuntime = configurations.create("robolectricRuntime")
+
+dependencies {
+    add(robolectricRuntime.name, libs.robolectric.android.all)
+}
+
+tasks.register<Copy>("stageRobolectricRuntime") {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric-runtime"))
+}
