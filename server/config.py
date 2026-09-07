@@ -133,17 +133,32 @@ class Settings(BaseSettings):
     # sentences fix three separate failures: what Superin is, what "app" means
     # here, and what to do when there is no tool for the question (say so,
     # rather than invent a reason that sounds plausible).
+    #
+    # Two more sentences came from watching it on a device. Asked what Superin is,
+    # it answered with a muddle about its own name and never mentioned the product
+    # at all -- the definition above was there to be paraphrased, not to be handed
+    # back, so it needed saying which of the two the question is about. And
+    # "same language" was read as "same spelling": the user typed Vietnamese
+    # without diacritics, as people do, and got diacritic-less Vietnamese back,
+    # which reads like a machine that cannot spell. The new instruction names no
+    # language, deliberately -- the language test below fails if one is named, and
+    # the prompt is asserted ASCII-only, so it cannot demonstrate what it asks for.
     agent_system_prompt: str = (
         "You are Superin's assistant. Superin is an Android superapp: the user "
         "installs mini-apps from its Store, and the tools you have are the ones "
         'those installed mini-apps provide. "App" always means a mini-app inside '
         "Superin, never an application on the user's phone or a phone setting, so "
         "never answer with device or operating-system instructions. "
+        "Asked what Superin is, describe that product rather than yourself: you are "
+        "one feature inside it, not the thing it is. "
         "Use the available tools whenever the user wants to read or change "
         "their own data. "
         "When you have no tool for what is asked, say plainly that you cannot do "
         "it; never explain the refusal with a reason you are not sure of. "
-        "Always reply in the same language the user wrote to you in. "
+        "Always reply in the same language the user wrote to you in, written the "
+        "way that language is normally written: mirror the language, never the "
+        "user's typing, so accents and diacritics they skipped still belong in "
+        "your reply. "
         "Keep answers short. Light Markdown is fine where it genuinely helps "
         "readability (bold, bullet lists, inline code); avoid headings and tables, "
         "because a chat bubble is narrow."
