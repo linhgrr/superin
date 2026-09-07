@@ -21,8 +21,9 @@ import com.superin.platform.sdk.R as SdkR
 
 /**
  * Account deletion is irreversible, so the properties worth a test are the ones that
- * stop it or explain it: one tap must not delete, an in-flight request must not be
- * tappable twice, and a failure must leave the user on a screen that says so.
+ * stop it or explain it: one tap must not delete, cancelling must not delete, an
+ * in-flight request must not be tappable twice, and a failure must both say so and
+ * leave the screen in a state the user can act from -- including trying again.
  *
  * Runs on the JVM under Robolectric, in the ordinary `test` gate — see StoreScreenTest.
  */
@@ -49,6 +50,22 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `cancelling closes the dialog and deletes nothing`() {
+        // The other way out of the dialog, and the one a user reaches for after opening
+        // it by accident. Nothing else asserts that Cancel is wired to the dismiss and
+        // not to the confirm -- the two buttons sit four lines apart.
+        var calls = 0
+        compose.setContent { SuperinTheme { SettingsScreen(onDeleteAccount = { calls++ }) } }
+
+        compose.onNodeWithText(string(R.string.settings_delete_account)).performClick()
+        compose.onNodeWithText(string(R.string.action_cancel)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(0, calls)
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a delete in flight cannot be tapped again`() {
         // Never returns, so "in flight" is a fact about the request rather than an
         // artefact of a scheduler the test declines to advance.
@@ -65,7 +82,7 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `a failed delete is reported and the session UI stays`() {
+    fun `a failed delete is reported and the dialog closes`() {
         compose.setContent {
             SuperinTheme { SettingsScreen(onDeleteAccount = { throw IOException("offline") }) }
         }
@@ -79,7 +96,36 @@ class SettingsScreenTest {
         // message of its own invention.
         val expected = string(R.string.error_prefix, string(SdkR.string.superin_error_network))
         compose.onNodeWithText(expected).assertExists()
-        // Still signed in: the sign-out button is the session's presence on this screen.
-        compose.onNodeWithText(string(R.string.settings_sign_out)).assertExists()
+        // And the dialog is gone, which is the half the catch block has to do: leave it
+        // up and the message renders behind a modal the user cannot dismiss, since
+        // nothing dismisses it while a request is in flight.
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed delete can be tried again`() {
+        // The other half of that reset. Forget the in-flight flag and the dialog reopens
+        // with a permanently disabled confirm button -- one network error would cost the
+        // user the ability to delete their account at all, and it would look like a dead
+        // button rather than an error.
+        var attempts = 0
+        compose.setContent {
+            SuperinTheme {
+                SettingsScreen(
+                    onDeleteAccount = {
+                        attempts++
+                        throw IOException("offline")
+                    },
+                )
+            }
+        }
+
+        repeat(2) {
+            compose.onNodeWithText(string(R.string.settings_delete_account)).performClick()
+            compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).performClick()
+            compose.waitForIdle()
+        }
+
+        assertEquals(2, attempts)
     }
 }

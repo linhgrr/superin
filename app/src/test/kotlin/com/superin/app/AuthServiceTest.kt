@@ -62,6 +62,25 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `a successful deleteAccount ends the session`() = runBlocking {
+        // The counterpart to the test below, and the half that was missing: without it,
+        // a deleteAccount that never cleared the store would leave the app holding a
+        // live-looking session for an account the server has already destroyed -- so
+        // every screen stays up until the next request 401s.
+        val store = InMemoryTokenStore(TokenPair("acc", "ref"))
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine { respond("", HttpStatusCode.NoContent) },
+        )
+
+        AuthService(http, store).deleteAccount()
+
+        assertFalse(store.isSignedIn.value)
+        assertEquals(null, store.load())
+    }
+
+    @Test
     fun `a failed deleteAccount leaves the session intact`() = runBlocking {
         // 500, not 401: a 401 is PlatformHttp's refresh-then-sign-out path, which clears
         // the store regardless of what this method does.

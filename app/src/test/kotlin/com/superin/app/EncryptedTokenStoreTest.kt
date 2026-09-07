@@ -27,11 +27,10 @@ import java.security.GeneralSecurityException
  * These tests deliberately do not assert anything about encryption. They assert
  * that a broken keystore costs the user a sign-in and nothing more.
  *
- * Not covered: the guard around reading a value back. `create` only reaches it when
- * the store opened successfully, which cannot happen here, and it is only reachable
- * through `create` -- so covering it would mean a third seam for the rarest path (a
- * keyset that decrypts while one of its values does not). The guard stays; the claim
- * does not.
+ * Not covered: reading a value back. `read` is private and reachable only from
+ * `create`, and `create` cannot obtain working prefs here, so the rarest path -- a
+ * keyset that decrypts while one of its values does not -- would need a third seam.
+ * The guard stays; the claim does not.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
@@ -81,7 +80,7 @@ class EncryptedTokenStoreTest {
         //
         // Thrown from edit() rather than from the editor's apply(), where encryption
         // really happens; both are inside the same runCatching.
-        val hostile = object : SharedPreferences by realPrefs() {
+        val hostile = object : SharedPreferences by prefs("hostile") {
             override fun edit(): SharedPreferences.Editor = throw GeneralSecurityException("key is gone")
         }
         val store = EncryptedTokenStore(hostile, InMemoryTokenStore())
@@ -97,10 +96,6 @@ class EncryptedTokenStoreTest {
         assertFalse(store.isSignedIn.value)
     }
 
-    /** A plain, working SharedPreferences to delegate the uninteresting members to. */
-    private fun realPrefs(): SharedPreferences =
-        context().getSharedPreferences("test_plain", android.content.Context.MODE_PRIVATE)
-
     @Test
     fun `clear signs the user out even when the write cannot land`() {
         val store = EncryptedTokenStore.create(context())
@@ -111,4 +106,31 @@ class EncryptedTokenStoreTest {
         assertNull(store.load())
         assertFalse(store.isSignedIn.value)
     }
+
+    @Test
+    fun `save mirrors both halves of the pair into the store, and clear empties it`() {
+        // Every other test here runs with persistence already broken, which is exactly
+        // the condition under which a save() that wrote nothing looks identical to one
+        // that worked. This is the only test that can tell them apart -- and surviving a
+        // restart is what the class is for.
+        //
+        // Asserted on the values rather than the keys: the key names are private and are
+        // nobody's contract, while "both tokens reached the store" is.
+        val prefs = prefs("persisted")
+        val store = EncryptedTokenStore(prefs, InMemoryTokenStore())
+
+        store.save(TokenPair(accessToken = "a", refreshToken = "r"))
+
+        assertEquals(setOf("a", "r"), prefs.all.values.toSet())
+
+        store.clear()
+
+        // Emptied, not half-emptied: a leftover refresh token is a credential the user
+        // has already signed out of.
+        assertEquals(emptyMap<String, Any>(), prefs.all)
+    }
+
+    /** A plain, working SharedPreferences -- one file per test, so order cannot matter. */
+    private fun prefs(name: String): SharedPreferences =
+        context().getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
 }
