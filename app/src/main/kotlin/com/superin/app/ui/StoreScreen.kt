@@ -59,7 +59,11 @@ import com.superin.platform.sdk.ui.theme.Spacing
 @Composable
 fun StoreScreen(vm: StoreViewModel, bundled: Map<String, AppEntry>, onOpenApp: (appId: String) -> Unit) {
     val state = vm.state.collectAsStateWithLifecycle().value
-    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content, error ->
+    ScreenContent(
+        state,
+        onRetry = vm::refresh,
+        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+    ) { content, error ->
         StoreData(content, error, vm, bundled, onOpenApp, modifier = Modifier.fillMaxSize())
     }
 }

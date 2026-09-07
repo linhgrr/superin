@@ -66,7 +66,11 @@ fun AppsScreen(
     onBrowseStore: () -> Unit,
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
-    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content, error ->
+    ScreenContent(
+        state,
+        onRetry = vm::refresh,
+        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+    ) { content, error ->
         AppsData(content, error, vm, bundled, onOpenApp, onBrowseStore, modifier = Modifier.fillMaxSize())
     }
 }
