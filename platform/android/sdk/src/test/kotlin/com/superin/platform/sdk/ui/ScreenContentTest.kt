@@ -1,7 +1,9 @@
 package com.superin.platform.sdk.ui
 
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,6 +49,9 @@ class ScreenContentTest {
         compose.waitForIdle()
 
         assertEquals(0, calls())
+        // Anchors the assertion to something actually drawn -- without this, a
+        // refactor that composed nothing at all would pass just as well.
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
     }
 
     @Test

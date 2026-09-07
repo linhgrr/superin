@@ -16,7 +16,10 @@ import com.superin.platform.sdk.UserMessage
  * `T` is the payload, so anything a particular screen needs alongside its list travels
  * inside it -- `pending` for the Store, `nextCursor` for chat history, `hasMore` for
  * Todo. Nothing screen-specific belongs on the branches themselves; that is what keeps
- * this type cheap to change.
+ * this type cheap to change. Payloads must be effectively immutable -- emit a new list,
+ * never mutate one already handed over -- because [Data] is only structurally compared:
+ * a caller that mutates in place and re-emits the same instance gets `equals == true` and
+ * no recomposition, silently.
  *
  * **Enforced on the render side only.** [ScreenContent] cannot draw content that is not
  * there, but nothing here stops a ViewModel assigning [Error] over a standing [Data].
@@ -46,6 +49,10 @@ sealed interface ScreenState<out T> {
  * `mutate` kept the catalogue, `loadCatalog` blanked it on a failed refresh -- and
  * `TodoViewModel` got it right by hand, which a migration copied from the wrong one of
  * those two would have taken away.
+ *
+ * The rule it encodes is a **transition**, not a fourth render state: nothing draws
+ * "failed while refreshing" differently from "failed with content standing", so a
+ * branch for it in [ScreenState] would be one nobody draws.
  */
 fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
     if (this is ScreenState.Data) copy(error = message) else ScreenState.Error(message)
