@@ -217,6 +217,8 @@ git commit -m "build: share the Robolectric and Compose-test wiring across three
 
 **One behaviour is centralised deliberately.** `SuperinInlineError` carries `liveRegion = LiveRegionMode.Polite`. The shell's chat and profile error rows gained that this week, one at a time, and a plugin author would have had no way to know it was expected. In the SDK it is the default rather than a thing to remember.
 
+**One is deliberately not.** The leaf applies no horizontal inset, because the chat column wants its row full-bleed. Every screen whose siblings are inset — the Store, the Apps tab, Todo — must therefore pass its own: `SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin))`. Task 4 shipped this call without the margin and the row drew flush to both screen edges while every sibling stayed inset; the review caught it. Check it at each of the four call sites.
+
 **Test:** Robolectric Compose tests in `:platform-sdk` — the first that module has had. Each leaf renders its resolved string, `SuperinErrorRetry` invokes `onRetry` on a tap, and `SuperinInlineError` carries a `Polite` live region.
 
 **Files:**
@@ -736,7 +738,7 @@ Expected: PASS, 8 tests.
 | In `failing()`, drop the `is ScreenState.Data` branch so every failure becomes `Error` | `a failure over standing content keeps the content` |
 | In `failing()`, return `this` unchanged for `Data` | `a failure over standing content keeps the content` |
 | In `ScreenContent`, draw `SuperinErrorRetry` without `onRetry` (pass `{}`) | `retry is reachable from the error state` |
-| In `ScreenContent`, call `content(state.value, null)` | `Data with an error hands the slot both the payload and the failure` |
+| In `ScreenContent`, call `content(state.value, null)` | the test that captures the slot's second parameter and asserts it equals the message — added when the signature changed |
 
 - [ ] **Step 7: Run `kta-code-review` over the diff, then commit**
 
@@ -834,12 +836,17 @@ data class StoreContent(
 )
 ```
 
-`installedApps` keeps its contract and loses only the type it names:
+`installedApps` keeps its contract and loses only the type it names — but the predicate splits out from the state-unwrapping, because a `ScreenContent` slot holds only the payload and so cannot call the state-shaped function at all:
 
 ```kotlin
+/** The installed subset of a catalogue. */
+fun StoreContent.installed(): List<StoreAppOut> = apps.filter { it.installed }
+
 fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
-    (state as? ScreenState.Data)?.value?.apps?.filter { it.installed }
+    (state as? ScreenState.Data)?.value?.installed()
 ```
+
+One predicate, two entry points: `installed()` for a caller holding a payload — which is what `AppsScreen`'s slot has — and `installedApps` for a caller holding a state, which is what routing has. Without the split, `AppsData` re-inlines `filter { it.installed }` and `installedApps`'s KDoc goes false while still claiming to be the one source of truth. Rewrite that paragraph to describe the two entry points; **keep the null-versus-`emptyList()` reasoning untouched** — that belongs to `installedApps` and `entitledAppIds` still depends on it.
 
 `catalog` becomes `MutableStateFlow<ScreenState<StoreContent>>(ScreenState.Loading)`. The `combine` at `:100-102` keeps its shape and gains one hop into the payload:
 
@@ -893,7 +900,7 @@ The failure comes from the slot's second parameter, not from a `(state as? Scree
 **Where the layout modifier goes.** `ScreenContent`'s `modifier` reaches only the states the platform draws — loading and error. The content slot is emitted in the caller's own layout scope, which is what lets a slot emit several siblings and lets `Modifier.weight` resolve inside it, so **the slot's own root carries the layout modifier**. A slot that omits it gets a weighted spinner and then an unweighted list, which squeezes whatever sits below.
 
 
-and inside each `Data` body draw `error?.let { SuperinInlineError(it) }` — the slot's second parameter — where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Point these two screens' chrome at the SDK's strings.
+and inside each `Data` body draw `error?.let { SuperinInlineError(it) }` — the slot's second parameter — where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state — with no modifier of its own, since the leaf already insets by `Spacing.xxl` and the old call site's `padding(top = Spacing.base)` would stack on top of it. Point these two screens' chrome at the SDK's strings.
 
 **Leave `error_prefix`, `action_retry` and `action_load_more` in `app/src/main/res/values{,-vi}/strings.xml`.** This task owns three of their seven main-source call sites; `ChatScreen` and `ProfileScreen` hold the rest, and `action_load_more` has no call site here at all. Task 5 deletes all three once the last caller is gone.
 
@@ -1483,3 +1490,5 @@ git commit -m "feat(tools): generate a plugin that starts from the contract"
 **Type consistency.** `ScreenState`, `ScreenState.Data`, `ScreenState.Error`, `ScreenState.Loading`, `failing()`, `ScreenContent`, `SuperinLoading`, `SuperinErrorRetry`, `SuperinInlineError`, `SuperinEmpty`, `SuperinLoadMoreRow` are spelled the same in every task. Payload types are `StoreContent`, `ChatHistoryContent`, `TodoContent`, each introduced in the task that uses it first. `installedApps` keeps its name across the rename of the file that tests it.
 
 **Known gap, named rather than solved.** Task 10's generated template is lint-checked by CI but not build-checked; Step 4's manual round trip is the only thing that compiles it, and template rot will surface at the next real plugin rather than in CI.
+
+**A second gap, found during Task 4 and deliberately left.** `SuperinErrorRetry` renders only for `ScreenState.Error`, so a *refresh* that fails over standing content leaves the content, an inline error row, and no way to re-request — the next successful action clears the message, but nothing offers a retry. This is byte-for-byte the pre-migration behaviour on all three screens, so it is a pre-existing gap rather than a regression, and closing it means either a retry action on `SuperinInlineError` or pull-to-refresh — a design decision beyond this sub-project's scope. Every screen migrated here shares it, which is the argument for fixing it once, later, in the SDK.
