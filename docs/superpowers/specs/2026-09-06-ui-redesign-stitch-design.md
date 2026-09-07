@@ -442,6 +442,16 @@ the rows are one tap away behind it. Nothing is hidden and nothing is reworded.
   While pinned the row is not clickable and grows no chevron, rather than offering
   a tap that would do nothing visible.
 
+**What this deliberately does not do.** A real transcript from the device read
+`todo.complete` *Lỗi* → `todo.list` *Hoàn tất* → `todo.complete` *Hoàn tất*: the
+assistant recovered and finished the job, and the failed row still shouted at the
+same weight as the successes. Ranking it below the header is the whole fix. There
+is no *retried* label and no "recovered" state on the header, because
+`(tool, ok, elapsedMs)` cannot tell a retry from two independent calls to one tool
+— two completes of different tasks look exactly the same — and §9 exists to stop
+the client claiming what the data does not say. The header stays a neutral factual
+summary.
+
 **Revised 2026-09-06 — pill tokens.** The design moved the success pill to
 `bg-tertiary-container/20 text-tertiary`, a pale fill with dark text. That is
 rendered with the `tertiaryFixed`/`onTertiaryFixed` pair rather than by

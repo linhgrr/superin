@@ -252,6 +252,44 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `a failure a later call recovered does not shout`() {
+        // The user's own transcript: complete failed, list succeeded, complete
+        // succeeded. The turn finished the job, and the red row used to sit at the same
+        // weight as the successes -- so the screen read "broken" where the truth was
+        // "retried, then fine". Ranking, not relabelling: the header is a neutral
+        // factual summary, and nothing here calls the second call a retry, because
+        // (tool, ok, elapsedMs) cannot tell one from two independent completes.
+        val vm = ChatViewModel(
+            FakeChatApi(
+                listOf(
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.complete"),
+                    ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.complete", ok = false),
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.list"),
+                    ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.list", ok = true),
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.complete"),
+                    ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.complete", ok = true),
+                    ChatEvent(type = ChatEvent.Type.text, text = "Xong rồi nhé."),
+                    ChatEvent(type = ChatEvent.Type.done),
+                ),
+            ),
+            now = { 0L },
+        )
+        show(vm, apps = listOf(todoApp))
+
+        compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).assertIsDisplayed()
+        // How much it is holding, so the collapse hides no quantity either.
+        compose.onNodeWithText(string(R.string.chat_trace_steps, 3)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).performClick()
+        compose.waitForIdle()
+
+        // Ranked below the header, never removed: the failure is still there for
+        // anyone who looks.
+        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
+    }
+
+    @Test
     fun `a tool call the stream abandons is shown as failed`() {
         val vm = ChatViewModel(
             FakeChatApi(
