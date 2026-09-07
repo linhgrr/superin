@@ -146,7 +146,7 @@ class ChatScreenTest {
 
     private fun runningToolViewModel() = ChatViewModel(
         FakeChatApi(
-            listOf(ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo_add")),
+            listOf(ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.add")),
             hang = toolNeverFinishes,
         ),
     )
@@ -159,12 +159,12 @@ class ChatScreenTest {
         // The reply bubble holds a step and nothing else -- the backend emits a
         // round's text after that round's tool events, so a first-round tool call
         // has no text to carry the bubble.
-        compose.onNodeWithText(string(R.string.chat_tool_running, "todo_add")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_tool_running, "todo.add")).assertIsDisplayed()
     }
 
     @Test
     fun `the trace header names the app, not the tool`() {
-        // The point of the derivation: `todo_add` is an identifier the server chose,
+        // The point of the derivation: `todo.add` is an identifier the server chose,
         // "Viec can lam" is what the user installed, and the catalogue this screen
         // already receives is the only place the second name exists.
         val vm = runningToolViewModel()
@@ -182,7 +182,7 @@ class ChatScreenTest {
         val vm = runningToolViewModel()
         show(vm)
 
-        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "todo_add")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "todo.add")).assertIsDisplayed()
     }
 
     @Test
@@ -190,7 +190,7 @@ class ChatScreenTest {
         val vm = ChatViewModel(
             FakeChatApi(
                 listOf(
-                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo_add"),
+                    ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.add"),
                     // No text and no card: the turn dies with the call still open,
                     // which is the case failUnresolvedSteps exists for.
                     ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"),
@@ -202,7 +202,7 @@ class ChatScreenTest {
         compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
         // Named, not anonymous: a dropped stream mid-multi-tool-turn otherwise
         // leaves a stack of identical "Lỗi" rows with nothing to tell them apart.
-        compose.onNodeWithText("todo_add").assertIsDisplayed()
+        compose.onNodeWithText("todo.add").assertIsDisplayed()
     }
 
     @Test

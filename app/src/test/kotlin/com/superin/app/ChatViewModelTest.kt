@@ -327,14 +327,14 @@ class ChatViewModelTest {
         // artefact of a scheduler this test declines to advance -- see FakeChatApi's
         // `hang`, matching StoreScreenTest's installNeverAnswers.
         val stillRunning = CompletableDeferred<Unit>()
-        val api = FakeChatApi(listOf(ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add")), hang = stillRunning)
+        val api = FakeChatApi(listOf(ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add")), hang = stillRunning)
         val vm = ChatViewModel(api)
 
         vm.send("thêm việc")
         advanceUntilIdle()
 
         val steps = vm.state.value.messages.last().steps
-        assertEquals(listOf("todo_add"), steps.map { it.tool })
+        assertEquals(listOf("todo.add"), steps.map { it.tool })
         assertNull(steps.single().ok)
     }
 
@@ -345,7 +345,7 @@ class ChatViewModelTest {
         // would turn forever, not an honest state.
         val api = FakeChatApi(
             listOf(
-                ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
                 ChatEvent(ChatEvent.Type.text, text = "Đã thêm."),
                 ChatEvent(ChatEvent.Type.done),
             ),
@@ -362,8 +362,8 @@ class ChatViewModelTest {
     fun `a finished tool resolves its step and records the elapsed time`() = runTest(dispatcher) {
         val api = FakeChatApi(
             listOf(
-                ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
-                ChatEvent(ChatEvent.Type.tool_finished, tool = "todo_add", ok = true),
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
+                ChatEvent(ChatEvent.Type.tool_finished, tool = "todo.add", ok = true),
                 ChatEvent(ChatEvent.Type.text, text = "Đã thêm."),
                 ChatEvent(ChatEvent.Type.done),
             ),
@@ -384,7 +384,7 @@ class ChatViewModelTest {
     fun `a stream that ends mid-tool does not leave a step spinning forever`() = runTest(dispatcher) {
         val api = FakeChatApi(
             listOf(
-                ChatEvent(ChatEvent.Type.tool_started, tool = "todo_add"),
+                ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
                 ChatEvent(ChatEvent.Type.error, errorCode = "llm_unavailable"),
             ),
         )
@@ -399,17 +399,17 @@ class ChatViewModelTest {
 
     @Test
     fun `the same tool called twice resolves the calls in order`() {
-        val steps = listOf(ToolStep("todo_add"), ToolStep("todo_add"))
+        val steps = listOf(ToolStep("todo.add"), ToolStep("todo.add"))
 
-        val first = resolveStep(steps, "todo_add", ok = true, elapsedMs = 10)
+        val first = resolveStep(steps, "todo.add", ok = true, elapsedMs = 10)
 
         assertEquals(listOf(true, null), first.map { it.ok })
-        assertEquals(listOf(true, false), resolveStep(first, "todo_add", ok = false, elapsedMs = 20).map { it.ok })
+        assertEquals(listOf(true, false), resolveStep(first, "todo.add", ok = false, elapsedMs = 20).map { it.ok })
     }
 
     @Test
     fun `resolving an unknown tool changes nothing`() {
-        val steps = listOf(ToolStep("todo_add", ok = true, elapsedMs = 10))
+        val steps = listOf(ToolStep("todo.add", ok = true, elapsedMs = 10))
 
         assertEquals(steps, resolveStep(steps, "notes_add", ok = true, elapsedMs = 5))
     }
@@ -622,9 +622,18 @@ class ToolTraceHeaderTest {
 
     @Test
     fun `a plugin tool is named by its app, not by its identifier`() {
-        // AGENTS.md requires a plugin's tools to be prefixed with its app id, which is
-        // the whole basis of this derivation.
-        assertEquals("Viec can lam", appNameForTool("todo_add", listOf(app("todo", "Viec can lam"))))
+        // A plugin's tool is named `<app_id>.<verb>` -- the real todo plugin declares
+        // `todo.add`, `todo.list`, `todo.complete`. That prefix is the whole basis of
+        // this derivation, and this is the spelling that actually arrives on the wire.
+        assertEquals("Viec can lam", appNameForTool("todo.add", listOf(app("todo", "Viec can lam"))))
+    }
+
+    @Test
+    fun `the wire spelling of a tool name matches too`() {
+        // A provider rejects dots, so the platform sends `todo__add` as the wire name
+        // (README). `_tool_name` maps it back for a tool it can find and falls through
+        // to the wire form for one it cannot -- so both spellings reach this function.
+        assertEquals("Viec can lam", appNameForTool("todo__add", listOf(app("todo", "Viec can lam"))))
     }
 
     @Test
@@ -632,26 +641,26 @@ class ToolTraceHeaderTest {
         // Two ways to get here: a shell tool that belongs to no app, and a catalogue
         // that has not loaded yet. Inventing a name for either would be a lie.
         assertEquals("web_search", appNameForTool("web_search", listOf(app("todo", "Viec can lam"))))
-        assertEquals("todo_add", appNameForTool("todo_add", emptyList()))
+        assertEquals("todo.add", appNameForTool("todo.add", emptyList()))
     }
 
     @Test
-    fun `an app id containing an underscore still matches its own tools`() {
-        // substringBefore('_') would read the app id as "my" and fall back; the
+    fun `an app id containing the separator still matches its own tools`() {
+        // substringBefore('.') would read the app id as "my" and fall back; the
         // startsWith test is what keeps this right.
-        assertEquals("Ghi chu", appNameForTool("my_notes_add", listOf(app("my_notes", "Ghi chu"))))
+        assertEquals("Ghi chu", appNameForTool("my.notes.add", listOf(app("my.notes", "Ghi chu"))))
     }
 
     @Test
     fun `a prefix that is not a whole app id does not match`() {
-        assertEquals("todolist_add", appNameForTool("todolist_add", listOf(app("todo", "Viec can lam"))))
+        assertEquals("todolist.add", appNameForTool("todolist.add", listOf(app("todo", "Viec can lam"))))
     }
 
     @Test
     fun `elapsed is null until something has come back`() {
         // Null, not 0: the header drops its "(N ms)" clause entirely rather than
         // claim a measurement nobody has taken.
-        assertNull(elapsedTotalMs(listOf(ToolStep("todo_add"))))
+        assertNull(elapsedTotalMs(listOf(ToolStep("todo.add"))))
     }
 
     @Test
@@ -659,8 +668,8 @@ class ToolTraceHeaderTest {
         // The abandoned step (failUnresolvedSteps) resolved without a time, so it
         // contributes nothing rather than a zero.
         val steps = listOf(
-            ToolStep("todo_add", ok = true, elapsedMs = 120),
-            ToolStep("todo_list", ok = true, elapsedMs = 40),
+            ToolStep("todo.add", ok = true, elapsedMs = 120),
+            ToolStep("todo.list", ok = true, elapsedMs = 40),
             ToolStep("todo_sync", ok = false),
         )
 

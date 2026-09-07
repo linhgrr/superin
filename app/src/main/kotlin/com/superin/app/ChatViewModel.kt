@@ -67,16 +67,21 @@ fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
 /**
  * The display name of the app a tool belongs to, or the raw tool name when no app claims it.
  *
- * AGENTS.md requires a plugin's tool names to start with `<app_id>_`, so the prefix names the
- * app and the Store catalogue the chat screen already receives supplies its name. Matched with
- * `startsWith("<id>_")` rather than `substringBefore('_')`: an app id may itself contain an
- * underscore, and the prefix test stays right when it does.
+ * A plugin's tool is named `<app_id>.<verb>` (README "Tên tool không được chứa dấu chấm trên
+ * wire"), so the prefix names the app and the Store catalogue the chat screen already receives
+ * supplies its name. Both spellings are matched because both reach this function: the readable
+ * `todo.list` is what `_tool_name` resolves for a tool it can find, and the wire form
+ * `todo__list` is what it falls back to for one it cannot.
+ *
+ * Matched with `startsWith("<id><sep>")` rather than `substringBefore('.')`: an app id may
+ * itself contain the separator, and the prefix test stays right when it does. It also keeps
+ * `todolist.add` from being read as the `todo` app's.
  *
  * Falling back to the identifier is the honest answer, not a placeholder: a shell tool belongs
  * to no app at all, and a catalogue that has not loaded yet knows no names.
  */
 fun appNameForTool(tool: String, apps: List<StoreAppOut>): String =
-    apps.firstOrNull { tool.startsWith("${it.id}_") }?.name ?: tool
+    apps.firstOrNull { tool.startsWith("${it.id}.") || tool.startsWith("${it.id}__") }?.name ?: tool
 
 /**
  * The client-measured time a trace's resolved calls took, or null while none has resolved.

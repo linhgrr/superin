@@ -345,9 +345,23 @@ The design's *ID tác vụ: #TD-8942* line is dropped: no event carries a task i
 rows: a `sync` icon (spinning only while a step is unresolved) and
 *Đã gọi %1$s (%2$d ms)*, where `%1$s` is the **app's** display name and `%2$d`
 the summed elapsed of the resolved steps. The app name is derived, not invented:
-AGENTS.md requires a plugin's tool names to start with `<app_id>_`, so
-`todo_add` → app id `todo` → the name already in the Store catalogue this screen
-receives as `apps: List<StoreAppOut>`. When the prefix matches no catalogue entry
+a plugin's tool is named `<app_id>.<verb>` (README, *"Tên tool không được chứa
+dấu chấm trên wire"*), so `todo.add` → app id `todo` → the name already in the
+Store catalogue this screen receives as `apps: List<StoreAppOut>`.
+
+Both separators are matched, because both reach the client. The readable
+`todo.add` is what `server/agent/loop.py`'s `_tool_name` resolves for a tool it
+can find; the wire form `todo__add` — a provider rejects dots — is what it falls
+back to for one it cannot.
+
+**Corrected 2026-09-07.** The first version of this section said the prefix was
+`<app_id>_`, citing AGENTS.md line 42. That line governs **string resource**
+names (`todo_title`), not tool names, and the misreading shipped: on a real
+device the header read *Called todo.list* instead of *Called Todo*, while the
+unit tests passed because their fixtures used the same wrong spelling the rule
+did. Caught by running the build, not by the suite.
+
+When the prefix matches no catalogue entry
 — catalogue not loaded, or a shell tool with no app — the header falls back to
 the raw tool name, and while nothing has resolved yet the elapsed clause is
 omitted rather than shown as `0 ms`.
