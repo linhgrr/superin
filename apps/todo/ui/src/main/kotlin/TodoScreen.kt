@@ -117,7 +117,7 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
                         onLoadMore = { vm.loadMore() },
                         onToggle = { vm.toggle(it) },
                         onDelete = { vm.remove(it) },
-                        modifier = Modifier.weight(1f),
+                        listModifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -147,7 +147,7 @@ private fun ColumnScope.TodoListSection(
     onLoadMore: () -> Unit,
     onToggle: (TodoTaskOut) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
-    modifier: Modifier = Modifier,
+    listModifier: Modifier = Modifier,
 ) {
     val doneCount = tasks.count { it.done }
     val visible = visibleTasks(tasks, filter)
@@ -178,7 +178,7 @@ private fun ColumnScope.TodoListSection(
     )
     Spacer(Modifier.size(Spacing.sm))
     LazyColumn(
-        modifier = modifier,
+        modifier = listModifier,
         state = listState,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {

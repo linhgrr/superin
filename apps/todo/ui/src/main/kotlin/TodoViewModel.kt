@@ -67,7 +67,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private suspend fun reload() {
         val page = api.list(cursor = null)
         cursor = page.nextCursor
-        _state.value = ScreenState.Data(TodoContent(page.items, cursor != null))
+        _state.value = ScreenState.Data(TodoContent(page.items, page.nextCursor != null))
     }
 
     fun refresh() = launchGuarded { reload() }
@@ -84,7 +84,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
             val known = current.mapTo(mutableSetOf()) { it.id }
             val merged = current + page.items.filterNot { it.id in known }
             cursor = page.nextCursor
-            _state.value = ScreenState.Data(TodoContent(merged, cursor != null))
+            _state.value = ScreenState.Data(TodoContent(merged, page.nextCursor != null))
         }
     }
 
