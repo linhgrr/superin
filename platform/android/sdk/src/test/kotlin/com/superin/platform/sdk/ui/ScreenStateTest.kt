@@ -3,6 +3,9 @@ package com.superin.platform.sdk.ui
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenStateTest {
@@ -28,5 +31,38 @@ class ScreenStateTest {
         val state: ScreenState<List<String>> = ScreenState.Data(listOf("a"), error = network)
 
         assertEquals(ScreenState.Data(listOf("a"), error = gone), state.failing(gone))
+    }
+
+    @Test
+    fun `a reload over standing content marks it refreshing and drops the old failure`() {
+        // Both halves in one emission: a stale "Error: ..." sitting under a live indicator
+        // reads as though the retry had already failed again.
+        val standing = ScreenState.Data("xin chào", error = network)
+
+        val refreshing = standing.refreshing() as ScreenState.Data
+
+        assertTrue(refreshing.refreshing)
+        assertNull(refreshing.error)
+        assertEquals("xin chào", refreshing.value)
+    }
+
+    @Test
+    fun `a reload with nothing on screen yet is not marked refreshing`() {
+        // Loading already draws a full-screen spinner; a second indicator over it is noise.
+        assertEquals(ScreenState.Loading, ScreenState.Loading.refreshing())
+        assertEquals(ScreenState.Error(network), ScreenState.Error(network).refreshing())
+    }
+
+    @Test
+    fun `a failure ends the refresh it was refreshing for`() {
+        // Without this the indicator spins for the rest of the session and the screen
+        // lies about being busy -- worse than the missing affordance this work adds.
+        val inFlight = ScreenState.Data("xin chào").refreshing()
+
+        val failed = inFlight.failing(network) as ScreenState.Data
+
+        assertFalse(failed.refreshing)
+        assertEquals(network, failed.error)
+        assertEquals("xin chào", failed.value)
     }
 }
