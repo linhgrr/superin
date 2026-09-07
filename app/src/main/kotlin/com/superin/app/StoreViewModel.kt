@@ -203,14 +203,18 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
     }
 
     private suspend fun loadCatalog() {
-        catalog.update { current ->
-            try {
-                ScreenState.Data(StoreContent(api.listApps()))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                current.failing(e.toUserMessage())
-            }
+        try {
+            // Assigned, not merged: a fresh catalogue replaces whatever stood before it,
+            // so there is nothing here to preserve.
+            val apps = api.listApps()
+            catalog.value = ScreenState.Data(StoreContent(apps))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Outside the request, and with a pure lambda: `update` is a compare-and-set
+            // loop that may re-invoke what it is given, which a network call must never be.
+            val message = e.toUserMessage()
+            catalog.update { it.failing(message) }
         }
     }
 }
