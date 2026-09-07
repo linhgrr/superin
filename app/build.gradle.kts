@@ -53,7 +53,19 @@ android {
         debug {
             // Emulator loopback; paired with the cleartext permission in
             // src/debug/AndroidManifest.xml so neither reaches release.
-            buildConfigField("String", "SERVER_BASE_URL", "\"http://10.0.2.2:8000\"")
+            //
+            // Overridable because 10.0.2.2 is not always reachable: it routes through
+            // the host's network stack, so a host firewall that does not know the
+            // server's interpreter blocks it while the emulator itself is fine. The
+            // way out needs no admin -- `adb reverse tcp:8000 tcp:8000` tunnels over
+            // the adb channel instead -- but the app must then ask for 127.0.0.1:
+            //
+            //   ./gradlew :app:installDebug -PserverBaseUrl=http://127.0.0.1:8000
+            //   adb reverse tcp:8000 tcp:8000
+            //
+            // Same escape hatch serves a real device pointed at a LAN address.
+            val debugBaseUrl = (findProperty("serverBaseUrl") as String?) ?: "http://10.0.2.2:8000"
+            buildConfigField("String", "SERVER_BASE_URL", "\"$debugBaseUrl\"")
         }
         release {
             buildConfigField("String", "SERVER_BASE_URL", "\"https://api.superin.app\"")
