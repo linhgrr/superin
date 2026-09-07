@@ -190,9 +190,7 @@ fun ProfileScreen(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Uni
             //
             // A live region because the modal has just closed and this row is the only
             // report of the outcome the user was waiting on -- without it TalkBack says
-            // nothing whatever about a delete that failed. ChatScreen's error row is
-            // otherwise this same shape and does not announce; that gap is known and
-            // tracked separately, not an inconsistency anyone should copy from.
+            // nothing whatever about a delete that failed.
             AnimatedVisibility(visible = deleteError != null) {
                 val message = deleteError
                 if (message != null) {

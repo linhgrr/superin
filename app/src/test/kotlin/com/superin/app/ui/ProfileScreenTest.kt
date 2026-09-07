@@ -3,6 +3,10 @@ package com.superin.app.ui
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -150,6 +154,12 @@ class ProfileScreenTest {
         // message of its own invention.
         val expected = string(R.string.error_prefix, string(SdkR.string.superin_error_network))
         compose.onNodeWithText(expected).assertExists()
+        // Announced, not merely present. The dialog has just closed and this row is the
+        // only report of the outcome the user was waiting on, so without a live region a
+        // screen reader says nothing at all about a delete that failed -- and nothing
+        // visible changes to reveal that the modifier was dropped.
+        compose.onNodeWithText(expected)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         // And the dialog is gone, which is the half the catch block has to do: leave it
         // up and the message renders behind a modal the user cannot dismiss, since
         // nothing dismisses it while a request is in flight.

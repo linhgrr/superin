@@ -39,8 +39,11 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -150,6 +153,12 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
             )
         }
+        // A live region because nothing else reports a failed turn: the status line above
+        // goes back to "ready" without announcing and the typing indicator simply stops, so
+        // silence here reads as a send that worked. Polite rather than Assertive because a
+        // reply the user is already reading is worth more than this row -- Polite queues
+        // behind that speech instead of cutting it off -- and `send` clears `error` before
+        // it can be set again, so a run of failures announces once per turn, not per frame.
         AnimatedVisibility(visible = state.error != null) {
             val message = state.error
             if (message != null) {
@@ -157,7 +166,8 @@ fun ChatScreen(
                     stringResource(R.string.error_prefix, message.resolve()),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
@@ -730,7 +740,9 @@ private fun ToolTraceHeader(
         )
         if (steps.size > 1) {
             Text(
-                stringResource(R.string.chat_trace_steps, steps.size),
+                // A plural although the guard above means English never selects `one`: the
+                // `one` class covers 21, 31, ... elsewhere, so the form has to exist to translate.
+                pluralStringResource(R.plurals.chat_trace_steps, steps.size, steps.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

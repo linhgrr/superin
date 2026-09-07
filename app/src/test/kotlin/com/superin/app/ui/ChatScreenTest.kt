@@ -1,6 +1,10 @@
 package com.superin.app.ui
 
 import android.text.format.DateFormat
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -117,6 +121,11 @@ class ChatScreenTest {
     // Resolved, not hard-coded: res/values-vi translates these and a hermetic
     // test must not depend on the JVM's default locale.
     private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
+
+    // Two numbers, not one by accident: `quantity` only picks the form, and a plural whose
+    // visible number is not its count is ordinary, so getQuantityString keeps them apart.
+    private fun pluralString(id: Int, quantity: Int, vararg args: Any) =
+        RuntimeEnvironment.getApplication().resources.getQuantityString(id, quantity, *args)
 
     private fun render(
         vm: ChatViewModel,
@@ -304,7 +313,7 @@ class ChatScreenTest {
 
         compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).assertIsDisplayed()
         // How much it is holding, so the collapse hides no quantity either.
-        compose.onNodeWithText(string(R.string.chat_trace_steps, 3)).assertIsDisplayed()
+        compose.onNodeWithText(pluralString(R.plurals.chat_trace_steps, 3, 3)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.chat_tool_failed)).assertDoesNotExist()
 
         compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).performClick()
@@ -414,6 +423,24 @@ class ChatScreenTest {
         assertNotEquals(sent, replied)
         compose.onNodeWithText(sent).assertIsDisplayed()
         compose.onNodeWithText(replied).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed turn is announced, not merely shown`() {
+        // The one outcome on this screen with nothing else to report it: the status line
+        // goes back to "ready" without a word and the typing indicator simply stops, so
+        // to a screen reader a failed turn and a delivered one sound identical. Nothing
+        // visible changes when the modifier is dropped, which is why it needs asserting.
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "llm_unavailable"))),
+        )
+        render(vm)
+        vm.send("thêm việc")
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.error_prefix, string(R.string.chat_error_llm_unavailable)))
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test
