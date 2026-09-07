@@ -23,7 +23,7 @@ import com.superin.platform.sdk.UserMessage
  *
  * **Enforced on the render side only.** [ScreenContent] cannot draw content that is not
  * there, but nothing here stops a ViewModel assigning [Error] over a standing [Data].
- * [failing] is the one place that choice is made.
+ * [failing] and [refreshing] are the two places that choice is made.
  */
 @Immutable
 sealed interface ScreenState<out T> {

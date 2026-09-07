@@ -104,7 +104,7 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
             // ScreenContent draws: the Column above already insets every child. Error
             // line first, so a failure still shows over an empty list.
             ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
-                error?.let { SuperinInlineError(it) }
+                error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
 
                 if (content.tasks.isEmpty()) {
                     SuperinEmpty(stringResource(R.string.todo_empty), Modifier.weight(1f))

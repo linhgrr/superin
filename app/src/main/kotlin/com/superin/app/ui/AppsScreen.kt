@@ -95,7 +95,13 @@ private fun AppsData(
         // uninstall same as install, and uninstall is this tab's own action. This
         // screen's root Column has no inset of its own -- same as StoreScreen's, unlike
         // ChatHistorySheet's -- so the margin is passed in here too.
-        error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
+        error?.let {
+            SuperinInlineError(
+                it,
+                onRetry = vm::refresh,
+                modifier = Modifier.padding(horizontal = Spacing.screenMargin),
+            )
+        }
 
         if (installed.isEmpty()) {
             Column(

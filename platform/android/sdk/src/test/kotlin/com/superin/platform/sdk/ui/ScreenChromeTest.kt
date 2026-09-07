@@ -65,4 +65,24 @@ class ScreenChromeTest {
 
         assertEquals(1, loaded)
     }
+
+    @Test
+    fun `an inline failure offers no action when the caller has no load to repeat`() {
+        // Default-null, not a required parameter: a failed install or a failed row tap
+        // already has its own control on screen, and a second "Try again" beside it
+        // would be an ambiguous affordance.
+        compose.setContent { SuperinTheme { SuperinInlineError(network) } }
+
+        compose.onNodeWithText(string(R.string.superin_action_retry)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an inline failure over a load offers a retry that calls back`() {
+        var retries = 0
+        compose.setContent { SuperinTheme { SuperinInlineError(network, onRetry = { retries++ }) } }
+
+        compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
+
+        assertEquals(1, retries)
+    }
 }
