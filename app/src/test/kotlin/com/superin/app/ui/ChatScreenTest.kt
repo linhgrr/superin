@@ -206,6 +206,51 @@ class ChatScreenTest {
         compose.onNodeWithText(string(R.string.chat_trace_header_pending, "todo.add")).assertIsDisplayed()
     }
 
+    /**
+     * A turn that calls one tool, gets an answer, and replies -- the ordinary shape, and
+     * the only one where the trace is collapsible. The clock is pinned so the header's
+     * elapsed clause is a number the test can name.
+     */
+    private fun finishedTraceViewModel() = ChatViewModel(
+        FakeChatApi(
+            listOf(
+                ChatEvent(type = ChatEvent.Type.tool_started, tool = "todo.add"),
+                ChatEvent(type = ChatEvent.Type.tool_finished, tool = "todo.add", ok = true),
+                ChatEvent(type = ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(type = ChatEvent.Type.done),
+            ),
+        ),
+        now = { 0L },
+    )
+
+    private val finishedHeader: String
+        get() = string(R.string.chat_trace_header, "todo.add", 0)
+
+    @Test
+    fun `a finished trace keeps its identifiers behind the header`() {
+        // The header says the readable thing; `todo.add` is an identifier the server
+        // chose, and §9 rules out inventing a sentence for it -- so it is ranked below
+        // the header rather than reworded.
+        val vm = finishedTraceViewModel()
+        show(vm)
+
+        compose.onNodeWithText(finishedHeader).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_tool_done)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping the header brings the steps back`() {
+        // Nothing is hidden, only ranked: one tap and the identifiers are all there.
+        val vm = finishedTraceViewModel()
+        show(vm)
+
+        compose.onNodeWithText(finishedHeader).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_tool_done)).assertIsDisplayed()
+        compose.onNodeWithText("todo.add").assertIsDisplayed()
+    }
+
     @Test
     fun `a tool call the stream abandons is shown as failed`() {
         val vm = ChatViewModel(
@@ -220,6 +265,8 @@ class ChatScreenTest {
         )
         show(vm)
 
+        // No tap needed: the bubble carries no prose, so the trace is the only account
+        // of the turn there is and stays open (ToolTraceCard.pinnedOpen).
         compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
         // Named, not anonymous: a dropped stream mid-multi-tool-turn otherwise
         // leaves a stack of identical "Lỗi" rows with nothing to tell them apart.

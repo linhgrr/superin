@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -27,9 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
@@ -38,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -531,7 +536,9 @@ private fun AssistantBlock(
     // whichever part comes first indented from the bubble above it.
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (message.steps.isNotEmpty()) {
-            ToolTraceCard(message.steps, apps)
+            // Pinned open when the bubble has no prose: the steps are then the only
+            // account of the turn there is -- see ToolTraceCard.
+            ToolTraceCard(message.steps, apps, noReplyText = body.isEmpty())
         }
 
         if (body.isNotEmpty()) {
@@ -621,24 +628,43 @@ private fun Modifier.spinning(spinning: Boolean): Modifier {
 
 /** The tool-call trace: a header naming the app, then one row per [ToolStep] in stream order. */
 @Composable
-private fun ToolTraceCard(steps: List<ToolStep>, apps: List<StoreAppOut>) {
+private fun ToolTraceCard(steps: List<ToolStep>, apps: List<StoreAppOut>, noReplyText: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    // Both facts the data states, never a guess at intent: a call still running (the
+    // spinner is the whole reason to show a trace live), and a bubble with no prose.
+    val pinnedOpen = noReplyText || steps.any { it.ok == null }
+    val showSteps = pinnedOpen || expanded
+
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(
-            Modifier.padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            ToolTraceHeader(steps, apps)
-            steps.forEach { step -> ToolStepRow(step) }
+        // No spacedBy on this Column: AnimatedVisibility keeps a zero-size node while it
+        // is hidden, and an arrangement would still charge a gap for it -- leaving a
+        // collapsed card padded as though something were under the header.
+        Column(Modifier.padding(Spacing.md)) {
+            ToolTraceHeader(
+                steps = steps,
+                apps = apps,
+                showSteps = showSteps,
+                onToggle = if (pinnedOpen) null else ({ expanded = !expanded }),
+            )
+            AnimatedVisibility(visible = showSteps) {
+                Column(
+                    Modifier.padding(top = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    steps.forEach { step -> ToolStepRow(step) }
+                }
+            }
         }
     }
 }
 
 /**
- * The one-line summary above the steps: which app was called, and how long its finished
- * calls took by the client's own measurement.
+ * The one-line summary above the steps: which app was called, how long its finished
+ * calls took by the client's own measurement, and -- when there is more than one -- how
+ * many steps are behind it, so a collapsed trace still says how much it is holding.
  *
  * Named from the *first* step, not from every step: the header is one sentence and a turn's
  * calls in practice come from the app the request was about. [appNameForTool] falls back to
@@ -646,12 +672,41 @@ private fun ToolTraceCard(steps: List<ToolStep>, apps: List<StoreAppOut>) {
  *
  * The elapsed clause is dropped entirely while [elapsedTotalMs] is null rather than rendered
  * as `0 ms` -- a zero would claim a measurement that has not been taken.
+ *
+ * A null [onToggle] means there is nothing to toggle, because the steps are pinned open.
+ * The row is then not clickable and grows no chevron, rather than offering a tap that
+ * would do nothing visible.
  */
 @Composable
-private fun ToolTraceHeader(steps: List<ToolStep>, apps: List<StoreAppOut>) {
+private fun ToolTraceHeader(
+    steps: List<ToolStep>,
+    apps: List<StoreAppOut>,
+    showSteps: Boolean,
+    onToggle: (() -> Unit)?,
+) {
     val name = appNameForTool(steps.first().tool, apps)
     val elapsed = elapsedTotalMs(steps)
+    // The whole row is the control, so it is the row that carries the state TalkBack
+    // reads; the chevron is decorative and takes no description of its own.
+    val state = stringResource(
+        if (showSteps) R.string.chat_trace_steps_shown else R.string.chat_trace_steps_hidden,
+    )
+    val chevron by animateFloatAsState(if (showSteps) 180f else 0f, label = "trace-chevron")
     Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (onToggle == null) {
+                    Modifier
+                } else {
+                    // heightIn, not padding: this row is the affordance's touch target
+                    // and has to clear 48dp on its own (§10).
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onToggle)
+                        .semantics { stateDescription = state }
+                        .heightIn(min = 48.dp)
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
@@ -669,7 +724,23 @@ private fun ToolTraceHeader(steps: List<ToolStep>, apps: List<StoreAppOut>) {
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
+        if (steps.size > 1) {
+            Text(
+                stringResource(R.string.chat_trace_steps, steps.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (onToggle != null) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_expand_more),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(chevron),
+            )
+        }
     }
 }
 

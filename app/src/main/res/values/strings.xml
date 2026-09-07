@@ -38,6 +38,9 @@
     <string name="chat_tool_elapsed">%1$d ms</string>
     <string name="chat_trace_header">Called %1$s (%2$d ms)</string>
     <string name="chat_trace_header_pending">Called %1$s</string>
+    <string name="chat_trace_steps">%1$d steps</string>
+    <string name="chat_trace_steps_shown">Steps shown</string>
+    <string name="chat_trace_steps_hidden">Steps hidden</string>
     <string name="chat_card_open">Open in %1$s</string>
     <string name="chat_history_title">Chat history</string>
     <string name="chat_history_untitled">Untitled conversation</string>

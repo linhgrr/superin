@@ -29,7 +29,7 @@ ICONS = [
     "chat", "storefront", "apps", "account_circle", "arrow_back", "more_vert",
     "send", "open_in_new", "check_circle", "progress_activity", "add_task",
     "extension", "auto_awesome", "delete", "logout", "error",
-    "history", "add_comment", "content_copy", "sync",
+    "history", "add_comment", "content_copy", "sync", "expand_more",
 ]
 
 # Icons a plugin owns rather than the SDK: an app's own identity, shipped in its

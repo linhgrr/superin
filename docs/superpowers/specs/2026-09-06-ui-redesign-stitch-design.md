@@ -421,6 +421,27 @@ When the prefix matches no catalogue entry
 the raw tool name, and while nothing has resolved yet the elapsed clause is
 omitted rather than shown as `0 ms`.
 
+**Revised 2026-09-07 — the step rows collapse behind the header.** A step row's
+label is a raw identifier (`todo.list`), and §9 rules out inventing a prose name
+for it — the stream sends an identifier and no catalogue of human names exists.
+So the identifiers stay identifiers, and what changes is rank: the header, which
+already says the readable thing (*Đã gọi Todo (84 ms)*), is the default reading, and
+the rows are one tap away behind it. Nothing is hidden and nothing is reworded.
+
+- Collapsed by default once the calls have resolved. The header row becomes the
+  control: `Role.Button`, a `stateDescription` of *Đang hiện/ẩn các bước* for
+  TalkBack, `heightIn(min = 48.dp)` for the touch target (§10), and a trailing
+  `expand_more` that rotates 180° when open. The chevron is decorative
+  (`contentDescription = null`) — the row it sits in already announces everything.
+- A count — *%1$d bước* — joins the header when there is more than one step, so a
+  collapsed trace still says how much it is holding.
+- Two things pin it open, and both are facts the data states rather than guesses
+  at intent: **a step still unresolved** (the spinner is the whole reason to show
+  a trace live) and **a bubble with no reply text** (the steps are then the only
+  account of the turn there is — including a turn that died with a call failed).
+  While pinned the row is not clickable and grows no chevron, rather than offering
+  a tap that would do nothing visible.
+
 **Revised 2026-09-06 — pill tokens.** The design moved the success pill to
 `bg-tertiary-container/20 text-tertiary`, a pale fill with dark text. That is
 rendered with the `tertiaryFixed`/`onTertiaryFixed` pair rather than by
