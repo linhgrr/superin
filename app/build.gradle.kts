@@ -86,14 +86,23 @@ kotlin {
     compilerOptions { jvmTarget = JvmTarget.fromTarget(jdk) }
 }
 
+// The plugin ui modules this APK bundles. One list, read twice: once to depend on
+// them and once to tell AppEntryConformanceTest what it should find, so the test
+// cannot drift from the build.
+val bundledAppIds: List<String> = rootDir.resolve("apps").listFiles()
+    ?.filter { it.resolve("ui/build.gradle.kts").exists() }
+    ?.map { it.name }
+    ?.sorted()
+    .orEmpty()
+
+tasks.withType<Test>().configureEach {
+    systemProperty("superin.bundledAppIds", bundledAppIds.joinToString(","))
+}
+
 dependencies {
     implementation(project(":platform-sdk"))
     // Auto-depend mọi plugin ui module
-    rootDir.resolve("apps").listFiles()?.sortedBy { it.name }?.forEach { dir ->
-        if (dir.resolve("ui/build.gradle.kts").exists()) {
-            add("implementation", project(":apps-${dir.name}-ui"))
-        }
-    }
+    bundledAppIds.forEach { id -> add("implementation", project(":apps-$id-ui")) }
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.androidx.appcompat)
