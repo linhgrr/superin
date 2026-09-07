@@ -8,8 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+// Plain Application, as every other Robolectric test in this module does: this one needs
+// Resources and the classpath, and the real SuperinApp would build the whole AppGraph --
+// token store, device-id store -- so a future failure inside onCreate() would surface here
+// as a broken plugin-discovery test.
+@Config(application = android.app.Application::class)
 class AppEntryConformanceTest {
     // From the build, not restated here: a hand-written list would pass by agreeing
     // with itself while the APK bundled something else.
@@ -38,6 +44,13 @@ class AppEntryConformanceTest {
         // to another module's resource draws the wrong plugin's name or icon, and the
         // resourcePrefix convention is what makes that checkable for every plugin at
         // once rather than one assertion per plugin per resource.
+        //
+        // Deliberately the prefix, not the exact id the retired test pinned: the three
+        // fields share no uniform suffix (`todo_store_description`, not `todo_description`),
+        // so an exact assertion would have to name one plugin's resources and would rebuild
+        // the per-plugin test this replaced. A title wired to its own description survives
+        // this and is caught by reading the Store row -- the same trade check_isolation.py's
+        // _entry_violations documents for its own deliberate hole.
         val resources = ApplicationProvider.getApplicationContext<android.app.Application>().resources
         AppRegistry.load().forEach { entry ->
             listOf(entry.titleRes, entry.iconRes, entry.descriptionRes).forEach { id ->
