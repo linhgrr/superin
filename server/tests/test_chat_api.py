@@ -5,7 +5,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart
 from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
@@ -118,6 +118,54 @@ async def test_only_installed_apps_tools_are_offered(clean_db):
     async for c in _client(app):
         await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("d1"))
     assert seen["tools"] == []  # nothing installed for this device yet
+
+
+async def test_uninstalling_mid_conversation_takes_effect_on_the_next_turn(clean_db):
+    """An uninstall lands on the very next message, in the same conversation.
+
+    Both halves have to go, and for different reasons: the tools, because the app's
+    data stops being reachable the moment the install row does, and the name, because
+    an assistant still told it has Todo will keep offering to add tasks and then fail.
+
+    The sibling test above covers the app that was never installed. This one covers
+    the transition, which is the case a per-conversation cache would break while
+    leaving that one green -- and "one registry read per conversation instead of per
+    turn" is exactly the optimisation someone will reach for.
+    """
+    seen: dict[str, object] = {}
+
+    def record(messages, info):
+        seen["tools"] = [t.name for t in info.function_tools]
+        seen["prompt"] = "\n".join(p.content for p in messages[0].parts if isinstance(p, SystemPromptPart))
+        return ModelResponse(parts=[TextPart("ok")])
+
+    app = _app()
+    app.state.model = FunctionModel(record)
+    async for c in _client(app):
+        headers = auth_headers("u-uninstall")
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+
+        first = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
+        assert first.status_code == 200
+        conversation_id = sse_events(first.text)[-1]["conversation_id"]
+        # The precondition, asserted rather than assumed: without it the assertions
+        # after the uninstall would pass on an app that was never there.
+        assert "demo__echo" in seen["tools"]
+        assert "Demo" in seen["prompt"]
+
+        assert (await c.delete("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+
+        # Same conversation, so the history of the turns that DID have the app is still
+        # in the prompt. That history must not put the app back into either list.
+        second = await c.post(
+            "/v1/chat",
+            json={"message": "again", "conversation_id": conversation_id},
+            headers=headers,
+        )
+        assert second.status_code == 200
+
+    assert seen["tools"] == []
+    assert "Demo" not in seen["prompt"]
 
 
 async def test_conversations_are_listed_newest_first_and_paginated(clean_db):
