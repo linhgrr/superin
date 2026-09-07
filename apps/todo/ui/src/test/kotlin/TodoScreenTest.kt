@@ -3,9 +3,13 @@ package com.superin.apps.todo
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -85,6 +89,31 @@ class TodoScreenTest {
         // screen would pass the assertDoesNotExist below too.
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         compose.onNodeWithText(string(R.string.todo_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the add button is disabled while the first load is in flight, enabled once it lands`() {
+        // The regression this covers: add() no longer reloads (see TodoViewModel), so a tap
+        // that lands before the first refresh() does would create a task the screen never
+        // shows -- update() is a no-op against Loading, by design. TodoComposer's button must
+        // stay unreachable until then rather than the ViewModel papering over it.
+        val hang = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            hang.await()
+            respond(loadedListBody("unreachable"), HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        // Blank input alone would already disable the button -- type something first so the
+        // assertion below isolates the loading gate, not the isNotBlank() one.
+        compose.onNodeWithText(string(R.string.todo_input_placeholder)).performTextInput("Mua sua")
+
+        compose.onNodeWithContentDescription(string(R.string.todo_cd_add)).assertIsNotEnabled()
+
+        hang.complete(Unit)
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription(string(R.string.todo_cd_add)).assertIsEnabled()
     }
 
     @Test

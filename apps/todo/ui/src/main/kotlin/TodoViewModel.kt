@@ -72,7 +72,12 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     }
 
     /** Maps a mutation's known result into the standing payload. A mutation cannot succeed
-     *  against a screen that never loaded, so any other state is left alone. */
+     *  against a screen that never loaded, so any other state is left alone -- provably,
+     *  not just assumed: [toggle] and [remove] only ever run on a [TodoTaskOut] taken from
+     *  a rendered row, which exists only inside a [ScreenState.Data], and TodoScreen gates
+     *  its add button on `state is ScreenState.Data` for exactly this reason. Widen that
+     *  gate and a mutation can again land on a screen with nothing to update -- silently,
+     *  since this function's no-op branch has no error to surface. */
     private fun update(transform: (TodoContent) -> TodoContent) {
         _state.update { state -> if (state is ScreenState.Data) state.copy(value = transform(state.value)) else state }
     }

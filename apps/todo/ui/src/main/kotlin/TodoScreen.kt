@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.todo.generated.TodoTaskOut
 import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
@@ -125,11 +126,12 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
 
         TodoComposer(
             input = input,
+            canAdd = state is ScreenState.Data,
             onInputChange = { input = it },
             onAdd = {
-                // Clear the draft only once add() (and the reload after it) has
-                // actually succeeded, so a failed add leaves the typed text in place
-                // instead of silently discarding it alongside the error message.
+                // Clear the draft only once add()'s local update has actually run, so a
+                // failed add leaves the typed text in place instead of silently discarding
+                // it alongside the error message.
                 vm.add(input.trim()) { input = "" }
             },
         )
@@ -310,8 +312,13 @@ private fun TodoTaskRow(task: TodoTaskOut, highlighted: Boolean, onToggle: () ->
     }
 }
 
+/**
+ * @param canAdd false until the first load has landed: add() applies its result through the
+ *   ViewModel's update(), which is deliberately a no-op while the state is still Loading, so
+ *   a submit that beat the first load would create a task the list then never shows.
+ */
 @Composable
-private fun TodoComposer(input: String, onInputChange: (String) -> Unit, onAdd: () -> Unit) {
+private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String) -> Unit, onAdd: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(Spacing.screenMargin),
         verticalAlignment = Alignment.CenterVertically,
@@ -339,7 +346,7 @@ private fun TodoComposer(input: String, onInputChange: (String) -> Unit, onAdd: 
         }
         FilledIconButton(
             onClick = onAdd,
-            enabled = input.isNotBlank(),
+            enabled = input.isNotBlank() && canAdd,
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
             // 44dp is the design's visual size, not the touch target -- see the
             // same treatment on the chat composer's send button.
