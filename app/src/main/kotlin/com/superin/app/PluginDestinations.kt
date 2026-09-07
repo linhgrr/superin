@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.ui.ScreenState
 
 /**
  * Registers one navigation destination per bundled plugin: the shell's chrome, and
@@ -49,7 +50,7 @@ import com.superin.platform.sdk.PlatformContext
 internal fun NavGraphBuilder.pluginDestinations(
     entries: List<AppEntry>,
     platform: PlatformContext,
-    storeState: () -> StoreUiState,
+    storeState: () -> ScreenState<StoreContent>,
     onBack: () -> Unit,
 ) {
     entries.forEach { entry ->

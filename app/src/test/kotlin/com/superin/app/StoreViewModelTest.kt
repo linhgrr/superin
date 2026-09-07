@@ -1,5 +1,6 @@
 package com.superin.app
 
+import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,12 +45,12 @@ class StoreViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         val state = vm.state.value
-        assertTrue(state is StoreUiState.Data)
-        assertEquals(false, (state as StoreUiState.Data).apps.single().installed)
+        assertTrue(state is ScreenState.Data)
+        assertEquals(false, (state as ScreenState.Data).value.apps.single().installed)
     }
 
     @Test
-    fun `refresh surfaces a server error as StoreUiState Error`() = runTest(dispatcher) {
+    fun `refresh surfaces a server error as ScreenState Error`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) {
             respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
         }
@@ -57,11 +59,38 @@ class StoreViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(vm.state.value is StoreUiState.Error)
+        assertTrue(vm.state.value is ScreenState.Error)
     }
 
     @Test
-    fun `install failing with no catalog loaded yet is a StoreUiState Error`() = runTest(dispatcher) {
+    fun `a failed refresh keeps the catalogue the user is reading`() = runTest(dispatcher) {
+        // loadCatalog used to assign Error unconditionally, so a refresh failing over a
+        // loaded catalogue blanked it -- against the rule the state's own KDoc states.
+        // Shell calls refresh() on sign-in, so this is not a hypothetical path.
+        var requestCount = 0
+        val http = platformHttp(dispatcher) {
+            requestCount++
+            if (requestCount == 1) {
+                respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond("", HttpStatusCode.ServiceUnavailable)
+            }
+        }
+        val vm = StoreViewModel(StoreApi(http))
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue("expected ScreenState.Data, was $state", state is ScreenState.Data)
+        assertEquals(1, (state as ScreenState.Data).value.apps.size)
+        assertNotNull(state.error)
+    }
+
+    @Test
+    fun `install failing with no catalog loaded yet is a ScreenState Error`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install" ->
@@ -90,14 +119,14 @@ class StoreViewModelTest {
         // parsed error code, rather than the response being silently swallowed and treated as
         // a successful install.
         val state = vm.state.value
-        assertTrue("expected StoreUiState.Error but was $state", state is StoreUiState.Error)
+        assertTrue("expected ScreenState.Error but was $state", state is ScreenState.Error)
         // The fixture above carries a real `unknown_app` envelope, not just a bare 404 — assert
         // the resource id toUserMessage() maps it to, so that fixture is actually load-bearing.
         // A plain JVM unit test cannot render string resources, so this compares the id, never
         // rendered text.
         assertEquals(
             com.superin.platform.sdk.R.string.superin_error_unknown_app,
-            (state as StoreUiState.Error).message.res,
+            (state as ScreenState.Error).message.res,
         )
     }
 
@@ -134,15 +163,15 @@ class StoreViewModelTest {
         // The whole point: a network blip on one install used to replace the screen with a
         // full-page error and lose the catalog. The list the user is reading survives, and
         // the failure rides along on it.
-        val failed = vm.state.value as StoreUiState.Data
-        assertEquals(1, failed.apps.size)
+        val failed = vm.state.value as ScreenState.Data
+        assertEquals(1, failed.value.apps.size)
         assertEquals(
             com.superin.platform.sdk.R.string.superin_error_unknown_app,
             failed.error?.res,
         )
         // Not still disabled: the id has to leave `pending` even on the failure path, or the
         // button stays dead and the user cannot retry.
-        assertEquals(emptySet<String>(), failed.pending)
+        assertEquals(emptySet<String>(), failed.value.pending)
 
         failInstall = false
         vm.install("todo")
@@ -151,13 +180,13 @@ class StoreViewModelTest {
         // Mid-retry: the error is already gone while the request is still in flight, so the
         // screen never shows last attempt's failure under this attempt's spinner. Only the
         // up-front clear in `mutate` can produce this -- loadCatalog has not run yet.
-        val retrying = vm.state.value as StoreUiState.Data
+        val retrying = vm.state.value as ScreenState.Data
         assertNull(retrying.error)
-        assertEquals(setOf("todo"), retrying.pending)
+        assertEquals(setOf("todo"), retrying.value.pending)
 
         retryAnswers.complete(Unit)
         dispatcher.scheduler.advanceUntilIdle()
-        assertNull((vm.state.value as StoreUiState.Data).error)
+        assertNull((vm.state.value as ScreenState.Data).error)
     }
 
     @Test
@@ -183,8 +212,8 @@ class StoreViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(installCalled)
-        val state = vm.state.value as StoreUiState.Data
-        assertEquals(true, state.apps.single().installed)
+        val state = vm.state.value as ScreenState.Data
+        assertEquals(true, state.value.apps.single().installed)
     }
 
     @Test
@@ -279,14 +308,14 @@ class StoreViewModelTest {
         // Read off the Data snapshot rather than a flow of its own: an in-flight id
         // only means anything next to a list of rows for it to point at, which is why
         // it lives on Data and not beside it.
-        assertEquals(setOf("todo"), (vm.state.value as StoreUiState.Data).pending)
+        assertEquals(setOf("todo"), (vm.state.value as ScreenState.Data).value.pending)
 
         gate.complete(Unit)
         dispatcher.scheduler.advanceUntilIdle()
 
-        val settled = vm.state.value as StoreUiState.Data
-        assertEquals(emptySet<String>(), settled.pending)
-        assertEquals(true, settled.apps.single().installed)
+        val settled = vm.state.value as ScreenState.Data
+        assertEquals(emptySet<String>(), settled.value.pending)
+        assertEquals(true, settled.value.apps.single().installed)
     }
 
     @Test
@@ -296,7 +325,7 @@ class StoreViewModelTest {
 
         // backgroundScope, so the collector is cancelled with the test rather than
         // keeping runTest waiting on a flow that never completes.
-        val seen = mutableListOf<StoreUiState>()
+        val seen = mutableListOf<ScreenState<StoreContent>>()
         backgroundScope.launch { vm.state.collect { seen += it } }
         dispatcher.scheduler.advanceUntilIdle()
 
@@ -322,7 +351,8 @@ class StoreViewModelTest {
         assertTrue(
             "a snapshot showed a finished install still spinning: $seen",
             seen.none { snapshot ->
-                snapshot is StoreUiState.Data && snapshot.apps.any { it.installed && it.id in snapshot.pending }
+                snapshot is ScreenState.Data &&
+                    snapshot.value.apps.any { it.installed && it.id in snapshot.value.pending }
             },
         )
         // Both guards exist because the assertion above is a `none {}`: it holds
@@ -330,12 +360,12 @@ class StoreViewModelTest {
         // snapshot actually reported an app installed.
         assertTrue(
             "never saw an installed app in $seen",
-            seen.any { it is StoreUiState.Data && it.apps.any { app -> app.installed } },
+            seen.any { it is ScreenState.Data && it.value.apps.any { app -> app.installed } },
         )
         assertTrue(
             "never saw a pending install in $seen",
             seen.any {
-                it is StoreUiState.Data && it.pending.isNotEmpty()
+                it is ScreenState.Data && it.value.pending.isNotEmpty()
             },
         )
     }
@@ -403,7 +433,7 @@ class StoreViewModelTest {
 
         // Loading, not an empty list: the next account's entitlement is unknown, and
         // "not known yet" must not collapse into "nothing installed" (see installedApps).
-        assertTrue(vm.state.value is StoreUiState.Loading)
+        assertTrue(vm.state.value is ScreenState.Loading)
         assertNull(vm.entitledAppIds.value)
     }
 
@@ -418,13 +448,13 @@ class StoreViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(setOf("todo"), (vm.state.value as StoreUiState.Data).pending)
+        assertEquals(setOf("todo"), (vm.state.value as ScreenState.Data).value.pending)
 
         vm.signOut()
         gate.complete(Unit)
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(vm.state.value is StoreUiState.Loading)
+        assertTrue(vm.state.value is ScreenState.Loading)
         assertNull(vm.entitledAppIds.value)
     }
 
@@ -436,7 +466,7 @@ class StoreViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(vm.state.value is StoreUiState.Error)
+        assertTrue(vm.state.value is ScreenState.Error)
         assertNull(vm.entitledAppIds.value)
     }
 }

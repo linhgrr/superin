@@ -33,6 +33,7 @@ import com.superin.app.ui.ProfileScreen
 import com.superin.app.ui.SignInScreen
 import com.superin.app.ui.StoreScreen
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
 
@@ -213,7 +214,7 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
                         chatViewModel,
                         entitledAppIds = entitledAppIds,
                         bundled = bundled,
-                        apps = (storeState as? StoreUiState.Data)?.apps.orEmpty(),
+                        apps = (storeState as? ScreenState.Data)?.value?.apps.orEmpty(),
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {

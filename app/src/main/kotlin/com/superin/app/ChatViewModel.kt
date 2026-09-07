@@ -11,6 +11,7 @@ import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
+import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,7 +169,7 @@ private fun ConversationPage.rows(): List<ConversationRow> =
 /**
  * The conversation list behind the history sheet, or null when the sheet is closed.
  *
- * Shaped after [StoreUiState] rather than freshly invented, down to the reason: an
+ * Shaped after [ScreenState] rather than freshly invented, down to the reason: an
  * [error] carried *with* [Data] is a row tap or a "load more" that failed and must not
  * blank a list the user is still reading, while [Error] is a first load that produced no
  * list to keep. "Empty" needs no case of its own — it is [Data] with no items, which is a

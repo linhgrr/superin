@@ -4,12 +4,13 @@ import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.ScreenState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ChatCardRoutingTest {
-    private fun catalog(vararg apps: StoreAppOut) = StoreUiState.Data(apps.toList())
+    private fun catalog(vararg apps: StoreAppOut) = ScreenState.Data(StoreContent(apps.toList()))
 
     private fun app(id: String, name: String) = StoreAppOut(
         id = id,
@@ -164,7 +165,7 @@ class ChatCardRoutingTest {
 
     @Test
     fun `an unloaded catalog yields no title rather than a wrong one`() {
-        assertNull(appTitleForRoute("apps/todo", StoreUiState.Loading))
+        assertNull(appTitleForRoute("apps/todo", ScreenState.Loading))
     }
 
     @Test
@@ -174,7 +175,7 @@ class ChatCardRoutingTest {
         // pairs it with `?: stringResource(entry.titleRes)` rather than rendering
         // the null.
         assertNull(
-            appTitleForRoute("apps/todo", StoreUiState.Error(UserMessage(android.R.string.untitled))),
+            appTitleForRoute("apps/todo", ScreenState.Error(UserMessage(android.R.string.untitled))),
         )
     }
 

@@ -2,9 +2,10 @@ package com.superin.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.failing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -19,54 +20,40 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
-sealed interface StoreUiState {
-    data object Loading : StoreUiState
-
-    /**
-     * @param pending app ids with an install/uninstall in flight, so the row's button
-     *   can disable itself. Lives on the state rather than beside it -- see
-     *   `StoreViewModel.state`.
-     * @param error the last install/uninstall failure, if any. Carried *with* the list
-     *   rather than replacing it with [Error]: one failed install must not blank a
-     *   catalog the user is still reading. [Error] is for a first load that produced no
-     *   list to keep.
-     */
-    data class Data(
-        val apps: List<StoreAppOut>,
-        val pending: Set<String> = emptySet(),
-        val error: UserMessage? = null,
-    ) : StoreUiState
-
-    data class Error(val message: UserMessage) : StoreUiState
-}
+/**
+ * @param pending app ids with an install/uninstall in flight, so the row's button can
+ *   disable itself. Inside the payload rather than beside it: the screen needs the list
+ *   and the in-flight set to agree, and one value is the only way to promise that.
+ */
+data class StoreContent(val apps: List<StoreAppOut>, val pending: Set<String> = emptySet())
 
 /**
  * The apps this user has installed (per-user `UserApp` entitlement), or null when that
  * is not known yet.
  *
- * [Loading] and [Error] both yield null, never `emptyList()` -- "the Store request
- * hasn't answered" and "the user has installed nothing" are different facts, and a
- * caller that conflated them would treat every app as uninstalled the moment a request
- * is merely slow or fails (see routeForCard's entitledAppIds, which relies on this
- * distinction).
+ * [ScreenState.Loading] and [ScreenState.Error] both yield null, never `emptyList()` --
+ * "the Store request hasn't answered" and "the user has installed nothing" are different
+ * facts, and a caller that conflated them would treat every app as uninstalled the moment
+ * a request is merely slow or fails (see routeForCard's entitledAppIds, which relies on
+ * this distinction).
  *
  * One pure, tested source of truth for this translation rather than two composables
- * (`Shell`, `AppsScreen`) each unwrapping [StoreUiState] the same way. Every routing
+ * (`Shell`, `AppsScreen`) each unwrapping [ScreenState] the same way. Every routing
  * bug this branch has shipped was of one shape: correct pure logic fed a duplicated
  * or untested value.
  */
-fun installedApps(state: StoreUiState): List<StoreAppOut>? =
-    (state as? StoreUiState.Data)?.apps?.filter { it.installed }
+fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
+    (state as? ScreenState.Data)?.value?.apps?.filter { it.installed }
 
 class StoreViewModel(private val api: StoreApi) : ViewModel() {
-    private val catalog = MutableStateFlow<StoreUiState>(StoreUiState.Loading)
+    private val catalog = MutableStateFlow<ScreenState<StoreContent>>(ScreenState.Loading)
 
     /**
      * App ids with an install/uninstall in flight.
      *
-     * Deliberately not held only inside the catalog's [StoreUiState.Data] value: its
+     * Deliberately not held only inside the catalog's [ScreenState.Data] value: its
      * lifetime is the request's, not the list's. [loadCatalog] replaces the whole state
-     * on every refresh and [mutate] can replace it with [StoreUiState.Error], and an
+     * on every refresh and [mutate] can replace it with [ScreenState.Error], and an
      * in-flight id has to survive both -- otherwise the re-entrancy guard in [mutate]
      * loses its memory and a second tap double-POSTs. It is joined to the list in
      * [state], which is the only place the two are ever read together.
@@ -97,9 +84,9 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * `Eagerly`, matching [entitledAppIds]: both upstreams are in-memory StateFlows, so
      * there is no subscription to release and nothing to pay for keeping it hot.
      */
-    val state: StateFlow<StoreUiState> = combine(catalog, inFlight) { snapshot, pending ->
-        if (snapshot is StoreUiState.Data) snapshot.copy(pending = pending) else snapshot
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, StoreUiState.Loading)
+    val state: StateFlow<ScreenState<StoreContent>> = combine(catalog, inFlight) { snapshot, pending ->
+        if (snapshot is ScreenState.Data) snapshot.copy(value = snapshot.value.copy(pending = pending)) else snapshot
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ScreenState.Loading)
 
     /**
      * Ids of the apps this user is entitled to, or null while that is not yet known.
@@ -145,7 +132,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // routing it through this job would make it fire-and-forget. That leaves an
         // install's reload able to interleave with a refresh, last write wins. Today
         // that is unreachable: the only refresh trigger besides first composition is
-        // the retry button, which renders only in [StoreUiState.Error], and a failed
+        // the retry button, which renders only in [ScreenState.Error], and a failed
         // mutation clears its id in the same dispatch that publishes that error. Add a
         // pull-to-refresh and this needs a shared job with the await kept.
         refreshJob?.cancel()
@@ -165,7 +152,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // Clear the previous attempt's error in the same emission that starts this one,
         // so the screen never shows a stale failure under a fresh spinner (ChatViewModel
         // .send does the same for the same reason).
-        catalog.update { if (it is StoreUiState.Data) it.copy(error = null) else it }
+        catalog.update { if (it is ScreenState.Data) it.copy(error = null) else it }
         viewModelScope.launch(work) {
             try {
                 block()
@@ -175,16 +162,14 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
             } catch (e: Exception) {
                 // block() (install/uninstall) failed: surface it rather than falling
                 // through to loadCatalog with a stale list -- but keep the list. Only a
-                // load that left nothing to keep becomes StoreUiState.Error.
+                // load that left nothing to keep becomes ScreenState.Error.
                 //
                 // Resolved before the update, not inside it: `update` runs its lambda in
                 // a CAS retry loop, and the no-suspension-between-writes property that
                 // `state`'s coherence rests on is easiest to keep when the lambda is
                 // trivial.
                 val message = e.toUserMessage()
-                catalog.update { current ->
-                    if (current is StoreUiState.Data) current.copy(error = message) else StoreUiState.Error(message)
-                }
+                catalog.update { it.failing(message) }
             } finally {
                 // finally, not after the try: a cancelled ViewModel scope must
                 // not leave the id stuck in `pending` forever.
@@ -201,7 +186,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * "only until the next refresh lands" is a network round trip on exactly the
      * connection that is slowest when it matters.
      *
-     * Back to [StoreUiState.Loading], not to an empty list: the next account's
+     * Back to [ScreenState.Loading], not to an empty list: the next account's
      * entitlement is *unknown*, and `installedApps` reads Loading as null rather than
      * "nothing installed", which is the distinction `routeForCard` depends on. `Shell`'s
      * own `refresh()` fills it in on the next sign-in.
@@ -213,17 +198,19 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      */
     fun signOut() {
         work.cancelChildren()
-        catalog.value = StoreUiState.Loading
+        catalog.value = ScreenState.Loading
         inFlight.value = emptySet()
     }
 
     private suspend fun loadCatalog() {
-        catalog.value = try {
-            StoreUiState.Data(api.listApps())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            StoreUiState.Error(e.toUserMessage())
+        catalog.update { current ->
+            try {
+                ScreenState.Data(StoreContent(api.listApps()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                current.failing(e.toUserMessage())
+            }
         }
     }
 }

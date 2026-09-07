@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,13 +38,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.StoreUiState
+import com.superin.app.StoreContent
 import com.superin.app.StoreViewModel
-import com.superin.app.installedApps
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
@@ -63,34 +62,25 @@ fun AppsScreen(
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
-    when (val state = vm.state.collectAsStateWithLifecycle().value) {
-        is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        is StoreUiState.Error -> Column(
-            Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(stringResource(R.string.error_prefix, state.message.resolve()))
-            Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
-        }
-        is StoreUiState.Data -> AppsData(state, vm, bundled, onOpenApp, onBrowseStore)
+    val state = vm.state.collectAsStateWithLifecycle().value
+    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.fillMaxSize()) { content ->
+        AppsData(content, vm, bundled, onOpenApp, onBrowseStore, modifier = Modifier.fillMaxSize())
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppsData(
-    state: StoreUiState.Data,
+    content: StoreContent,
     vm: StoreViewModel,
     bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val installed = installedApps(state).orEmpty()
+    val installed = content.apps.filter { it.installed }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier) {
         TopAppBar(title = { Text(stringResource(R.string.apps_title)) })
 
         if (installed.isEmpty()) {
@@ -104,11 +94,7 @@ private fun AppsData(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    stringResource(R.string.apps_empty),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = Spacing.base),
-                )
+                SuperinEmpty(stringResource(R.string.apps_empty), Modifier.padding(top = Spacing.base))
                 Button(onClick = onBrowseStore, modifier = Modifier.padding(top = Spacing.base)) {
                     Text(stringResource(R.string.apps_action_browse_store))
                 }
@@ -145,7 +131,7 @@ private fun AppsData(
                         // Null == this build has no code for the app, so there is no
                         // description resource to read and nothing to open.
                         descriptionRes = bundled[app.id]?.descriptionRes,
-                        busy = app.id in state.pending,
+                        busy = app.id in content.pending,
                         onOpenApp = if (route == null) null else onOpenApp,
                         onUninstall = { vm.uninstall(app.id) },
                     )
