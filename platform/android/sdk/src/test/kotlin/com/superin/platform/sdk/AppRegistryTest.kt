@@ -78,11 +78,35 @@ class AppRegistryTest {
     @Test
     fun `a missing, blank or unreadable params argument decodes to an empty map`() {
         // Null is what the shell passes for a plugin opened from the Apps tab.
-        // The last one is a hand-typed or truncated deep link: a user-supplied
-        // string reaching a decoder must not crash the screen it opens.
+        // The last one is a deep link that is not Base64 at all, which the decoder
+        // rejects outright.
         assertEquals(emptyMap<String, String>(), AppRegistry.decodeParams(null))
         assertEquals(emptyMap<String, String>(), AppRegistry.decodeParams(""))
         assertEquals(emptyMap<String, String>(), AppRegistry.decodeParams("!!not base64!!"))
+    }
+
+    @Test
+    fun `a token that is valid Base64 but not a valid query string does not throw`() {
+        // The harder half of "unreadable", and the half a crash hid in: a token can
+        // decode cleanly and still carry a key with no `=`. Ktor's parseQueryString
+        // maps such a key to an EMPTY value list, so reading `.first()` off it threw
+        // NoSuchElementException -- past the decoder's own catch, on the way to a
+        // screen the user just tapped.
+        //
+        // `bm90` is Base64url for `not`. It is not a contrived input: it is the first
+        // four characters of the legitimate token below, so any truncation reaches it.
+        assertEquals("bm90", AppRegistry.encodeParams(mapOf("note" to "hello")).take(4))
+        // A key present with no value is an empty value -- what form encoding means
+        // by it, and what a plugin reading params["not"] should get.
+        assertEquals(mapOf("not" to ""), AppRegistry.decodeParams("bm90"))
+    }
+
+    @Test
+    fun `a valueless key does not take the keys around it down with it`() {
+        // `YT0xJmI` is Base64url for `a=1&b`. The pair that parsed must survive: one
+        // malformed key is not grounds for discarding the whole map, which is what an
+        // exception here would have amounted to.
+        assertEquals(mapOf("a" to "1", "b" to ""), AppRegistry.decodeParams("YT0xJmI"))
     }
 
     @Test

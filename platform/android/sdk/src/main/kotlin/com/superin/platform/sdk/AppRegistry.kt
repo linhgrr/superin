@@ -69,10 +69,14 @@ object AppRegistry {
         // plugin's front page -- the same place the Apps tab would.
         val form = try {
             String(Base64.getUrlDecoder().decode(raw))
-        } catch (e: IllegalArgumentException) {
+        } catch (_: IllegalArgumentException) {
             return emptyMap()
         }
-        return parseQueryString(form).entries().associate { (key, values) -> key to values.first() }
+        // firstOrNull, not first: Ktor maps a key with no `=` to an EMPTY list, so
+        // `first()` throws NoSuchElementException -- outside the catch above, and on
+        // input as ordinary as a token truncated to `bm90` ("not"). A key present
+        // with no value is an empty value, which is what form encoding means by it.
+        return parseQueryString(form).entries().associate { (key, values) -> key to values.firstOrNull().orEmpty() }
     }
 
     fun load(): List<AppEntry> =
