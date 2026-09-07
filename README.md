@@ -352,6 +352,10 @@ feature. Ba việc làm ngay sau khi stamp:
    lại script. Icon là licensed content, nên chỗ nó tới từ đâu được ghi ở đó chứ không
    paste tay.
 
+- Viết mutation đầu tiên (tạo/sửa/xoá) cho plugin: `apps/todo/ui` là worked example —
+  ba luật ở comment cuối `<Id>ViewModel.kt` (generator stamp sẵn) áp dụng cho mọi
+  mutation bạn thêm.
+
 Luật cô lập không đổi, và generator chỉ là cách nhanh nhất để không phạm:
 
 - `service/` chỉ được `import server.sdk` — không gì khác từ `server`, và không import

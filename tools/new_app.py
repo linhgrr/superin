@@ -442,6 +442,22 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
             _state.value = ScreenState.Data(__ID__Content(merged, page.nextCursor != null))
         }
     }
+
+    // No mutation is stamped above on purpose -- this generator only knows a read path --
+    // but three rules govern whichever one you add here, because getting them wrong is
+    // invisible until a row silently disappears. apps/todo/ui is the worked example.
+    //
+    // 1. A mutation applies what its own response already told it, locally. It does not
+    //    reload.
+    // 2. Reloading page one is not merely costly, it is wrong: a row on a later page is
+    //    absent from page one, so a merge that keeps the ids it already has keeps a
+    //    deleted row forever and shows a stale value for one that changed since. Only a
+    //    create prepended to the front is safe that way, and only because the server
+    //    sorts newest first.
+    // 3. Any affordance that starts a mutation must be gated on `state is
+    //    ScreenState.Data`: a helper that applies a mutation's result has nothing to
+    //    apply it to otherwise, and typically no error to surface when it silently
+    //    no-ops.
 }
 """
 
