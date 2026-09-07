@@ -863,9 +863,12 @@ Route through `kta-compose-developer`. In `ui/StoreScreen.kt` and `ui/AppsScreen
 
 ```kotlin
     ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content ->
-        StoreData(content, vm, ...)
+        StoreData(content, vm, ..., modifier = Modifier.weight(1f))
     }
 ```
+
+**Where the layout modifier goes.** `ScreenContent`'s `modifier` reaches only the states the platform draws — loading and error. The content slot is emitted in the caller's own layout scope, which is what lets a slot emit several siblings and lets `Modifier.weight` resolve inside it, so **the slot's own root carries the layout modifier**. A slot that omits it gets a weighted spinner and then an unweighted list, which squeezes whatever sits below.
+
 
 and inside each `Data` body draw `content.error?.let { SuperinInlineError(it) }` where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Point these two screens' chrome at the SDK's strings.
 
@@ -971,6 +974,8 @@ Route through `kta-compose-developer`. In `ChatScreen.kt`, the `when (history)` 
 ```
 
 `ChatHistoryList`'s own inline `data.error?.let { ... }` becomes `SuperinInlineError`, and its load-more row becomes `SuperinLoadMoreRow`.
+
+The sheet passes no layout modifier, so nothing extra is needed here — but note the rule it is relying on: `ScreenContent`'s `modifier` governs only the loading and error states, and the slot is emitted in the caller's own scope. The sheet's slot emits one child that sizes itself, which is why it needs nothing; Tasks 4 and 6 do not have that luxury.
 
 - [ ] **Step 4: Retire the last three app-level chrome strings**
 
@@ -1114,12 +1119,16 @@ Route through `kta-compose-developer`. The content column becomes:
         ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content ->
             content.error?.let { SuperinInlineError(it) }
             if (content.tasks.isEmpty()) {
-                SuperinEmpty(stringResource(R.string.todo_empty))
+                SuperinEmpty(stringResource(R.string.todo_empty), Modifier.weight(1f))
             } else {
-                TodoListSection(...)
+                TodoListSection(..., modifier = Modifier.weight(1f))
             }
         }
 ```
+
+**Where the layout modifier goes.** `ScreenContent`'s `modifier` reaches only the states the platform draws — loading and error. The content slot is emitted in the caller's own layout scope, which is what lets a slot emit several siblings and lets `Modifier.weight` resolve inside it, so **the slot's own root carries the layout modifier**. A slot that omits it gets a weighted spinner and then an unweighted list, which squeezes whatever sits below.
+
+This slot is also why `ScreenContent` emits its content inline rather than inside a `Box`: the error row and the list are siblings in a column, and a `Box` would stack them.
 
 Delete `todo_error_prefix` and `todo_action_load_more` from both locales; their call sites move to the SDK's strings. `todo_empty` stays — it is this plugin's own sentence.
 
