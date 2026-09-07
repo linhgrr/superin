@@ -1,0 +1,1382 @@
+# Plugin Platform Readiness — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Give the SDK a screen-state contract that makes a missing loading or error state unrepresentable, so sub-project 4's two plugins are a test of the architecture rather than of what their author remembered.
+
+**Architecture:** One `ScreenState<T>` in `:platform-sdk` replaces the three sealed copies that exist today (`StoreUiState`, `ChatHistory`, and Todo's four loose flows). A `ScreenContent` composable renders `Loading` and `Error` itself and hands over the content slot only for `Data`. A `failing()` transition helper is the single place that chooses between the two error positions. The Robolectric/Compose test wiring that only `:app` has is extracted so `:platform-sdk` and every plugin can test a composable at all.
+
+**Tech Stack:** Kotlin 2.4.10, Compose BOM 2026.08.00, Gradle 9.7.1, AGP 9.4.0, JVM 17 on JDK 21, Robolectric 4.16.1, JUnit4, FastAPI + Beanie, uv, ruff 0.16.6.
+
+**Spec:** `docs/superpowers/specs/2026-09-07-plugin-platform-readiness-design.md` — read it first; every task below argues from it.
+
+## Global Constraints
+
+- Branch is `feat/plugin-platform-readiness`, already created with the spec committed on it. **Never merge or push without the user's explicit consent.**
+- Kotlin work routes through the `kta-*` skills (AGENTS.md): `kta-compose-developer` for `@Composable` code, `kta-unit-test` for Kotlin tests, `kta-code-review` for any Kotlin diff.
+- No compatibility shims, no aliases, no dead code. A deletion lands in the same commit as its replacement.
+- Every test is mutation-verified with a byte-exact restore. Each task names the mutation its test must be killed by; a test that survives its mutation is not done.
+- Comments explain why, never what. No literal strings in `Text(`. ktlint `max_line_length = 120`. SDK resources prefixed `superin_`, plugin resources `<app_id>_`.
+- Conventional commits, one concern per commit.
+- The gate, green per commit: `./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug :app:assembleRelease`, `uv run pytest`, `uv run ruff check` and `ruff format --check`, `uv run python tools/lint/check_isolation.py`, `uv run python tools/lint/check_composable_strings.py`, and codegen drift (`uv run python tools/codegen/generate.py` then `git diff --exit-code` on the generated tree).
+- `CancellationException` is always rethrown before the generic `catch`, never turned into either error position.
+
+## File Structure
+
+**Created**
+
+| File | Responsibility |
+|---|---|
+| `build-logic/src/main/kotlin/superin.compose-test.gradle.kts` | The Robolectric-offline + Compose-test dependency wiring, shared by three consumers |
+| `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenState.kt` | The sealed contract and `failing()` |
+| `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenContent.kt` | Renders the contract; owns the "slot only for `Data`" rule |
+| `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenChrome.kt` | The five leaf composables |
+| `platform/android/sdk/src/test/kotlin/.../ui/ScreenStateTest.kt` | `failing()`, JVM |
+| `platform/android/sdk/src/test/kotlin/.../ui/ScreenContentTest.kt` | The SDK's first Robolectric Compose test |
+| `app/src/test/kotlin/com/superin/app/AppEntryConformanceTest.kt` | Every bundled plugin is discovered and names its own resources |
+| `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt` | The first Compose screen test for a plugin |
+| `tools/new_app.py` | Stamps `apps/<id>/` from the finished contract |
+| `tools/test_new_app.py` | Generates into `tmp_path` and lints the output |
+
+**Deleted**
+
+| File / symbol | Why |
+|---|---|
+| `StoreUiState` (in `StoreViewModel.kt:22-42`) | Replaced by `ScreenState<StoreContent>` |
+| `ChatHistory` (in `ChatViewModel.kt:178-189`) | Replaced by `ScreenState<ChatHistoryContent>` |
+| `apps/todo/ui/src/test/kotlin/TodoEntryDiscoveryTest.kt` | Its three tests are subsumed by `AppEntryConformanceTest`, which covers every plugin instead of one |
+| `app/src/test/kotlin/com/superin/app/StoreUiStateTest.kt` | Renamed to `InstalledAppsTest.kt`; the function it tests outlives the type it was named for |
+
+**Modified** — `app/build.gradle.kts`, `platform/android/sdk/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, `StoreViewModel.kt`, `ChatViewModel.kt`, `ui/StoreScreen.kt`, `ui/AppsScreen.kt`, `ui/ChatScreen.kt`, `CardRouting.kt`, `MainActivity.kt`, `PluginDestinations.kt`, `apps/todo/ui/src/main/kotlin/{TodoViewModel,TodoScreen}.kt`, `server/loader.py`, `README.md`, and the six affected test files.
+
+Task order is a dependency order for tasks 1–7. Tasks 8 and 9 touch nothing tasks 1–7 touch and may be pulled forward if a shorter first commit is wanted.
+
+---
+
+### Task 1: Three modules need the same Compose-test wiring and only one has it
+
+**The defect.** `:platform-sdk` cannot test a composable. Its whole test source set is JVM-only — `ui/theme/ColorSchemeContrastTest.kt` asserts on the palette, not on rendering — and `platform/android/sdk/build.gradle.kts:39-41` has only `junit`, `kotlinx-coroutines-test` and `ktor-client-mock`. Neither can any plugin: `superin.plugin-ui` gives a plugin `junit`, `kotlinx-coroutines-test` and the ktor mock trio. So `ScreenContent` (Task 3) would have nowhere to be tested, and `TodoScreen` (Task 6) likewise.
+
+`:app` has all of it, in six pieces: `robolectric`, `platform(compose-bom)` and `compose-ui-test-junit4` on `testImplementation`, `compose-ui-test-manifest` on `debugImplementation` (`app/build.gradle.kts:142-145`), `testOptions.unitTests.isIncludeAndroidResources = true` (`:52`), and the offline-Robolectric wiring at `:98-114` whose comments record that Robolectric 4.16.1 percent-encodes a working-copy path containing a space and then fails to load.
+
+**Why extract rather than copy.** Three consumers, and the block needed a comment to explain itself. Copying it twice is how that comment stops being true in one of the copies.
+
+**What the convention does and does not carry.** It carries the dependencies and the `Test`-task wiring, which are plain Gradle. It does **not** carry `isIncludeAndroidResources`, because that lives inside `android {}` and the shared script would have to reach a `CommonExtension` across both `com.android.application` and `com.android.library`; that is a cast worth avoiding for one line that is already present in `:app` and is one line to add elsewhere.
+
+**One change while extracting:** `copyRobolectricRuntime` currently stages the android-all jar into the consuming module's own build directory. At N plugins that is N copies of a large jar, so the shared version stages once under `rootProject.layout.buildDirectory`.
+
+**Test:** the build itself. `:platform-sdk:testDebugUnitTest` must run a Robolectric test offline after this task, which Task 3 provides; here the check is that all three modules configure and that `./gradlew ktlintCheck testDebugUnitTest` stays green with no new downloads.
+
+**Files:**
+- Create: `build-logic/src/main/kotlin/superin.compose-test.gradle.kts`
+- Modify: `app/build.gradle.kts` (remove `:98-114` and the four dependency lines, apply the plugin), `platform/android/sdk/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`
+
+**Interfaces:**
+- Produces: a plugin id `superin.compose-test`, applicable to any module that has already applied an AGP plugin. After it, `createComposeRule`, `RobolectricTestRunner` and `@Config` are available in that module's `test` source set.
+
+- [ ] **Step 1: Write the convention plugin**
+
+`build-logic/src/main/kotlin/superin.compose-test.gradle.kts`:
+
+```kotlin
+import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.kotlin.dsl.getByType
+
+// Holds the android-all jar as a resolvable dependency so the copy below can stage it
+// from Gradle's own cache instead of letting Robolectric fetch it at test time.
+configurations.create("robolectricRuntime")
+
+// Compose UI tests run on the JVM under Robolectric, so they live in the ordinary
+// `test` source set and inside the same `./gradlew test` gate as everything else.
+// Three modules need this identically -- :app, :platform-sdk, and every
+// apps/<id>/ui -- and the offline wiring below needed a comment to explain itself,
+// so it lives here once rather than in three copies that can drift apart.
+//
+// Apply AFTER an AGP plugin: this script configures dependencies and Test tasks and
+// deliberately does not touch the `android {}` block. `isIncludeAndroidResources`
+// stays in each module's own build file, because reaching it from here means casting
+// to a CommonExtension across both the application and library plugins for the sake
+// of one line.
+val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
+fun library(name: String) = libs.findLibrary(name).get()
+
+dependencies {
+    add("testImplementation", library("robolectric"))
+    add("testImplementation", platform(library("compose-bom")))
+    add("testImplementation", library("compose-ui-test-junit4"))
+    // debugImplementation, not testImplementation: -manifest supplies the empty
+    // Activity that createComposeRule hosts a composable in, and Robolectric reads
+    // it from the merged debug manifest rather than from the test classpath.
+    add("debugImplementation", library("compose-ui-test-manifest"))
+    add("robolectricRuntime", library("robolectric-android-all"))
+}
+
+// Robolectric downloads its android-all jar on first use by default, which makes the
+// test gate depend on the network. Staged from a resolved configuration instead, and
+// pointed at with robolectric.offline.
+//
+// Staged under the ROOT build directory, not the module's: at N plugin modules a
+// per-module copy is N copies of the same large jar.
+//
+// Note for a working copy whose own path contains a space: Robolectric 4.16.1
+// percent-encodes the directory it is given (`C:\Users\Tuan%20Linh\...`) and the load
+// fails. Unfixed in 4.16.1, and 4.17-beta-4 is worse. CI checks out under a
+// space-free path, so this only bites locally.
+val runtimeDir = rootProject.layout.buildDirectory.dir("robolectric-runtime")
+
+val copyRobolectricRuntime = tasks.register<Copy>("copyRobolectricRuntime") {
+    from(configurations.named("robolectricRuntime"))
+    into(runtimeDir)
+}
+
+tasks.withType<Test>().configureEach {
+    // inputs.dir, not dependsOn: dependsOn orders the two tasks but leaves the runtime
+    // out of the test task's fingerprint, so bumping the android-all version would
+    // re-run the copy and then report the tests UP-TO-DATE against the old jar. The
+    // Provider carries the task dependency, so the ordering comes along for free.
+    val runtime = copyRobolectricRuntime.map { it.destinationDir }
+    inputs.dir(runtime).withPropertyName("robolectricRuntime")
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", runtime.get().absolutePath)
+}
+```
+
+- [ ] **Step 2: Apply it in all three modules and delete the copy in `:app`**
+
+In `app/build.gradle.kts`, add `id("superin.compose-test")` to the `plugins` block, then delete lines `98-114` (the `robolectricRuntime` configuration, `copyRobolectricRuntime`, and the `tasks.withType<Test>` block) and these four dependency lines:
+
+```kotlin
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+```
+
+Keep `testOptions { unitTests { isIncludeAndroidResources = true } }` at `:52`.
+
+In `platform/android/sdk/build.gradle.kts`, add `id("superin.compose-test")` to `plugins`, and add to the `android` block:
+
+```kotlin
+    testOptions {
+        // Robolectric needs the merged resources for the stringResource() lookups a
+        // composable under test performs -- ScreenChrome's strings are the first.
+        unitTests { isIncludeAndroidResources = true }
+    }
+```
+
+In `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, add `id("superin.compose-test")` to its `plugins` block and add the same `testOptions` stanza to its `android` block, with the comment naming a plugin screen rather than the SDK's.
+
+- [ ] **Step 3: Verify all three configure and nothing downloads**
+
+Run: `./gradlew ktlintCheck :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest --offline`
+Expected: PASS. `--offline` is the assertion — a missing android-all jar fails here rather than silently fetching.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add build-logic/src/main/kotlin/superin.compose-test.gradle.kts build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts app/build.gradle.kts platform/android/sdk/build.gradle.kts
+git commit -m "build: share the Robolectric and Compose-test wiring across three modules"
+```
+
+---
+
+### Task 2: Five leaf composables that every screen draws by hand
+
+**The defect.** A centred `CircularProgressIndicator` is hand-rolled in all five shell screens and in `TodoScreen`. An error-plus-retry block exists at `AppsScreen.kt:70`, `ChatScreen.kt:402` and `StoreScreen.kt:64` — and **not** in Todo, which has no `todo_action_retry` string at all, so a failed load in a plugin already looks different from a failed load in the shell. The inline `Data.error` line is drawn identically in `StoreScreen`, `ChatScreen` and `TodoScreen`. The generic copy is re-declared per module: `error_prefix` and `todo_error_prefix`, `action_load_more` and `todo_action_load_more` — four strings across two locales today, eight after sub-project 4.
+
+**Why the leaves come before the contract.** `ScreenContent` (Task 3) is built out of them, and two of them (`SuperinInlineError`, `SuperinEmpty`) are called by screens that are not fetch-shaped, so they must exist independently of the contract rather than inside it.
+
+**One behaviour is centralised deliberately.** `SuperinInlineError` carries `liveRegion = LiveRegionMode.Polite`. The shell's chat and profile error rows gained that this week, one at a time, and a plugin author would have had no way to know it was expected. In the SDK it is the default rather than a thing to remember.
+
+**Test:** Robolectric Compose tests in `:platform-sdk` — the first that module has had. Each leaf renders its resolved string, `SuperinErrorRetry` invokes `onRetry` on a tap, and `SuperinInlineError` carries a `Polite` live region.
+
+**Files:**
+- Create: `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenChrome.kt`
+- Create: `platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenChromeTest.kt`
+- Modify: `platform/android/sdk/src/main/res/values/strings.xml`, `platform/android/sdk/src/main/res/values-vi/strings.xml`
+
+**Interfaces:**
+- Consumes: Task 1's `superin.compose-test`.
+- Produces: `SuperinLoading(modifier)`, `SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier)`, `SuperinEmpty(text: String, modifier)`, `SuperinInlineError(message: UserMessage, modifier)`, `SuperinLoadMoreRow(onLoadMore: () -> Unit, modifier)`, all in package `com.superin.platform.sdk.ui`. String ids `R.string.superin_error_prefix`, `superin_action_retry`, `superin_action_load_more`.
+
+- [ ] **Step 1: Add the three strings**
+
+`platform/android/sdk/src/main/res/values/strings.xml`, inside `<resources>`:
+
+```xml
+    <!-- Screen chrome. Here rather than in each module because the shell and every
+         plugin render the same three sentences, and a plugin that had to declare its
+         own would be one translation away from disagreeing with the app around it. -->
+    <string name="superin_error_prefix">Error: %1$s</string>
+    <string name="superin_action_retry">Try again</string>
+    <string name="superin_action_load_more">Load more</string>
+```
+
+`platform/android/sdk/src/main/res/values-vi/strings.xml`:
+
+```xml
+    <string name="superin_error_prefix">Lỗi: %1$s</string>
+    <string name="superin_action_retry">Thử lại</string>
+    <string name="superin_action_load_more">Tải thêm</string>
+```
+
+- [ ] **Step 2: Write the failing tests**
+
+`platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenChromeTest.kt`:
+
+```kotlin
+package com.superin.platform.sdk.ui
+
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.R
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class ScreenChromeTest {
+    @get:Rule val compose = createComposeRule()
+
+    // Resolved, not hard-coded: values-vi translates these and a hermetic test must
+    // not depend on the JVM's default locale.
+    private fun string(id: Int, vararg args: Any) =
+        RuntimeEnvironment.getApplication().getString(id, *args)
+
+    private val network = UserMessage(R.string.superin_error_network)
+
+    @Test
+    fun `the error state names the failure and offers a way out`() {
+        var retried = 0
+        compose.setContent { SuperinTheme { SuperinErrorRetry(network, onRetry = { retried++ }) } }
+
+        compose.onNodeWithText(
+            string(R.string.superin_error_prefix, string(R.string.superin_error_network)),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
+
+        assertEquals(1, retried)
+    }
+
+    @Test
+    fun `an inline error announces itself`() {
+        // Announced, not merely present: the row appears over content the user is
+        // already reading, so nothing else on the screen changes to reveal it. The
+        // shell's chat and profile rows each had to learn this separately; in here it
+        // is the default rather than something a plugin author has to know.
+        compose.setContent { SuperinTheme { SuperinInlineError(network) } }
+
+        compose.onNodeWithText(
+            string(R.string.superin_error_prefix, string(R.string.superin_error_network)),
+        ).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        )
+    }
+
+    @Test
+    fun `the load-more row is labelled from the SDK, not the caller`() {
+        var loaded = 0
+        compose.setContent { SuperinTheme { SuperinLoadMoreRow(onLoadMore = { loaded++ }) } }
+
+        compose.onNodeWithText(string(R.string.superin_action_load_more)).performClick()
+
+        assertEquals(1, loaded)
+    }
+}
+```
+
+- [ ] **Step 3: Run them to verify they fail**
+
+Run: `./gradlew :platform-sdk:testDebugUnitTest --tests 'com.superin.platform.sdk.ui.ScreenChromeTest'`
+Expected: FAIL to compile — `SuperinErrorRetry`, `SuperinInlineError` and `SuperinLoadMoreRow` are unresolved.
+
+- [ ] **Step 4: Write `ScreenChrome.kt`**
+
+Route this through `kta-compose-developer`; it is `@Composable` code. The five leaves:
+
+```kotlin
+package com.superin.platform.sdk.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.superin.platform.sdk.R
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.theme.Spacing
+
+@Composable
+fun SuperinLoading(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
+    }
+}
+
+/**
+ * A first load that produced nothing to keep: the message replaces the content,
+ * and the button is the only way back, so it is a filled [Button] rather than a
+ * text one.
+ */
+@Composable
+fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(vertical = Spacing.base),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.superin_error_prefix, message.resolve()),
+            color = MaterialTheme.colorScheme.error,
+        )
+        Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) }
+    }
+}
+
+/**
+ * A failure over content that still stands, so it is a line and not a screen.
+ *
+ * A live region because nothing else changes when it appears -- the content the user
+ * is reading is still there, so silence would read as the action having worked.
+ * Polite rather than Assertive: whatever is being read matters more than this row.
+ */
+@Composable
+fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.superin_error_prefix, message.resolve()),
+        color = MaterialTheme.colorScheme.error,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/** The caller owns the copy: "no tasks yet" and "no apps yet" are different sentences. */
+@Composable
+fun SuperinEmpty(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun SuperinLoadMoreRow(onLoadMore: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        TextButton(onClick = onLoadMore) {
+            Text(stringResource(R.string.superin_action_load_more))
+        }
+    }
+}
+```
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `./gradlew :platform-sdk:testDebugUnitTest --tests 'com.superin.platform.sdk.ui.ScreenChromeTest'`
+Expected: PASS, 3 tests.
+
+- [ ] **Step 6: Mutation-verify**
+
+Each mutation must kill exactly one test, with a byte-exact restore afterwards:
+
+| Mutation in `ScreenChrome.kt` | Must kill |
+|---|---|
+| Drop `.semantics { liveRegion = LiveRegionMode.Polite }` from `SuperinInlineError` | `an inline error announces itself` |
+| Change `SuperinErrorRetry`'s `Button(onClick = onRetry)` to `Button(onClick = {})` | `the error state names the failure and offers a way out` |
+| Change `SuperinLoadMoreRow`'s label to `R.string.superin_action_retry` | `the load-more row is labelled from the SDK, not the caller` |
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenChrome.kt platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenChromeTest.kt platform/android/sdk/src/main/res/values/strings.xml platform/android/sdk/src/main/res/values-vi/strings.xml
+git commit -m "feat(sdk): ship the screen chrome every screen was drawing by hand"
+```
+
+---
+
+### Task 3: The contract, and the rule that a missing state cannot be rendered
+
+**The defect this closes.** `TodoViewModel` has no loading state, `_tasks` starts empty, `TodoScreen.kt:86` fires `refresh()` from `LaunchedEffect(Unit)`, and `TodoScreen.kt:111` is `if (tasks.isEmpty())` → "Chưa có việc nào". So a user with tasks is told they have none until the response lands, and permanently if it fails. `ScreenContent` closes it structurally: while the state is `Loading` the content slot is never called, so the empty check cannot run.
+
+**Why `failing()` is a helper and not a fourth state.** The rule it encodes — a failure with content standing is `Data.error`, a failure with nothing to keep is `Error` — is a *transition* rule. `StoreViewModel` already uses exactly this shape at `:185-187`, while `loadCatalog` at `:220-227` does not, which is the bug Task 4 fixes. Nothing renders a "failed while refreshing" state differently, so putting it in the type would add a branch nobody draws.
+
+**State this honestly in the KDoc.** The contract is enforced on the *render* side only. A ViewModel can still assign `Error` over standing `Data`; `failing()` is the one place that decision is made, and its tests are what hold it.
+
+**Test:** the load-bearing assertion is that the content slot is not invoked for `Loading` or `Error`. Count invocations rather than asserting on drawn text — a slot that runs and draws nothing looks identical from the semantics tree, and that is precisely the Todo defect.
+
+**Files:**
+- Create: `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenState.kt`, `.../ui/ScreenContent.kt`
+- Create: `platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenStateTest.kt`, `.../ui/ScreenContentTest.kt`
+
+**Interfaces:**
+- Consumes: Task 2's `SuperinLoading`, `SuperinErrorRetry`.
+- Produces: `ScreenState<T>` with `ScreenState.Loading`, `ScreenState.Data<T>(value: T, error: UserMessage? = null)`, `ScreenState.Error(message: UserMessage)`; `fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T>`; `@Composable fun <T> ScreenContent(state: ScreenState<T>, onRetry: () -> Unit, modifier: Modifier = Modifier, content: @Composable (T) -> Unit)`.
+
+- [ ] **Step 1: Write the failing tests**
+
+`platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenStateTest.kt`:
+
+```kotlin
+package com.superin.platform.sdk.ui
+
+import com.superin.platform.sdk.R
+import com.superin.platform.sdk.UserMessage
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ScreenStateTest {
+    private val network = UserMessage(R.string.superin_error_network)
+    private val gone = UserMessage(R.string.superin_error_not_found)
+
+    @Test
+    fun `a failure over standing content keeps the content`() {
+        // The rule the type exists for: one failed action must not blank a list the
+        // user is still reading.
+        val state: ScreenState<List<String>> = ScreenState.Data(listOf("a", "b"))
+
+        assertEquals(ScreenState.Data(listOf("a", "b"), error = network), state.failing(network))
+    }
+
+    @Test
+    fun `a failure with nothing to keep replaces the screen`() {
+        assertEquals(ScreenState.Error(network), ScreenState.Loading.failing(network))
+    }
+
+    @Test
+    fun `a second failure over content replaces the first message, not the content`() {
+        val state: ScreenState<List<String>> = ScreenState.Data(listOf("a"), error = network)
+
+        assertEquals(ScreenState.Data(listOf("a"), error = gone), state.failing(gone))
+    }
+}
+```
+
+`platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenContentTest.kt`:
+
+```kotlin
+package com.superin.platform.sdk.ui
+
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.R
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class ScreenContentTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun string(id: Int, vararg args: Any) =
+        RuntimeEnvironment.getApplication().getString(id, *args)
+
+    private val network = UserMessage(R.string.superin_error_network)
+
+    /** Counts invocations, because a slot that runs and draws nothing is invisible. */
+    private fun show(state: ScreenState<String>, onRetry: () -> Unit = {}): () -> Int {
+        var calls = 0
+        compose.setContent {
+            SuperinTheme {
+                ScreenContent(state, onRetry) { value ->
+                    calls++
+                    Text(value)
+                }
+            }
+        }
+        return { calls }
+    }
+
+    @Test
+    fun `the content slot is not invoked while loading`() {
+        // The whole point of the contract. TodoScreen's `if (tasks.isEmpty())` told a
+        // user with tasks they had none for as long as the first request was in
+        // flight; a slot that cannot run cannot say it. Asserting on drawn text would
+        // pass whether or not the slot ran.
+        val calls = show(ScreenState.Loading)
+        compose.waitForIdle()
+
+        assertEquals(0, calls())
+    }
+
+    @Test
+    fun `the content slot is not invoked for a first-load failure`() {
+        val calls = show(ScreenState.Error(network))
+        compose.waitForIdle()
+
+        assertEquals(0, calls())
+        compose.onNodeWithText(
+            string(R.string.superin_error_prefix, string(R.string.superin_error_network)),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Data hands the payload to the slot`() {
+        val calls = show(ScreenState.Data("xin chào"))
+        compose.waitForIdle()
+
+        assertEquals(1, calls())
+        compose.onNodeWithText("xin chào").assertIsDisplayed()
+    }
+
+    @Test
+    fun `retry is reachable from the error state`() {
+        var retried = 0
+        show(ScreenState.Error(network), onRetry = { retried++ })
+        compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
+
+        assertEquals(1, retried)
+    }
+
+    @Test
+    fun `Data with an error still hands over the payload`() {
+        // Data.error is the caller's to draw, so the slot must still run -- the
+        // alternative is a failed action blanking the list, which is the bug this
+        // type exists to prevent.
+        val calls = show(ScreenState.Data("xin chào", error = network))
+        compose.waitForIdle()
+
+        assertEquals(1, calls())
+        compose.onNodeWithText("xin chào").assertIsDisplayed()
+    }
+}
+```
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `./gradlew :platform-sdk:testDebugUnitTest --tests 'com.superin.platform.sdk.ui.Screen*'`
+Expected: FAIL to compile — `ScreenState` and `ScreenContent` are unresolved.
+
+- [ ] **Step 3: Write `ScreenState.kt`**
+
+```kotlin
+package com.superin.platform.sdk.ui
+
+import androidx.compose.runtime.Immutable
+import com.superin.platform.sdk.UserMessage
+
+/**
+ * What a screen that fetches something has to show.
+ *
+ * Three copies of this shape converged independently before it was extracted --
+ * `StoreUiState`, `ChatHistory`, and, missing two of its three states, a set of loose
+ * flows in `TodoViewModel`. The one that was not a sealed type is the one that
+ * shipped a screen telling users they had no tasks while the request was still in
+ * flight, which is the argument for a contract rather than a component library: the
+ * author has to have thought of the state before there is anything to draw for it.
+ *
+ * `T` is the payload, so anything a particular screen needs alongside its list travels
+ * inside it -- `pending` for the Store, `nextCursor` for chat history, `hasMore` for
+ * Todo. Nothing screen-specific belongs on the branches themselves; that is what keeps
+ * this type cheap to change.
+ *
+ * **Enforced on the render side only.** [ScreenContent] cannot draw content that is not
+ * there, but nothing here stops a ViewModel assigning [Error] over a standing [Data].
+ * [failing] is the one place that choice is made.
+ */
+@Immutable
+sealed interface ScreenState<out T> {
+    data object Loading : ScreenState<Nothing>
+
+    /**
+     * @param error an action that failed while this content stands -- a failed install
+     *   over a catalogue, a failed toggle over a list. Carried *with* the payload
+     *   rather than replacing it, because one failed action must not blank something
+     *   the user is still reading. [Error] is for a first load that produced nothing.
+     */
+    data class Data<T>(val value: T, val error: UserMessage? = null) : ScreenState<T>
+
+    /** A first load that produced nothing to keep, so there is nothing to show but this. */
+    data class Error(val message: UserMessage) : ScreenState<Nothing>
+}
+
+/**
+ * The two error positions, decided in one place.
+ *
+ * Every `catch` in a ViewModel routes through this instead of choosing for itself.
+ * `StoreViewModel` had both behaviours thirty-five lines apart before this existed --
+ * `mutate` kept the catalogue, `loadCatalog` blanked it on a failed refresh -- and
+ * `TodoViewModel` got it right by hand, which a migration copied from the wrong one of
+ * those two would have taken away.
+ */
+fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
+    if (this is ScreenState.Data) copy(error = message) else ScreenState.Error(message)
+```
+
+- [ ] **Step 4: Write `ScreenContent.kt`**
+
+Route through `kta-compose-developer`.
+
+```kotlin
+package com.superin.platform.sdk.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+
+/**
+ * Draws the two states a screen cannot draw better than the platform can, and hands
+ * over only when there is something to hand over.
+ *
+ * @param content called for [ScreenState.Data] and nowhere else. That is the contract:
+ *   a screen cannot render its list, or its "nothing here yet" message, while the
+ *   first request is still in flight.
+ * @param modifier needed by both known callers -- a plugin screen puts this under
+ *   `weight(1f)` above its composer, and the chat history sheet nests it in a
+ *   `ModalBottomSheet`'s column.
+ *
+ * The empty case is deliberately not here. `Data(emptyList())` is legitimately `Data`,
+ * and the sentence for it belongs to the caller ("no tasks yet" is not "no apps yet").
+ * Callers draw it with [SuperinEmpty] inside the slot.
+ */
+@Composable
+fun <T> ScreenContent(
+    state: ScreenState<T>,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    when (state) {
+        is ScreenState.Loading -> SuperinLoading(modifier)
+        is ScreenState.Error -> SuperinErrorRetry(state.message, onRetry, modifier)
+        is ScreenState.Data -> content(state.value)
+    }
+}
+```
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `./gradlew :platform-sdk:testDebugUnitTest --tests 'com.superin.platform.sdk.ui.Screen*'`
+Expected: PASS, 8 tests.
+
+- [ ] **Step 6: Mutation-verify**
+
+| Mutation | Must kill |
+|---|---|
+| In `ScreenContent`, change `is ScreenState.Loading -> SuperinLoading(modifier)` to `-> content(...)` with a dummy — or simplest, make `Loading` fall through to drawing nothing *and* invoking `content` | `the content slot is not invoked while loading` |
+| In `failing()`, drop the `is ScreenState.Data` branch so every failure becomes `Error` | `a failure over standing content keeps the content` |
+| In `failing()`, return `this` unchanged for `Data` | `a failure over standing content keeps the content` |
+| In `ScreenContent`, draw `SuperinErrorRetry` without `onRetry` (pass `{}`) | `retry is reachable from the error state` |
+
+- [ ] **Step 7: Run `kta-code-review` over the diff, then commit**
+
+```bash
+git add platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenState.kt platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenContent.kt platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenStateTest.kt platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ScreenContentTest.kt
+git commit -m "feat(sdk): make a missing loading or error state unrepresentable"
+```
+
+---
+
+### Task 4: The Store loses its own type, and stops blanking the catalogue
+
+**The defect.** `StoreViewModel.loadCatalog` (`:220-227`) assigns `StoreUiState.Error(...)` on **any** failure:
+
+```kotlin
+    private suspend fun loadCatalog() {
+        catalog.value = try {
+            StoreUiState.Data(api.listApps())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            StoreUiState.Error(e.toUserMessage())
+        }
+    }
+```
+
+So a refresh that fails over a catalogue the user is reading blanks it — contradicting the KDoc at `:26` that the type exists to honour, and reachable because `Shell` calls `refresh()` on sign-in. `mutate` at `:185-187` already does the right thing, which is the shape `failing()` now carries.
+
+**Why the Store goes first of the three migrations.** It is where the migration pattern gets established and where `failing()` earns its first real call sites, and it is the only one of the three whose payload has a companion field (`pending`) — so if a generic payload were going to lose something, it would lose it here.
+
+**What must not change.** `installedApps(state)` returns `null` for `Loading` and `Error` and never `emptyList()`, because "the Store request hasn't answered" and "the user has installed nothing" are different facts that `routeForCard`'s `entitledAppIds` depends on distinguishing. `StoreUiStateTest` pins that; it is renamed `InstalledAppsTest` because the function outlives the type it was named for, and its assertions carry over unchanged in meaning.
+
+`StoreViewModelTest`'s coherence test must keep failing for the same reason it fails today — the moment a suspension point opens between the two writes in `mutate`.
+
+**Test:** a new case that a failed refresh keeps the catalogue, plus the existing suite passing with its meaning intact.
+
+**Files:**
+- Modify: `app/src/main/kotlin/com/superin/app/StoreViewModel.kt`, `ui/StoreScreen.kt`, `ui/AppsScreen.kt`, `CardRouting.kt`, `MainActivity.kt`, `PluginDestinations.kt`, `ChatViewModel.kt` (one reference)
+- Modify: `app/src/test/kotlin/com/superin/app/StoreViewModelTest.kt`, `ChatCardRoutingTest.kt`, `PluginRouteParamsTest.kt`, `ui/StoreScreenTest.kt`
+- Rename: `app/src/test/kotlin/com/superin/app/StoreUiStateTest.kt` → `InstalledAppsTest.kt`
+- Delete: `StoreUiState` (the sealed interface in `StoreViewModel.kt`)
+
+**Interfaces:**
+- Consumes: Task 3's `ScreenState`, `failing`, `ScreenContent`; Task 2's leaves.
+- Produces: `data class StoreContent(val apps: List<StoreAppOut>, val pending: Set<String> = emptySet())`; `fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>?`; `StoreViewModel.state: StateFlow<ScreenState<StoreContent>>`.
+
+- [ ] **Step 1: Write the failing test**
+
+In `app/src/test/kotlin/com/superin/app/StoreViewModelTest.kt`:
+
+```kotlin
+    @Test
+    fun `a failed refresh keeps the catalogue the user is reading`() = runTest(dispatcher) {
+        // loadCatalog used to assign Error unconditionally, so a refresh failing over a
+        // loaded catalogue blanked it -- against the rule the state's own KDoc states.
+        // Shell calls refresh() on sign-in, so this is not a hypothetical path.
+        val engine = MockEngine.create {
+            addHandler { respond(APPS_JSON, HttpStatusCode.OK, JSON) }
+            addHandler { respond("", HttpStatusCode.ServiceUnavailable) }
+            dispatcher = this@StoreViewModelTest.dispatcher
+        } as MockEngine
+        val vm = StoreViewModel(storeApi(engine))
+        testScheduler.advanceUntilIdle()
+
+        vm.refresh()
+        testScheduler.advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue("expected Data, was $state", state is ScreenState.Data)
+        assertEquals(1, (state as ScreenState.Data).value.apps.size)
+        assertNotNull(state.error)
+    }
+```
+
+Adapt `MockEngine`/`storeApi` to the helpers already in that file rather than introducing new ones; the shape above is the behaviour, not the plumbing.
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `./gradlew :app:testDebugUnitTest --tests 'com.superin.app.StoreViewModelTest'`
+Expected: FAIL — the state is `Error`, not `Data`.
+
+- [ ] **Step 3: Migrate `StoreViewModel`**
+
+Delete the `StoreUiState` sealed interface. Add the payload and move the KDoc that explained `Data.error` out — it now lives on `ScreenState.Data`, so what stays here is only what is Store-specific:
+
+```kotlin
+/**
+ * @param pending app ids with an install/uninstall in flight, so the row's button can
+ *   disable itself. Inside the payload rather than beside it: the screen needs the list
+ *   and the in-flight set to agree, and one value is the only way to promise that.
+ */
+data class StoreContent(
+    val apps: List<StoreAppOut>,
+    val pending: Set<String> = emptySet(),
+)
+```
+
+`installedApps` keeps its contract and loses only the type it names:
+
+```kotlin
+fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
+    (state as? ScreenState.Data)?.value?.apps?.filter { it.installed }
+```
+
+`catalog` becomes `MutableStateFlow<ScreenState<StoreContent>>(ScreenState.Loading)`. The `combine` at `:100-102` keeps its shape and gains one hop into the payload:
+
+```kotlin
+    val state: StateFlow<ScreenState<StoreContent>> = combine(catalog, inFlight) { snapshot, pending ->
+        if (snapshot is ScreenState.Data) snapshot.copy(value = snapshot.value.copy(pending = pending)) else snapshot
+    }
+```
+
+`mutate`'s hand-written branch becomes the helper:
+
+```kotlin
+                val message = e.toUserMessage()
+                catalog.update { it.failing(message) }
+```
+
+And `loadCatalog` stops choosing for itself — this is the fix:
+
+```kotlin
+    private suspend fun loadCatalog() {
+        catalog.update { current ->
+            try {
+                ScreenState.Data(StoreContent(api.listApps()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                current.failing(e.toUserMessage())
+            }
+        }
+    }
+```
+
+Note the change from `catalog.value =` to `catalog.update { current -> }`: `failing()` needs the state it is failing over, which the old assignment form did not read.
+
+- [ ] **Step 4: Migrate the two screens onto `ScreenContent`**
+
+Route through `kta-compose-developer`. In `ui/StoreScreen.kt` and `ui/AppsScreen.kt`, replace the hand-written three-way `when` (`StoreScreen.kt:60-72`, `AppsScreen.kt:66-78`) with:
+
+```kotlin
+    ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content ->
+        StoreData(content, vm, ...)
+    }
+```
+
+and inside each `Data` body draw `content.error?.let { SuperinInlineError(it) }` where that screen drew its inline error line, and `SuperinEmpty(stringResource(R.string.apps_empty))` where `AppsScreen` drew its empty state. Delete `error_prefix`, `action_retry` and `action_load_more` from `app/src/main/res/values{,-vi}/strings.xml` and point their former call sites at the SDK's.
+
+Do not restructure either screen beyond this; the redesign's layout decisions stay.
+
+- [ ] **Step 5: Update the remaining references and the tests**
+
+`CardRouting.kt` (2), `MainActivity.kt` (1), `PluginDestinations.kt` (1) and `ChatViewModel.kt` (1) refer to `StoreUiState` only as a parameter or a cast; change the type and nothing else. In tests, `StoreUiState.Data(apps)` becomes `ScreenState.Data(StoreContent(apps))` — mechanical, and `StoreUiStateTest.kt` is renamed to `InstalledAppsTest.kt` with its three assertions unchanged in meaning.
+
+- [ ] **Step 6: Run the whole `:app` suite**
+
+Run: `./gradlew ktlintCheck :app:testDebugUnitTest`
+Expected: PASS. The new test passes and the coherence test still passes for its own reason.
+
+- [ ] **Step 7: Mutation-verify**
+
+| Mutation | Must kill |
+|---|---|
+| In `loadCatalog`, replace `current.failing(...)` with `ScreenState.Error(e.toUserMessage())` | `a failed refresh keeps the catalogue the user is reading` |
+| In `installedApps`, return `emptyList()` instead of `null` for a non-`Data` state | the renamed `InstalledAppsTest`'s null assertions |
+| Open a suspension point between the two writes in `mutate` | `StoreViewModelTest`'s existing coherence test |
+
+- [ ] **Step 8: `kta-code-review` the diff, then commit**
+
+```bash
+git add app/src/main/kotlin/com/superin/app app/src/test/kotlin/com/superin/app app/src/main/res/values/strings.xml app/src/main/res/values-vi/strings.xml
+git commit -m "refactor(app): move the Store onto ScreenState, and stop blanking the catalogue"
+```
+
+---
+
+### Task 5: The chat history sheet is a fetch, so it uses the contract
+
+**The defect.** `ChatHistory` (`ChatViewModel.kt:178-189`) is the third independent copy of the same shape, down to `Data.error` and a `nextCursor`. `ChatScreen.kt:394-413` hand-draws its own three-way `when` with a centred spinner and an error-plus-retry column.
+
+**The boundary, restated because it is the thing most likely to be got wrong later.** `ChatUiState` itself does **not** migrate. It has no `Loading`/`Error` pair to model: it carries `messages`, `streaming`, `error`, `quotaExhausted` and `history` in one snapshot, and its own comment records why — "one emission makes that combination unrepresentable", after four separate flows let a render pair `streaming = true` with a `quotaExhausted` the same `send` was clearing. A streaming screen is not a fetch. The sheet is, and nests as `history: ScreenState<ChatHistoryContent>?` where `null` still means closed.
+
+**Test:** the existing `ChatViewModelTest` history cases, retyped. No new behaviour — this task is a deletion.
+
+**Files:**
+- Modify: `app/src/main/kotlin/com/superin/app/ChatViewModel.kt`, `ui/ChatScreen.kt`, `app/src/test/kotlin/com/superin/app/ChatViewModelTest.kt`
+- Delete: `ChatHistory` (the sealed interface)
+
+**Interfaces:**
+- Produces: `data class ChatHistoryContent(val items: List<ConversationRow>, val nextCursor: String? = null)`; `ChatUiState.history: ScreenState<ChatHistoryContent>?`.
+
+- [ ] **Step 1: Retype the state and the payload**
+
+Replace the `ChatHistory` sealed interface with:
+
+```kotlin
+/**
+ * @param nextCursor cursor for the next page, or null when the server has no more.
+ *   Inside the payload for the same reason the Store's `pending` is: the sheet needs
+ *   the rows and the cursor to agree, and one value is what promises it.
+ */
+data class ChatHistoryContent(
+    val items: List<ConversationRow>,
+    val nextCursor: String? = null,
+)
+```
+
+In `ChatUiState`, `history: ChatHistory?` becomes `history: ScreenState<ChatHistoryContent>?`. Keep the KDoc explaining why it lives in the snapshot rather than in a flow of its own — that reasoning is untouched by the retyping.
+
+- [ ] **Step 2: Retype the three history functions**
+
+`openHistory` (`:407-419`) becomes:
+
+```kotlin
+    fun openHistory() {
+        _state.update { it.copy(history = ScreenState.Loading) }
+        viewModelScope.launch {
+            val loaded = try {
+                api.conversations().let { ScreenState.Data(ChatHistoryContent(it.rows(), it.nextCursor)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ScreenState.Error(e.toUserMessage())
+            }
+            _state.update { it.copy(history = loaded) }
+        }
+    }
+```
+
+`ScreenState.Error` directly rather than `failing()`, and the reason belongs in a comment: `openHistory` always starts from `Loading`, so there is never content to keep — using the helper here would read as though there might be. `loadMoreHistory` (`:433-458`) **does** use it, because its failure is over standing rows; its `(_state.value.history as? ChatHistory.Data)?.nextCursor` becomes `(_state.value.history as? ScreenState.Data)?.value?.nextCursor`, and its dedupe-by-id guard is unchanged.
+
+- [ ] **Step 3: Move the sheet onto `ScreenContent`**
+
+Route through `kta-compose-developer`. In `ChatScreen.kt`, the `when (history)` inside `ChatHistorySheet` becomes:
+
+```kotlin
+            ScreenContent(history, onRetry = onRetry) { content ->
+                if (content.items.isEmpty()) {
+                    SuperinEmpty(stringResource(R.string.chat_history_empty))
+                } else {
+                    ChatHistoryList(content, onSelect, onLoadMore)
+                }
+            }
+```
+
+`ChatHistoryList`'s own inline `data.error?.let { ... }` becomes `SuperinInlineError`, and its load-more row becomes `SuperinLoadMoreRow`.
+
+- [ ] **Step 4: Run the suite**
+
+Run: `./gradlew ktlintCheck :app:testDebugUnitTest`
+Expected: PASS, with `ChatViewModelTest`'s four history cases retyped and passing.
+
+- [ ] **Step 5: Mutation-verify**
+
+| Mutation | Must kill |
+|---|---|
+| In `loadMoreHistory`, replace `failing(...)` with `ScreenState.Error(...)` | a `ChatViewModelTest` case that a failed load-more keeps the rows already on screen — add it if the existing four do not cover it |
+| Drop the dedupe-by-id guard in `loadMoreHistory` | the existing double-tap case |
+
+- [ ] **Step 6: `kta-code-review`, then commit**
+
+```bash
+git add app/src/main/kotlin/com/superin/app/ChatViewModel.kt app/src/main/kotlin/com/superin/app/ui/ChatScreen.kt app/src/test/kotlin/com/superin/app/ChatViewModelTest.kt
+git commit -m "refactor(app): the chat history sheet is a fetch, so it uses ScreenState"
+```
+
+---
+
+### Task 6: Todo gains the two states it never had, and keeps the one it got right
+
+**The defect.** `TodoViewModel` exposes `tasks`, `hasMore` and `error` and no loading state at all. With `_tasks` starting empty, `TodoScreen.kt:86` refreshing from `LaunchedEffect(Unit)` and `TodoScreen.kt:111` reading `if (tasks.isEmpty())`, a user with tasks is told "Chưa có việc nào" until the response lands and permanently if it fails — with no retry, because `todo_action_retry` does not exist.
+
+**The risk that makes this the most careful task in the plan.** `launchGuarded` (`TodoViewModel.kt:39-55`) already does the *right* thing for a failure over standing content: it keeps `_tasks` and sets `_error`. And that path is reachable today, because `LaunchedEffect(Unit)` refreshes on every entry — a rotation while offline is exactly "refresh over content fails". A migration written by copying `loadCatalog`'s old shape would have taken that away. `failing()` is what prevents it, and the last two rows of the table below are no-regression requirements, not improvements.
+
+| | before | after |
+|---|---|---|
+| entering the screen, first load in flight | "Chưa có việc nào" | spinner |
+| first load fails | "Chưa có việc nào" + error line, no retry | `Error` + retry |
+| `add`/`toggle`/`remove` fails | error line | `Data.error`, list intact |
+| refresh over content, in flight | *(no state)* | stays `Data` — never `Loading` |
+| refresh over content fails | error line, list intact | `Data.error`, list intact — **unchanged** |
+
+**Test:** the first Compose screen tests a plugin has ever had, one per row. Row 1 is the assertion that could not exist before Task 1.
+
+**Files:**
+- Modify: `apps/todo/ui/src/main/kotlin/TodoViewModel.kt`, `TodoScreen.kt`, `apps/todo/ui/src/main/res/values{,-vi}/strings.xml`
+- Create: `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt`
+- Modify: `apps/todo/ui/src/test/kotlin/TodoViewModelTest.kt`
+
+**Interfaces:**
+- Produces: `data class TodoContent(val tasks: List<TodoTaskOut>, val hasMore: Boolean = false)`; `TodoViewModel.state: StateFlow<ScreenState<TodoContent>>`.
+
+- [ ] **Step 1: Write the failing screen tests**
+
+Route through `kta-unit-test`. `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt`, with a hand-rolled `FakeTodoApi` in the file (no MockK in this repo) that can answer, hang, or fail:
+
+```kotlin
+    @Test
+    fun `a first load in flight is a spinner, not an empty list`() {
+        // The defect this whole sub-project exists for: _tasks started empty and the
+        // screen read `if (tasks.isEmpty())`, so a user with tasks was told they had
+        // none for as long as the request took -- and for good, if it failed.
+        val vm = TodoViewModel(FakeTodoApi(hang = CompletableDeferred()))
+        render(vm)
+
+        compose.onNodeWithText(string(R.string.todo_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed first load offers a way out`() {
+        val vm = TodoViewModel(FakeTodoApi(fail = IOException("offline")))
+        render(vm)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.todo_empty)).assertDoesNotExist()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed refresh over content keeps the content`() {
+        // No-regression: launchGuarded already behaved this way, and LaunchedEffect(Unit)
+        // makes it reachable on every entry -- a rotation while offline is this case.
+        val api = FakeTodoApi(pages = listOf(page("Mua sữa")))
+        val vm = TodoViewModel(api)
+        render(vm)
+        compose.waitForIdle()
+
+        api.failNext(IOException("offline"))
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+    }
+```
+
+Add the remaining two rows in the same shape: a failed `add` keeping the list, and a refresh in flight over content not showing a spinner in place of the list.
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `./gradlew :apps-todo-ui:testDebugUnitTest --tests 'TodoScreenTest'`
+Expected: FAIL — the first two on the empty text still being present, the third to compile if `refresh()` changes shape.
+
+- [ ] **Step 3: Migrate `TodoViewModel`**
+
+Three flows become one. `launchGuarded` keeps its name, its `onSuccess` contract and its `CancellationException`-first ordering — only what it writes changes:
+
+```kotlin
+    private val _state = MutableStateFlow<ScreenState<TodoContent>>(ScreenState.Loading)
+    val state: StateFlow<ScreenState<TodoContent>> = _state
+```
+
+and its catch becomes `_state.update { it.failing(e.toUserMessage(messages)) }`, with the success path clearing `error` by writing a fresh `Data`. `reload()` sets `ScreenState.Data(TodoContent(page.items, page.nextCursor != null))`, and `loadMore()` reads the cursor from the payload.
+
+Keep the `messages` map (`:21`) as it is — a plugin's own error codes are its own business, and `toUserMessage(messages)` is the documented way in.
+
+- [ ] **Step 4: Migrate `TodoScreen`**
+
+Route through `kta-compose-developer`. The content column becomes:
+
+```kotlin
+        ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content ->
+            content.error?.let { SuperinInlineError(it) }
+            if (content.tasks.isEmpty()) {
+                SuperinEmpty(stringResource(R.string.todo_empty))
+            } else {
+                TodoListSection(...)
+            }
+        }
+```
+
+Delete `todo_error_prefix` and `todo_action_load_more` from both locales; their call sites move to the SDK's strings. `todo_empty` stays — it is this plugin's own sentence.
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `./gradlew ktlintCheck :apps-todo-ui:testDebugUnitTest`
+Expected: PASS, five new screen tests plus the existing `TodoViewModelTest` and `TodoFilterTest` retyped.
+
+- [ ] **Step 6: Mutation-verify**
+
+| Mutation | Must kill |
+|---|---|
+| Start `_state` at `ScreenState.Data(TodoContent(emptyList()))` instead of `Loading` | `a first load in flight is a spinner, not an empty list` |
+| In `launchGuarded`'s catch, use `ScreenState.Error(...)` instead of `failing(...)` | `a failed refresh over content keeps the content` |
+| In `reload()`, keep the old `_tasks.value = page.items` shape without a state write | all five |
+
+- [ ] **Step 7: `kta-code-review`, then commit**
+
+```bash
+git add apps/todo/ui
+git commit -m "fix(todo): a first load is a spinner, not a claim that the list is empty"
+```
+
+---
+
+### Task 7: Adding a task stops discarding the pages already loaded
+
+**The defect.** `add()`, `toggle()` and `remove()` all end in `launchGuarded { ... reload() }`, and `reload()` replaces the list with page one. So a user who loaded three pages and then added a task drops back to one page. The KDoc at `TodoViewModel.kt:57-58` records the behaviour ("which is why a mutation returns the user to the top of a paged list") without defending it.
+
+**Why here rather than earlier or later.** Task 6 rewrites `reload()` and every caller of it, so this is the one moment the fix is nearly free. Its own commit, because it is a behaviour change with a different rationale from the migration's.
+
+**The fix.** A mutation re-reads what is already on screen instead of restarting: keep the loaded page count and re-request that many pages, or re-request page one and merge by id. Choose the merge, because re-requesting N pages turns one tap into N requests and the server's cursor is not stable across a mutation.
+
+**Test:** load two pages, add a task, assert both pages' items are still present.
+
+**Files:**
+- Modify: `apps/todo/ui/src/main/kotlin/TodoViewModel.kt`, `apps/todo/ui/src/test/kotlin/TodoViewModelTest.kt`
+
+- [ ] **Step 1: Write the failing test**
+
+```kotlin
+    @Test
+    fun `adding a task keeps the pages already loaded`() = runTest(dispatcher) {
+        val vm = TodoViewModel(FakeTodoApi(pages = listOf(page("a", next = "c1"), page("b"))))
+        testScheduler.advanceUntilIdle()
+        vm.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        vm.add("c")
+        testScheduler.advanceUntilIdle()
+
+        val tasks = (vm.state.value as ScreenState.Data).value.tasks.map { it.title }
+        assertTrue("lost page two: $tasks", tasks.containsAll(listOf("a", "b")))
+    }
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `./gradlew :apps-todo-ui:testDebugUnitTest --tests 'TodoViewModelTest'`
+Expected: FAIL — `tasks` holds page one only.
+
+- [ ] **Step 3: Merge instead of replacing**
+
+Give `reload()` a merge that keeps ids it already has and takes the server's order for the first page, and update the KDoc to say what it now does and why a mutation no longer costs the user their scroll position.
+
+- [ ] **Step 4: Verify, mutation-verify, commit**
+
+Run: `./gradlew ktlintCheck :apps-todo-ui:testDebugUnitTest` — expected PASS.
+Mutation: restore the `_state` write in `reload()` to replace rather than merge; it must kill `adding a task keeps the pages already loaded` and nothing else.
+
+```bash
+git add apps/todo/ui
+git commit -m "fix(todo): a mutation no longer discards the pages already loaded"
+```
+
+---
+
+### Task 8: A mis-declared tool reaches a user instead of failing at boot
+
+**The defect, stated narrowly because the wide version is false.** Cross-plugin tool-name collisions **are** caught: `server/agent/registry.py:52-58` raises with both names and `test_agent_registry.py::test_duplicate_wire_names_raise_loudly_naming_both_tools` pins it, and `test_plugin_conformance.py` already asserts the `<app_id>.` prefix over the real `apps/`. What is open is *when* — both fire when a toolset is first built, which is a user's first chat turn — and that a **within-plugin** duplicate (`todo.add` declared twice) is caught nowhere at all.
+
+`_documents` (`server/loader.py:66-79`) already refuses a badly-namespaced collection at load. Tools get the same treatment, for the same reason: a plugin that cannot be served correctly should not boot.
+
+**Test:** two `test_loader.py` cases against fixture apps — a tool without its prefix, and a tool declared twice.
+
+**Files:**
+- Modify: `server/loader.py`, `server/tests/test_loader.py`, and the fixture tree under `server/tests/fixtures/`
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_a_tool_not_namespaced_under_its_app_fails_at_load(tmp_path):
+    # The prefix is what keeps two plugins' tools apart on the wire. Caught when the
+    # toolset is built today, which is a user's first chat turn; a plugin that cannot
+    # be served correctly should not boot.
+    app = _write_app(tmp_path, "notes", tool_name="list")
+    with pytest.raises(TypeError, match="notes.list"):
+        discover_apps(tmp_path)
+
+
+def test_a_tool_declared_twice_fails_at_load(tmp_path):
+    app = _write_app(tmp_path, "notes", tool_names=["notes.add", "notes.add"])
+    with pytest.raises(TypeError, match="declared twice"):
+        discover_apps(tmp_path)
+```
+
+Write `_write_app` as a small local helper that stamps a minimal `app.toml` plus a `service/` exporting `TOOLS`, following how `server/tests/fixtures/` already builds its apps.
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `uv run pytest server/tests/test_loader.py -k tool -v`
+Expected: FAIL — `discover_apps` returns a registry instead of raising.
+
+- [ ] **Step 3: Add the two checks to `_tools`**
+
+```python
+def _tools(app_id: str, module) -> list[ToolDef]:
+    tools: list[ToolDef] = []
+    seen: set[str] = set()
+    for fn in getattr(module, "TOOLS", []):
+        tool_def = getattr(fn, "__tool__", None)
+        if tool_def is None:
+            # Skipping it silently was the old behaviour: a forgotten @tool
+            # meant a tool that quietly never reached the model.
+            raise TypeError(f"{app_id}: TOOLS entry {getattr(fn, '__name__', fn)!r} is not decorated with @tool")
+        # Mirrors what _documents does for a collection name, and for the same
+        # reason: the prefix is the plugin's namespace, and a name without it is
+        # one plugin away from colliding. registry.py catches the collision when
+        # the toolset is built -- that is a user's first chat turn, not boot.
+        if not tool_def.name.startswith(f"{app_id}."):
+            raise TypeError(f"{app_id}: tool {tool_def.name!r} must be named '{app_id}.<something>'")
+        if tool_def.name in seen:
+            raise TypeError(f"{app_id}: tool {tool_def.name!r} is declared twice")
+        seen.add(tool_def.name)
+        tools.append(tool_def)
+    return tools
+```
+
+- [ ] **Step 4: Verify and mutation-verify**
+
+Run: `uv run pytest server/tests/test_loader.py -v` — expected PASS.
+Mutations: drop the `startswith` check (must kill the first test only); drop the `seen` check (must kill the second only).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add server/loader.py server/tests/test_loader.py server/tests/fixtures
+git commit -m "fix(server): refuse a mis-declared tool at load rather than at the first chat turn"
+```
+
+---
+
+### Task 9: Nothing in the repo can currently notice a plugin going missing
+
+**The defect.** `AppRegistry.load()` is a `ServiceLoader` over the classpath. Ruling R36 concluded that AGP merges `META-INF/services/**` by default and that `superin.plugin-ui` must therefore add no `packaging` block — and the only test of discovery, `TodoEntryDiscoveryTest`, lives in the Todo module where Todo is the sole plugin, so it can never observe a merge failure. In `:app`, only `MainActivity.kt:130` calls `load()`; no test does. A dropped plugin would present as "the plugin wasn't discovered", not as a packaging error.
+
+R36 itself is not an open risk: `PackagingOptionsUtilsKt.class` in the AGP **9.4.0** jar puts `/META-INF/services/**` and `jacoco-agent.properties` in a `SetsKt.setOf(...)` immediately after the excludes list, the same structure R36 read in 8.7.3. That is the same class of inference R36 made, which is why this test is the real net.
+
+**What replaces `TodoEntryDiscoveryTest`.** One test in `:app` that covers every plugin at once, so a per-plugin copy is never stamped again. It asserts the entry set equals the bundled module set, and that each entry's three resource ids belong to that plugin's own prefix — which is what its three retired tests were really checking, generalised.
+
+**Test:** it *is* the test. Its own mutation is deleting a plugin's services file.
+
+**Files:**
+- Create: `app/src/test/kotlin/com/superin/app/AppEntryConformanceTest.kt`
+- Modify: `app/build.gradle.kts`
+- Delete: `apps/todo/ui/src/test/kotlin/TodoEntryDiscoveryTest.kt`
+
+- [ ] **Step 1: Hoist the bundled-id list in `app/build.gradle.kts` and inject it**
+
+The loop at `:118-122` already computes this; give it a name so the test can read the same source of truth:
+
+```kotlin
+// The plugin ui modules this APK bundles. One list, read twice: once to depend on
+// them and once to tell AppEntryConformanceTest what it should find, so the test
+// cannot drift from the build.
+val bundledAppIds: List<String> = rootDir.resolve("apps").listFiles()
+    ?.filter { it.resolve("ui/build.gradle.kts").exists() }
+    ?.map { it.name }
+    ?.sorted()
+    .orEmpty()
+```
+
+Use it in `dependencies` in place of the inline loop, and add to the `Test` configuration:
+
+```kotlin
+    systemProperty("superin.bundledAppIds", bundledAppIds.joinToString(","))
+```
+
+- [ ] **Step 2: Write the test**
+
+Route through `kta-unit-test`.
+
+```kotlin
+package com.superin.app
+
+import androidx.test.core.app.ApplicationProvider
+import com.superin.platform.sdk.AppRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AppEntryConformanceTest {
+    // From the build, not restated here: a hand-written list would pass by agreeing
+    // with itself while the APK bundled something else.
+    private val bundled = System.getProperty("superin.bundledAppIds").orEmpty()
+        .split(",").filter { it.isNotBlank() }.sorted()
+
+    @Test
+    fun `every bundled plugin is on the service loader's classpath`() {
+        // The only place this can be asserted: a plugin's own module sees only itself,
+        // so a META-INF/services entry dropped by resource merging would look like
+        // "the plugin wasn't discovered" everywhere else.
+        assertEquals(bundled, AppRegistry.load().map { it.appId }.sorted())
+    }
+
+    @Test
+    fun `every entry's resources are its own`() {
+        // Generalises the three tests TodoEntryDiscoveryTest used to hold: an id wired
+        // to another module's resource draws the wrong plugin's name or icon, and the
+        // resourcePrefix convention is what makes that checkable for every plugin at
+        // once rather than one assertion per plugin per resource.
+        val resources = ApplicationProvider.getApplicationContext<android.app.Application>().resources
+        AppRegistry.load().forEach { entry ->
+            listOf(entry.titleRes, entry.iconRes, entry.descriptionRes).forEach { id ->
+                val name = resources.getResourceEntryName(id)
+                assertTrue(
+                    "${entry.appId} points at resource '$name', which is not ${entry.appId}_*",
+                    name.startsWith("${entry.appId}_"),
+                )
+            }
+        }
+    }
+}
+```
+
+- [ ] **Step 3: Run it, then delete the retired test**
+
+Run: `./gradlew :app:testDebugUnitTest --tests 'com.superin.app.AppEntryConformanceTest'` — expected PASS, 2 tests.
+Then `git rm apps/todo/ui/src/test/kotlin/TodoEntryDiscoveryTest.kt` and re-run `./gradlew :apps-todo-ui:testDebugUnitTest`.
+
+- [ ] **Step 4: Mutation-verify**
+
+Rename `apps/todo/ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry` aside and run the test: it must fail on the id set, not on an exception. Restore byte-exactly. Second mutation: point `TodoAppEntry.titleRes` at `com.superin.platform.sdk.R.string.superin_action_retry`; it must kill `every entry's resources are its own`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add app/build.gradle.kts app/src/test/kotlin/com/superin/app/AppEntryConformanceTest.kt
+git rm apps/todo/ui/src/test/kotlin/TodoEntryDiscoveryTest.kt
+git commit -m "test(app): notice a plugin the service loader failed to discover"
+```
+
+---
+
+### Task 10: A new plugin starts from the contract, not from whatever Todo looks like
+
+**Why, stated honestly.** Not because the failure modes are silent — they mostly are not. A missing or misspelled services file is caught by `check_isolation.py::_entry_violations` ("thiếu … — ServiceLoader không thấy plugin"), and a mistyped directory name breaks `resourcePrefix`, which is a fatal AGP lint under `abortOnError = true`. The generator is a time argument and a consistency one: it stamps a plugin that already uses `ScreenState`, already has its services file, already has a screen test, and already passes every gate, so the README's twenty-step walk becomes one command and plugin four starts from the contract rather than from whatever Todo has grown into.
+
+**What keeps the template honest.** A test that generates into `tmp_path` and lints the output. Gradle-side drift — a template that no longer compiles — is **not** covered, and is caught only by the next real plugin. Recorded here rather than papered over.
+
+**Do not stamp a per-plugin discovery test.** Task 9 covers every plugin at once.
+
+**Files:**
+- Create: `tools/new_app.py`, `tools/test_new_app.py`
+- Modify: `README.md` §"Thêm một app con (plugin) mới"
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+def test_a_generated_app_passes_the_isolation_and_string_lints(tmp_path):
+    # The template's only guard. A generated plugin that trips the repo's own lints
+    # would hand every future plugin the same violation on its first commit.
+    new_app.generate(apps_dir=tmp_path, app_id="notes", name="Notes", icon="📝")
+
+    assert check_isolation.check_apps_dir(tmp_path) == []
+    assert check_composable_strings.check_composable_strings(tmp_path) == []
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run pytest tools/test_new_app.py -v`
+Expected: FAIL — `tools/new_app.py` does not exist.
+
+- [ ] **Step 3: Write the generator**
+
+`tools/new_app.py` exposes `generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = False) -> None` and a `__main__` that takes them as arguments. It writes, with `app_id` substituted and the Kotlin class name title-cased:
+
+`app.toml`, `service/__init__.py`, `service/models.py` (one Beanie document with `user_id` and `Settings.name = "<app_id>.items"`), `service/api.py` (one cursor-paginated `GET` through `ctx.repo`), `service/tools.py` (one `@tool("<app_id>.list", ...)` with an English description), `tests/test_<app_id>.py`, `ui/build.gradle.kts`, `ui/src/main/AndroidManifest.xml`, `ui/src/main/kotlin/<Id>AppEntry.kt`, `<Id>Api.kt`, `<Id>ViewModel.kt` (a `StateFlow<ScreenState<<Id>Content>>` and a `launchGuarded` routing through `failing()`), `<Id>Screen.kt` (a `ScreenContent` with `SuperinInlineError` and `SuperinEmpty` in the `Data` slot), `ui/src/main/res/values{,-vi}/strings.xml` with `<app_id>_`-prefixed keys, `ui/src/main/res/drawable/<app_id>_ic_app.xml`, `ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry`, and `ui/src/test/kotlin/<Id>ScreenTest.kt` covering the first-load-spinner row.
+
+Refuse to overwrite an existing `apps/<app_id>/`, and reject an `app_id` that is not `[a-z][a-z0-9_]*` — the id becomes a Kotlin package segment, a resource prefix and a Mongo collection prefix.
+
+- [ ] **Step 4: Verify, then check the generated app end to end**
+
+Run: `uv run pytest tools/test_new_app.py -v` — expected PASS.
+Then generate into the real tree once, run the full gate on it, and **revert it**: `uv run python tools/new_app.py --app-id scratch --name Scratch --icon 🧪`, `./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug`, `uv run pytest`, then `git clean -fd apps/scratch`. This is the only check that the template compiles.
+
+- [ ] **Step 5: Rewrite the README section**
+
+Replace §"Thêm một app con (plugin) mới" with the one command, then what the generator does *not* decide (the plugin's own tools, models and screen), and keep the isolation rules. Sub-project 2d flagged this section as load-bearing because sub-project 4 follows it.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add tools/new_app.py tools/test_new_app.py README.md
+git commit -m "feat(tools): generate a plugin that starts from the contract"
+```
+
+---
+
+## Self-Review
+
+**Spec coverage.** Spec §"Architecture & components": platform-sdk → Tasks 2 and 3; app → Tasks 4 and 5; apps/todo → Tasks 6 and 7; Build → Task 1; tools/new_app.py → Task 10. §Testing: SDK → Tasks 2, 3; Shell → Task 4; Todo → Task 6; Conformance Python → Task 8; Conformance Kotlin → Task 9. §"The second defect: refresh over standing content" → `failing()` in Task 3, applied in Tasks 4, 5, 6. Binding decisions 1–5 → Tasks 3, 5, 3, 2, 8 respectively. No spec section is unimplemented.
+
+**Deferred, per the spec's non-goals, and deliberately absent from this plan:** `PagedListViewModel<T>`, a `refreshing` flag on `Data`, migrating `ChatUiState`.
+
+**Type consistency.** `ScreenState`, `ScreenState.Data`, `ScreenState.Error`, `ScreenState.Loading`, `failing()`, `ScreenContent`, `SuperinLoading`, `SuperinErrorRetry`, `SuperinInlineError`, `SuperinEmpty`, `SuperinLoadMoreRow` are spelled the same in every task. Payload types are `StoreContent`, `ChatHistoryContent`, `TodoContent`, each introduced in the task that uses it first. `installedApps` keeps its name across the rename of the file that tests it.
+
+**Known gap, named rather than solved.** Task 10's generated template is lint-checked by CI but not build-checked; Step 4's manual round trip is the only thing that compiles it, and template rot will surface at the next real plugin rather than in CI.
