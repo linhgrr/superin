@@ -63,6 +63,8 @@ fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modif
  *   this button is the WCAG 2.5.1 single-pointer equivalent of that gesture, not a
  *   duplicate of it.
  */
+// ModifierParameter (lint): onRetry before modifier is settled, matching SuperinErrorRetry above --
+// unlike there, onRetry here is defaulted, so it (not modifier) is the first optional parameter.
 @Composable
 fun SuperinInlineError(message: UserMessage, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
