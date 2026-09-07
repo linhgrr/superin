@@ -35,7 +35,7 @@
 | `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenChrome.kt` | `SuperinInlineError` gains `onRetry` |
 | `platform/android/sdk/src/test/kotlin/.../ui/ScreenStateTest.kt` | the transitions, JVM |
 | `platform/android/sdk/src/test/kotlin/.../ui/ScreenChromeTest.kt` | the action's presence, absence and click |
-| `app/src/main/kotlin/com/superin/app/StoreViewModel.kt` | `refreshJob` → `loadJob`, the shared slot, the trailing join, `refreshing()` in `refresh()` |
+| `app/src/main/kotlin/com/superin/app/StoreViewModel.kt` | `loadCatalog`'s epoch guard, `refreshing()` in `refresh()` |
 | `app/src/main/kotlin/com/superin/app/ui/StoreScreen.kt` | `onRetry` on the inline error; `PullToRefreshBox` around the `LazyColumn` |
 | `app/src/main/kotlin/com/superin/app/ui/AppsScreen.kt` | same, plus one `PullToRefreshBox` per branch and `verticalScroll` on the empty one |
 | `app/src/main/kotlin/com/superin/app/ui/ChatScreen.kt` | one call site's positional `Modifier` becomes named; no behaviour change |
@@ -349,11 +349,26 @@ git commit -m "feat(sdk): give an inline load failure a retry button"
 
 ---
 
-### Task 3: `StoreViewModel` serialises its two loads before anything can race them
+### Task 3: `StoreViewModel` drops a catalogue response a newer load superseded
 
-**The defect, written down two sub-projects ago.** `refresh()`'s own comment (`StoreViewModel.kt:127-140`) says it: *"That leaves an install's reload able to interleave with a refresh, last write wins. Today that is unreachable … Add a pull-to-refresh and this needs a shared job with the await kept."* Task 4 adds exactly that trigger. A pull during an install's post-write `loadCatalog()` lands a pre-install catalogue over the post-install one, and the app the user just installed reads as not installed.
+> **Revised after the first attempt.** The version of this task that shipped with the plan
+> followed the spec's decision 7 — a shared `loadJob`, a `join()`, and a trailing `while`
+> loop. It deterministically regressed a pre-existing test, and the regression is structural
+> rather than a coding slip. Ruling R11 in this plan's ledger records the overturn in full;
+> the short version is below, because an implementer needs to know *why* the obvious code is
+> forbidden or they will write it again.
 
-**And a second defect the spec's review found in the first fix.** Awaiting only `mutate`'s own reload keeps the letter of that comment and loses its invariant — *"it has to be awaited before the in-flight id clears, or the button re-enables before the new list lands."* When a pull cancels the reload, `join()` returns, `finally` clears `inFlight`, and the row shows "Install", enabled, over pre-write state. A second tap re-POSTs.
+**The defect.** `refresh()`'s own comment (`StoreViewModel.kt:127-140`) predicted it: *"That leaves an install's reload able to interleave with a refresh, last write wins."* Pull-to-refresh is the trigger that makes it reachable. The losing ordering: the user taps Install → the POST is in flight → the user pulls → the refresh's `listApps` is issued against pre-install server state → the POST completes → `mutate` issues its own reload → the reload's post-install catalogue lands → **then** the pull's older, pre-install response lands on top of it. The app the user just installed reads as not installed until something else refreshes.
+
+**Why an epoch guard and not the spec's shared job.** The spec's decision 7 prescribed a shared `loadJob` with `reload.join()` and a trailing `while (loadJob?.isActive == true) loadJob?.join()`. Do not write that. `Job.join()` always resumes its waiter through a real dispatch — even when the child has already completed — so putting the reload in its own coroutine opens a scheduler turn between the reload's `catalog.value = …` and `mutate`'s `finally { inFlight.update { it - appId } }`. `state` is `combine(catalog, inFlight)` and its KDoc says exactly what that costs:
+
+> *"`StoreViewModelTest`'s coherence test now pins that adjacency — it fails the moment a suspension point opens between those writes."*
+
+It does. The collector observes `Data(installed = true, pending = [todo])` — a row that is finished and still spinning — and `StoreViewModelTest.kt:416` fails. Any design in which the reload is a separately joinable `Job` reintroduces it, so the shared slot is not available at any price this task can pay.
+
+The epoch guard closes the same race with no cross-coroutine wait, and it is this repo's own idiom for the shape: task 5 of this plan adds the identical guard to `TodoViewModel.loadMore`, one layer down.
+
+**What is given up, deliberately.** Decision 7's second property — `pending` not clearing until a load that started after the write has landed — is not delivered. It cannot be: it *is* a wait on another coroutine. Its stated harm was "a second tap re-POSTs the install", and `server/store.py:57-59` answers that in a comment written for this exact reason — *"Install is idempotent: the unique (user_id, app_id) index is what makes a double tap or a retried request a no-op rather than a second row."* Uninstall is a filtered `delete()`, equally idempotent. So the window costs one redundant no-op request and a briefly-wrong button, and the invariant it would have broken is enforced, documented and tested. Record the window in the comment; do not write a test that pins it.
 
 **Files:**
 - Modify: `app/src/main/kotlin/com/superin/app/StoreViewModel.kt`
@@ -361,94 +376,133 @@ git commit -m "feat(sdk): give an inline load failure a retry button"
 
 **Interfaces:**
 - Consumes: `refreshing()` from task 1.
-- Produces: no signature change. `refresh()`, `install()` and `uninstall()` keep their names; `StoreContent.pending` keeps its meaning.
+- Produces: no signature change, no renamed member. `refresh()`, `install()`, `uninstall()` and `StoreContent.pending` all keep their meaning. `refreshJob` keeps its name — it really is only a refresh's again.
 
 - [ ] **Step 1: Write the failing tests**
 
-`StoreViewModelTest` already drives a `StandardTestDispatcher` and a `MockEngine` through `platformHttp(dispatcher) { … }`. Follow that shape. The interleaving is *chosen*, not raced — advance the scheduler between the two calls.
+`StoreViewModelTest` already drives a `StandardTestDispatcher` with `Dispatchers.setMain`/`resetMain` and a Ktor `MockEngine` through `platformHttp(dispatcher) { … }`. Reuse that shape. The interleaving is *chosen*, not raced — place `dispatcher.scheduler.advanceUntilIdle()` and `runCurrent()` so the ordering each name describes is the one that happens.
 
 ```kotlin
     @Test
-    fun `a refresh during an install publishes the post-install catalogue, not the pre-install one`() {
-        // The ordering refresh()'s own comment predicted: without one job slot for both
-        // loads, the pull's older response lands last and the installed app reads as
-        // not installed until something else refreshes.
+    fun `a catalogue response a newer load superseded is dropped`() {
+        // The ordering refresh()'s own comment predicted: a pull issued while an install's
+        // POST is still in flight asks the server a question whose answer is already out of
+        // date, and without the guard that answer lands last and the installed app reads as
+        // not installed.
     }
 
     @Test
-    fun `an install's pending state outlives the reload a refresh cancelled`() {
-        // The invariant the await protects: pending must not clear until a load that
-        // started after the write is on screen. Otherwise the row says "Install",
-        // enabled, over pre-write state -- and a second tap re-POSTs.
+    fun `a superseded load's failure does not stamp an error over the newer catalogue`() {
+        // The catch needs the same guard as the success path. An older request failing says
+        // nothing about the newer one that replaced it, and `failing()` keeps the payload --
+        // so an unguarded catch adds an error line over a catalogue that loaded fine.
     }
 ```
 
-Write each body against the file's existing helpers: a handler that serves `listApps` differently before and after the install `POST`, then `vm.install("todo")`, `vm.refresh()`, and `dispatcher.scheduler.advanceUntilIdle()` placed to produce the ordering the name describes. Assert on `vm.state.value` as `ScreenState.Data` — its `value.apps` for the first test, `value.pending` for the second.
+First test: serve `listApps` with a pre-install catalogue and then a post-install one, and hold the install `POST` on a `CompletableDeferred` so the refresh can be issued while it is in flight. Assert `(vm.state.value as ScreenState.Data).value.apps` shows the app installed once everything has drained.
 
-Do **not** assert on a `Job`: `isActive` is not observable state, and a test that reads it asserts the test's own wiring.
+Second test: let one load's `listApps` fail and a later one succeed, with the failure's response arriving last. Assert the final state is `Data` with `error == null` and the newer catalogue's contents.
+
+**Do not assert on a `Job`** — `isActive` is not observable state, and a test that reads it asserts the test's own wiring. Assert on `vm.state.value`.
 
 - [ ] **Step 2: Run them to verify they fail**
 
 Run: `./gradlew :app:testDebugUnitTest --tests "com.superin.app.StoreViewModelTest"`
-Expected: FAIL — the first on the catalogue's contents, the second on `pending` being empty too early.
+Expected: FAIL — both, on the stale response winning.
 
-- [ ] **Step 3: One job slot, and a trailing join**
+- [ ] **Step 3: Add the epoch and the two guards**
 
-Rename the field and share it:
+Beside `refreshJob`:
 
 ```kotlin
-    // Renamed from `refreshJob`: it is no longer only a refresh's. One slot for both
-    // loads is what stops an install's reload and a pull's refresh from racing to
-    // assign the catalogue.
-    private var loadJob: Job? = null
+    /**
+     * Bumped by [loadCatalog] as each load starts, so a response can tell whether a newer
+     * load has begun since its own request went out.
+     *
+     * A plain `var` with no synchronisation: every read and write happens on
+     * `viewModelScope`'s main-confined dispatcher, so there is no concurrent
+     * read-modify-write to lose.
+     */
+    private var loadEpoch = 0
 ```
 
-`refresh()` keeps its cancel-rather-than-skip comment, gains the flag, and uses the shared slot:
+`refresh()` keeps everything it has and gains one line:
 
 ```kotlin
     fun refresh() {
-        loadJob?.cancel()
-        // Only here, not in mutate: an install's row already shows its own spinner
-        // through inFlight -> pending, and two indicators for one action is noise.
+        // Cancel rather than skip: the caller asking again means the caller
+        // wants current data, and a stale in-flight response landing after a
+        // newer one would show older state.
+        refreshJob?.cancel()
+        // Only refresh sets the flag, not mutate: an install's row already shows its own
+        // spinner through inFlight -> pending, and two indicators for one action is noise.
         catalog.update { it.refreshing() }
-        loadJob = viewModelScope.launch(work) { loadCatalog() }
+        refreshJob = viewModelScope.launch(work) { loadCatalog() }
     }
 ```
 
-Delete the `ponytail:` paragraph from `refresh()`'s comment — it describes a condition that no longer holds, and a stale prediction left beside the code that fulfilled it is worse than no comment. Keep the "Cancel rather than skip" paragraph, which is still true.
-
-Inside `mutate`'s `launch`, the bare `loadCatalog()` becomes:
+Rewrite the `ponytail:` paragraph in that comment — do not merely delete it. It prescribed "a shared job with the await kept", and that prescription is now known to be unavailable; a reader who finds only silence there will write it again. Replace it with what actually holds:
 
 ```kotlin
-                loadJob?.cancel()
-                val reload = viewModelScope.launch(work) { loadCatalog() }
-                loadJob = reload
-                reload.join()
-                // Not just our own reload: whatever cancelled it is the load that will
-                // actually land, and `pending` must not clear until a load that started
-                // AFTER this write is on screen. Without this a pull during an install
-                // clears the row's spinner while the catalogue still says "Install",
-                // enabled -- and a second tap re-POSTs.
-                while (loadJob?.isActive == true) loadJob?.join()
+        // [mutate]'s post-write reload stays inline and untracked here on purpose. Routing
+        // it through a shared job needs `join()`, and `join()` always resumes its waiter
+        // through a dispatch -- which opens a suspension point between that reload's
+        // catalogue write and [mutate]'s `inFlight` clear, and [state]'s KDoc explains why
+        // that is not available: `StoreViewModelTest`'s coherence test pins the adjacency.
+        // The interleaving is closed one layer down instead, by [loadCatalog]'s epoch guard.
+        //
+        // One window stays open: a pull issued *after* an install's reload supersedes it, so
+        // the reload's response is dropped and `pending` clears while the pre-install
+        // catalogue is still on screen until the pull's response lands. Accepted -- install
+        // and uninstall are both idempotent server-side (`server/store.py`), so the cost is
+        // one redundant no-op request and a briefly stale button. Closing it means moving
+        // `pending` inside the catalogue state, or applying the mutation locally instead of
+        // reloading at all.
 ```
 
-Three facts this rests on. Put the first two in comments; the third is context for you.
+and `loadCatalog()` gains the epoch and two guards, keeping both of its existing comments:
 
-- `loadJob` stays a plain `var`: every writer runs on `viewModelScope`'s main-confined dispatcher, so the read-modify-write is not concurrent and the loop cannot miss a replacement.
-- `join()` on a cancelled job returns normally — it throws only when the *joining* coroutine is cancelled. `reload` is launched with `viewModelScope.launch(work)`, and the `work` element overrides the scope's `Job`, so `reload` is a **sibling** of `mutate`'s coroutine rather than its child; `work` is a `SupervisorJob` besides.
-- On sign-out, `work.cancelChildren()` cancels the joining coroutine, so the loop exits by throwing, `finally` runs, and `inFlight` clears against an already-reset set.
+```kotlin
+    private suspend fun loadCatalog() {
+        val epoch = ++loadEpoch
+        try {
+            val apps = api.listApps()
+            // A newer load started while this request was in flight, so this answer is
+            // already out of date -- assigning it would put a pre-install catalogue over a
+            // post-install one. Same guard shape as TodoViewModel.loadMore's cursor check.
+            if (epoch != loadEpoch) return
+            // Assigned, not merged: a fresh catalogue replaces whatever stood before it,
+            // so there is nothing here to preserve.
+            catalog.value = ScreenState.Data(StoreContent(apps))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Guarded too: an older request failing says nothing about the newer one that
+            // replaced it, and `failing()` keeps the payload -- so without this an error
+            // line appears over a catalogue that loaded fine.
+            if (epoch != loadEpoch) return
+            // Outside the request, and with a pure lambda: `update` is a compare-and-set
+            // loop that may re-invoke what it is given, which a network call must never be.
+            val message = e.toUserMessage()
+            catalog.update { it.failing(message) }
+        }
+    }
+```
+
+`mutate` is not touched at all. In particular its `catalog.update { if (it is ScreenState.Data) it.copy(error = null) else it }` stays hand-rolled: it looks like half of `refreshing()`, but `refreshing()` also *sets* the flag, and the spec forbids a mutation setting it.
 
 - [ ] **Step 4: Run them to verify they pass**
 
 Run: `./gradlew :app:testDebugUnitTest --tests "com.superin.app.StoreViewModelTest"`
-Expected: PASS, with every pre-existing test in that class still passing. `signOut` has its own tests — they are what would catch a mistake in the third fact above.
+Expected: PASS — both new tests, **and every pre-existing test in the class**. `no snapshot reports an app installed while its own install is still pending` is the one that matters: nothing structural changed, so it must still pass untouched. If it fails, you put the reload in its own coroutine after all.
 
 - [ ] **Step 5: Mutation-verify**
 
 | Mutation | Must kill |
 |---|---|
-| Revert `mutate` to the bare untracked `loadCatalog()` | `a refresh during an install publishes the post-install catalogue, not the pre-install one` |
-| Drop the trailing `while (loadJob?.isActive == true)` loop | `an install's pending state outlives the reload a refresh cancelled` |
+| Drop `if (epoch != loadEpoch) return` from the success path | `a catalogue response a newer load superseded is dropped` |
+| Drop `if (epoch != loadEpoch) return` from the `catch` | `a superseded load's failure does not stamp an error over the newer catalogue` |
+| Read the epoch as `loadEpoch` rather than the captured `epoch` (`if (loadEpoch != loadEpoch)`) | either test — it must fail, proving the comparison is against the *captured* value and not a tautology |
 | Drop `catalog.update { it.refreshing() }` from `refresh()` | nothing yet — no screen reads the flag until task 4. Record it as deferred; task 4's table runs it |
 
 - [ ] **Step 6: Commit**
@@ -456,7 +510,7 @@ Expected: PASS, with every pre-existing test in that class still passing. `signO
 ```bash
 git add app/src/main/kotlin/com/superin/app/StoreViewModel.kt \
         app/src/test/kotlin/com/superin/app/StoreViewModelTest.kt
-git commit -m "fix(app): give the Store's two loads one job slot before a pull can race them"
+git commit -m "fix(app): drop a catalogue response a newer load superseded"
 ```
 
 ---
