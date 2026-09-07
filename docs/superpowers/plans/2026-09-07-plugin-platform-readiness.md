@@ -897,6 +897,8 @@ Route through `kta-compose-developer`. In `ui/StoreScreen.kt` and `ui/AppsScreen
 
 The failure comes from the slot's second parameter, not from a `(state as? ScreenState.Data)?.error` cast at the top of the screen: three screens each writing that cast is the unwrapping this sub-project exists to delete.
 
+**`AppsScreen` draws it too, which it never used to.** It had no inline error row before, so ignoring the parameter would preserve behaviour — but `mutate` sets `Data.error` for *uninstall* as well as install, and uninstall happens on the Apps tab, so a failed uninstall there has always failed silently. The contract makes that omission visible, which is the argument for the contract: `error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }` at the top of `AppsData`'s column, margin because that screen's siblings are inset.
+
 **Where the layout modifier goes.** `ScreenContent`'s `modifier` reaches only the states the platform draws — loading and error. The content slot is emitted in the caller's own layout scope, which is what lets a slot emit several siblings and lets `Modifier.weight` resolve inside it, so **the slot's own root carries the layout modifier**. A slot that omits it gets a weighted spinner and then an unweighted list, which squeezes whatever sits below.
 
 
@@ -1068,6 +1070,10 @@ git commit -m "refactor(app): the shell's last hand-drawn chrome moves to the SD
 
 **Test:** the first Compose screen tests a plugin has ever had, one per row. Row 1 is the assertion that could not exist before Task 1.
 
+Each of rows 3 and 5 is **two** claims — the list survives *and* the message appears — and a test that checks only the first leaves a real mutation alive: keep the payload, drop the message, and a suite asserting only "the row is still displayed" stays green. Assert both halves. Row 1 likewise needs its positive anchor: assert the spinner rendered, with `hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)` as `ScreenContentTest` does, not merely that the empty sentence is absent — otherwise a blank screen passes.
+
+**How the screen test fakes its transport, and why it matters beyond this task.** Drive the real, final `TodoApi` over a Ktor `MockEngine`, exactly as `app/src/test/.../ui/StoreScreenTest.kt` drives the real `StoreApi` — including a hang, which it gets by awaiting a `CompletableDeferred` inside the engine handler. Do **not** extract `TodoApi` into an interface to hand-roll a fake against: `TodoApi`'s own comment records that unit tests drive this exact production class over a `MockEngine` "rather than via a test-only seam", `superin.plugin-ui` already puts `ktor-client-mock` on every plugin's test classpath, and a fake at the API layer skips serialization and the wire format. The reason this is worth stating in the plan rather than left to taste: **Task 10's generator stamps whatever shape this module has into every future plugin**, so the choice here is the choice for every mini-app. Hoist the module's `platformHttp` test helper to an `internal` one of its own, mirroring `:app`'s `TestPlatformHttp.kt`.
+
 **Files:**
 - Modify: `apps/todo/ui/src/main/kotlin/TodoViewModel.kt`, `TodoScreen.kt`, `apps/todo/ui/src/main/res/values{,-vi}/strings.xml`
 - Create: `apps/todo/ui/src/test/kotlin/TodoScreenTest.kt`, `apps/todo/ui/src/test/resources/robolectric.properties`
@@ -1160,6 +1166,8 @@ Route through `kta-compose-developer`. The content column becomes:
 
 This slot is also why `ScreenContent` emits its content inline rather than inside a `Box`: the error row and the list are siblings in a column, and a `Box` would stack them.
 
+**This draw order is the canonical one for the whole app**: the error first, then the empty-or-list branch. Put the empty check first and a `Data` carrying an empty list *and* a failure drops the message — which is what the chat history sheet did until Task 6 settled the order. All three migrated screens must agree.
+
 Delete `todo_error_prefix` and `todo_action_load_more` from both locales; their call sites move to the SDK's strings. `todo_empty` stays — it is this plugin's own sentence.
 
 - [ ] **Step 5: Run the tests to verify they pass**
@@ -1173,7 +1181,8 @@ Expected: PASS, five new screen tests plus the existing `TodoViewModelTest` and 
 |---|---|
 | Start `_state` at `ScreenState.Data(TodoContent(emptyList()))` instead of `Loading` | `a first load in flight is a spinner, not an empty list` |
 | In `launchGuarded`'s catch, use `ScreenState.Error(...)` instead of `failing(...)` | `a failed refresh over content keeps the content` |
-| In `reload()`, keep the old `_tasks.value = page.items` shape without a state write | all five |
+| In `reload()`, keep the old `_tasks.value = page.items` shape without a state write | rows 3, 4 and 5 — **not** rows 1 and 2, which exercise failure paths that never reach a successful reload |
+| In `launchGuarded`'s catch, keep the payload but drop the message (`if (it is ScreenState.Data) it else it.failing(…)`) | the assertion that `Data.error` is *set* after a failed mutation over a loaded list |
 
 - [ ] **Step 7: `kta-code-review`, then commit**
 
@@ -1453,7 +1462,7 @@ Expected: FAIL — `tools/new_app.py` does not exist.
 
 `tools/new_app.py` exposes `generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = False) -> None` and a `__main__` that takes them as arguments. It writes, with `app_id` substituted and the Kotlin class name title-cased:
 
-`app.toml`, `service/__init__.py`, `service/models.py` (one Beanie document with `user_id` and `Settings.name = "<app_id>.items"`), `service/api.py` (one cursor-paginated `GET` through `ctx.repo`), `service/tools.py` (one `@tool("<app_id>.list", ...)` with an English description), `tests/test_<app_id>.py`, `ui/build.gradle.kts`, `ui/src/main/AndroidManifest.xml`, `ui/src/main/kotlin/<Id>AppEntry.kt`, `<Id>Api.kt`, `<Id>ViewModel.kt` (a `StateFlow<ScreenState<<Id>Content>>` and a `launchGuarded` routing through `failing()`), `<Id>Screen.kt` (a `ScreenContent` with `SuperinInlineError` and `SuperinEmpty` in the `Data` slot), `ui/src/main/res/values{,-vi}/strings.xml` with `<app_id>_`-prefixed keys, `ui/src/main/res/drawable/<app_id>_ic_app.xml`, `ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry`, `ui/src/test/resources/robolectric.properties` (`sdk=36`, with `:app`'s comment), and `ui/src/test/kotlin/<Id>ScreenTest.kt` covering the first-load-spinner row.
+`app.toml`, `service/__init__.py`, `service/models.py` (one Beanie document with `user_id` and `Settings.name = "<app_id>.items"`), `service/api.py` (one cursor-paginated `GET` through `ctx.repo`), `service/tools.py` (one `@tool("<app_id>.list", ...)` with an English description), `tests/test_<app_id>.py`, `ui/build.gradle.kts`, `ui/src/main/AndroidManifest.xml`, `ui/src/main/kotlin/<Id>AppEntry.kt`, `<Id>Api.kt`, `<Id>ViewModel.kt` (a `StateFlow<ScreenState<<Id>Content>>` and a `launchGuarded` routing through `failing()`), `<Id>Screen.kt` (a `ScreenContent` with `SuperinInlineError` and `SuperinEmpty` in the `Data` slot), `ui/src/main/res/values{,-vi}/strings.xml` with `<app_id>_`-prefixed keys, `ui/src/main/res/drawable/<app_id>_ic_app.xml`, `ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry`, `ui/src/test/resources/robolectric.properties` (`sdk=36`, with `:app`'s comment), `ui/src/test/kotlin/TestPlatformHttp.kt` (the `internal` MockEngine helper, per Task 6), and `ui/src/test/kotlin/<Id>ScreenTest.kt` covering the first-load-spinner row — driving the real API class over that helper, never an interface plus a hand-rolled fake. The template's test shape is the one every future plugin inherits, so it is the one place where getting the seam wrong costs N times.
 
 Refuse to overwrite an existing `apps/<app_id>/`, and reject an `app_id` that is not `[a-z][a-z0-9_]*` — the id becomes a Kotlin package segment, a resource prefix and a Mongo collection prefix.
 
