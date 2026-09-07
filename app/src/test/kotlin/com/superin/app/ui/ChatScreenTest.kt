@@ -120,7 +120,7 @@ class ChatScreenTest {
                 ChatScreen(
                     vm,
                     entitledAppIds = emptySet(),
-                    bundledAppIds = emptySet(),
+                    bundled = emptyMap(),
                     apps = apps,
                     onOpen = {},
                 )

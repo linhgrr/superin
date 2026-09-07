@@ -1,5 +1,6 @@
 package com.superin.platform.sdk
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 
@@ -37,6 +38,22 @@ interface AppEntry {
      */
     @get:StringRes
     val titleRes: Int
+
+    /**
+     * The plugin's own icon, shipped in its own module's `res/drawable`.
+     *
+     * Resolved the *opposite* way round from [titleRes], on purpose. The title prefers
+     * the Store catalogue so it matches the listing the user installed from; the icon
+     * prefers this, because this is a real vector asset at the right density while the
+     * catalogue carries only an emoji (`StoreAppOut.icon`). The emoji stays as the
+     * fallback for an app this build does not bundle — the Store lists apps that are
+     * not on this classpath, and those can only be drawn from what the server sent.
+     *
+     * A resource id rather than a painter for the same reason [titleRes] is one: it is
+     * a resource, and only an id lets the platform pick the right density and theme.
+     */
+    @get:DrawableRes
+    val iconRes: Int
 
     @Composable
     fun Content(platform: PlatformContext)

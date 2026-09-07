@@ -48,7 +48,12 @@ import com.superin.platform.sdk.ui.theme.Spacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit, onBrowseStore: () -> Unit) {
+fun AppsScreen(
+    vm: StoreViewModel,
+    bundled: Map<String, Int>,
+    onOpenApp: (appId: String) -> Unit,
+    onBrowseStore: () -> Unit,
+) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
@@ -61,7 +66,7 @@ fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit, onBrowseS
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreUiState.Data -> AppsData(state, vm, onOpenApp, onBrowseStore)
+        is StoreUiState.Data -> AppsData(state, vm, bundled, onOpenApp, onBrowseStore)
     }
 }
 
@@ -70,6 +75,7 @@ fun AppsScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit, onBrowseS
 private fun AppsData(
     state: StoreUiState.Data,
     vm: StoreViewModel,
+    bundled: Map<String, Int>,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
@@ -122,6 +128,7 @@ private fun AppsData(
                 items(installed, key = { it.id }) { app ->
                     InstalledAppCard(
                         app = app,
+                        icon = appIconOf(app.id, bundled, app.icon),
                         busy = app.id in state.pending,
                         onOpenApp = onOpenApp,
                         onUninstall = { vm.uninstall(app.id) },
@@ -135,6 +142,7 @@ private fun AppsData(
 @Composable
 private fun InstalledAppCard(
     app: StoreAppOut,
+    icon: AppIcon,
     busy: Boolean,
     onOpenApp: (appId: String) -> Unit,
     onUninstall: () -> Unit,
@@ -154,7 +162,11 @@ private fun InstalledAppCard(
                     ).background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(app.icon, style = MaterialTheme.typography.headlineSmall)
+                    AppGlyph(
+                        icon,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
                 }
 
                 Text(

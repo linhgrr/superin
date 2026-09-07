@@ -8,8 +8,11 @@ import org.junit.Test
 
 private class FakeEntry(override val appId: String) : AppEntry {
     // Any resource id: nothing here resolves it, and validate() has no opinion
-    // on the title -- the type system already stops a plugin omitting one.
+    // on the title or the icon -- the type system already stops a plugin omitting
+    // either.
     override val titleRes = android.R.string.untitled
+
+    override val iconRes = android.R.drawable.ic_menu_help
 
     @Composable
     override fun Content(platform: PlatformContext) = Unit

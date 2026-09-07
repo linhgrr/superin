@@ -135,6 +135,14 @@ mapping from an app id to a glyph. It is rendered inside the design's tonal
 rounded-square tile, so the tile shape and colour come from the design and only
 the glyph comes from the server.
 
+**Revised 2026-09-07.** The shell has such a mapping now: a bundled plugin
+declares `AppEntry.iconRes` and ships the drawable in its own module, and the
+emoji is what a tile falls back to. See §5 for the order and why it is the reverse
+of the title's. A plugin's own icon is `<app_id>_ic_app`, not `superin_ic_*` — it
+belongs to the plugin, and `superin.plugin-ui`'s `resourcePrefix` enforces that.
+It is fetched by the same `tools/assets/fetch_design_assets.py` run, which now
+writes plugin-owned symbols alongside the SDK's.
+
 ## §2 — Tokens
 
 ### §2.1 Light — `lightColorScheme()`, verbatim from the front-matter
@@ -386,7 +394,7 @@ second value to tune, and the pair is already asserted at AA by
 ### §4.4 Result card
 
 `surfaceContainer`, `medium` shape, `Spacing.base` padding. 48dp tile
-(`large` shape, `primaryFixed`) holding the app's emoji; eyebrow line — the
+(`large` shape, `primaryFixed`) holding the app's icon (§5, revised); eyebrow line — the
 app's name, upper-case `labelSmall` `primary`; `card.title` as `titleMedium`;
 `card.subtitle` as `bodySmall` `onSurfaceVariant`. When the card routes, a
 trailing pill button `primaryFixed`/`onPrimaryFixed` with `open_in_new` reading
@@ -447,7 +455,7 @@ transcript is already empty and no conversation is loaded.
   already-loaded list in composable-local state. Both counts come from
   `StoreUiState.Data.apps`.
 - **App card** — `surfaceContainer`, `medium` shape, `Spacing.base` padding:
-  52dp tile (`large` shape, `primaryFixed`) with the emoji; `titleMedium` name;
+  52dp tile (`large` shape, `primaryFixed`) with the app's icon; `titleMedium` name;
   `bodySmall` `onSurfaceVariant` description; when `app.premium`, a
   `tertiaryFixed`/`onTertiaryFixed` pill reading *Nâng cao*.
 - **Action** — not installed: filled `Button` with `add_task`, *Cài đặt*.
@@ -455,6 +463,25 @@ transcript is already empty and no conversation is loaded.
   app's route. Both 48dp tall, pill-shaped, disabled while `app.id in
   state.pending`.
 - The inline install error stays above the list, unchanged in behaviour.
+
+**Revised 2026-09-07 — a plugin's icon is a drawable it ships, not an emoji.**
+`StoreAppOut.icon` is an emoji string the backend sends, and three tiles drew it:
+this card, §6's, and §4.4's. `AppEntry` now carries `@get:DrawableRes iconRes`
+beside `titleRes`, and the todo plugin ships `todo_ic_app` (`task_alt`) in its own
+`res/drawable`. One resolver, `appIconOf`, answers all three tiles in this order:
+
+1. the bundled plugin's own drawable — a real vector asset at the right density;
+2. the catalogue's emoji, for an app this build does not bundle (the Store lists
+   apps that are not on this classpath, and the server's emoji is the only picture
+   that exists for one of those);
+3. a generic `superin_ic_extension`, so a card whose app is in neither place still
+   gets a tile rather than a blank square.
+
+Note that this is the **reverse** of the title's order (§1's `titleRes` rule, and
+`AppEntry.titleRes`): the catalogue wins for the name so the bar matches the
+listing the user installed from, and the plugin wins for the icon because only the
+plugin ships an asset. §4.4's "no tile when the app is unknown" goes with it —
+step 3 replaces it, and claims nothing the screen does not know.
 
 `StoreScreenTest` keeps passing unchanged: its fixture is two *uninstalled* apps,
 so both rows still render a button whose text is `R.string.action_install`, and
@@ -466,7 +493,8 @@ the per-app `enabled` wiring it exists to protect is untouched.
 - Section header — *Đã kích hoạt* (`titleSmall`) + a count badge
   `primaryFixed`/`onPrimaryFixed`.
 - **App card** — `surfaceContainerLow`, `medium` shape: 48dp tile
-  (`large` shape, `primaryContainer`) with the emoji; `titleMedium` name; an
+  (`large` shape, `primaryContainer`) with the app's icon (§5, revised);
+  `titleMedium` name; an
   overflow `IconButton` opening a `DropdownMenu` whose single item is *Gỡ bỏ*,
   `error`-toned, calling `vm.uninstall(app.id)`; below, a full-width 48dp
   `FilledTonalButton` with `open_in_new` reading *Mở ứng dụng*.

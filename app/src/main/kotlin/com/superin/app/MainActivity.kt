@@ -120,6 +120,12 @@ private fun NavController.openTab(route: String) {
 internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
     val navController = rememberNavController()
     val entries = remember { AppRegistry.load() }
+    // appId -> the drawable that plugin ships, for every app on this build's classpath.
+    // One value rather than two because the screens want both halves of it: the keys
+    // are "what this build bundles" (routeForCard) and the values are the icon each
+    // bundled app draws (appIconOf), and a set and a map of the same entries would be
+    // two things to keep in step.
+    val bundled = remember(entries) { entries.associate { it.appId to it.iconRes } }
     // The whole stack, not just its top: a plugin route is a detail pushed over the tab
     // it was opened from, not a fifth tab, so the tab underneath it stays selected. The
     // old `currentRoute == tab.route` matched nothing at all on a plugin route, which
@@ -167,18 +173,19 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel) {
                     ChatScreen(
                         chatViewModel,
                         entitledAppIds = entitledAppIds,
-                        bundledAppIds = entries.map { it.appId }.toSet(),
+                        bundled = bundled,
                         apps = (storeState as? StoreUiState.Data)?.apps.orEmpty(),
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
-                    StoreScreen(storeViewModel) { appId ->
+                    StoreScreen(storeViewModel, bundled) { appId ->
                         navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }
                 composable("apps") {
                     AppsScreen(
                         storeViewModel,
+                        bundled,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
                         // The same tap the bar's Store button performs, through the same
                         // function: two ways to reach one tab must not drift apart.

@@ -61,7 +61,12 @@ import java.util.Date
 fun ChatScreen(
     vm: ChatViewModel,
     entitledAppIds: Set<String>?,
-    bundledAppIds: Set<String>,
+    /**
+     * The apps this build bundles, as `appId -> the drawable that plugin ships`. Both
+     * facts a card needs: its keys are what [routeForCard] means by bundled, and its
+     * values are the first choice in [appIconOf]'s order.
+     */
+    bundled: Map<String, Int>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -120,7 +125,7 @@ fun ChatScreen(
             if (visible.isNotEmpty()) {
                 item { DateDivider(visible.first().at) }
             }
-            items(visible) { message -> ChatBubble(message, entitledAppIds, bundledAppIds, apps, onOpen) }
+            items(visible) { message -> ChatBubble(message, entitledAppIds, bundled, apps, onOpen) }
             if (state.streaming) {
                 item { TypingIndicator() }
             }
@@ -406,7 +411,7 @@ private fun ChatHistoryRow(conversation: ConversationRow, onSelect: (conversatio
 internal fun ChatBubble(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
-    bundledAppIds: Set<String>,
+    bundled: Map<String, Int>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -421,7 +426,7 @@ internal fun ChatBubble(
             if (message.fromUser) {
                 UserBubble(message)
             } else {
-                AssistantBlock(message, entitledAppIds, bundledAppIds, apps, onOpen)
+                AssistantBlock(message, entitledAppIds, bundled, apps, onOpen)
             }
         }
     }
@@ -457,7 +462,7 @@ private fun UserBubble(message: ChatMessage) {
 private fun AssistantBlock(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
-    bundledAppIds: Set<String>,
+    bundled: Map<String, Int>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
@@ -497,7 +502,7 @@ private fun AssistantBlock(
         }
 
         message.cards.forEach { card ->
-            ChatCardItem(card, routeForCard(card, entitledAppIds, bundledAppIds), apps, onOpen)
+            ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), bundled, apps, onOpen)
         }
     }
 
@@ -709,7 +714,13 @@ private fun ResolvedStepRow(
 }
 
 @Composable
-private fun ChatCardItem(card: ChatCard, route: String?, apps: List<StoreAppOut>, onOpen: (route: String) -> Unit) {
+private fun ChatCardItem(
+    card: ChatCard,
+    route: String?,
+    bundled: Map<String, Int>,
+    apps: List<StoreAppOut>,
+    onOpen: (route: String) -> Unit,
+) {
     val app = apps.firstOrNull { it.id == card.appId }
     Card(
         modifier = Modifier
@@ -722,20 +733,22 @@ private fun ChatCardItem(card: ChatCard, route: String?, apps: List<StoreAppOut>
             Modifier.padding(Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // No tile when the app is unknown: the catalogue may not have
-            // loaded yet, and an invented glyph would claim knowledge the
-            // screen does not have.
-            if (app != null) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(app.icon, style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.width(Spacing.base))
+            // Always a tile now, where an unknown app used to get none: appIconOf
+            // ends in a generic mini-app symbol, which claims nothing the screen does
+            // not know and still reads as a card rather than as a rendering fault.
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppGlyph(
+                    appIconOf(card.appId, bundled, app?.icon),
+                    tint = MaterialTheme.colorScheme.onPrimaryFixed,
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
+            Spacer(Modifier.width(Spacing.base))
 
             Column(Modifier.weight(1f)) {
                 app?.name?.uppercase()?.let { name ->

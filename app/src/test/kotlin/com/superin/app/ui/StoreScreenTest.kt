@@ -110,7 +110,7 @@ class StoreScreenTest {
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm) {} } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, emptyMap()) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -125,7 +125,7 @@ class StoreScreenTest {
     @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm) {} } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, emptyMap()) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -138,7 +138,7 @@ class StoreScreenTest {
     fun `an installed app offers open and an uninstalled one offers install`() {
         val vm = mixedViewModel()
         var opened: String? = null
-        compose.setContent { SuperinTheme { StoreScreen(vm) { appId -> opened = appId } } }
+        compose.setContent { SuperinTheme { StoreScreen(vm, emptyMap()) { appId -> opened = appId } } }
         vm.refresh()
         compose.waitForIdle()
 

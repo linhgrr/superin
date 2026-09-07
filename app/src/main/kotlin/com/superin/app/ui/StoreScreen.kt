@@ -46,7 +46,7 @@ import com.superin.platform.sdk.ui.theme.Spacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StoreScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
+fun StoreScreen(vm: StoreViewModel, bundled: Map<String, Int>, onOpenApp: (appId: String) -> Unit) {
     when (val state = vm.state.collectAsStateWithLifecycle().value) {
         is StoreUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             CircularProgressIndicator()
@@ -59,13 +59,18 @@ fun StoreScreen(vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
             Text(stringResource(R.string.error_prefix, state.message.resolve()))
             Button(onClick = { vm.refresh() }) { Text(stringResource(R.string.action_retry)) }
         }
-        is StoreUiState.Data -> StoreData(state, vm, onOpenApp)
+        is StoreUiState.Data -> StoreData(state, vm, bundled, onOpenApp)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StoreData(state: StoreUiState.Data, vm: StoreViewModel, onOpenApp: (appId: String) -> Unit) {
+private fun StoreData(
+    state: StoreUiState.Data,
+    vm: StoreViewModel,
+    bundled: Map<String, Int>,
+    onOpenApp: (appId: String) -> Unit,
+) {
     // Saveable: a rotation must not silently drop the user back to "All".
     var showInstalledOnly by rememberSaveable { mutableStateOf(false) }
 
@@ -134,6 +139,7 @@ private fun StoreData(state: StoreUiState.Data, vm: StoreViewModel, onOpenApp: (
             items(visibleApps, key = { it.id }) { app ->
                 StoreAppCard(
                     app = app,
+                    icon = appIconOf(app.id, bundled, app.icon),
                     busy = app.id in state.pending,
                     onOpenApp = onOpenApp,
                     onInstall = { vm.install(app.id) },
@@ -144,7 +150,13 @@ private fun StoreData(state: StoreUiState.Data, vm: StoreViewModel, onOpenApp: (
 }
 
 @Composable
-private fun StoreAppCard(app: StoreAppOut, busy: Boolean, onOpenApp: (appId: String) -> Unit, onInstall: () -> Unit) {
+private fun StoreAppCard(
+    app: StoreAppOut,
+    icon: AppIcon,
+    busy: Boolean,
+    onOpenApp: (appId: String) -> Unit,
+    onInstall: () -> Unit,
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -158,7 +170,11 @@ private fun StoreAppCard(app: StoreAppOut, busy: Boolean, onOpenApp: (appId: Str
                 Modifier.size(52.dp).background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(app.icon, style = MaterialTheme.typography.headlineSmall)
+                AppGlyph(
+                    icon,
+                    tint = MaterialTheme.colorScheme.onPrimaryFixed,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
             }
 
             Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {

@@ -59,7 +59,7 @@ class AppsScreenTest {
     @Test
     fun `the overflow menu uninstalls the app it belongs to`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { AppsScreen(vm, onOpenApp = {}, onBrowseStore = {}) } }
+        compose.setContent { SuperinTheme { AppsScreen(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -81,7 +81,7 @@ class AppsScreenTest {
     @Test
     fun `the open button is a 48dp touch target`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { AppsScreen(vm, onOpenApp = {}, onBrowseStore = {}) } }
+        compose.setContent { SuperinTheme { AppsScreen(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) } }
         vm.refresh()
         compose.waitForIdle()
 

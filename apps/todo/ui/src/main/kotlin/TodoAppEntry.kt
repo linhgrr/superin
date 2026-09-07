@@ -10,6 +10,8 @@ class TodoAppEntry : AppEntry {
 
     override val titleRes = R.string.todo_title
 
+    override val iconRes = R.drawable.todo_ic_app
+
     @Composable
     override fun Content(platform: PlatformContext) {
         TodoScreen(viewModel { TodoViewModel(TodoApi(platform.http)) })

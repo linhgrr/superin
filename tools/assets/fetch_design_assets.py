@@ -32,6 +32,14 @@ ICONS = [
     "history", "add_comment", "content_copy", "sync",
 ]
 
+# Icons a plugin owns rather than the SDK: an app's own identity, shipped in its
+# own module and named for the `<app_id>_` resource prefix superin.plugin-ui sets,
+# so it cannot collide with a shell or SDK resource. Keyed by the file it writes
+# because that path -- module included -- is the point.
+PLUGIN_ICONS = {
+    "apps/todo/ui/src/main/res/drawable/todo_ic_app.xml": "task_alt",
+}
+
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL
 # locale today; the flag costs nothing and is correct the day it does.
 MIRRORED = {"arrow_back", "logout", "open_in_new", "send"}
@@ -73,23 +81,28 @@ def fetch_fonts() -> None:
     print("font  BeVietnamPro-OFL.txt")
 
 
+def write_vector(target: Path, name: str) -> None:
+    svg = get(SYMBOL_URL.format(n=name)).decode()
+    box = re.search(r'viewBox="([^"]+)"', svg).group(1)
+    if box != "0 -960 960 960":
+        raise SystemExit(f"{name}: unexpected viewBox {box!r} — check the converter")
+    paths = re.findall(r'<path[^>]*\sd="([^"]+)"', svg)
+    if len(paths) != 1:
+        raise SystemExit(f"{name}: expected one path, got {len(paths)}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        VECTOR.format(d=paths[0], mirror=str(name in MIRRORED).lower()),
+        encoding="utf-8",
+        newline="\n",
+    )
+    print(f"icon  {target.relative_to(ROOT).as_posix()}")
+
+
 def fetch_icons() -> None:
-    out = SDK / "res/drawable"
-    out.mkdir(parents=True, exist_ok=True)
     for name in ICONS:
-        svg = get(SYMBOL_URL.format(n=name)).decode()
-        box = re.search(r'viewBox="([^"]+)"', svg).group(1)
-        if box != "0 -960 960 960":
-            raise SystemExit(f"{name}: unexpected viewBox {box!r} — check the converter")
-        paths = re.findall(r'<path[^>]*\sd="([^"]+)"', svg)
-        if len(paths) != 1:
-            raise SystemExit(f"{name}: expected one path, got {len(paths)}")
-        (out / f"superin_ic_{name}.xml").write_text(
-            VECTOR.format(d=paths[0], mirror=str(name in MIRRORED).lower()),
-            encoding="utf-8",
-            newline="\n",
-        )
-        print(f"icon  superin_ic_{name}.xml")
+        write_vector(SDK / "res/drawable" / f"superin_ic_{name}.xml", name)
+    for path, name in PLUGIN_ICONS.items():
+        write_vector(ROOT / path, name)
 
 
 if __name__ == "__main__":
