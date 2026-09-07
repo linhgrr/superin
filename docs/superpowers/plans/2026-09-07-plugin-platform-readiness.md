@@ -27,7 +27,7 @@
 
 | File | Responsibility |
 |---|---|
-| `build-logic/src/main/kotlin/superin.compose-test.gradle.kts` | The Robolectric-offline + Compose-test dependency wiring, shared by three consumers |
+| `build-logic/src/main/kotlin/superin.compose-test.gradle.kts` | The Robolectric-offline + Compose-test dependency wiring, shared by three consumers (the staging task it consumes lives in the root `build.gradle.kts`) |
 | `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenState.kt` | The sealed contract and `failing()` |
 | `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenContent.kt` | Renders the contract; owns the "slot only for `Data`" rule |
 | `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/ScreenChrome.kt` | The five leaf composables |
@@ -47,7 +47,7 @@
 | `apps/todo/ui/src/test/kotlin/TodoEntryDiscoveryTest.kt` | Its three tests are subsumed by `AppEntryConformanceTest`, which covers every plugin instead of one |
 | `app/src/test/kotlin/com/superin/app/StoreUiStateTest.kt` | Renamed to `InstalledAppsTest.kt`; the function it tests outlives the type it was named for |
 
-**Modified** — `app/build.gradle.kts`, `platform/android/sdk/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, `StoreViewModel.kt`, `ChatViewModel.kt`, `ui/StoreScreen.kt`, `ui/AppsScreen.kt`, `ui/ChatScreen.kt`, `CardRouting.kt`, `MainActivity.kt`, `PluginDestinations.kt`, `apps/todo/ui/src/main/kotlin/{TodoViewModel,TodoScreen}.kt`, `server/loader.py`, `README.md`, and the six affected test files.
+**Modified** — `build.gradle.kts` (root), `app/build.gradle.kts`, `platform/android/sdk/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, `StoreViewModel.kt`, `ChatViewModel.kt`, `ui/StoreScreen.kt`, `ui/AppsScreen.kt`, `ui/ChatScreen.kt`, `CardRouting.kt`, `MainActivity.kt`, `PluginDestinations.kt`, `apps/todo/ui/src/main/kotlin/{TodoViewModel,TodoScreen}.kt`, `server/loader.py`, `README.md`, and the six affected test files.
 
 Task order is a dependency order for tasks 1–7. Tasks 8 and 9 touch nothing tasks 1–7 touch and may be pulled forward if a shorter first commit is wanted.
 
@@ -63,28 +63,53 @@ Task order is a dependency order for tasks 1–7. Tasks 8 and 9 touch nothing ta
 
 **What the convention does and does not carry.** It carries the dependencies and the `Test`-task wiring, which are plain Gradle. It does **not** carry `isIncludeAndroidResources`, because that lives inside `android {}` and the shared script would have to reach a `CommonExtension` across both `com.android.application` and `com.android.library`; that is a cast worth avoiding for one line that is already present in `:app` and is one line to add elsewhere.
 
-**One change while extracting:** `copyRobolectricRuntime` currently stages the android-all jar into the consuming module's own build directory. At N plugins that is N copies of a large jar, so the shared version stages once under `rootProject.layout.buildDirectory`.
+**One change while extracting, and the shape it has to take.** `copyRobolectricRuntime` currently stages the android-all jar into the consuming module's own build directory. The jar is **204 MB**, so at today's three modules that is 612 MB of duplicated build output and about 1.2 GB once Notes and Expense land — plus a 204 MB copy per module per CI job. One shared directory is the goal.
+
+A shared *directory* is not enough on its own: N modules each registering their own `Copy` into it is N tasks in N projects claiming one output path, and Gradle rejects that as an implicit dependency the moment two of their `Test` tasks run in a single invocation — which the verification command below does, and which a plain `./gradlew test` will do as soon as Task 6 lands a Robolectric test in `:apps-todo-ui`. So the **producer is registered once, in the root build script**, and the convention plugin only consumes it by task path. Registering it on `rootProject` from inside the convention would be cross-project mutation, which works here only because project isolation is off; `dependsOn(":stageRobolectricRuntime")` is an ordinary task dependency and needs no such licence.
 
 **Test:** the build itself. `:platform-sdk:testDebugUnitTest` must run a Robolectric test offline after this task, which Task 3 provides; here the check is that all three modules configure and that `./gradlew ktlintCheck testDebugUnitTest` stays green with no new downloads.
 
 **Files:**
 - Create: `build-logic/src/main/kotlin/superin.compose-test.gradle.kts`
-- Modify: `app/build.gradle.kts` (remove `:98-114` and the four dependency lines, apply the plugin), `platform/android/sdk/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`
+- Modify: `build.gradle.kts` (the root script — gains the one staging task), `app/build.gradle.kts` (remove `:98-114`, the four dependency lines and the `robolectricRuntime(libs.robolectric.android.all)` line, apply the plugin), `platform/android/sdk/build.gradle.kts`, `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`
 
 **Interfaces:**
-- Produces: a plugin id `superin.compose-test`, applicable to any module that has already applied an AGP plugin. After it, `createComposeRule`, `RobolectricTestRunner` and `@Config` are available in that module's `test` source set.
+- Produces: a plugin id `superin.compose-test`, applicable to any module that has already applied an AGP plugin. After it, `createComposeRule`, `RobolectricTestRunner` and `@Config` are available in that module's `test` source set. Also produces the root task `:stageRobolectricRuntime`, the build's single android-all staging step.
 
-- [ ] **Step 1: Write the convention plugin**
+- [ ] **Step 1: Register the one staging task in the root build script**
+
+`build.gradle.kts`, after the existing `subprojects { }` block. `libs` accessors are available in root build scripts, so the catalog is reached directly:
+
+```kotlin
+// Robolectric downloads its android-all jar on first use unless told otherwise, which
+// would make the test gate depend on the network. Staged from a resolved configuration
+// instead, and pointed at with robolectric.offline in `superin.compose-test`.
+//
+// One task for the whole build, here, rather than one per consuming module. The jar is
+// 204 MB, so a per-module copy costs that again for every plugin ui module -- but a
+// shared *directory* alone is not enough either: N modules each registering their own
+// copy into it is N tasks in N projects claiming one output path, which Gradle rejects
+// as an implicit dependency the moment two of their Test tasks run in one invocation.
+// One producer, N consumers.
+val robolectricRuntime = configurations.create("robolectricRuntime")
+
+dependencies {
+    add(robolectricRuntime.name, libs.robolectric.android.all)
+}
+
+tasks.register<Copy>("stageRobolectricRuntime") {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric-runtime"))
+}
+```
+
+- [ ] **Step 2: Write the convention plugin**
 
 `build-logic/src/main/kotlin/superin.compose-test.gradle.kts`:
 
 ```kotlin
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.kotlin.dsl.getByType
-
-// Holds the android-all jar as a resolvable dependency so the copy below can stage it
-// from Gradle's own cache instead of letting Robolectric fetch it at test time.
-configurations.create("robolectricRuntime")
 
 // Compose UI tests run on the JVM under Robolectric, so they live in the ordinary
 // `test` source set and inside the same `./gradlew test` gate as everything else.
@@ -108,15 +133,11 @@ dependencies {
     // Activity that createComposeRule hosts a composable in, and Robolectric reads
     // it from the merged debug manifest rather than from the test classpath.
     add("debugImplementation", library("compose-ui-test-manifest"))
-    add("robolectricRuntime", library("robolectric-android-all"))
 }
 
-// Robolectric downloads its android-all jar on first use by default, which makes the
-// test gate depend on the network. Staged from a resolved configuration instead, and
-// pointed at with robolectric.offline.
-//
-// Staged under the ROOT build directory, not the module's: at N plugin modules a
-// per-module copy is N copies of the same large jar.
+// The producer is `:stageRobolectricRuntime` in the root build script -- one task for
+// the whole build, because the jar is large and because Gradle rejects N tasks in N
+// projects all claiming the same output directory. See the comment there.
 //
 // Note for a working copy whose own path contains a space: Robolectric 4.16.1
 // percent-encodes the directory it is given (`C:\Users\Tuan%20Linh\...`) and the load
@@ -124,26 +145,21 @@ dependencies {
 // space-free path, so this only bites locally.
 val runtimeDir = rootProject.layout.buildDirectory.dir("robolectric-runtime")
 
-val copyRobolectricRuntime = tasks.register<Copy>("copyRobolectricRuntime") {
-    from(configurations.named("robolectricRuntime"))
-    into(runtimeDir)
-}
-
 tasks.withType<Test>().configureEach {
-    // inputs.dir, not dependsOn: dependsOn orders the two tasks but leaves the runtime
-    // out of the test task's fingerprint, so bumping the android-all version would
-    // re-run the copy and then report the tests UP-TO-DATE against the old jar. The
-    // Provider carries the task dependency, so the ordering comes along for free.
-    val runtime = copyRobolectricRuntime.map { it.destinationDir }
-    inputs.dir(runtime).withPropertyName("robolectricRuntime")
+    dependsOn(":stageRobolectricRuntime")
+    // inputs.dir as well as the dependency: dependsOn orders the two tasks but leaves
+    // the runtime out of the test task's fingerprint, so bumping the android-all
+    // version would re-stage the jar and then report the tests UP-TO-DATE against the
+    // old one.
+    inputs.dir(runtimeDir).withPropertyName("robolectricRuntime")
     systemProperty("robolectric.offline", "true")
-    systemProperty("robolectric.dependency.dir", runtime.get().absolutePath)
+    systemProperty("robolectric.dependency.dir", runtimeDir.get().asFile.absolutePath)
 }
 ```
 
-- [ ] **Step 2: Apply it in all three modules and delete the copy in `:app`**
+- [ ] **Step 3: Apply it in all three modules and delete the copy in `:app`**
 
-In `app/build.gradle.kts`, add `id("superin.compose-test")` to the `plugins` block, then delete lines `98-114` (the `robolectricRuntime` configuration, `copyRobolectricRuntime`, and the `tasks.withType<Test>` block) and these four dependency lines:
+In `app/build.gradle.kts`, add `id("superin.compose-test")` **last** in the `plugins` block — the convention adds to `debugImplementation`, a configuration AGP creates, so it must be applied after the AGP plugin. Then delete lines `98-114` (the `robolectricRuntime` configuration, `copyRobolectricRuntime`, and the `tasks.withType<Test>` block), the `robolectricRuntime(libs.robolectric.android.all)` line that fed the deleted configuration, and these four dependency lines:
 
 ```kotlin
     testImplementation(libs.robolectric)
@@ -166,15 +182,15 @@ In `platform/android/sdk/build.gradle.kts`, add `id("superin.compose-test")` to 
 
 In `build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts`, add `id("superin.compose-test")` to its `plugins` block and add the same `testOptions` stanza to its `android` block, with the comment naming a plugin screen rather than the SDK's.
 
-- [ ] **Step 3: Verify all three configure and nothing downloads**
+- [ ] **Step 4: Verify all three configure and nothing downloads**
 
 Run: `./gradlew ktlintCheck :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest --offline`
-Expected: PASS. `--offline` is the assertion — a missing android-all jar fails here rather than silently fetching.
+Expected: PASS. Two assertions in one command: `--offline` means a missing android-all jar fails here rather than being silently fetched, and **all three `Test` tasks in one invocation** is what catches the overlapping-output shape that a per-module producer would reintroduce.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add build-logic/src/main/kotlin/superin.compose-test.gradle.kts build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts app/build.gradle.kts platform/android/sdk/build.gradle.kts
+git add build.gradle.kts build-logic/src/main/kotlin/superin.compose-test.gradle.kts build-logic/src/main/kotlin/superin.plugin-ui.gradle.kts app/build.gradle.kts platform/android/sdk/build.gradle.kts
 git commit -m "build: share the Robolectric and Compose-test wiring across three modules"
 ```
 
