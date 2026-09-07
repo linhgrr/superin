@@ -1,9 +1,12 @@
 package com.superin.app.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -34,6 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import com.superin.platform.sdk.R as SdkR
 
 /**
  * The first Compose UI test in this project, and it exists for a specific reason.
@@ -80,7 +84,8 @@ class StoreScreenTest {
 
     // Resolved rather than hard-coded: res/values-vi translates these, and the label a
     // hermetic test asserts on must not depend on the JVM's default locale.
-    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+    private fun string(@StringRes id: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(id, *args)
 
     private val installLabel: String
         get() = string(R.string.action_install)
@@ -177,5 +182,62 @@ class StoreScreenTest {
 
         compose.onNodeWithText(openLabel).performClick()
         assertEquals("todo", opened)
+    }
+
+    @Test
+    fun `a refresh over a standing catalogue shows the pull indicator`() {
+        // The flag StoreViewModel.refresh() sets has to reach the screen, or the gesture
+        // gives no feedback and the user pulls again on top of the load already running.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        var loadCount = 0
+        val refreshHangs = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            if (loadCount > 1) refreshHangs.await()
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = StoreViewModel(StoreApi(http))
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+    }
+
+    @Test
+    fun `a failed refresh leaves no indicator spinning`() {
+        // The one bug this design is most likely to ship: a `copy` that preserved
+        // `refreshing` through failing() leaves the screen claiming to be busy for the
+        // rest of the session. Asserted here, at the screen, and not only on the
+        // transition function -- that is what makes it a regression net.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        var loadCount = 0
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            if (loadCount > 1) {
+                respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = StoreViewModel(StoreApi(http))
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+        // The positive half: absence alone also passes for a blank screen.
+        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
+            .assertIsDisplayed()
     }
 }
