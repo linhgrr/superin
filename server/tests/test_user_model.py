@@ -4,8 +4,7 @@ from server.models import User
 def test_user_supports_google_identity_fields(core_db):
     # Beanie's Document.__init__ calls get_motor_collection(), which raises
     # CollectionWasNotInitialized without init_beanie having run — hence the
-    # core_db fixture rather than a bare construction, per the brief's note
-    # that this is a real gap only if it isn't an init/API-shape issue.
+    # core_db fixture rather than a bare construction.
     u = User(google_sub="sub-123", email_normalized="a@b.com", email_original="A@b.com")
     assert u.google_sub == "sub-123"
     assert u.device_id is None  # no longer required

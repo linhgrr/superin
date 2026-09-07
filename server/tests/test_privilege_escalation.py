@@ -6,8 +6,8 @@ proven false through the real app / real atomic counter — not a mock:
 1. A token that is expired, or signed with the wrong secret, is rejected on
    every route, not just the ones a developer remembered to test.
 2. A premium app's own route is unreachable without an install, and install
-   itself is unreachable without the premium entitlement (Task 12 covers the
-   entitlement gate in more depth; this asserts both route paths together).
+   itself is unreachable without the premium entitlement -- both route paths
+   asserted together.
 3. A concurrent burst of `consume_ai_quota` calls at the limit cannot grant
    more than the limit's worth of usage — the atomic Mongo counter, not
    request ordering, is what enforces it.
@@ -76,8 +76,8 @@ async def test_premium_route_and_install_both_refuse_without_entitlement(clean_d
 
 
 async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_db):
-    # F1 (Critical, task-7-fix-1.md): a premium app's own REST route (test
-    # above) and its install route both re-check live entitlement on every
+    # A premium app's own REST route (test above) and its install route both
+    # re-check live entitlement on every
     # call -- chat's toolset was the one hole, built from `UserApp`
     # (installed) alone, so a lapsed subscription kept its tools reachable
     # through chat even though the same app's REST route already 403s

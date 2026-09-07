@@ -132,7 +132,7 @@ async def run_turn(
         await ctx.repo(Message).insert(conversation_id=conversation_id, role="user", content=request.message)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
-        # caller's own toolset. The model can never widen it (R112): a
+        # caller's own toolset. The model can never widen it: a
         # ToolCallPart naming anything else is unknown to pydantic-ai and
         # never reaches `dispatch`.
         tools, by_wire = build_toolset(tool_defs, ctx, settings.tool_max_result_chars)
@@ -275,7 +275,7 @@ async def _stream(
     It was not used here: it always drives the model through
     `model.request_stream(...)`, which `pydantic_ai.models.function.
     FunctionModel` only supports when constructed with a `stream_function` —
-    every test in this repo (per the brief) constructs `FunctionModel(respond)`
+    every test in this repo constructs `FunctionModel(respond)`
     without one, so adopting it would mean rewriting every fixture, a far
     bigger change than this fix warrants. This function borrows the same
     *shape* — a background task owns `agent.iter()` end to end; this

@@ -294,8 +294,7 @@ async def test_non_string_nested_dict_key_is_rendered_as_a_string():
     # under JSON logging, before _json_safe ever ran -- see
     # test_app_error_nested_dict_key_survives_json_logging below, which pins
     # that specific failure. Now that _app_error logs _json_safe(exc.params),
-    # this exercises the same _json_safe key coercion end to end through the
-    # path the brief's own example names.
+    # this exercises the same _json_safe key coercion end to end.
     from bson import ObjectId
 
     app = build_app()

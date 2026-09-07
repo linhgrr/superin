@@ -107,8 +107,8 @@ class ErrorMessagesTest {
 
     @Test
     fun `no message carries prose from the SDK`() {
-        // Guards the R47 reversal: a String return type is how Vietnamese
-        // prose got into the SDK in the first place.
+        // Guards the return type: a `String` here is how Vietnamese prose got
+        // into the SDK in the first place, readable in exactly one locale.
         val message = ApiException(ApiError("rate_limited"), 429).toUserMessage()
         assertTrue(message.res != 0)
     }
