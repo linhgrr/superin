@@ -3,6 +3,7 @@ package com.superin.app.ui
 import android.text.format.DateFormat
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -10,8 +11,11 @@ import androidx.compose.ui.test.performClick
 import com.superin.app.ChatApi
 import com.superin.app.ChatViewModel
 import com.superin.app.R
+import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
@@ -28,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -113,13 +118,17 @@ class ChatScreenTest {
     // test must not depend on the JVM's default locale.
     private fun string(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
 
-    private fun render(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
+    private fun render(
+        vm: ChatViewModel,
+        apps: List<StoreAppOut> = emptyList(),
+        bundled: Map<String, AppEntry> = emptyMap(),
+    ) {
         compose.setContent {
             SuperinTheme {
                 ChatScreen(
                     vm,
-                    entitledAppIds = emptySet(),
-                    bundled = emptyMap(),
+                    entitledAppIds = bundled.keys,
+                    bundled = bundled,
                     apps = apps,
                     onOpen = {},
                 )
@@ -139,8 +148,12 @@ class ChatScreenTest {
      * whatever the screen actually shows. The user bubble, the trace rows and every
      * `stringResource` are plain `Text` and assert normally.
      */
-    private fun show(vm: ChatViewModel, apps: List<StoreAppOut> = emptyList()) {
-        render(vm, apps)
+    private fun show(
+        vm: ChatViewModel,
+        apps: List<StoreAppOut> = emptyList(),
+        bundled: Map<String, AppEntry> = emptyMap(),
+    ) {
+        render(vm, apps, bundled)
         vm.send("thêm việc")
         compose.waitForIdle()
     }
@@ -427,5 +440,49 @@ class ChatScreenTest {
         compose.onNodeWithText(
             string(R.string.error_prefix, string(R.string.chat_error_conversation_gone)),
         ).assertIsDisplayed()
+    }
+
+    /**
+     * The result card's button sits on its own line, under the title -- never beside it.
+     *
+     * Beside it, the button is the Row's unweighted child: it measures at its intrinsic
+     * width first and `Modifier.weight(1f)` hands the title the remainder. The label is
+     * `chat_card_open` formatted with the app's name, which the *server* supplies, so a
+     * long name squeezed the title to a column of single characters on a real device.
+     *
+     * **Asserted as geometry, not as a width.** The obvious test -- "the title keeps
+     * half the card" -- cannot work here: Robolectric's text measurement is a stub of
+     * roughly one pixel per character, so the title reports the same 35dp on both
+     * layouts and the button never wins the space it wins on a device. A width
+     * assertion passes on the broken layout, which is the trap this comment exists to
+     * stop someone falling into again. Where the button *is* relative to the title is
+     * real layout, measured the same way on either runtime.
+     *
+     * Nothing else on this screen can see the defect: the title is in the semantics
+     * tree at any width, so `assertIsDisplayed` and `onNodeWithText` stay green on a
+     * one-character column.
+     */
+    @Test
+    fun `a card's open button is on its own line, not beside the title`() {
+        val app = todoApp.copy(name = "Viec can lam cua nhom thiet ke")
+        val title = "Hop luc 3h chieu voi nhom thiet ke"
+        val vm = ChatViewModel(
+            FakeChatApi(listOf(ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = title)))),
+        )
+        // Bundled and entitled, or routeForCard returns null, no button renders at all,
+        // and this would pass vacuously.
+        show(vm, apps = listOf(app), bundled = mapOf("todo" to TodoAppEntry()))
+
+        // The title only exists in the unmerged tree: the card is `clickable`, so the
+        // merged tree resolves its text to the whole card.
+        val titleBounds = compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val buttonBounds =
+            compose.onNodeWithText(string(R.string.chat_card_open, app.name)).getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "button top ${buttonBounds.top} is above title bottom ${titleBounds.bottom} -- " +
+                "it is sharing the title's row and will squeeze it",
+            buttonBounds.top >= titleBounds.bottom,
+        )
     }
 }

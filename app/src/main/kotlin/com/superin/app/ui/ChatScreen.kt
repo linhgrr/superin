@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.ChatHistory
@@ -852,66 +853,87 @@ private fun ChatCardItem(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Row(
-            Modifier.padding(Spacing.base),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Always a tile now, where an unknown app used to get none: appIconOf
-            // ends in a generic mini-app symbol, which claims nothing the screen does
-            // not know and still reads as a card rather than as a rendering fault.
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppGlyph(
-                    appIconOf(card.appId, bundled, app?.icon),
-                    tint = MaterialTheme.colorScheme.onPrimaryFixed,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            Spacer(Modifier.width(Spacing.base))
-
-            Column(Modifier.weight(1f)) {
-                app?.name?.uppercase()?.let { name ->
-                    Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
-                Text(card.title, style = MaterialTheme.typography.titleMedium)
-                card.subtitle?.let { subtitle ->
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Two rows, not one: the button sits under the text rather than beside it.
+        // Beside it, the button is the Row's unweighted child, so it measures at its
+        // intrinsic width FIRST and `Modifier.weight(1f)` hands the title whatever is
+        // left -- and "Open in <app>" grows with the app's name, so a long name squeezed
+        // the title down to a column of single characters. Its own line removes the
+        // competition rather than capping one side of it, and is what the design draws.
+        Column(Modifier.padding(Spacing.base)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Always a tile now, where an unknown app used to get none: appIconOf
+                // ends in a generic mini-app symbol, which claims nothing the screen does
+                // not know and still reads as a card rather than as a rendering fault.
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppGlyph(
+                        appIconOf(card.appId, bundled, app?.icon),
+                        tint = MaterialTheme.colorScheme.onPrimaryFixed,
+                        style = MaterialTheme.typography.titleMedium,
                     )
+                }
+                Spacer(Modifier.width(Spacing.base))
+
+                Column(Modifier.weight(1f)) {
+                    app?.name?.uppercase()?.let { name ->
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    // One line, ellipsised: a title is the user's own text and has no
+                    // length limit, and the design truncates rather than letting a long
+                    // one grow the card.
+                    Text(
+                        card.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    card.subtitle?.let { subtitle ->
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
             // No button, and the card above is not clickable, when route is
             // null -- the rule routeForCard already enforces, now made visible.
             if (route != null) {
-                Spacer(Modifier.width(Spacing.base))
-                FilledTonalButton(
-                    onClick = { onOpen(route) },
-                    shape = PillShape,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryFixed,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
-                    ),
-                    modifier = Modifier.height(48.dp),
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Spacing.md),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
-                        contentDescription = null,
-                    )
-                    Text(
-                        if (app != null) {
-                            stringResource(R.string.chat_card_open, app.name)
-                        } else {
-                            stringResource(R.string.action_open)
-                        },
-                        modifier = Modifier.padding(start = Spacing.sm),
-                    )
+                    FilledTonalButton(
+                        onClick = { onOpen(route) },
+                        shape = PillShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryFixed,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
+                        ),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
+                            contentDescription = null,
+                        )
+                        Text(
+                            if (app != null) {
+                                stringResource(R.string.chat_card_open, app.name)
+                            } else {
+                                stringResource(R.string.action_open)
+                            },
+                            modifier = Modifier.padding(start = Spacing.sm),
+                        )
+                    }
                 }
             }
         }

@@ -464,11 +464,30 @@ second value to tune, and the pair is already asserted at AA by
 
 `surfaceContainer`, `medium` shape, `Spacing.base` padding. 48dp tile
 (`large` shape, `primaryFixed`) holding the app's icon (§5, revised); eyebrow line — the
-app's name, upper-case `labelSmall` `primary`; `card.title` as `titleMedium`;
-`card.subtitle` as `bodySmall` `onSurfaceVariant`. When the card routes, a
-trailing pill button `primaryFixed`/`onPrimaryFixed` with `open_in_new` reading
-*Mở trong <app>*; when it does not, no button and no click target — same rule the
-current `routeForCard` already enforces, now visible.
+app's name, upper-case `labelSmall` `primary`; `card.title` as `titleMedium`, **one line
+with an ellipsis** (`truncate` in the design — a title is the user's own text and has no
+length limit); `card.subtitle` as `bodySmall` `onSurfaceVariant`. When the card routes, a
+pill button `primaryFixed`/`onPrimaryFixed` with `open_in_new` reading *Mở trong <app>*;
+when it does not, no button and no click target — same rule the current `routeForCard`
+already enforces, now visible.
+
+**Revised 2026-09-07 — the button is on its own line, below the title row.** This
+section first said *trailing*, and the implementation put the button in the same `Row`
+as the tile and the text. That is a departure from the design, which has two blocks:
+`flex items-start` for tile + text, then a separate `mt-space-md ... justify-end` row for
+the button. It is also broken. The button is that Row's unweighted child, so it measures
+at its intrinsic width **first** and `Modifier.weight(1f)` hands the title whatever is
+left — and the label is `chat_card_open` formatted with the app's name, which the
+*backend* supplies and this screen cannot bound. On a 392dp device an ordinary name left
+the title about 30dp wide, rendering *Họp lúc 3h chiều* as a vertical stack of single
+characters. Two blocks removes the competition; capping the label or weighting the button
+would only move where it is felt.
+
+Guarded by `ChatScreenTest`'s *a card's open button is on its own line*, which asserts the
+button's top edge is at or below the title's bottom. Deliberately geometry and not "the
+title keeps half the card": Robolectric measures text at roughly one pixel per character,
+so a width assertion reports the same figure on both layouts and passes on the broken
+one.
 
 ### §4.5 Composer
 
