@@ -638,6 +638,17 @@ def test_a_plugin_ui_module_with_the_robolectric_pin_is_not_flagged(tmp_path):
     assert check_apps_dir(tmp_path) == []
 
 
+def test_a_ui_module_declaring_an_app_id_without_the_supertype_needs_the_pin_too(tmp_path):
+    # The appId half of _implements_entry. Both rules scope on that one predicate, so a
+    # module it recognises owes both of a plugin's two files -- scoping the pin on the
+    # `: AppEntry` supertype alone would have let this module off with only the services
+    # file, which is the mismatch the shared predicate exists to prevent.
+    _write(tmp_path, "good/ui/src/main/kotlin/E.kt", 'class E { override val appId = "good" }' + chr(10))
+    _write(tmp_path, f"good/{SERVICE_REL}", "com.superin.apps.good.E" + chr(10))
+    violations = check_apps_dir(tmp_path)
+    assert len(violations) == 1 and "robolectric.properties" in violations[0]
+
+
 def test_an_empty_service_file_is_flagged(tmp_path):
     _write_entry(tmp_path, "good", declared="good")
     _write(tmp_path, f"good/{SERVICE_REL}", chr(10))

@@ -12,11 +12,23 @@ What it deliberately does NOT decide: the plugin's own models, tools and screen.
 one endpoint, one tool and one list it writes exist so every wiring mistake is
 already made correctly once -- they are a starting point to replace, not a feature.
 
+One gate the stamped plugin does NOT pass yet, and the one thing to do before the
+first commit: **codegen drift**. `create_app` over the new plugin puts `<Id>ItemOut`
+and `<Id>ItemPage` into the OpenAPI schema, so `tools/codegen/generate.py` writes
+those two classes into the plugin's own `generated/` package -- the same two
+`<Id>Api.kt` hand-writes so that the module compiles before anyone has run codegen.
+Run codegen, switch `<Id>Api.kt`, `<Id>ViewModel.kt` and `<Id>Screen.kt` to the
+generated pair, and delete the hand-written one. Skip it and CI's drift step reports a
+diff the author never wrote; satisfy the gate without deleting and two `<Id>ItemOut`
+types exist in sibling packages, with the explicit import winning in one file only.
+README §"Thêm một app con (plugin) mới" step 3 is that step.
+
 Known gap, named rather than papered over: `tools/test_new_app.py` lints the output,
 so a template that stops *compiling* is caught by the next real plugin, not by CI.
 """
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -24,22 +36,46 @@ from xml.sax.saxutils import escape
 
 _APP_ID = re.compile(r"[a-z][a-z0-9_]*")
 
+# Hard keywords (kotlinlang.org/docs/keyword-reference.html) that also match _APP_ID.
+# The id becomes a package segment, and `package com.superin.apps.object` is a compile
+# error a long way from its cause -- the same class of mistake as a forgotten
+# robolectric.properties, and cheaper to refuse here than to debug there.
+# fmt: off
+_KOTLIN_HARD_KEYWORDS = frozenset([
+    "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if",
+    "in", "interface", "is", "null", "object", "package", "return", "super", "this",
+    "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while",
+])
+# fmt: on
+
 _SERVICE_FILE = "ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry"
 
-# The stamped icon is the SDK's own generic "extension" glyph -- read rather than
-# pasted, because it is licensed content that tools/assets/fetch_design_assets.py owns
-# and a copy of its path data here would be a second source for it. To give a plugin a
-# real icon, add the stamped file's path to that script's PLUGIN_ICONS with the Material
-# Symbol you want and re-run it.
-_PLACEHOLDER_ICON = (
-    Path(__file__).resolve().parents[1] / "platform/android/sdk/src/main/res/drawable/superin_ic_extension.xml"
-)
+_REPO = Path(__file__).resolve().parents[1]
+
+# Two files the stamped plugin takes verbatim from the repo instead of re-declaring:
+#
+# - the Robolectric pin, whose entire point is being the same four lines in :app,
+#   :platform-sdk and every plugin ui module -- reading the canonical copy makes that
+#   sameness structural, which is what lets check_isolation.py check presence only;
+# - the SDK's generic "extension" glyph as the placeholder icon, which is licensed
+#   content owned by tools/assets/fetch_design_assets.py, so a copy of its path data
+#   here would be a second source for it.
+#
+# Read through Path.read_text, so a CRLF working copy (core.autocrlf on Windows) still
+# lands as LF in the stamped file. To give a plugin a real icon, add the stamped file's
+# path to that script's PLUGIN_ICONS with the Material Symbol you want and re-run it.
+_COPIED = {
+    "ui/src/test/resources/robolectric.properties": _REPO / "app/src/test/resources/robolectric.properties",
+    "ui/src/main/res/drawable/__APP_ID___ic_app.xml": (
+        _REPO / "platform/android/sdk/src/main/res/drawable/superin_ic_extension.xml"
+    ),
+}
 
 # Every template below is substituted with str.replace, not str.format or
 # string.Template: Kotlin and Gradle bodies are full of `{`, `}` and `$`, and both
 # of the standard formatters would need every one of them escaped.
 _APP_TOML = """id = "__APP_ID__"
-name = "__NAME__"
+name = __NAME_TOML__
 icon = "__ICON__"
 premium = __PREMIUM__
 """
@@ -154,7 +190,7 @@ from .models import __ID__Item, to_out
 # model beside an English JSON schema. Anything a *user* reads is a string resource on
 # the client instead. The name must start with "__APP_ID__." and be unique within this
 # plugin -- server/loader.py raises at import time otherwise, not at the first chat turn.
-@tool("__APP_ID__.list", "List the user's __NAME__ items. limit is capped at 50.")
+@tool("__APP_ID__.list", "List the user's __ID__ items. limit is capped at 50.")
 async def __APP_ID___list(ctx: AppContext, limit: int = 20) -> list[dict]:
     # Bounded on purpose: an unbounded list goes straight into the model's context
     # on every turn that calls this.
@@ -267,12 +303,16 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Hand-written so a freshly stamped plugin compiles before anyone has run codegen.
+ * Hand-written so a freshly stamped plugin compiles before anyone has run codegen --
+ * and the one thing to replace **before the first commit**.
  *
- * Once this plugin's models settle, run `uv run python tools/codegen/generate.py`:
- * it writes the same shapes into `com.superin.apps.__APP_ID__.generated` from the
- * OpenAPI schema, which is then the one source of truth for the wire format --
- * import those and delete these two.
+ * `tools/codegen/generate.py` writes these same two shapes into
+ * `com.superin.apps.__APP_ID__.generated` from the OpenAPI schema, so leaving these here
+ * means CI's codegen-drift step reports two files the author never wrote, and keeping
+ * both means two `__ID__ItemOut` types in sibling packages with the explicit import
+ * winning in one file only. Run codegen, import the generated pair here and in
+ * `__ID__ViewModel.kt` and `__ID__Screen.kt`, then delete these two: the wire format
+ * gets exactly one source. README §"Thêm một app con (plugin) mới" step 3.
  */
 @Serializable
 data class __ID__ItemOut(
@@ -309,7 +349,7 @@ class __ID__Api(http: PlatformHttp) {
     // non-2xx into an ApiException carrying the backend's parsed error code before
     // .body() would run. Let it propagate to the ViewModel, which maps the code
     // through toUserMessage().
-    suspend fun list(cursor: String? = null): __ID__ItemPage = client.get(ITEMS_PATH) {
+    suspend fun list(cursor: String?): __ID__ItemPage = client.get(ITEMS_PATH) {
         url { cursor?.let { parameters.append("cursor", it) } }
     }.body()
 }
@@ -386,8 +426,12 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
         val requestCursor = cursor ?: return
         launchGuarded {
             val page = api.list(cursor = requestCursor)
-            // Read fresh, after the await, rather than captured before the launch: a
-            // refresh racing this load-more must not be clobbered by a stale snapshot.
+            // Read fresh, after the await rather than captured before the launch, so a
+            // refresh that lands mid-flight keeps its rows: they are what this appends
+            // onto. Its *cursor* is another matter -- the write below overwrites
+            // whatever refresh() set, so an interleaved refresh loses its paging chain
+            // and the next page continues from this one. The id dedupe just below is
+            // what makes that harmless rather than a duplicated page.
             val current = (_state.value as? ScreenState.Data)?.value?.items.orEmpty()
             // Append rather than replace, and guard against a double-tap appending the
             // same page twice.
@@ -527,14 +571,6 @@ _STRINGS_VI = """<?xml version="1.0" encoding="utf-8"?>
 _SERVICE_ENTRY = """com.superin.apps.__APP_ID__.__ID__AppEntry
 """
 
-# Byte-identical to :app's, :platform-sdk's and apps/todo/ui's. The point of a shared
-# wording is that it stays shared.
-_ROBOLECTRIC = """# Robolectric defaults to targetSdk, now 37, for which no android-all artifact exists yet.
-# 36 runs the same bytecode. Set here rather than per class so a new test cannot forget it
-# and fail with a dependency-resolution error instead of a legible message.
-sdk=36
-"""
-
 _TEST_HTTP = """package com.superin.apps.__APP_ID__
 
 import com.superin.platform.sdk.InMemoryTokenStore
@@ -669,7 +705,6 @@ _TEMPLATE = {
     "ui/src/main/res/values/strings.xml": _STRINGS_EN,
     "ui/src/main/res/values-vi/strings.xml": _STRINGS_VI,
     _SERVICE_FILE: _SERVICE_ENTRY,
-    "ui/src/test/resources/robolectric.properties": _ROBOLECTRIC,
     "ui/src/test/kotlin/TestPlatformHttp.kt": _TEST_HTTP,
     "ui/src/test/kotlin/__ID__ScreenTest.kt": _SCREEN_TEST,
 }
@@ -689,15 +724,21 @@ def _class_name(app_id: str) -> str:
 
 
 def generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = False) -> None:
-    """Write `apps_dir/app_id`, a plugin that already passes every gate.
+    """Write `apps_dir/app_id`, a plugin that passes every gate but codegen drift.
 
-    Refuses an id that is not `[a-z][a-z0-9_]*`: it becomes a Kotlin package segment,
-    a resource prefix and a Mongo collection prefix, so a capital or a hyphen breaks
-    the build somewhere a long way from here. Refuses an existing directory outright
-    rather than merging into it -- a half-overwritten plugin is worse than no plugin.
+    That one exception is the module docstring's subject and README step 3's: switch to
+    the generated DTOs before the first commit.
+
+    Refuses an id that is not `[a-z][a-z0-9_]*`, or that is a Kotlin hard keyword: it
+    becomes a Kotlin package segment, a resource prefix and a Mongo collection prefix,
+    so a capital, a hyphen or `object` breaks the build a long way from here. Refuses an
+    existing directory outright rather than merging into it -- a half-overwritten plugin
+    is worse than no plugin.
     """
     if not _APP_ID.fullmatch(app_id):
         raise ValueError(f"app_id {app_id!r} must match [a-z][a-z0-9_]* — it becomes a package segment")
+    if app_id in _KOTLIN_HARD_KEYWORDS:
+        raise ValueError(f"app_id {app_id!r} is a Kotlin hard keyword — it becomes a package segment")
     app_dir = Path(apps_dir) / app_id
     if app_dir.exists():
         raise FileExistsError(f"{app_dir} already exists")
@@ -705,9 +746,12 @@ def generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = 
     subs = {
         "__APP_ID__": app_id,
         "__ID__": _class_name(app_id),
-        "__NAME__": name,
-        # strings.xml and app.toml quote the name differently, and a name that is
-        # legal in TOML ("Notes & Tasks") is not legal in XML.
+        # The name reaches two quoting contexts and is never interpolated raw. A name
+        # legal in one is not legal in the other: `Notes & Tasks` breaks XML, and
+        # `Notes "Pro"` breaks a TOML basic string. json.dumps emits the quotes as well
+        # as the escapes, and TOML's basic-string escapes are JSON's, so the template
+        # holds `name = __NAME_TOML__` with no quotes of its own.
+        "__NAME_TOML__": json.dumps(name, ensure_ascii=False),
         "__NAME_XML__": escape(name),
         "__ICON__": icon,
         "__PREMIUM__": str(premium).lower(),
@@ -720,10 +764,8 @@ def generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = 
 
     for rel, body in _TEMPLATE.items():
         _write(app_dir / render(rel), render(body))
-    _write(
-        app_dir / f"ui/src/main/res/drawable/{app_id}_ic_app.xml",
-        _PLACEHOLDER_ICON.read_text(encoding="utf-8"),
-    )
+    for rel, source in _COPIED.items():
+        _write(app_dir / render(rel), source.read_text(encoding="utf-8"))
 
 
 def main() -> None:
@@ -752,7 +794,12 @@ def main() -> None:
     print("next: replace the placeholder store description in ui/src/main/res/values{,-vi}/strings.xml")
     print(f"next: for a real icon, add {app_dir / icon_rel}")
     print("      to PLUGIN_ICONS in tools/assets/fetch_design_assets.py and re-run it")
-    print("then: uv run pytest && uv run python tools/lint/check_isolation.py")
+    # Codegen first, and said first: as stamped this plugin passes every gate except
+    # drift, because the DTOs it hand-writes are two of the files codegen owns.
+    print("then: uv run python tools/codegen/generate.py, then switch <Id>Api.kt,")
+    print("      <Id>ViewModel.kt and <Id>Screen.kt to the generated DTOs and delete")
+    print("      the hand-written pair -- otherwise the drift gate reports them")
+    print("gate: uv run pytest && uv run python tools/lint/check_isolation.py")
     print("      ./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug")
 
 

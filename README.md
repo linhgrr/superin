@@ -303,17 +303,19 @@ Một lệnh:
 uv run python tools/new_app.py --app-id notes --name Notes --icon 📝
 ```
 
-(`--premium` nếu app chỉ dành cho user premium). Script stamp `apps/notes/` đã pass sẵn
-mọi gate: `app.toml`; `service/` với một Beanie document, một `GET` phân trang bằng cursor
+(`--premium` nếu app chỉ dành cho user premium). Script stamp `apps/notes/` pass sẵn mọi
+gate trừ **codegen drift** — bước 1 bên dưới, làm trước commit đầu tiên. Nó viết:
+`app.toml`; `service/` với một Beanie document, một `GET` phân trang bằng cursor
 đi qua `ctx.repo`, một `@tool("notes.list", …)`; `tests/test_notes.py`; và module `ui/`
 (source Kotlin phẳng trong `src/main/kotlin/`) với `AppEntry`, một ViewModel trên
 `ScreenState`/`ScreenContent`, file `META-INF/services`, `robolectric.properties`
 (`sdk=36`), string `values/` + `values-vi/`, icon placeholder, và một screen test chạy
 `NotesApi` thật qua Ktor `MockEngine`.
 
-`--app-id` phải khớp `[a-z][a-z0-9_]*`: nó vừa là tên thư mục, vừa là package segment
-Kotlin, vừa là `resourcePrefix`, vừa là prefix collection Mongo. Script từ chối ghi đè một
-`apps/<id>/` đã có.
+`--app-id` phải khớp `[a-z][a-z0-9_]*` và không được là hard keyword của Kotlin (`object`,
+`fun`, `when`, …): nó vừa là tên thư mục, vừa là package segment Kotlin, vừa là
+`resourcePrefix`, vừa là prefix collection Mongo, nên `package com.superin.apps.object`
+là compile error ở rất xa chỗ gây ra nó. Script cũng từ chối ghi đè một `apps/<id>/` đã có.
 
 Ba thứ `service/__init__.py` export là toàn bộ bề mặt phía backend, và cả ba đều tuỳ chọn
 (loader lấy bằng `getattr`): `router` — một `fastapi.APIRouter` được mount tự động tại
@@ -330,15 +332,24 @@ ngôn ngữ, và backend không biết locale của người gọi, nên nó là
 một tool, một list là để mọi chỗ *đấu dây* đã đúng sẵn một lần — chỗ để thay, không phải
 feature. Ba việc làm ngay sau khi stamp:
 
-1. `ui/src/main/res/values{,-vi}/strings.xml`: `<id>_store_description` đang là
+1. **Trước commit đầu tiên: chạy codegen và bỏ hai DTO viết tay.**
+   ```
+   uv run python tools/codegen/generate.py
+   ```
+   `<Id>Api.kt` viết tay `<Id>ItemOut` và `<Id>ItemPage` để module compile được *trước
+   khi* ai đó chạy codegen. Nhưng `create_app` cũng đưa đúng hai model đó vào OpenAPI
+   schema, nên codegen ghi chúng vào `apps/<id>/ui/src/main/kotlin/generated/` — hai file
+   mà gate drift của CI (chạy codegen rồi `git diff --exit-code`) sẽ báo là diff bạn
+   không viết. Sau khi chạy codegen: import DTO từ `com.superin.apps.<id>.generated` ở
+   `<Id>Api.kt`, `<Id>ViewModel.kt` và `<Id>Screen.kt`, rồi **xoá** hai data class viết
+   tay. Giữ cả hai thì có hai type `<Id>ItemOut` ở hai package cạnh nhau, và import
+   tường minh chỉ thắng trong đúng file khai nó.
+2. `ui/src/main/res/values{,-vi}/strings.xml`: `<id>_store_description` đang là
    placeholder, và nó là câu người dùng đọc ở row Store.
-2. Icon: thêm `apps/<id>/ui/src/main/res/drawable/<id>_ic_app.xml` vào `PLUGIN_ICONS`
+3. Icon: thêm `apps/<id>/ui/src/main/res/drawable/<id>_ic_app.xml` vào `PLUGIN_ICONS`
    trong `tools/assets/fetch_design_assets.py` với tên Material Symbol muốn dùng rồi chạy
    lại script. Icon là licensed content, nên chỗ nó tới từ đâu được ghi ở đó chứ không
    paste tay.
-3. Khi model đã chốt shape: `uv run python tools/codegen/generate.py`, rồi import DTO ở
-   `com.superin.apps.<id>.generated` và xoá hai data class viết tay trong `<Id>Api.kt` —
-   wire format chỉ được có một nguồn.
 
 Luật cô lập không đổi, và generator chỉ là cách nhanh nhất để không phạm:
 
@@ -370,12 +381,15 @@ Không cần sửa gì trong `server/`, `app/` hay `platform/`: backend tự qu�
 lúc khởi động, `settings.gradle.kts` tự `include()` module `ui` mới thành `:apps-<id>-ui`,
 và `app/build.gradle.kts` tự thêm `implementation` vào nó.
 
-Xong thì chạy gate:
+Xong thì chạy gate, và **đừng bỏ dòng codegen**: đó là gate duy nhất một plugin mới
+stamp chưa pass sẵn, và cũng là gate duy nhất fail vì file bạn không tự viết.
 
 ```
 uv run pytest
 uv run python tools/lint/check_isolation.py
 uv run python tools/lint/check_composable_strings.py
+# đúng những gì CI chạy — nhớ là nó stage cả tree
+uv run python tools/codegen/generate.py && git add -A && git diff --cached --exit-code
 ./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug
 ```
 
