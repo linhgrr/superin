@@ -1,0 +1,247 @@
+package com.superin.app.store
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.app.JSON_HEADERS
+import com.superin.app.R
+import com.superin.app.platformHttp
+import com.superin.app.store.StoreViewModel
+import com.superin.app.storeViewModel
+import com.superin.apps.todo.TodoAppEntry
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import com.superin.platform.sdk.R as SdkR
+
+/**
+ * The first Compose UI test in this project, and it exists for a specific reason.
+ *
+ * `StoreContent.pending` is a `Set<String>` precisely so that installing Todo does
+ * not disable Notes, and `StoreViewModelTest` proves the set behaves. What no unit
+ * test could reach is whether the *composable* wires `app.id in state.pending` to that
+ * app's own button rather than to `pending.isNotEmpty()` — a mistake that leaves the
+ * whole pure-logic suite green while every button on the screen greys out together.
+ *
+ * Three shipped bugs lived in exactly that gap -- a client-side quota lock, an
+ * `enabled` no test could reach, and card routing -- which is why the
+ * infrastructure is here now.
+ *
+ * Runs on the JVM under Robolectric — no emulator, no separate `androidTest` source
+ * set, and therefore inside the same `./gradlew test` gate as everything else.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// A screen test has no business booting the app graph; it constructs the one
+// ViewModel it needs by hand. AppGraph would survive being built here now
+// (EncryptedTokenStoreTest covers exactly that -- Robolectric does not shadow
+// AndroidKeyStore, so the token store falls back to memory), but it would still
+// stand up an HTTP client and a device id this test never uses.
+@Config(application = android.app.Application::class)
+class StoreScreenTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    // One scheduler for the whole test: the same dispatcher backs Main (so
+    // viewModelScope runs on it) and the rule's effect context (so recomposition runs
+    // on it), which is what makes a single waitForIdle() settle both.
+    @get:Rule
+    val compose = createComposeRule(dispatcher)
+
+    // Never completed. "Install in flight" is therefore a fact about the server, not
+    // an artefact of a scheduler the test declines to advance -- so waitForIdle() can
+    // run the UI all the way to quiescence and the button is still legitimately busy.
+    private val installNeverAnswers = CompletableDeferred<Unit>()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    // Resolved rather than hard-coded: res/values-vi translates these, and the label a
+    // hermetic test asserts on must not depend on the JVM's default locale.
+    private fun string(@StringRes id: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(id, *args)
+
+    private val installLabel: String
+        get() = string(R.string.action_install)
+
+    // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
+    // Both fixture apps point at the same real entry because these tests are about
+    // which button is disabled, not about which sentence is rendered -- and a stub
+    // naming made-up resource ids would fail to resolve under Robolectric. The screen
+    // looks an entry up by the map key, never by its own appId.
+    private val bundled: Map<String, AppEntry> = mapOf(
+        "todo" to TodoAppEntry(),
+        "notes" to TodoAppEntry(),
+    )
+
+    private fun viewModel(): StoreViewModel {
+        // Two apps, neither installed, so both rows render the same "Install" label and
+        // the only thing separating them is which one is pending.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) installNeverAnswers.await()
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        return storeViewModel(http)
+    }
+
+    private fun mixedViewModel(): StoreViewModel {
+        // One installed, one not: the redesign gives them different buttons, and
+        // conflating the two states is the mistake this catches.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
+        return storeViewModel(http)
+    }
+
+    private val openLabel: String
+        get() = RuntimeEnvironment.getApplication().getString(R.string.action_open)
+
+    @Test
+    fun `installing one app disables only that app's button`() {
+        val vm = viewModel()
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        vm.install("todo")
+        compose.waitForIdle()
+
+        val buttons = compose.onAllNodesWithText(installLabel)
+        buttons[0].assertIsNotEnabled() // todo -- in flight
+        buttons[1].assertIsEnabled() // notes -- untouched
+    }
+
+    @Test
+    fun `an app this build does not bundle cannot be installed`() {
+        // Deployment skew: the server offers "notes", this APK has no code for it.
+        // Installing would grant an entitlement for code the user does not have, so
+        // the row must lose its button and say why instead.
+        val vm = viewModel()
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled - "notes") {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+        compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
+    }
+
+    @Test
+    fun `no install in flight leaves every button enabled`() {
+        val vm = viewModel()
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        val buttons = compose.onAllNodesWithText(installLabel)
+        buttons[0].assertIsEnabled()
+        buttons[1].assertIsEnabled()
+    }
+
+    @Test
+    fun `an installed app offers open and an uninstalled one offers install`() {
+        val vm = mixedViewModel()
+        var opened: String? = null
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) { appId -> opened = appId } } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(openLabel).assertCountEquals(1)
+        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+
+        compose.onNodeWithText(openLabel).performClick()
+        assertEquals("todo", opened)
+    }
+
+    @Test
+    fun `a refresh over a standing catalogue shows the pull indicator`() {
+        // The flag StoreViewModel.refresh() sets has to reach the screen, or the gesture
+        // gives no feedback and the user pulls again on top of the load already running.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        var loadCount = 0
+        val refreshHangs = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            if (loadCount > 1) refreshHangs.await()
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = storeViewModel(http)
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+    }
+
+    @Test
+    fun `a failed refresh leaves no indicator spinning`() {
+        // The one bug this design is most likely to ship: a `copy` that preserved
+        // `refreshing` through failing() leaves the screen claiming to be busy for the
+        // rest of the session. Asserted here, at the screen, and not only on the
+        // transition function -- that is what makes it a regression net.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        var loadCount = 0
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            if (loadCount > 1) {
+                respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+        // The positive half: absence alone also passes for a blank screen.
+        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
+            .assertIsDisplayed()
+        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
+        // repeat the failed load, not just the pull gesture. Nothing else in the gate
+        // catches `onRetry = vm::refresh` being dropped from this call site.
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+}

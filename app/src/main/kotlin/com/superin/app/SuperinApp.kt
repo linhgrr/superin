@@ -1,6 +1,8 @@
 package com.superin.app
 
 import android.app.Application
+import com.superin.app.auth.EncryptedTokenStore
+import com.superin.app.auth.PrefsDeviceIdStore
 import com.superin.platform.sdk.PlatformHttp
 
 class SuperinApp : Application() {

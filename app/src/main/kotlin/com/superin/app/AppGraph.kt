@@ -1,5 +1,9 @@
 package com.superin.app
 
+import com.superin.app.auth.AuthService
+import com.superin.app.chat.ChatApi
+import com.superin.app.chat.ChatApiImpl
+import com.superin.app.store.StoreApi
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.TokenStore

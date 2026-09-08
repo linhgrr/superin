@@ -1,5 +1,7 @@
 package com.superin.app
 
+import com.superin.app.store.StoreApi
+import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.TokenPair
