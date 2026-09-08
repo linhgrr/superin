@@ -1,5 +1,6 @@
 package com.superin.app
 
+import com.superin.app.store.StoreContent
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard

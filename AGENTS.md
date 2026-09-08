@@ -61,6 +61,15 @@ same file.
 - Kotlin work goes through the `kta-*` skills: `kta-compose-developer` for `@Composable`
   code (it refuses non-UI work), `kta-unit-test` for Kotlin tests, `kta-code-review` for
   any Kotlin diff.
+- Kotlin packages go by feature, not by layer: **a folder is a ViewModel and what only it
+  touches, and the module root is the shell.** `:app` reads `auth/ chat/ store/` plus a root
+  holding `SuperinApp`, `MainActivity`, `AppGraph`, the routing files and the two composables
+  no feature owns; a plugin's `apps/<id>/ui` is the same shape, flat, because a plugin is one
+  feature. No `ui/` layer package, and no folder for a single file — a screen with no
+  ViewModel of its own belongs to the root until it earns one. Tests mirror the source, so
+  two files that merge into one package can collide: Kotlin reports a redeclaration even
+  between two `private` top-level classifiers, and the fix is a shared declaration when the
+  two are the same thing and distinct names when they deliberately differ.
 - Conventional commits.
 - The four commands that gate a PR — run them before pushing:
   ```

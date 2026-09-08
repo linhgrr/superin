@@ -5,6 +5,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.superin.app.chat.ChatApi
+import com.superin.app.chat.ChatViewModel
+import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
