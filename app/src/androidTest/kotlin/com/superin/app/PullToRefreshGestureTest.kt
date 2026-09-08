@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The material3 contract the whole pull-to-refresh design rests on, executed on a real
@@ -49,10 +50,10 @@ class PullToRefreshGestureTest {
     fun a_drag_down_a_scrollable_child_fires_the_refresh() {
         // The base case. If this fails, nothing else in this file means anything and
         // pull-to-refresh is not usable on this material3 version at all.
-        var fired = 0
+        val fired = AtomicInteger(0)
         compose.setContent {
             SuperinTheme {
-                PullToRefreshBox(isRefreshing = false, onRefresh = { fired++ }) {
+                PullToRefreshBox(isRefreshing = false, onRefresh = { fired.incrementAndGet() }) {
                     LazyColumn(Modifier.fillMaxSize().testTag("child")) {
                         items(50) { Text("Row $it") }
                     }
@@ -63,7 +64,7 @@ class PullToRefreshGestureTest {
         compose.onNodeWithTag("child").performTouchInput { swipeDown() }
         compose.waitForIdle()
 
-        assertEquals(1, fired)
+        assertEquals(1, fired.get())
     }
 
     @Test
@@ -72,10 +73,10 @@ class PullToRefreshGestureTest {
         // touched at all: PullToRefreshModifierNode implements NestedScrollConnection
         // and exposes no pointer input, so a child that dispatches no scroll events
         // swallows the pull silently.
-        var fired = 0
+        val fired = AtomicInteger(0)
         compose.setContent {
             SuperinTheme {
-                PullToRefreshBox(isRefreshing = false, onRefresh = { fired++ }) {
+                PullToRefreshBox(isRefreshing = false, onRefresh = { fired.incrementAndGet() }) {
                     Box(Modifier.fillMaxSize().testTag("child")) {
                         Text("static content")
                     }
@@ -86,7 +87,7 @@ class PullToRefreshGestureTest {
         compose.onNodeWithTag("child").performTouchInput { swipeDown() }
         compose.waitForIdle()
 
-        assertEquals(0, fired)
+        assertEquals(0, fired.get())
     }
 
     @Test
@@ -94,10 +95,10 @@ class PullToRefreshGestureTest {
         // The fix the previous case justifies -- and the case easiest to get wrong,
         // because a verticalScroll with zero scroll range still has to dispatch its
         // pre-scroll to the parent connection before discovering it has nowhere to go.
-        var fired = 0
+        val fired = AtomicInteger(0)
         compose.setContent {
             SuperinTheme {
-                PullToRefreshBox(isRefreshing = false, onRefresh = { fired++ }) {
+                PullToRefreshBox(isRefreshing = false, onRefresh = { fired.incrementAndGet() }) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("child")) {
                         Text("one short line, nowhere near a scrollable height")
                     }
@@ -108,6 +109,6 @@ class PullToRefreshGestureTest {
         compose.onNodeWithTag("child").performTouchInput { swipeDown() }
         compose.waitForIdle()
 
-        assertEquals(1, fired)
+        assertEquals(1, fired.get())
     }
 }

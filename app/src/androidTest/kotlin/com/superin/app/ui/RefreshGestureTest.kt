@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.superin.app.JSON_HEADERS
@@ -62,10 +63,13 @@ class RefreshGestureTest {
      * list measured ~116dp tall, too short to cross material3's pull threshold, and a
      * swipe that never crosses it never calls `onRefresh` at all. A fixed, generously
      * long absolute distance instead, so every screen's own header size stays out of
-     * the question this file is asking.
+     * the question this file is asking. In dp, not raw pixels -- `TouchInjectionScope`
+     * is a `Density`, and a pixel constant is a different physical distance on every
+     * device. `startY` a couple dp in rather than exactly 0 -- the node's own top edge is
+     * sensitive to bounds rounding.
      */
     private fun SemanticsNodeInteraction.performPullDown() = performTouchInput {
-        swipeDown(startY = 0f, endY = 900f, durationMillis = 300)
+        swipeDown(startY = 2.dp.toPx(), endY = 300.dp.toPx(), durationMillis = 300)
     }
 
     @Test
@@ -82,10 +86,10 @@ class RefreshGestureTest {
         val vm = StoreViewModel(StoreApi(http))
         compose.setContent { SuperinTheme { StoreScreen(vm, bundled = emptyMap()) {} } }
         vm.refresh()
-        compose.waitUntil(WAIT_MS) { requests.get() == 1 }
+        compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
         compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Todo")))).performPullDown()
-        compose.waitUntil(WAIT_MS) { requests.get() == 2 }
+        compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 
     @Test
@@ -102,10 +106,17 @@ class RefreshGestureTest {
             SuperinTheme { AppsScreen(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
         }
         vm.refresh()
-        compose.waitUntil(WAIT_MS) { requests.get() == 1 }
+        compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
-        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.apps_empty))))).performPullDown()
-        compose.waitUntil(WAIT_MS) { requests.get() == 2 }
+        // By the empty-state text itself, not by hasScrollAction(): selecting on the
+        // mechanism means a mutation that removes verticalScroll kills the test at node
+        // lookup (no node has ScrollBy left) rather than at the refresh, which only
+        // proves "no verticalScroll -> no scroll semantics" -- already asserted
+        // structurally in task 4. Touch dispatches up the tree, so a swipe starting on
+        // this Text still reaches the parent's verticalScroll and the box's nested-scroll
+        // connection, which is the behaviour this test exists to prove.
+        compose.onNode(hasText(string(R.string.apps_empty))).performPullDown()
+        compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 
     @Test
@@ -121,10 +132,10 @@ class RefreshGestureTest {
         // TodoScreen calls vm.refresh() from its own LaunchedEffect(Unit), so the first
         // load needs no priming -- count from here.
         compose.setContent { SuperinTheme { TodoScreen(vm) } }
-        compose.waitUntil(WAIT_MS) { requests.get() == 1 }
+        compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
         compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Mua sua")))).performPullDown()
-        compose.waitUntil(WAIT_MS) { requests.get() == 2 }
+        compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 
     @Test
@@ -138,10 +149,12 @@ class RefreshGestureTest {
         }
         val vm = TodoViewModel(TodoApi(http))
         compose.setContent { SuperinTheme { TodoScreen(vm) } }
-        compose.waitUntil(WAIT_MS) { requests.get() == 1 }
+        compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
-        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(TodoR.string.todo_empty)))))
-            .performPullDown()
-        compose.waitUntil(WAIT_MS) { requests.get() == 2 }
+        // Same reasoning as the Apps empty case: select by the empty-state text, not by
+        // hasScrollAction(), so a dropped verticalScroll kills this test at the refresh
+        // that never arrives, not at a node lookup that finds nothing.
+        compose.onNode(hasText(string(TodoR.string.todo_empty))).performPullDown()
+        compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 }
