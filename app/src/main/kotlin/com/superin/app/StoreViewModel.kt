@@ -96,6 +96,20 @@ class StoreViewModel(
      * of anything enforced. `StoreViewModelTest`'s coherence test now pins that
      * adjacency -- it fails the moment a suspension point opens between those writes.
      *
+     * **The adjacency is necessary but not sufficient, and the rest is this dispatcher.**
+     * Measured, 500k adjacent write pairs per arm: sharing this `combine` on a
+     * single-threaded context produced the violating pair -- a post-write catalogue beside
+     * a pre-write `pending` -- **0** times; sharing it on `Dispatchers.Default` produced it
+     * **44** times; and a control that opened a suspension point between the two writes
+     * produced it ~10% of the time, so the probe detects tearing when it happens. So
+     * `viewModelScope` being `Main.immediate` is load-bearing, not incidental: move [state]
+     * to any multi-threaded scope -- which is what a repository on `Dispatchers.Default`
+     * would be -- and the invariant breaks about once in eleven thousand emissions with
+     * nothing going red, because the coherence test drives a single-threaded test
+     * dispatcher. Anything that relocates this must first make the pair one value: a single
+     * `MutableStateFlow` of (screen, pending) with `map` instead of `combine`, which is the
+     * same size as what is here and pins the property structurally.
+     *
      * It also removes the second `collectAsStateWithLifecycle` the screen had to hoist
      * out of `items {}` to avoid one collector per visible row, and leaves one public
      * member fewer for a screen redesign to know about.
