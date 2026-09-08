@@ -121,6 +121,9 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
                     // on ColumnScope.
                     Column(Modifier.fillMaxSize()) {
                         if (content.tasks.isEmpty()) {
+                            // PullToRefreshBox delivers its gesture through nested scroll
+                            // alone -- no pointer input of its own -- so a non-scrollable
+                            // child here would leave the pull with nothing to dispatch to.
                             SuperinEmpty(
                                 stringResource(R.string.todo_empty),
                                 Modifier.weight(1f).verticalScroll(rememberScrollState()),

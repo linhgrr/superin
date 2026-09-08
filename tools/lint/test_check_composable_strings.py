@@ -42,6 +42,13 @@ def test_test_sources_are_out_of_scope(tmp_path):
     assert check_composable_strings(tmp_path) == []
 
 
+def test_shared_test_sources_are_out_of_scope(tmp_path):
+    # Compiled into both `test` and `androidTest` (see app/build.gradle.kts) -- a test
+    # helper here legitimately asserts on literal text same as the other two.
+    _write(tmp_path, "app/src/sharedTest/kotlin/S.kt", 'fun a() { Text("literal") }\n')
+    assert check_composable_strings(tmp_path) == []
+
+
 def test_generated_sources_are_out_of_scope(tmp_path):
     _write(
         tmp_path,

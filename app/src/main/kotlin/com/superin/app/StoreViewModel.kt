@@ -147,13 +147,13 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // that is not available: `StoreViewModelTest`'s coherence test pins the adjacency.
         // The interleaving is closed one layer down instead, by [loadCatalog]'s epoch guard.
         //
-        // One window stays open: a pull issued *after* an install's reload supersedes it, so
-        // the reload's response is dropped and `pending` clears while the pre-install
-        // catalogue is still on screen until the pull's response lands. Accepted -- install
-        // and uninstall are both idempotent server-side (`server/store.py`), so the cost is
-        // one redundant no-op request and a briefly stale button. Closing it means moving
-        // `pending` inside the catalogue state, or applying the mutation locally instead of
-        // reloading at all.
+        // ponytail: one window stays open -- a pull issued *after* an install's reload
+        // supersedes it, so the reload's response is dropped and `pending` clears while
+        // the pre-install catalogue is still on screen until the pull's response lands.
+        // Accepted -- install and uninstall are both idempotent server-side
+        // (`server/store.py`), so the cost is one redundant no-op request and a briefly
+        // stale button. Upgrade path: move `pending` inside the catalogue state, or apply
+        // the mutation locally instead of reloading at all.
         refreshJob?.cancel()
         // Only refresh sets the flag, not mutate: an install's row already shows its own
         // spinner through inFlight -> pending, and two indicators for one action is noise.

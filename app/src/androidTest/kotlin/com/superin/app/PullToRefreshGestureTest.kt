@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Modifier
@@ -39,7 +38,6 @@ import java.util.concurrent.atomic.AtomicInteger
  * every Robolectric screen test in this repo -- there is no virtual clock to share with on
  * a device, so `waitForIdle()` replaces `advanceUntilIdle()`.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @RunWith(AndroidJUnit4::class)
 class PullToRefreshGestureTest {
 

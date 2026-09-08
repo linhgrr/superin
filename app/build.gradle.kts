@@ -51,6 +51,9 @@ android {
         // ordinary `test` source set and inside the same `./gradlew test` gate as
         // everything else. Robolectric needs the merged resources for the
         // stringResource() lookups a composable under test performs.
+        // Exception: this module also declares an `androidTest` source set below, for
+        // the handful of tests that need a real device -- an emulator gesture, not a
+        // Robolectric one.
         unitTests { isIncludeAndroidResources = true }
     }
     buildTypes {
