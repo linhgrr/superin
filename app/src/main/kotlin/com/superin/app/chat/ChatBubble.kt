@@ -34,19 +34,6 @@ import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.util.Date
 
-/**
- * Formats a bubble's [ChatMessage.at] for display, following the device's
- * 12/24-hour setting rather than a hard-coded pattern. The formatter is
- * remembered per composition -- it is immutable once built and reading the
- * system setting on every recomposition would be wasted work.
- */
-@Composable
-private fun timeOf(at: Long): String {
-    val context = LocalContext.current
-    val format = remember(context) { DateFormat.getTimeFormat(context) }
-    return format.format(Date(at))
-}
-
 // internal, not private: ChatMarkdown.kt's previews render this rather than
 // MarkdownBubbleText, so that the card colour and padding are part of what
 // they check.
@@ -294,4 +281,17 @@ private fun ChatCardItem(
             }
         }
     }
+}
+
+/**
+ * Formats a bubble's [ChatMessage.at] for display, following the device's
+ * 12/24-hour setting rather than a hard-coded pattern. The formatter is
+ * remembered per composition -- it is immutable once built and reading the
+ * system setting on every recomposition would be wasted work.
+ */
+@Composable
+private fun timeOf(at: Long): String {
+    val context = LocalContext.current
+    val format = remember(context) { DateFormat.getTimeFormat(context) }
+    return format.format(Date(at))
 }

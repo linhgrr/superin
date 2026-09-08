@@ -35,26 +35,6 @@ import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
-/**
- * Turns the icon it is applied to while [spinning], and leaves it still when it is not.
- *
- * The `if` is what stops a resolved trace animating forever: the transition is only
- * remembered inside the taken branch, so it is discarded — not merely ignored — the moment
- * the last call comes back.
- */
-@Composable
-private fun Modifier.spinning(spinning: Boolean): Modifier {
-    if (!spinning) return this
-    val transition = rememberInfiniteTransition(label = "tool-spin")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing)),
-        label = "tool-angle",
-    )
-    return graphicsLayer { rotationZ = angle }
-}
-
 /** The tool-call trace: a header naming the app, then one row per [ToolStep] in stream order. */
 @Composable
 internal fun ToolTraceCard(steps: List<ToolStep>, apps: List<StoreAppOut>, noReplyText: Boolean) {
@@ -264,4 +244,24 @@ private fun ResolvedStepRow(
                 .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
         )
     }
+}
+
+/**
+ * Turns the icon it is applied to while [spinning], and leaves it still when it is not.
+ *
+ * The `if` is what stops a resolved trace animating forever: the transition is only
+ * remembered inside the taken branch, so it is discarded — not merely ignored — the moment
+ * the last call comes back.
+ */
+@Composable
+private fun Modifier.spinning(spinning: Boolean): Modifier {
+    if (!spinning) return this
+    val transition = rememberInfiniteTransition(label = "tool-spin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing)),
+        label = "tool-angle",
+    )
+    return graphicsLayer { rotationZ = angle }
 }
