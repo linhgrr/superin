@@ -295,7 +295,12 @@ class __ID__AppEntry : AppEntry {
         // ChatCard the user tapped. Unused until this plugin emits a card that points
         // at something; read them in a LaunchedEffect(params), never on every
         // recomposition.
-        __ID__Screen(viewModel { __ID__ViewModel(__ID__Api(platform.http)) })
+        // The Route, not the Screen: the Screen is a pure function of state (see
+        // __ID__Screen.kt), so it is the Route that owns the ViewModel. `viewModel { }`
+        // scopes it to this plugin's NavBackStackEntry, which is right for a plugin --
+        // the shell's own ViewModels are Activity-scoped for a navigation reason of
+        // their own, see MainActivity.openTab.
+        __ID__Route(viewModel { __ID__ViewModel(__ID__Api(platform.http)) })
     }
 }
 """
@@ -481,7 +486,7 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
     }
 
     // No mutation is stamped above on purpose -- this generator only knows a read path --
-    // but three rules govern whichever one you add here, because getting them wrong is
+    // but four rules govern whichever one you add here, because getting them wrong is
     // invisible until a row silently disappears. apps/todo/ui is the worked example.
     //
     // 1. A mutation applies what its own response already told it, locally. It does not
@@ -495,6 +500,14 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
     //    ScreenState.Data`: a helper that applies a mutation's result has nothing to
     //    apply it to otherwise, and typically no error to surface when it silently
     //    no-ops.
+    // 4. The new method reaches the UI as one more callback parameter on __ID__Screen,
+    //    filled in by __ID__Route with a `vm::` reference. Never by handing the Screen --
+    //    or any composable under it -- this ViewModel: the moment one does, every preview
+    //    and every state-literal test of that screen needs a live ViewModel, an API and a
+    //    transport to exist at all, which is what the __ID__Screen previews demonstrate
+    //    is otherwise free. If the method needs a continuation (a "clear the draft after
+    //    the create landed"), give it an `onSuccess: () -> Unit = {}` parameter and let
+    //    the callback carry both, rather than moving the screen's own state up here.
 }
 """
 
@@ -522,6 +535,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
@@ -529,16 +543,42 @@ import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
+/**
+ * This screen's integration half: the ViewModel's state collected here, its methods
+ * handed on as callbacks, so [__ID__Screen] stays a pure function of that state. Splitting
+ * the two is the platform's hard rule -- never pass a ViewModel into a Screen, nor into
+ * any composable under one. What it buys is at the bottom of this file: previews of the
+ * real screen, from a state literal, with no API and no transport.
+ */
 @Composable
-fun __ID__Screen(vm: __ID__ViewModel) {
+fun __ID__Route(vm: __ID__ViewModel) {
+    // Here and not in the Screen: asking for a load is integration, and a Screen that
+    // fired it could not be previewed or driven from a state literal. Keyed on Unit, so
+    // it runs once per entry into this destination -- see __ID__ViewModel.refreshIfUnloaded
+    // for why that still re-runs against a ViewModel which survives the composition.
     LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
-    val state by vm.state.collectAsStateWithLifecycle()
+    __ID__Screen(
+        state = vm.state.collectAsStateWithLifecycle().value,
+        onRefresh = vm::refresh,
+        onLoadMore = vm::loadMore,
+    )
+}
 
+@Composable
+fun __ID__Screen(
+    // The whole ScreenState, not its unwrapped payload: ScreenContent below is what
+    // matches on it, in one place, so no Route ever has to. The comment is also what
+    // keeps ktlint's function-signature rule from collapsing these three parameters
+    // onto one line, which for a long app id would then break max_line_length.
+    state: ScreenState<__ID__Content>,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
         // ScreenContent draws Loading and Error itself and runs the slot below for
         // Data alone, so this screen cannot render its list -- or its "nothing here
         // yet" line -- while the first request is still in flight.
-        ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
             // Error row first, then the empty/list branch. Reversing them means a Data
             // carrying both an empty list and a failed action silently drops the
             // message, because the empty branch would return before drawing it.
@@ -548,11 +588,11 @@ fun __ID__Screen(vm: __ID__ViewModel) {
             // by screenMargin, so a modifier here would double the inset. A screen
             // whose siblings are *not* inset passes
             // Modifier.padding(horizontal = Spacing.screenMargin) instead.
-            error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
+            error?.let { SuperinInlineError(it, onRetry = onRefresh) }
 
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
-                onRefresh = vm::refresh,
+                onRefresh = onRefresh,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 // A Column inside the box, not the if/else directly: BoxScope and
@@ -579,7 +619,7 @@ fun __ID__Screen(vm: __ID__ViewModel) {
                             // it the screen would show only the first page, for good
                             // and in silence.
                             if (content.hasMore) {
-                                item { SuperinLoadMoreRow(vm::loadMore) }
+                                item { SuperinLoadMoreRow(onLoadMore) }
                             }
                         }
                     }
@@ -603,22 +643,32 @@ private fun __ID__ItemRow(item: __ID__ItemOut) {
     }
 }
 
-// Both themes, because the palette is defined for both and a row that only looks
-// right in one is a bug nobody sees until a user switches. The row rather than the
-// screen: __ID__Screen takes a ViewModel, so it has nothing to preview against.
-@Preview(name = "__ID__ row, light", showBackground = true, widthDp = 360)
+// Both themes, because the palette is defined for both and a screen that only looks
+// right in one is a bug nobody sees until a user switches. The whole screen rather than
+// one row, which is what the Route/Screen split above buys: __ID__Screen is a pure
+// function, so a state literal is the entire fixture -- no ViewModel, no API, no
+// MockEngine. Add an error-over-content and an empty preview the same way, by passing a
+// different literal: ScreenState.Data(__ID__Content(emptyList())), or an `error =`.
+@Preview(name = "__ID__, light", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun __ID__ItemRowPreviewLight() = __ID__ItemRowPreview(darkTheme = false)
+private fun __ID__ScreenPreviewLight() = __ID__ScreenPreview(darkTheme = false)
 
-@Preview(name = "__ID__ row, dark", showBackground = true, widthDp = 360)
+@Preview(name = "__ID__, dark", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun __ID__ItemRowPreviewDark() = __ID__ItemRowPreview(darkTheme = true)
+private fun __ID__ScreenPreviewDark() = __ID__ScreenPreview(darkTheme = true)
 
 @Composable
-private fun __ID__ItemRowPreview(darkTheme: Boolean) {
-    val item = __ID__ItemOut(id = "1", title = "First item", createdAt = "2026-01-01T00:00:00Z")
+private fun __ID__ScreenPreview(darkTheme: Boolean) {
+    val items = listOf(
+        __ID__ItemOut(id = "1", title = "First item", createdAt = "2026-01-01T00:00:00Z"),
+        __ID__ItemOut(id = "2", title = "Second item", createdAt = "2026-01-01T00:00:00Z"),
+    )
     SuperinTheme(darkTheme = darkTheme) {
-        Column(Modifier.padding(Spacing.screenMargin)) { __ID__ItemRow(item) }
+        __ID__Screen(
+            state = ScreenState.Data(__ID__Content(items)),
+            onRefresh = {},
+            onLoadMore = {},
+        )
     }
 }
 """
@@ -757,7 +807,10 @@ class __ID__ScreenTest {
             respond(EMPTY_PAGE, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = __ID__ViewModel(__ID__Api(http))
-        compose.setContent { SuperinTheme { __ID__Screen(vm) } }
+        // The Route: this test is about the wiring from a real ViewModel to the screen,
+        // which is exactly what the Route owns. __ID__Screen itself needs no ViewModel,
+        // and is covered from state literals by its previews.
+        compose.setContent { SuperinTheme { __ID__Route(vm) } }
 
         // Asserts the spinner rendered, not merely that the empty line did not: a
         // blank screen would pass the second assertion on its own.

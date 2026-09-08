@@ -308,9 +308,11 @@ gate trừ **codegen drift** — bước 1 bên dưới, làm trước commit đ
 `app.toml`; `service/` với một Beanie document, một `GET` phân trang bằng cursor
 đi qua `ctx.repo`, một `@tool("notes.list", …)`; `tests/test_notes.py`; và module `ui/`
 (source Kotlin phẳng trong `src/main/kotlin/`) với `AppEntry`, một ViewModel trên
-`ScreenState`/`ScreenContent`, file `META-INF/services`, `robolectric.properties`
-(`sdk=36`), string `values/` + `values-vi/`, icon placeholder, và một screen test chạy
-`NotesApi` thật qua Ktor `MockEngine`.
+`ScreenState`/`ScreenContent`, một `NotesRoute` tách khỏi `NotesScreen` thuần (§5 —
+Screen không bao giờ nhận ViewModel) kèm `@Preview` light + dark dựng từ state
+literal, file `META-INF/services`, `robolectric.properties` (`sdk=36`), string
+`values/` + `values-vi/`, icon placeholder, và một screen test chạy `NotesApi` thật
+qua Ktor `MockEngine`.
 
 `--app-id` phải khớp `[a-z][a-z0-9_]*` và không được là hard keyword của Kotlin (`object`,
 `fun`, `when`, …): nó vừa là tên thư mục, vừa là package segment Kotlin, vừa là
