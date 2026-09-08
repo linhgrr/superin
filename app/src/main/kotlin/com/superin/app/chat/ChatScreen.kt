@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import android.content.ClipData
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.AppGlyph
@@ -54,6 +56,7 @@ import com.superin.app.R
 import com.superin.app.appIconOf
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
@@ -63,12 +66,67 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
 import java.util.Date
 
+/**
+ * The Chat tab's integration half: the ViewModel's state collected here, its six
+ * methods handed on as callbacks, so [ChatScreen] stays a pure function of that state.
+ *
+ * @param vm received, never created. It is Activity-scoped and hoisted into
+ *   `MainActivity` because `openTab` pops without `saveState`, so a destination-scoped
+ *   transcript would die on every tab switch -- see that function's KDoc.
+ * @param bundled see [ChatScreen].
+ */
+@Composable
+fun ChatRoute(
+    vm: ChatViewModel,
+    entitledAppIds: Set<String>?,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    onOpen: (route: String) -> Unit,
+) {
+    // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
+    // clear would still compose the stale row once before the effect ran -- and one frame is
+    // all a live region needs to speak. Disposing leaves nothing to announce. A rotation
+    // disposes this composition too and so drops the row as well: accepted, because after a
+    // recreate nothing tells that failure apart from one that just happened, so showing it
+    // again would be a claim the screen cannot support.
+    //
+    // In the Route because it is a fact about the *ViewModel's* lifetime against this
+    // composition's, and an unconditional child of it, so it is composed and disposed at
+    // exactly the moments the pre-split ChatScreen's was -- gate it and the moment the
+    // error clears moves.
+    //
+    // What the gate holds, measured rather than assumed. `ChatScreenTest`'s "leaving the
+    // screen takes a failed turn's message with it, but not the transcript" pins that the
+    // clear happens on dispose at all: delete these three lines and it is the only one of
+    // the file's 18 that fails. It does NOT pin that the Route is what owns the effect --
+    // an `onLeave: () -> Unit` parameter on the Screen, with this DisposableEffect behind
+    // it, keeps all 18 green, because the Screen is an unconditional child either way.
+    // Route placement is the layering rule, not something a test can hold.
+    DisposableEffect(Unit) {
+        onDispose { vm.clearError() }
+    }
+    ChatScreen(
+        state = vm.state.collectAsStateWithLifecycle().value,
+        entitledAppIds = entitledAppIds,
+        bundled = bundled,
+        apps = apps,
+        onOpen = onOpen,
+        onSend = vm::send,
+        onOpenHistory = vm::openHistory,
+        onCloseHistory = vm::closeHistory,
+        onSelectConversation = vm::loadConversation,
+        onLoadMoreHistory = vm::loadMoreHistory,
+        onNewConversation = vm::newConversation,
+    )
+}
+
 @Composable
 fun ChatScreen(
-    vm: ChatViewModel,
+    state: ChatUiState,
     entitledAppIds: Set<String>?,
     /**
      * The apps this build bundles: `appId` -> that plugin's [AppEntry]. Both facts a
@@ -78,8 +136,13 @@ fun ChatScreen(
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
+    onSend: (text: String) -> Unit,
+    onOpenHistory: () -> Unit,
+    onCloseHistory: () -> Unit,
+    onSelectConversation: (conversationId: String) -> Unit,
+    onLoadMoreHistory: () -> Unit,
+    onNewConversation: () -> Unit,
 ) {
-    val state by vm.state.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -103,25 +166,15 @@ fun ChatScreen(
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
-    // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
-    // clear would still compose the stale row once before the effect ran -- and one frame is
-    // all a live region needs to speak. Disposing leaves nothing to announce. A rotation
-    // disposes this composition too and so drops the row as well: accepted, because after a
-    // recreate nothing tells that failure apart from one that just happened, so showing it
-    // again would be a claim the screen cannot support.
-    DisposableEffect(Unit) {
-        onDispose { vm.clearError() }
-    }
-
     // The sheet is a window of its own, so it sits outside the Column rather than
     // inside the transcript's layout. Null means closed -- see ChatUiState.history.
     state.history?.let { history ->
         ChatHistorySheet(
             history = history,
-            onDismiss = vm::closeHistory,
-            onRetry = vm::openHistory,
-            onSelect = vm::loadConversation,
-            onLoadMore = vm::loadMoreHistory,
+            onDismiss = onCloseHistory,
+            onRetry = onOpenHistory,
+            onSelect = onSelectConversation,
+            onLoadMore = onLoadMoreHistory,
         )
     }
 
@@ -131,8 +184,8 @@ fun ChatScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
         ChatTopBar(
             streaming = state.streaming,
-            onHistory = vm::openHistory,
-            onNewConversation = vm::newConversation,
+            onHistory = onOpenHistory,
+            onNewConversation = onNewConversation,
         )
 
         if (visible.isEmpty()) {
@@ -179,7 +232,11 @@ fun ChatScreen(
             onDraftChange = { draft = it },
             streaming = state.streaming,
             onSend = {
-                vm.send(draft)
+                // Cleared unconditionally, which is today's behaviour and stays it: no
+                // onSuccess continuation, because ChatViewModel.send has none -- it
+                // no-ops on a blank draft or a turn already streaming, so there is
+                // nothing for the field to hold on to.
+                onSend(draft)
                 draft = ""
             },
         )
@@ -997,6 +1054,103 @@ private fun TypingIndicator() {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+}
+
+private val PREVIEW_MESSAGES = listOf(
+    ChatMessage("Nhắc tôi mua sữa chiều nay", fromUser = true),
+    ChatMessage("Đã thêm **Mua sữa** vào danh sách của bạn.", fromUser = false),
+)
+
+/**
+ * The transcript, in both schemes.
+ *
+ * `uiMode` rather than a `darkTheme` parameter, matching ChatMarkdown.kt's previews in
+ * this same package and for its stated reason: what is under test is the
+ * `isSystemInDarkTheme()` path the app itself takes.
+ */
+@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(name = "Chat, dark", showBackground = true, widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun ChatPreview() = ChatScreenPreview(ChatUiState(messages = PREVIEW_MESSAGES))
+
+/** The `visible.isEmpty()` branch: a first-run account, before any turn. */
+@Preview(name = "Chat, empty", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun ChatEmptyPreview() = ChatScreenPreview(ChatUiState())
+
+/**
+ * A turn in flight: the typing indicator under the transcript, and both top-bar actions
+ * disabled -- switching or discarding a conversation mid-turn would strand the stream.
+ * Only the user's own bubble is in `visible`, because the reply bubble is appended empty
+ * and filtered out until the first delta lands.
+ */
+@Preview(name = "Chat, streaming", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun ChatStreamingPreview() = ChatScreenPreview(
+    ChatUiState(messages = PREVIEW_MESSAGES.take(1), streaming = true),
+)
+
+/**
+ * Both bottom rows at once, which is the point of one preview rather than two: they are
+ * separate by design -- an exhausted plan is a paywall, a failed turn is a failure -- and
+ * only seeing them stacked shows what the composer is pushed down by when they coincide.
+ */
+@Preview(name = "Chat, failed turn and quota", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun ChatErrorPreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES.take(1),
+        error = UserMessage(R.string.chat_error_llm_unavailable),
+        quotaExhausted = true,
+    ),
+)
+
+/** The history sheet open over a transcript -- `ChatUiState.history` non-null. */
+@Preview(name = "Chat, history sheet", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun ChatHistoryPreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES,
+        history = ScreenState.Data(
+            ChatHistoryContent(
+                items = listOf(
+                    ConversationRow("c1", "Danh sách việc cần làm", System.currentTimeMillis()),
+                    ConversationRow("c2", null, System.currentTimeMillis() - 86_400_000L),
+                ),
+                nextCursor = "c2",
+            ),
+        ),
+    ),
+)
+
+/**
+ * `Surface`, because ChatScreen's root Column paints no background of its own and
+ * `showBackground` gives the preview a white one regardless of scheme -- so the dark
+ * preview would otherwise draw dark-scheme content on white.
+ */
+@Composable
+private fun ChatScreenPreview(state: ChatUiState) {
+    SuperinTheme {
+        Surface {
+            ChatScreen(
+                state = state,
+                entitledAppIds = emptySet(),
+                // Both empty, honestly, for the reason ChatMarkdown's BubblePreview gives:
+                // these previews have no catalogue, so they exercise a card's "app unknown"
+                // path rather than faking one -- and a card's own paths are that file's
+                // subject, not the screen's.
+                bundled = emptyMap(),
+                apps = emptyList(),
+                onOpen = {},
+                onSend = {},
+                onOpenHistory = {},
+                onCloseHistory = {},
+                onSelectConversation = {},
+                onLoadMoreHistory = {},
+                onNewConversation = {},
+            )
         }
     }
 }

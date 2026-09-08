@@ -30,7 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.SignInRoute
-import com.superin.app.chat.ChatScreen
+import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.AppsRoute
 import com.superin.app.store.StoreRoute
@@ -220,7 +220,7 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
             // fallback above and this all mean "the tab the stack is rooted in".
             NavHost(navController, startDestination = TABS.first().route) {
                 composable("chat") {
-                    ChatScreen(
+                    ChatRoute(
                         chatViewModel,
                         entitledAppIds = entitledAppIds,
                         bundled = bundled,

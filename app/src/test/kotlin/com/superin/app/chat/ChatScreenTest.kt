@@ -133,7 +133,7 @@ class ChatScreenTest {
     ) {
         compose.setContent {
             SuperinTheme {
-                ChatScreen(
+                ChatRoute(
                     vm,
                     entitledAppIds = bundled.keys,
                     bundled = bundled,
@@ -466,7 +466,7 @@ class ChatScreenTest {
         compose.setContent {
             SuperinTheme {
                 if (onScreen) {
-                    ChatScreen(
+                    ChatRoute(
                         vm,
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
