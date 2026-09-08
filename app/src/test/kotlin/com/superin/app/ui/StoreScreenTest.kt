@@ -239,5 +239,9 @@ class StoreScreenTest {
         // The positive half: absence alone also passes for a blank screen.
         compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
             .assertIsDisplayed()
+        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
+        // repeat the failed load, not just the pull gesture. Nothing else in the gate
+        // catches `onRetry = vm::refresh` being dropped from this call site.
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 }

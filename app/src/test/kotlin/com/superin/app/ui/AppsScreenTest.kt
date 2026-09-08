@@ -4,7 +4,10 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -213,5 +216,29 @@ class AppsScreenTest {
         // The positive half: absence alone also passes for a blank screen.
         compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
             .assertIsDisplayed()
+        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
+        // repeat the failed load, not just the pull gesture. Nothing else in the gate
+        // catches `onRetry = vm::refresh` being dropped from this call site.
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an empty list is scrollable, so the pull can reach it`() {
+        // PullToRefreshBox only sees nested-scroll events, so a non-scrollable empty
+        // state swallows the gesture -- and an empty Apps tab is exactly where a user
+        // pulls to check whether an install landed.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = StoreViewModel(StoreApi(http))
+        show(vm)
+
+        // Scoped to the empty state's own node (by its descendant text) rather than any
+        // scrollable node in the tree, so a coincidental scroll action elsewhere in the
+        // composition -- e.g. inside a text field -- can't make this pass for the wrong
+        // reason.
+        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.apps_empty)))))
+            .assertExists()
     }
 }
