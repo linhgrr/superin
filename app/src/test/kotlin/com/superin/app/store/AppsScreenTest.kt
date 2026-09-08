@@ -96,7 +96,7 @@ class AppsScreenTest {
     private fun show(vm: StoreViewModel) {
         compose.setContent {
             SuperinTheme {
-                AppsScreen(
+                AppsRoute(
                     vm,
                     bundled = mapOf("todo" to TodoAppEntry()),
                     onOpenApp = { opened += it },
@@ -218,7 +218,9 @@ class AppsScreenTest {
             .assertIsDisplayed()
         // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
         // repeat the failed load, not just the pull gesture. Nothing else in the gate
-        // catches `onRetry = vm::refresh` being dropped from this call site.
+        // catches the retry being dropped -- and since the Route/Screen split that is two
+        // links rather than one, `onRefresh = vm::refresh` in the Route and
+        // `onRetry = onRefresh` in the Screen, either of which this test still fails on.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 

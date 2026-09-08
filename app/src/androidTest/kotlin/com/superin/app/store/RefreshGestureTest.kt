@@ -83,7 +83,7 @@ class RefreshGestureTest {
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled = emptyMap()) {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled = emptyMap()) {} } }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
@@ -102,7 +102,7 @@ class RefreshGestureTest {
         }
         val vm = storeViewModel(http)
         compose.setContent {
-            SuperinTheme { AppsScreen(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
+            SuperinTheme { AppsRoute(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
         }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }

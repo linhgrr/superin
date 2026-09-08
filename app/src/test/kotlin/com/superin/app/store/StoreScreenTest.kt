@@ -131,7 +131,7 @@ class StoreScreenTest {
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -149,7 +149,7 @@ class StoreScreenTest {
         // Installing would grant an entitlement for code the user does not have, so
         // the row must lose its button and say why instead.
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled - "notes") {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled - "notes") {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -160,7 +160,7 @@ class StoreScreenTest {
     @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -173,7 +173,7 @@ class StoreScreenTest {
     fun `an installed app offers open and an uninstalled one offers install`() {
         val vm = mixedViewModel()
         var opened: String? = null
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) { appId -> opened = appId } } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) { appId -> opened = appId } } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -199,7 +199,7 @@ class StoreScreenTest {
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -228,7 +228,7 @@ class StoreScreenTest {
             }
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
 
@@ -241,7 +241,9 @@ class StoreScreenTest {
             .assertIsDisplayed()
         // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
         // repeat the failed load, not just the pull gesture. Nothing else in the gate
-        // catches `onRetry = vm::refresh` being dropped from this call site.
+        // catches the retry being dropped -- and since the Route/Screen split that is two
+        // links rather than one, `onRefresh = vm::refresh` in the Route and
+        // `onRetry = onRefresh` in the Screen, either of which this test still fails on.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 }
