@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -52,6 +51,27 @@ fun StoreContent.installed(): List<StoreAppOut> = apps.filter { it.installed }
 fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
     (state as? ScreenState.Data)?.value?.installed()
 
+/**
+ * The catalogue with one row's entitlement replaced by what a mutation just confirmed --
+ * the local half of "apply the result rather than re-read it".
+ *
+ * A no-op off [ScreenState.Data], and provably not a silent one: the only affordances that
+ * start a mutation are `StoreScreen`'s Install button and `AppsScreen`'s Uninstall item,
+ * and both render only inside a `ScreenContent` data slot. That is rule 3 of the three
+ * mutation rules `tools/new_app.py` stamps into every new plugin.
+ */
+private fun ScreenState<StoreContent>.withInstalled(appId: String, installed: Boolean): ScreenState<StoreContent> =
+    if (this is ScreenState.Data) {
+        val apps = value.apps.map { if (it.id == appId) it.copy(installed = installed) else it }
+        copy(value = value.copy(apps = apps))
+    } else {
+        this
+    }
+
+/** Drops a previous attempt's failure message, disturbing nothing else it stands over. */
+private fun ScreenState<StoreContent>.clearingError(): ScreenState<StoreContent> =
+    if (this is ScreenState.Data) copy(error = null) else this
+
 class StoreViewModel(
     private val api: StoreApi,
     /**
@@ -65,61 +85,54 @@ class StoreViewModel(
      */
     entitlementRejected: Flow<Unit>,
 ) : ViewModel() {
-    private val catalog = MutableStateFlow<ScreenState<StoreContent>>(ScreenState.Loading)
-
     /**
-     * App ids with an install/uninstall in flight.
+     * Everything this ViewModel holds, in one value.
      *
-     * Deliberately not held only inside the catalog's [ScreenState.Data] value: its
-     * lifetime is the request's, not the list's. [loadCatalog] replaces the whole state
-     * on every refresh and [mutate] can replace it with [ScreenState.Error], and an
-     * in-flight id has to survive both -- otherwise the re-entrancy guard in [mutate]
-     * loses its memory and a second tap double-POSTs. It is joined to the list in
-     * [state], which is the only place the two are ever read together.
+     * `pending` beside the screen state rather than inside it: its lifetime is the
+     * request's, not the list's. [loadCatalog] replaces the whole screen on every refresh
+     * and a failed mutation can replace it with [ScreenState.Error], and an in-flight id
+     * has to survive both -- otherwise the re-entrancy guard in [mutate] loses its memory
+     * and a second tap double-POSTs.
      *
-     * No `_` prefix, unlike `AuthViewModel._state`/`ChatViewModel._state`: ktlint's
-     * backing-property-naming rule allows `_x` only where a public `x` exists, and
-     * neither this nor [catalog] is published under its own name any more. Renaming them
-     * back for consistency would fail the build.
+     * One holder rather than the two flows joined by `combine` that this replaced. The
+     * screen needs the catalogue and the in-flight set to agree, and that agreement is a
+     * property of *how many things can be written*: with two flows nothing in the types
+     * stopped an observer pairing this emission's catalogue with the previous emission's
+     * `pending`, and measurement said it happened. 500k adjacent write pairs per arm: the
+     * old `combine` shared on a single-threaded context produced the violating pair 0
+     * times, on `Dispatchers.Default` 44 times, and a control that opened a suspension
+     * point between the two writes ~10% of the time -- so its coherence was a property of
+     * `viewModelScope` being `Main.immediate`, about one torn pair in eleven thousand
+     * emissions off it, with nothing going red because the coherence test drives a
+     * single-threaded dispatcher. Here every outcome writes the pair in one
+     * [MutableStateFlow.update], so there is nothing left to tear.
      */
-    private val inFlight = MutableStateFlow<Set<String>>(emptySet())
+    private data class Snapshot(val screen: ScreenState<StoreContent>, val pending: Set<String>) {
+        /**
+         * What the screen reads: the payload carrying the in-flight set, so a row and its
+         * spinner come out of one value. `StoreContent.pending` is empty everywhere else
+         * in here -- this is the only place it is ever filled in.
+         */
+        fun published(): ScreenState<StoreContent> =
+            if (screen is ScreenState.Data) screen.copy(value = screen.value.copy(pending = pending)) else screen
+    }
+
+    private val store = MutableStateFlow(Snapshot(ScreenState.Loading, emptySet()))
 
     /**
      * Everything the store screen renders, in one snapshot.
      *
-     * `combine` rather than two public flows: the screen needs the list and the
-     * in-flight set to agree, and one value is the only way to promise it (same reason
-     * [ChatUiState] replaced four flows). As two flows, nothing in the *types* stopped
-     * an observer pairing this emission's list with the previous emission's in-flight
-     * set; that the old shape did not visibly misrender was a property of the two writes
-     * in [mutate] happening to be adjacent and Compose happening to batch per frame, not
-     * of anything enforced. `StoreViewModelTest`'s coherence test now pins that
-     * adjacency -- it fails the moment a suspension point opens between those writes.
+     * A `map` over one holder, not a `combine` of two -- see [Snapshot] for the measurement
+     * that decided that. It also removes the second `collectAsStateWithLifecycle` the
+     * screen had to hoist out of `items {}` to avoid one collector per visible row, and
+     * leaves one public member fewer for a screen redesign to know about.
      *
-     * **The adjacency is necessary but not sufficient, and the rest is this dispatcher.**
-     * Measured, 500k adjacent write pairs per arm: sharing this `combine` on a
-     * single-threaded context produced the violating pair -- a post-write catalogue beside
-     * a pre-write `pending` -- **0** times; sharing it on `Dispatchers.Default` produced it
-     * **44** times; and a control that opened a suspension point between the two writes
-     * produced it ~10% of the time, so the probe detects tearing when it happens. So
-     * `viewModelScope` being `Main.immediate` is load-bearing, not incidental: move [state]
-     * to any multi-threaded scope -- which is what a repository on `Dispatchers.Default`
-     * would be -- and the invariant breaks about once in eleven thousand emissions with
-     * nothing going red, because the coherence test drives a single-threaded test
-     * dispatcher. Anything that relocates this must first make the pair one value: a single
-     * `MutableStateFlow` of (screen, pending) with `map` instead of `combine`, which is the
-     * same size as what is here and pins the property structurally.
-     *
-     * It also removes the second `collectAsStateWithLifecycle` the screen had to hoist
-     * out of `items {}` to avoid one collector per visible row, and leaves one public
-     * member fewer for a screen redesign to know about.
-     *
-     * `Eagerly`, matching [entitledAppIds]: both upstreams are in-memory StateFlows, so
+     * `Eagerly`, matching [entitledAppIds]: the upstream is an in-memory StateFlow, so
      * there is no subscription to release and nothing to pay for keeping it hot.
      */
-    val state: StateFlow<ScreenState<StoreContent>> = combine(catalog, inFlight) { snapshot, pending ->
-        if (snapshot is ScreenState.Data) snapshot.copy(value = snapshot.value.copy(pending = pending)) else snapshot
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ScreenState.Loading)
+    val state: StateFlow<ScreenState<StoreContent>> = store
+        .map { it.published() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ScreenState.Loading)
 
     /**
      * Ids of the apps this user is entitled to, or null while that is not yet known.
@@ -130,11 +143,14 @@ class StoreViewModel(
      * rewrite. Null propagates deliberately -- see [installedApps] for why "not known
      * yet" and "nothing installed" must not collapse into the same value.
      *
+     * Mapped off the same holder as [state], so it re-runs when only `pending` moved --
+     * `stateIn` conflates the equal result, so nothing downstream ever sees it.
+     *
      * `Eagerly`: the upstream is an in-memory StateFlow, so there is no subscription to
      * release and nothing to pay for keeping it hot.
      */
-    val entitledAppIds: StateFlow<Set<String>?> = catalog
-        .map { snapshot -> installedApps(snapshot)?.mapTo(mutableSetOf()) { it.id } }
+    val entitledAppIds: StateFlow<Set<String>?> = store
+        .map { snapshot -> installedApps(snapshot.screen)?.mapTo(mutableSetOf()) { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
@@ -161,26 +177,24 @@ class StoreViewModel(
         viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job),
     )
 
-    private var refreshJob: Job? = null
-
     /**
-     * Bumped by [loadCatalog] as each load starts, so a response can tell whether a newer
-     * load has begun since its own request went out.
+     * The catalogue load [refresh] started, if any -- the only loader this class has.
      *
      * A plain `var` with no synchronisation: every read and write happens on
      * `viewModelScope`'s main-confined dispatcher, so there is no concurrent
-     * read-modify-write to lose.
+     * read-modify-write to lose. This is now the one thing here that depends on that
+     * confinement; [Snapshot] no longer does.
      */
-    private var loadEpoch = 0
+    private var refreshJob: Job? = null
 
     init {
-        // Below [loadEpoch] on purpose, not merely by convention. Kotlin runs initialisers
+        // Below [refreshJob] on purpose, not merely by convention. Kotlin runs initialisers
         // in declaration order, and this collector starts eagerly on `Main.immediate`: hand
         // this constructor a flow that already has a value at subscription and `refresh()`
-        // would run inline, reaching `++loadEpoch` before `loadEpoch = 0` executes and
-        // resetting it under the in-flight load, which then drops its own response and
-        // leaves the catalogue on Loading for good. Today's flow replays nothing, so it
-        // cannot happen -- but the ordering costs nothing and the failure is silent.
+        // would run inline, storing its job before `refreshJob = null` executes and so
+        // losing the handle -- after which no later refresh could cancel that load. Today's
+        // flow replays nothing, so it cannot happen -- but the ordering costs nothing and
+        // the failure is silent.
         //
         // In `viewModelScope`, deliberately NOT in [work]: [signOut] cancels `work`'s
         // children, and a collector that died there would leave the next signed-in account
@@ -193,33 +207,17 @@ class StoreViewModel(
     }
 
     fun refresh() {
-        // Cancel rather than skip: the caller asking again means the caller
-        // wants current data, and a stale in-flight response landing after a
-        // newer one would show older state.
-        //
-        // [mutate]'s post-write reload stays inline and untracked here on purpose. Routing
-        // it through a shared job needs `join()`, and `join()` always resumes its waiter
-        // through a dispatch -- which opens a suspension point between that reload's
-        // catalogue write and [mutate]'s `inFlight` clear, and [state]'s KDoc explains why
-        // that is not available: `StoreViewModelTest`'s coherence test pins the adjacency.
-        // The interleaving is closed one layer down instead, by [loadCatalog]'s epoch guard.
-        //
-        // ponytail: one window stays open -- a pull issued *after* an install's reload
-        // supersedes it, so the reload's response is dropped and `pending` clears while
-        // the pre-install catalogue is still on screen until the pull's response lands.
-        // Accepted -- install and uninstall are both idempotent server-side
-        // (`server/store.py`), so the cost is one redundant no-op request and a briefly
-        // stale button. Upgrade path: move `pending` inside the catalogue state, or apply
-        // the mutation locally instead of reloading at all.
-        //
-        // The window has a second trigger now, and it needs no user: a plugin's entitlement
-        // rejection calls this from the init collector, so it can supersede an install's
-        // reload mid-flight where before only a deliberate pull could. Same consequence,
-        // same reason it is accepted; only the odds change.
+        // Cancel rather than skip: the caller asking again means the caller wants current
+        // data, and a stale in-flight response landing after a newer one would show older
+        // state. Cancelling is the whole guard -- a load suspended in `api.listApps()`
+        // resumes with CancellationException instead of a value, and no suspension point
+        // stands between a value arriving and the write below it, so a cancelled load can
+        // never assign. That is what retired the epoch counter this class used to carry:
+        // with [mutate] no longer reloading, this job is the only loader there is.
         refreshJob?.cancel()
         // Only refresh sets the flag, not mutate: an install's row already shows its own
-        // spinner through inFlight -> pending, and two indicators for one action is noise.
-        catalog.update { it.refreshing() }
+        // spinner through `pending`, and two indicators for one action is noise.
+        store.update { it.copy(screen = it.screen.refreshing()) }
         refreshJob = work.launch { loadCatalog() }
     }
 
@@ -242,8 +240,8 @@ class StoreViewModel(
      * Accepted ceiling: this carries no staleness policy, so once a load has succeeded the
      * catalogue is not re-read again for the life of the Activity, and an app published
      * meanwhile appears only on a pull. A `stateIn(SharingStarted.WhileSubscribed(t))`
-     * shape is what buys that, and it needs [catalog] to become a cold upstream first --
-     * it is written imperatively by [loadCatalog] and [mutate] today, and `Eagerly` is
+     * shape is what buys that, and it needs [store] to become a cold upstream first -- it
+     * is written imperatively by [loadCatalog] and [mutate] today, and `Eagerly` is
      * load-bearing for [entitledAppIds].
      */
     fun refreshIfUnloaded() {
@@ -254,49 +252,72 @@ class StoreViewModel(
         // just after [signOut] fails on a cleared token store, stamping Error over Loading,
         // so the NEXT account would open on the previous session's error and skip its load.
         //
-        // [catalog], not [state]: `state` is a `combine(...).stateIn(...)`, so its value
-        // trails a write to `catalog` by one dispatch. Reading it here would make a caller
-        // that signs out and asks to load in the same turn see the signed-out account's
-        // catalogue and skip the load -- and `catalog` is what decides the branch anyway,
-        // since the `inFlight` half only ever adds `pending` to a `Data`.
-        if (catalog.value !is ScreenState.Data) refresh()
+        // [store], not [state]: `state` is a `map(...).stateIn(...)`, so its value trails a
+        // write to the holder by one dispatch. Reading it here would make a caller that
+        // signs out and asks to load in the same turn see the signed-out account's
+        // catalogue and skip the load.
+        if (store.value.screen !is ScreenState.Data) refresh()
     }
 
-    fun install(appId: String) = mutate(appId) { api.install(appId) }
+    fun install(appId: String) = mutate(appId, installed = true) { api.install(appId) }
 
-    fun uninstall(appId: String) = mutate(appId) { api.uninstall(appId) }
+    fun uninstall(appId: String) = mutate(appId, installed = false) { api.uninstall(appId) }
 
-    private inline fun mutate(appId: String, crossinline block: suspend () -> Unit) {
-        // Per-app-id guard, not a global lock: installing Todo must not block
-        // installing Notes. A repeated tap on the same app is dropped, which
-        // is what stops two responses racing to set the list.
-        if (appId in inFlight.value) return
-        inFlight.update { it + appId }
-        // Clear the previous attempt's error in the same emission that starts this one,
-        // so the screen never shows a stale failure under a fresh spinner (ChatViewModel
-        // .send does the same for the same reason).
-        catalog.update { if (it is ScreenState.Data) it.copy(error = null) else it }
+    /**
+     * Runs one install/uninstall and applies its result to the standing catalogue.
+     *
+     * @param installed what the row is entitled to once [block] returns.
+     *
+     * ponytail: both endpoints answer 204 with no body, so the flip has to be stated by the
+     * caller rather than read off the response -- this applies what the request *asked for*
+     * and trusts the server to have agreed. The same fact today (`server/store.py` is an
+     * idempotent entitlement toggle), but only while install stays exactly that. Upgrade
+     * path: have install return the store row and copy that in instead.
+     */
+    private inline fun mutate(appId: String, installed: Boolean, crossinline block: suspend () -> Unit) {
+        // Per-app-id guard, not a global lock: installing Todo must not block installing
+        // Notes. A repeated tap on the same app is dropped, which is what stops two
+        // responses racing to set the row.
+        if (appId in store.value.pending) return
+        // One update carrying both halves, as every write below does: claiming the id and
+        // clearing the previous attempt's error in the same emission is what keeps the
+        // screen from showing a stale failure under a fresh spinner (ChatViewModel.send
+        // does the same for the same reason).
+        store.update { it.copy(screen = it.screen.clearingError(), pending = it.pending + appId) }
         work.launch {
             try {
                 block()
-                loadCatalog()
+                // The result applied here rather than re-read: the response has already said
+                // what changed, and the GET this used to issue could only disagree with it
+                // by being older. Nothing can land in between either: `block()` throws on
+                // cancellation, so no suspension point separates its return from this write.
+                store.update {
+                    it.copy(screen = it.screen.withInstalled(appId, installed), pending = it.pending - appId)
+                }
+                // A pull issued while that POST was in flight has a request out against
+                // pre-mutation server state, and its answer would land over the flip. Ask
+                // again rather than drop it: [refresh] cancels the stale load, and the pull
+                // was a request for current data, which this is.
+                if (refreshJob?.isActive == true) refresh()
             } catch (e: CancellationException) {
+                // Rethrown before the Exception arm below: CancellationException IS an
+                // Exception and Kotlin takes the first matching clause.
+                //
+                // Nothing to undo. The only thing that cancels this is [signOut], which
+                // resets the whole holder on its very next line, so the id a `finally` would
+                // drop from `pending` is already gone -- and a ViewModel whose scope died
+                // has no observers left. A `finally` would only add a third writer of a pair
+                // this class deliberately keeps in one hand.
                 throw e
             } catch (e: Exception) {
-                // block() (install/uninstall) failed: surface it rather than falling
-                // through to loadCatalog with a stale list -- but keep the list. Only a
-                // load that left nothing to keep becomes ScreenState.Error.
+                // block() failed: surface it and keep the catalogue. Only a failure with
+                // nothing to keep becomes ScreenState.Error, which is what failing() encodes.
                 //
-                // Resolved before the update, not inside it: `update` runs its lambda in
-                // a CAS retry loop, and the no-suspension-between-writes property that
-                // `state`'s coherence rests on is easiest to keep when the lambda is
-                // trivial.
+                // Resolved before the update, not inside it: `update` is a compare-and-set
+                // loop that may re-invoke what it is given, so its lambda has to be pure --
+                // trivially so once the message is already in hand.
                 val message = e.toUserMessage()
-                catalog.update { it.failing(message) }
-            } finally {
-                // finally, not after the try: a cancelled ViewModel scope must
-                // not leave the id stuck in `pending` forever.
-                inFlight.update { it - appId }
+                store.update { it.copy(screen = it.screen.failing(message), pending = it.pending - appId) }
             }
         }
     }
@@ -321,32 +342,23 @@ class StoreViewModel(
      */
     fun signOut() {
         work.coroutineContext.cancelChildren()
-        catalog.value = ScreenState.Loading
-        inFlight.value = emptySet()
+        store.value = Snapshot(ScreenState.Loading, emptySet())
     }
 
     private suspend fun loadCatalog() {
-        val epoch = ++loadEpoch
         try {
             val apps = api.listApps()
-            // A newer load started while this request was in flight, so this answer is
-            // already out of date -- assigning it would put a pre-install catalogue over a
-            // post-install one. Same guard shape as TodoViewModel.loadMore's cursor check.
-            if (epoch != loadEpoch) return
-            // Assigned, not merged: a fresh catalogue replaces whatever stood before it,
-            // so there is nothing here to preserve.
-            catalog.value = ScreenState.Data(StoreContent(apps))
+            // The catalogue replaced, `pending` kept: a mutation still in flight is not this
+            // response's business, and dropping its id here would re-enable a button whose
+            // own request has not answered yet.
+            store.update { it.copy(screen = ScreenState.Data(StoreContent(apps))) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Guarded too: an older request failing says nothing about the newer one that
-            // replaced it, and `failing()` keeps the payload -- so without this an error
-            // line appears over a catalogue that loaded fine.
-            if (epoch != loadEpoch) return
-            // Outside the request, and with a pure lambda: `update` is a compare-and-set
-            // loop that may re-invoke what it is given, which a network call must never be.
+            // failing(), so a refresh that fails over a standing catalogue keeps it. Outside
+            // the update and with a pure lambda, for the reason [mutate]'s catch gives.
             val message = e.toUserMessage()
-            catalog.update { it.failing(message) }
+            store.update { it.copy(screen = it.screen.failing(message)) }
         }
     }
 }

@@ -64,34 +64,36 @@ class StoreViewModelTest {
     }
 
     @Test
-    fun `a catalogue response a newer load superseded is dropped`() = runTest(dispatcher) {
-        // The ordering refresh()'s own comment predicted: a pull issued while an install's
-        // POST is still in flight asks the server a question whose answer is already out of
-        // date, and without the guard that answer lands last and the installed app reads as
-        // not installed.
+    fun `a pull that raced an install does not land its pre-install catalogue`() = runTest(dispatcher) {
+        // A pull issued while an install's POST is in flight asks the server a question
+        // whose answer is already out of date. The install's own success is what notices:
+        // it re-asks, which cancels that load -- and a cancelled load resumes with
+        // CancellationException instead of a value, so its answer can never assign. Those
+        // two together are what retired the epoch counter this class used to carry.
         val installGate = CompletableDeferred<Unit>()
         val pullGate = CompletableDeferred<Unit>()
         var installed = false
+        var listCalls = 0
         val http = platformHttp(dispatcher) { request ->
-            when {
-                request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/install") -> {
-                    installGate.await()
-                    installed = true
-                    respond("", HttpStatusCode.NoContent)
-                }
-                !installed -> {
-                    // The pull's own request, issued while the install's POST is still in
-                    // flight -- against pre-install server state. Held back so this stale
-                    // answer lands after the install's own post-write reload, the losing
-                    // order refresh()'s comment predicts.
-                    pullGate.await()
-                    respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
-                }
-                else -> respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            if (request.method == HttpMethod.Post) {
+                installGate.await()
+                installed = true
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                listCalls++
+                // Answered against the server state this request saw when it was issued,
+                // which is what makes the second one stale rather than merely late.
+                val body = if (installed) LIST_BODY_INSTALLED else LIST_BODY_NOT_INSTALLED
+                // The pull's own request, held back so that if nothing cancelled it, its
+                // pre-install answer would land last of all -- the losing order.
+                if (listCalls == 2) pullGate.await()
+                respond(body, HttpStatusCode.OK, JSON_HEADERS)
             }
         }
         val vm = storeViewModel(http)
 
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
         vm.refresh()
@@ -103,47 +105,46 @@ class StoreViewModelTest {
 
         val state = vm.state.value as ScreenState.Data
         assertEquals(true, state.value.apps.single().installed)
+        // Three: the first load, the pull that raced the install, and the re-ask that
+        // superseded it. Drop the re-ask and the pull is never cancelled, so its stale
+        // answer lands over the flip -- which the assertion above catches; this one says
+        // which mechanism was supposed to have stopped it.
+        assertEquals(3, listCalls)
     }
 
     @Test
-    fun `a superseded load's failure does not stamp an error over the newer catalogue`() = runTest(dispatcher) {
-        // The catch needs the same guard as the success path. An older request failing says
-        // nothing about the newer one that replaced it, and `failing()` keeps the payload --
-        // so an unguarded catch adds an error line over a catalogue that loaded fine.
-        val installGate = CompletableDeferred<Unit>()
-        val pullFailure = CompletableDeferred<Unit>()
-        var installed = false
-        val http = platformHttp(dispatcher) { request ->
-            when {
-                request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/install") -> {
-                    installGate.await()
-                    installed = true
-                    respond("", HttpStatusCode.NoContent)
-                }
-                !installed -> {
-                    // The pull's own request, issued while the install's POST is still in
-                    // flight. It fails, and the failure is held back so it lands after the
-                    // install's own post-write reload has already succeeded.
-                    pullFailure.await()
-                    respond("", HttpStatusCode.InternalServerError)
-                }
-                else -> respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
-            }
+    fun `a cancelled load neither reports itself as a failure nor lands its answer`() = runTest(dispatcher) {
+        // Cancellation is the whole guard against a stale catalogue landing now, so a
+        // cancelled load has to stay both silent and inert. Silent: loadCatalog's
+        // CancellationException arm has to come before its Exception arm, or the
+        // cancellation is caught as a failure and `failing()` writes it -- Kotlin takes the
+        // first matching clause and CancellationException IS an Exception, so that order is
+        // the only thing keeping this true. Inert: the response released below has to reach
+        // nothing.
+        //
+        // Sign-out is where both are observable rather than immediately overwritten. A
+        // cancelled coroutine resumes at the moment of cancellation, so in a
+        // refresh-supersedes-refresh shape the newer load's fresh `Data` replaces whatever
+        // the cancelled one wrote before any assertion can see it; signOut resets to Loading
+        // and launches nothing after it. The consequence is the one refreshIfUnloaded's
+        // comment names: an Error stamped over that reset would open the NEXT account on the
+        // previous session's failure.
+        val gate = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            gate.await()
+            respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
 
-        vm.install("todo")
-        dispatcher.scheduler.advanceUntilIdle()
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
-        installGate.complete(Unit)
+        vm.signOut()
         dispatcher.scheduler.advanceUntilIdle()
-        pullFailure.complete(Unit)
+        gate.complete(Unit)
         dispatcher.scheduler.advanceUntilIdle()
 
-        val state = vm.state.value as ScreenState.Data
-        assertNull(state.error)
-        assertEquals(true, state.value.apps.single().installed)
+        assertTrue("expected Loading, was ${vm.state.value}", vm.state.value is ScreenState.Loading)
+        assertNull(vm.entitledAppIds.value)
     }
 
     @Test
@@ -175,20 +176,18 @@ class StoreViewModelTest {
 
     @Test
     fun `install failing with no catalog loaded yet is a ScreenState Error`() = runTest(dispatcher) {
+        // No catalogue branch, and the fixture is complete without one: a failed mutation
+        // reloads nothing, so a GET reaching here at all would mean this class had regained
+        // a reload.
         val http = platformHttp(dispatcher) { request ->
-            when {
-                request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install" ->
-                    respond(
-                        """{"error":{"code":"unknown_app","params":{}}}""",
-                        HttpStatusCode.NotFound,
-                        JSON_HEADERS,
-                    )
-                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/store/apps" -> respond(
-                    LIST_BODY_NOT_INSTALLED,
-                    HttpStatusCode.OK,
+            if (request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install") {
+                respond(
+                    """{"error":{"code":"unknown_app","params":{}}}""",
+                    HttpStatusCode.NotFound,
                     JSON_HEADERS,
                 )
-                else -> respond("", HttpStatusCode.NotFound)
+            } else {
+                respond("", HttpStatusCode.NotFound)
             }
         }
         val vm = storeViewModel(http)
@@ -253,6 +252,10 @@ class StoreViewModelTest {
             com.superin.platform.sdk.R.string.superin_error_unknown_app,
             failed.error?.res,
         )
+        // Still not installed: the flip belongs to the success path only. Applying it before
+        // the response is optimistic UI, and this screen has no way to take it back -- the
+        // row would offer Open for an entitlement the server never granted.
+        assertEquals(false, failed.value.apps.single().installed)
         // Not still disabled: the id has to leave `pending` even on the failure path, or the
         // button stays dead and the user cannot retry.
         assertEquals(emptySet<String>(), failed.value.pending)
@@ -263,7 +266,8 @@ class StoreViewModelTest {
 
         // Mid-retry: the error is already gone while the request is still in flight, so the
         // screen never shows last attempt's failure under this attempt's spinner. Only the
-        // up-front clear in `mutate` can produce this -- loadCatalog has not run yet.
+        // up-front clear in `mutate` can produce this -- nothing else writes the state
+        // between the tap and the response.
         val retrying = vm.state.value as ScreenState.Data
         assertNull(retrying.error)
         assertEquals(setOf("todo"), retrying.value.pending)
@@ -274,30 +278,68 @@ class StoreViewModelTest {
     }
 
     @Test
-    fun `install posts to the server then refreshes the catalog`() = runTest(dispatcher) {
+    fun `install posts to the server then flips the row without re-reading the catalogue`() = runTest(dispatcher) {
         var installCalled = false
+        var listCalls = 0
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install" -> {
                     installCalled = true
                     respond("", HttpStatusCode.NoContent)
                 }
-                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/store/apps" -> respond(
-                    if (installCalled) LIST_BODY_INSTALLED else LIST_BODY_NOT_INSTALLED,
-                    HttpStatusCode.OK,
-                    JSON_HEADERS,
-                )
+                request.method == HttpMethod.Get && request.url.encodedPath == "/v1/store/apps" -> {
+                    listCalls++
+                    // Not installed, whatever the POST did: the row below can only read
+                    // `installed = true` off the local flip, never off this answer.
+                    respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+                }
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
         val vm = storeViewModel(http)
 
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
         vm.install("todo")
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(installCalled)
         val state = vm.state.value as ScreenState.Data
         assertEquals(true, state.value.apps.single().installed)
+        // One GET, the refresh's own: a mutation applies what its own response already told
+        // it. The reload this used to issue cost a round trip and could only disagree with
+        // the POST by being older than it.
+        assertEquals(1, listCalls)
+    }
+
+    @Test
+    fun `uninstall drops the row's entitlement, and entitledAppIds with it`() = runTest(dispatcher) {
+        // The other direction of the same flip, and the one whose wrong answer looks right:
+        // `installed = true` for both would leave an uninstalled app still reading as
+        // entitled, which is routeForCard handing out a route the server will refuse.
+        var deleted: String? = null
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Delete) {
+                deleted = request.url.encodedPath
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(LIST_BODY_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(setOf("todo"), vm.entitledAppIds.value)
+
+        vm.uninstall("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("/v1/store/apps/todo/install", deleted)
+        val state = vm.state.value as ScreenState.Data
+        assertEquals(false, state.value.apps.single().installed)
+        // Derived off the same holder, so a flip that never reloads still has to reach it.
+        assertEquals(emptySet<String>(), vm.entitledAppIds.value)
     }
 
     @Test
@@ -362,19 +404,15 @@ class StoreViewModelTest {
      * publishes nothing at all until the scheduler runs, and a test that could not
      * call advanceUntilIdle() could not observe the state under test.
      *
-     * The catalog answer switches on the same deferred, so the refresh that follows a
-     * completed install reports the app as installed.
+     * The catalogue always answers "not installed", so every `installed = true` the tests
+     * below read came from the local flip and from nothing else.
      */
     private fun installOnDemand(gate: CompletableDeferred<Unit>) = platformHttp(dispatcher) { request ->
         if (request.method == HttpMethod.Post && request.url.encodedPath.endsWith("/install")) {
             gate.await()
             respond("", HttpStatusCode.NoContent)
         } else {
-            respond(
-                if (gate.isCompleted) LIST_BODY_INSTALLED else LIST_BODY_NOT_INSTALLED,
-                HttpStatusCode.OK,
-                JSON_HEADERS,
-            )
+            respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
         }
     }
 
@@ -403,6 +441,27 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `a refresh landing while an install is in flight leaves it pending`() = runTest(dispatcher) {
+        // Reachable with one pull: the row keeps its button while its POST is out, and the
+        // catalogue answer can beat that POST home. `pending` belongs to the request, not to
+        // the list, so a load that replaces the list has to carry it through -- otherwise the
+        // button re-enables under an install that has not answered, and a second tap
+        // double-POSTs. Structural while these were two flows; a `copy` that has to say so
+        // now.
+        val gate = CompletableDeferred<Unit>()
+        val vm = storeViewModel(installOnDemand(gate))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(setOf("todo"), (vm.state.value as ScreenState.Data).value.pending)
+    }
+
+    @Test
     fun `no snapshot reports an app installed while its own install is still pending`() = runTest(dispatcher) {
         val gate = CompletableDeferred<Unit>()
         val vm = storeViewModel(installOnDemand(gate))
@@ -427,11 +486,13 @@ class StoreViewModelTest {
         // what caught that; the primary assertion could not.
         dispatcher.scheduler.runCurrent()
 
-        // What folding pending into Data actually buys: every observer reads the list
-        // and the in-flight set out of one value, so the refreshed row and the id that
-        // is no longer in flight arrive together. mutate() publishes the new catalog and
-        // drops the id with no suspension point between the two writes, which is what
-        // keeps that true -- open one and this assertion fails.
+        // What one holder actually buys: every observer reads the catalogue and the
+        // in-flight set out of one value, and each of mutate()'s outcomes writes that pair
+        // in a single update -- so the flipped row and the id that is no longer in flight
+        // cannot arrive apart. Split them back into two writes and this assertion is a
+        // promise about the dispatcher again rather than about the code: measured, the two
+        // adjacent writes it replaced tore about one emission in eleven thousand off
+        // `Main.immediate`, and never once on it (see StoreViewModel.Snapshot).
         assertTrue(
             "a snapshot showed a finished install still spinning: $seen",
             seen.none { snapshot ->

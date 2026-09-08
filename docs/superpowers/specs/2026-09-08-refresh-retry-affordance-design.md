@@ -317,6 +317,25 @@ Three properties this relies on, all confirmed rather than assumed:
 The `ponytail:` comment that predicted this is deleted in the same commit that closes it —
 it describes a condition that no longer holds.
 
+**[CLOSED 2026-09-08, and differently again — branch `refactor/store-state-one-holder`.]**
+Neither this section's shared job nor Ruling R11's epoch guard survives, and the invariant
+both existed for holds without either. `mutate` no longer reloads at all: install and
+uninstall answer 204, so a mutation applies its own result to the standing catalogue — one
+row's `installed` flipped in the same `update` that drops the id from `pending`. That deletes
+the second loader, and with one loader `refreshJob?.cancel()` is the whole serialisation,
+because a load suspended in `api.listApps()` resumes with `CancellationException` instead of
+a value and nothing suspends between a value arriving and its write. So the epoch guard goes,
+the trailing `while (loadJob?.isActive == true)` loop is never written, and the window R11
+left open — a pull superseding an install's reload, clearing `pending` over a pre-install
+catalogue — has no reload left to supersede. A pull that raced the POST is re-asked instead
+(`if (refreshJob?.isActive == true) refresh()`), which cancels its stale answer before it can
+land. What this section wanted for `pending` is delivered after all, by a smaller mechanism:
+`loadCatalog` carries `pending` through the catalogue it replaces, pinned by
+`a refresh landing while an install is in flight leaves it pending`. And what made all of it
+available is the same change that made it worth doing — `catalog` and `inFlight` are now
+one `MutableStateFlow` of a `Snapshot`, so the write adjacency this section could not afford
+to spend, the reason `join()` was unavailable to it, is no longer a constraint at all.
+
 ### 8. Todo and the generated template need the same serialisation, for a different symptom
 
 **[rev2]** Absent from the first version entirely. Pull-to-refresh makes `refresh()` and
