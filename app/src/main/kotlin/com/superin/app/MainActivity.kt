@@ -244,7 +244,7 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
                 }
                 composable("profile") {
                     val scope = rememberCoroutineScope()
-                    ProfileScreen(
+                    ProfileRoute(
                         onSignOut = { scope.launch { graph.authService.logout() } },
                         // No scope here: deleteAccount's outcome is a message the screen
                         // renders, so the screen owns the call's lifetime. The graph stays.

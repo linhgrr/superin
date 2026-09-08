@@ -36,18 +36,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
  * `tag` is empty for "follow the system language" — an empty LocaleListCompat
  * is how AppCompat is told to clear an app-specific override, not null.
+ * [ProfileRoute] is where that call is made; this screen only carries the tag.
  */
 private data class LanguageOption(val tag: String, val labelRes: Int)
 
@@ -58,6 +61,46 @@ private val LANGUAGES = listOf(
 )
 
 /**
+ * Profile's integration half, and it exists for one member: the app's language is a
+ * process-global that `AppCompatDelegate` reads and writes, and writing it recreates the
+ * Activity. Reading and writing that is integration however few lines it takes, so the
+ * read, the write and the optimistic local copy all live here.
+ *
+ * What it buys is at the bottom of this file. [ProfileScreen] takes the selection as a
+ * plain `String`, so a checked radio on a non-default row is previewable; from inside a
+ * composable that asks `AppCompatDelegate` it is not. Measured under Robolectric: with no
+ * `AppCompatDelegate` registered, `getApplicationLocales()` does not throw -- it silently
+ * answers "" -- which is why `ProfileScreenTest`'s locale test has to stand an
+ * `AppCompatActivity` up first, and why a `@Preview`, which has no Activity at all, could
+ * only ever have rendered the "System" row checked.
+ *
+ * The delete flow deliberately stays in the screen; see [ProfileScreen] for why, and
+ * [DeleteAccountDialog] for the ceiling that decision accepts.
+ *
+ * @param onDeleteAccount see [ProfileScreen] -- passed straight through.
+ */
+@Composable
+fun ProfileRoute(onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit) {
+    // Read once on entry: setApplicationLocales recreates the activity, so
+    // this composable is rebuilt with the new value anyway.
+    var selected by remember {
+        mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
+    }
+    ProfileScreen(
+        selectedLanguage = selected,
+        onSelectLanguage = { tag ->
+            selected = tag
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+        },
+        onSignOut = onSignOut,
+        onDeleteAccount = onDeleteAccount,
+    )
+}
+
+/**
+ * @param selectedLanguage the tag in force, "" for "follow the system language" -- see
+ *   [LanguageOption]. A parameter rather than a read of `AppCompatDelegate`, which is what
+ *   makes this screen previewable at all; [ProfileRoute] owns both halves of that global.
  * @param onDeleteAccount suspending, unlike the fire-and-forget [onSignOut], because it
  *   is the one action here whose failure the user has to see: `AuthService.deleteAccount`
  *   deliberately does not swallow one, so somebody has to catch it and the only place
@@ -66,12 +109,12 @@ private val LANGUAGES = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Unit = {}) {
-    // Read once on entry: setApplicationLocales recreates the activity, so
-    // this composable is rebuilt with the new value anyway.
-    var selected by remember {
-        mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
-    }
+fun ProfileScreen(
+    selectedLanguage: String,
+    onSelectLanguage: (tag: String) -> Unit,
+    onSignOut: () -> Unit = {},
+    onDeleteAccount: suspend () -> Unit = {},
+) {
     var confirming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<UserMessage?>(null) }
@@ -121,12 +164,7 @@ fun ProfileScreen(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Uni
             )
 
             LANGUAGES.forEach { option ->
-                LanguageRow(option, selected) {
-                    selected = option.tag
-                    AppCompatDelegate.setApplicationLocales(
-                        LocaleListCompat.forLanguageTags(option.tag),
-                    )
-                }
+                LanguageRow(option, selectedLanguage) { onSelectLanguage(option.tag) }
             }
 
             TextButton(
@@ -288,5 +326,49 @@ private fun LanguageRow(option: LanguageOption, selected: String, onSelect: () -
     ) {
         RadioButton(selected = selected == option.tag, onClick = null)
         Text(stringResource(option.labelRes), Modifier.padding(start = Spacing.sm))
+    }
+}
+
+@Preview(name = "Profile, light", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewLight() = ProfileScreenPreview(darkTheme = false)
+
+@Preview(name = "Profile, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewDark() = ProfileScreenPreview(darkTheme = true)
+
+/**
+ * The only way to see a radio checked on a row other than "System" without a device: the
+ * selection arrives as a parameter now, where before it came from a process-global that
+ * answers "" wherever there is no Activity.
+ */
+@Preview(name = "Profile, Vietnamese selected", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = false, selectedLanguage = "vi")
+
+@Composable
+private fun ProfileScreenPreview(darkTheme: Boolean, selectedLanguage: String = "") {
+    SuperinTheme(darkTheme = darkTheme) {
+        ProfileScreen(selectedLanguage = selectedLanguage, onSelectLanguage = {})
+    }
+}
+
+@Preview(name = "Delete dialog", showBackground = true, widthDp = 360)
+@Composable
+private fun DeleteDialogPreview() = DeleteAccountDialogPreview(deleting = false)
+
+/**
+ * The branch a device only reaches on a slow network: the spinner beside the confirm
+ * label, and both buttons dead so nothing can dismiss the dialog out from under a DELETE
+ * whose outcome the user still needs.
+ */
+@Preview(name = "Delete dialog, in flight", showBackground = true, widthDp = 360)
+@Composable
+private fun DeleteDialogDeletingPreview() = DeleteAccountDialogPreview(deleting = true)
+
+@Composable
+private fun DeleteAccountDialogPreview(deleting: Boolean) {
+    SuperinTheme {
+        DeleteAccountDialog(deleting = deleting, onConfirm = {}, onDismiss = {})
     }
 }
