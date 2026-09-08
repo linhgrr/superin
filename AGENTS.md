@@ -70,6 +70,18 @@ same file.
   two files that merge into one package can collide: Kotlin reports a redeclaration even
   between two `private` top-level classifiers, and the fix is a shared declaration when the
   two are the same thing and distinct names when they deliberately differ.
+- Every screen is a pair: **`<X>Route` does integration, `<X>Screen` is a pure function of
+  state.** The Route collects with `collectAsStateWithLifecycle()`, owns navigation and any
+  lifecycle effect that touches the ViewModel or a platform global, and calls
+  `<X>Screen(state, onFoo = vm::foo)`. **Never pass a ViewModel into a Screen, nor into
+  anything a Screen renders** — the moment one does, every preview and every state-literal
+  test of that screen needs a live ViewModel, an API and a transport to exist at all. A
+  Screen therefore earns `@Preview` from a `ScreenState.Data(…)` literal, which is the point:
+  the previews are how a reviewer sees the empty, error-over-content and in-flight branches
+  without a device. Routes here *receive* their ViewModel rather than creating it — the
+  shell's four because `openTab` forces Activity scope (see its KDoc), a plugin's because
+  `viewModel {}` sits at the `AppEntry.Content` call site. `tools/new_app.py` stamps the pair
+  and a preview, so a generated plugin starts compliant.
 - Conventional commits.
 - The four commands that gate a PR — run them before pushing:
   ```
