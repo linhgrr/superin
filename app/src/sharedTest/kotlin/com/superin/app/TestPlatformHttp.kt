@@ -10,6 +10,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.emptyFlow
 
 // Real serialization + real HTTP wire format, driven by a Ktor MockEngine through the real
 // PlatformHttp/StoreApi (see PlatformHttp's `engine` constructor parameter) instead of a
@@ -34,6 +35,17 @@ internal val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Appli
  * one to touch. The instrumented suite passes a real [CoroutineDispatcher] here, since
  * there is no virtual clock on a device to pin the mock engine to.
  */
+/**
+ * A [StoreViewModel] over [http], for the tests that do not exercise the entitlement signal.
+ *
+ * The signal's flow has no default on the production constructor -- a default there would be
+ * a source-compatibility shim for tests, paid for by every future caller being able to forget
+ * to wire it. This helper puts that cost where it belongs, and collapses `StoreApi(http)` in
+ * the same move. The tests that DO exercise the signal call the constructor directly with a
+ * real flow, which is where being explicit earns something.
+ */
+internal fun storeViewModel(http: PlatformHttp): StoreViewModel = StoreViewModel(StoreApi(http), emptyFlow())
+
 internal fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp = PlatformHttp(
     baseUrl = "http://localhost",
     tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),

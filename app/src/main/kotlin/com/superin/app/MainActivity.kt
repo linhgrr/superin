@@ -73,7 +73,12 @@ class MainActivity : AppCompatActivity() {
                 // here rather than inside Shell, because Shell has already left the
                 // composition by the time the flag flips.
                 val chatViewModel: ChatViewModel = viewModel { ChatViewModel(graph.chatApi) }
-                val storeViewModel: StoreViewModel = viewModel { StoreViewModel(graph.storeApi) }
+                val storeViewModel: StoreViewModel = viewModel {
+                    StoreViewModel(
+                        api = graph.storeApi,
+                        entitlementRejected = graph.http.entitlementRejected,
+                    )
+                }
                 LaunchedEffect(signedIn) {
                     if (!signedIn) {
                         chatViewModel.signOut()
@@ -171,9 +176,11 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
         .firstNotNullOfOrNull { entry -> TABS.find { it.route == entry.destination.route } }
         ?.route
         ?: TABS.first().route
-    // Refreshed on every entry, which is also what repopulates the catalogue after a
-    // sign-out cleared it (see MainActivity).
-    LaunchedEffect(Unit) { storeViewModel.refresh() }
+    // The catalogue's one entry point, and what repopulates it after a sign-out cleared it.
+    // Why it asks to load only when unloaded, rather than refreshing outright: this effect
+    // is rebuilt on every configuration change and the ViewModel is not -- see
+    // StoreViewModel.refreshIfUnloaded.
+    LaunchedEffect(Unit) { storeViewModel.refreshIfUnloaded() }
     // A chat card routes on the user's actual per-app entitlement, not on what merely
     // ships in this build (see AppRegistry.load() below). Derived in the ViewModel, not
     // here: it is the input to routeForCard, so it is a routing decision and does not

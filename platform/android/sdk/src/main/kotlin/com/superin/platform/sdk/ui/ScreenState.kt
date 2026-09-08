@@ -80,3 +80,20 @@ fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
  */
 fun <T> ScreenState<T>.refreshing(): ScreenState<T> =
     if (this is ScreenState.Data) copy(error = null, refreshing = true) else this
+
+/**
+ * Whether a reload is in flight over content that still stands.
+ *
+ * Reads the flag without asking the caller to narrow the type first. The
+ * `(state as? ScreenState.Data)?.refreshing == true` this replaces stood at every
+ * `PullToRefreshBox` call site, and `tools/new_app.py` stamps one into every new
+ * plugin -- so that count grows with the store, not with the codebase.
+ *
+ * An extension rather than a member of [ScreenState]: only [ScreenState.Data] can carry
+ * the flag, and a member would have to answer for [ScreenState.Loading] and
+ * [ScreenState.Error] as well. The answer there is "no" -- [ScreenState.Loading] draws a
+ * full-screen spinner instead, and [refreshing] is a documented no-op on both -- which is
+ * what this returns, but stating it once here beats each branch overriding it.
+ */
+val ScreenState<*>.isRefreshing: Boolean
+    get() = this is ScreenState.Data && refreshing

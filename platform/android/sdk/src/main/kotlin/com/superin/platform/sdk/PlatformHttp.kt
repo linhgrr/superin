@@ -22,6 +22,9 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
@@ -30,6 +33,26 @@ import kotlinx.serialization.json.Json
 // response bodies) and the error-envelope decoding in HttpResponseValidator below use this
 // same instance.
 internal val PlatformJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * The two platform codes that mean "this user is not entitled to this app".
+ *
+ * Named rather than inline so `server/tests/test_error_codes.py` can pin them against
+ * `PLATFORM_ERROR_CODES`. `ErrorMessages.kt` states each of these in a `when` that the
+ * same test already parses, but a `when` maps each code to a *different* message and so
+ * cannot read a set -- which leaves this the only copy a rename could silently disarm.
+ * The signal below failing quietly is worse than a wrong message: a wrong message is
+ * visible, a missing reconciliation is not.
+ */
+internal val ENTITLEMENT_CODES = setOf("app_not_installed", "premium_required")
+
+/**
+ * Where a plugin's own routes are mounted (`server/main.py`), and therefore the only
+ * requests whose entitlement refusal is about an app rather than about the host's own
+ * store call. Matched positively: a `!startsWith("/v1/store/")` would let the next host
+ * route that can return one of these codes re-open the bug this closes.
+ */
+private const val PLUGIN_ROUTE_PREFIX = "/v1/apps/"
 
 /**
  * Runs [decode] (which reads and parses the error body), falling back to [UNKNOWN_ERROR_CODE]
@@ -72,6 +95,37 @@ class PlatformHttp(
     // Behind an accessor it stays an implementation detail of this client.
     val json: Json get() = PlatformJson
 
+    private val _entitlementRejected = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * Fires when the backend refuses a call because this user is not entitled to the app
+     * it was for -- `app_not_installed` or `premium_required`.
+     *
+     * The server is the authority on entitlement (`server/entitlements.py` re-reads the
+     * `UserApp` row and live premium state on every plugin request), so either code is the
+     * authority telling the client its own picture is stale. Nothing acted on that before:
+     * both codes were mapped to a string and shown. A host that reloads its catalogue here
+     * heals every way the two can disagree at once -- an uninstall this device has not seen
+     * yet, one done on another device, and a premium subscription that lapsed.
+     *
+     * Host-only in practice, though `PlatformContext` hands every plugin this whole client:
+     * a plugin has no catalogue to reconcile, and the one that reads this is `:app`. Stated
+     * because being reachable from a plugin makes it a compatibility promise either way --
+     * the same argument the `json` accessor above makes for itself.
+     *
+     * Declared above the alias below because that alias calls `asSharedFlow()` in its own
+     * initialiser and Kotlin initialises properties in declaration order. Not because of
+     * [client]: `client`'s initialiser only registers a handler that captures `this`, and
+     * the backing property is read when a *response* arrives, long after construction.
+     *
+     * `extraBufferCapacity = 1` with no replay: a subscriber that is mid-reload must not
+     * lose the next signal, and a subscriber that arrives later must not be told about a
+     * rejection that has already been reconciled. `tryEmit` never suspends the request
+     * that is on its way to throwing, and drops the signal only when one is already
+     * buffered -- which is the case where a reload is coming anyway.
+     */
+    val entitlementRejected: SharedFlow<Unit> = _entitlementRejected.asSharedFlow()
+
     val client: HttpClient = HttpClient(engine) {
         expectSuccess = true
         install(ContentNegotiation) { json(PlatformJson) }
@@ -112,11 +166,29 @@ class PlatformHttp(
             contentType(ContentType.Application.Json)
         }
         HttpResponseValidator {
-            handleResponseExceptionWithRequest { cause, _ ->
+            handleResponseExceptionWithRequest { cause, request ->
                 val response = (cause as? ResponseException)?.response
                     ?: return@handleResponseExceptionWithRequest
                 val error = decodeApiErrorOrUnknown {
                     PlatformJson.decodeFromString<ErrorEnvelope>(response.bodyAsText()).error
+                }
+                // Signalled here rather than at each caller's `catch`: this validator is
+                // the one funnel every request from the host and from every plugin passes
+                // through, and a plugin cannot reach the host's catalogue anyway (the
+                // isolation rule forbids it a dependency on `:app`). Same shape as the 401
+                // handling above -- the platform reacting to an authoritative statement
+                // from the server, not a screen deciding what an error means.
+                //
+                // Restricted to plugin routes, and that restriction is load-bearing: the
+                // host's own `POST /v1/store/apps/{id}/install` answers `premium_required`
+                // when the user taps Install on a premium app they have not bought
+                // (`server/store.py` -> `require_app_entitlement`), which the Store offers
+                // with only a badge to warn them. Signalling there made the host reload its
+                // catalogue, and a reload clears the inline error -- so the one tap that
+                // most needs an explanation showed a spinner and nothing else. A failed
+                // install also cannot have changed what the catalogue says.
+                if (request.url.encodedPath.startsWith(PLUGIN_ROUTE_PREFIX) && error.code in ENTITLEMENT_CODES) {
+                    _entitlementRejected.tryEmit(Unit)
                 }
                 throw ApiException(error, response.status.value)
             }

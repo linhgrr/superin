@@ -13,9 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
-import com.superin.app.StoreApi
-import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
+import com.superin.app.storeViewModel
 import com.superin.apps.todo.TodoApi
 import com.superin.apps.todo.TodoScreen
 import com.superin.apps.todo.TodoViewModel
@@ -83,7 +82,7 @@ class RefreshGestureTest {
             requests.incrementAndGet()
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         compose.setContent { SuperinTheme { StoreScreen(vm, bundled = emptyMap()) {} } }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
@@ -101,7 +100,7 @@ class RefreshGestureTest {
             requests.incrementAndGet()
             respond("[]", HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         compose.setContent {
             SuperinTheme { AppsScreen(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
         }

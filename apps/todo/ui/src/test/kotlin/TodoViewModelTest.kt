@@ -34,6 +34,52 @@ class TodoViewModelTest {
     private fun error(vm: TodoViewModel) = vm.state.value as ScreenState.Error
 
     @Test
+    fun `refreshIfUnloaded loads once, then not again over a loaded list`() = runTest(dispatcher) {
+        // TodoAppEntry builds this ViewModel with `viewModel { }`, so it is scoped to the
+        // NavBackStackEntry and survives a configuration change while the composition around
+        // it is rebuilt -- which is what the second call here is. Unguarded it costs a
+        // request and paints a pull indicator over a list nobody asked to reload.
+        var listCalls = 0
+        val http = platformHttp(dispatcher) {
+            listCalls++
+            respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = TodoViewModel(TodoApi(http))
+
+        vm.refreshIfUnloaded()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refreshIfUnloaded()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, listCalls)
+    }
+
+    @Test
+    fun `refreshIfUnloaded loads again after a load that failed`() = runTest(dispatcher) {
+        // ScreenState.Error is "a first load that produced nothing to keep" -- equally
+        // unloaded. Asking only about Loading would leave a screen opened offline stuck on
+        // its error with nothing but the user's own tap to retry, because the effect that
+        // used to reload on every entry no longer does.
+        var listCalls = 0
+        val http = platformHttp(dispatcher) {
+            listCalls++
+            if (listCalls == 1) {
+                respond("", HttpStatusCode.ServiceUnavailable)
+            } else {
+                respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+
+        vm.refreshIfUnloaded()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refreshIfUnloaded()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, listCalls)
+    }
+
+    @Test
     fun `refresh loads the task list from a real json response`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             assertEquals(HttpMethod.Get, request.method)

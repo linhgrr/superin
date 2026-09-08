@@ -44,8 +44,8 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
-import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
@@ -72,7 +72,7 @@ fun StoreScreen(vm: StoreViewModel, bundled: Map<String, AppEntry>, onOpenApp: (
             // The slot hands down `value` and `error` only, so the flag is read from the
             // state here. Widening the slot to pass the whole ScreenState would give every
             // screen back the branch matching that ScreenContent exists to remove.
-            refreshing = (state as? ScreenState.Data)?.refreshing == true,
+            refreshing = state.isRefreshing,
             vm = vm,
             bundled = bundled,
             onOpenApp = onOpenApp,

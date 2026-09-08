@@ -17,6 +17,7 @@ from server.errors import _STATUS_CODES, PLATFORM_ERROR_CODES
 REPO = Path(__file__).resolve().parents[2]
 SERVER = REPO / "server"
 ERROR_MESSAGES_KT = REPO / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ErrorMessages.kt"
+PLATFORM_HTTP_KT = REPO / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/PlatformHttp.kt"
 CHAT_VIEW_MODEL_KT = REPO / "app/src/main/kotlin/com/superin/app/ChatViewModel.kt"
 
 
@@ -109,6 +110,25 @@ def test_kotlin_sdk_maps_the_platform_vocabulary_and_nothing_else():
         f"SDK maps codes the platform never emits: {sorted(mapped - PLATFORM_ERROR_CODES)}; "
         f"platform codes the SDK shows as a bare status: {sorted(PLATFORM_ERROR_CODES - mapped)}"
     )
+
+
+def test_the_sdk_reconciles_on_codes_the_platform_actually_emits():
+    # PlatformHttp turns these two into a reload of the host's catalogue, so a rename here
+    # does not show up as a wrong message -- it shows up as reconciliation that silently
+    # stops happening. The `when` in ErrorMessages.kt cannot share the set (it maps each
+    # code to a different message), which leaves this the only copy, and this the only pin.
+    source = PLATFORM_HTTP_KT.read_text(encoding="utf-8")
+    match = re.search(r"ENTITLEMENT_CODES\s*=\s*setOf\(([^)]*)\)", source)
+    assert match, "ENTITLEMENT_CODES not found in PlatformHttp.kt"
+    codes = set(re.findall(r'"([^"]+)"', match.group(1)))
+    assert codes, "ENTITLEMENT_CODES parsed as empty"
+    unknown = codes - PLATFORM_ERROR_CODES
+    assert not unknown, f"SDK reconciles on codes the platform never emits: {sorted(unknown)}"
+    # Both entitlement refusals in server/entitlements.py, and nothing else: a third code
+    # added there without a decision here would leave the client showing a message and not
+    # re-reading the entitlement the server just contradicted.
+    entitlement = {"app_not_installed", "premium_required"}
+    assert codes == entitlement, f"expected {sorted(entitlement)}, got {sorted(codes)}"
 
 
 def test_chat_stream_error_codes_agree_across_the_wire():
