@@ -16,7 +16,7 @@ import com.superin.app.R
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.apps.todo.TodoApi
-import com.superin.apps.todo.TodoScreen
+import com.superin.apps.todo.TodoRoute
 import com.superin.apps.todo.TodoViewModel
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -83,7 +83,7 @@ class RefreshGestureTest {
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreScreen(vm, bundled = emptyMap()) {} } }
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled = emptyMap()) {} } }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
@@ -102,7 +102,7 @@ class RefreshGestureTest {
         }
         val vm = storeViewModel(http)
         compose.setContent {
-            SuperinTheme { AppsScreen(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
+            SuperinTheme { AppsRoute(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
         }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
@@ -130,7 +130,7 @@ class RefreshGestureTest {
         val vm = TodoViewModel(TodoApi(http))
         // TodoScreen calls vm.refresh() from its own LaunchedEffect(Unit), so the first
         // load needs no priming -- count from here.
-        compose.setContent { SuperinTheme { TodoScreen(vm) } }
+        compose.setContent { SuperinTheme { TodoRoute(vm) } }
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
         compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Mua sua")))).performPullDown()
@@ -147,7 +147,7 @@ class RefreshGestureTest {
             respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = TodoViewModel(TodoApi(http))
-        compose.setContent { SuperinTheme { TodoScreen(vm) } }
+        compose.setContent { SuperinTheme { TodoRoute(vm) } }
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
         // Same reasoning as the Apps empty case: select by the empty-state text, not by

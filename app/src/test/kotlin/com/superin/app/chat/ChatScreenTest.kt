@@ -16,8 +16,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.app.R
-import com.superin.app.chat.ChatApi
-import com.superin.app.chat.ChatViewModel
 import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
@@ -135,7 +133,7 @@ class ChatScreenTest {
     ) {
         compose.setContent {
             SuperinTheme {
-                ChatScreen(
+                ChatRoute(
                     vm,
                     entitledAppIds = bundled.keys,
                     bundled = bundled,
@@ -468,7 +466,7 @@ class ChatScreenTest {
         compose.setContent {
             SuperinTheme {
                 if (onScreen) {
-                    ChatScreen(
+                    ChatRoute(
                         vm,
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),

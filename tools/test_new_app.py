@@ -1,5 +1,7 @@
 import ast
+import re
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -56,9 +58,12 @@ def test_no_stamped_line_breaks_ktlints_column_limit(tmp_path):
     # class signature and an expression body -- because ktlint collapses both when they
     # fit, and the app id is what decides whether the collapsed line still does. Nothing
     # in CI would notice a regression there, since CI never stamps a plugin. This asserts
-    # the rendered proxy: no line the generator writes comes near the limit. It cannot
-    # see the two `keeps ktlint from collapsing` comments go missing on its own -- what it
-    # catches is the long line that such a deletion, or any other rewrite, leaves behind.
+    # the rendered proxy: no line the generator writes comes near the limit.
+    #
+    # It catches a signature someone collapsed by hand, and nothing else. Measured: delete
+    # either `keeps ktlint from collapsing` comment and every rendered line stays short, so
+    # this test stays green -- what breaks is real ktlint, which demands the collapsed form
+    # the moment the comment stopping it is gone. The test below is that half.
     #
     # The id below is longer than any plausible plugin's. The template's own ceiling is a
     # class name of about twenty characters, set by <Id>AppEntry's one line that names
@@ -74,3 +79,84 @@ def test_no_stamped_line_breaks_ktlints_column_limit(tmp_path):
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
     )
     assert longest[0] <= 120, longest
+
+
+def _ktlint_config():
+    """`max_line_length` and the two force-multiline thresholds, read from .editorconfig.
+
+    Read rather than hard-coded: the class threshold is already tuned there (to 3, with
+    the reason beside it), and a test carrying its own copy would go on asserting the old
+    value the day someone retunes it.
+    """
+    text = (Path(__file__).resolve().parents[1] / ".editorconfig").read_text(encoding="utf-8")
+
+    def knob(name, default):
+        m = re.search(rf"^{re.escape(name)}\s*=\s*(\d+)", text, re.M)
+        return int(m.group(1)) if m else default
+
+    return (
+        knob("max_line_length", 120),
+        # Unset means the rule never forces multiline, so it collapses whenever it fits.
+        knob("ktlint_class_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than", 10**9),
+        knob("ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than", 10**9),
+    )
+
+
+def _wrapped_declarations(root):
+    """Every generated Kotlin declaration whose parameter list is wrapped over lines.
+
+    Yields `(path, line, kind, param_count, collapsed_length, has_comment)`. The generator
+    writes one parameter per line, so counting lines counts parameters.
+    """
+    # A declaration whose own parameter list is still open: the line ends on `(` and holds
+    # no `)` at all. The second half is what keeps an expression body from matching -- a
+    # single-line `fun f(a: A): T = Builder(` ends on `(` too, and its parameters are
+    # already collapsed.
+    opening = re.compile(r"^\s*(?:private |internal |public )?(?:(fun)|(?:data |value )?(class))[^)]*\($")
+    for f in sorted(root.rglob("*.kt")):
+        lines = f.read_text(encoding="utf-8").splitlines()
+        for n, line in enumerate(lines):
+            m = opening.match(line)
+            if not m:
+                continue
+            body, k = [], n + 1
+            while k < len(lines) and not re.match(r"^\s*\)", lines[k]):
+                body.append(lines[k])
+                k += 1
+            if k == len(lines):
+                continue
+            params = [p.strip() for p in body if not p.strip().startswith("//")]
+            collapsed = line.rstrip() + " ".join(params).rstrip(",") + lines[k].strip()
+            yield (
+                f.relative_to(root).as_posix(), n + 1, "fun" if m.group(1) else "class",
+                len(params), len(collapsed), len(params) != len(body),
+            )
+
+
+def test_no_wrapped_signature_relies_on_ktlint_declining_to_collapse_it(tmp_path):
+    # The gap the column test above cannot see, and it has bitten once. ktlint's
+    # `function-signature` and `class-signature` rules rewrite a wrapped parameter list
+    # onto one line whenever the result fits `max_line_length` and the parameter count is
+    # below that rule's force-multiline threshold. They decline only when a comment sits
+    # inside the list -- which is why two of the template's declarations carry one.
+    #
+    # Deleting such a comment leaves every rendered line short, so the column test above
+    # stays green and so does the rest of this file. Measured: with `__ID__Screen`'s
+    # comment removed, `pytest tools/test_new_app.py` was 5 passed, while a stamped plugin
+    # failed `ktlintCheck` with four findings demanding the collapsed form. CI never stamps
+    # a plugin, so this is that check in the one form a test without Gradle can take.
+    #
+    # A one-character id is the demanding case: it makes every collapsed line as short as
+    # it can be, so anything that *can* collapse does. The column test covers the long-id
+    # end, where the danger is the opposite one.
+    max_line, class_threshold, fun_threshold = _ktlint_config()
+    new_app.generate(apps_dir=tmp_path, app_id="n", name="N", icon="📝")
+
+    collapsible = [
+        (path, line, kind, count, length)
+        for path, line, kind, count, length, has_comment in _wrapped_declarations(tmp_path)
+        if not has_comment
+        and length <= max_line
+        and count < (class_threshold if kind == "class" else fun_threshold)
+    ]
+    assert collapsible == [], collapsible

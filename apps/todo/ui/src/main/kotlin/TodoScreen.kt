@@ -56,6 +56,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
@@ -81,17 +82,57 @@ fun visibleTasks(tasks: List<TodoTaskOut>, filter: TodoFilter): List<TodoTaskOut
 }
 
 /**
+ * Todo's integration half: the ViewModel's state in, its methods out as callbacks, so
+ * [TodoScreen] stays a pure function of that state.
+ *
+ * @param vm built by `TodoAppEntry` with `viewModel { }`, which scopes it to this
+ *   plugin's `NavBackStackEntry`. Destination-scoped is right here and wrong for the
+ *   shell's own ViewModels -- see `MainActivity.openTab` for the navigation decision
+ *   that forces those to be Activity-scoped instead.
+ * @param highlightedTaskId see [TodoScreen].
+ */
+@Composable
+fun TodoRoute(vm: TodoViewModel, highlightedTaskId: String? = null) {
+    // Here and not in the Screen: asking for a load is integration, and a Screen that
+    // fired it could not be previewed or driven from a state literal. Keyed on Unit, so
+    // it runs once per entry into this destination -- see TodoViewModel.refreshIfUnloaded
+    // for why that still re-runs against a ViewModel which survives the composition.
+    LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
+    TodoScreen(
+        state = vm.state.collectAsStateWithLifecycle().value,
+        highlightedTaskId = highlightedTaskId,
+        onRefresh = vm::refresh,
+        // Two parameters, not one: `add` takes the continuation that clears the draft, so
+        // the Screen keeps ownership of its own text input and this stays a method
+        // reference rather than a lambda that would need the input hoisted up here.
+        onAdd = vm::add,
+        onToggle = vm::toggle,
+        onDelete = vm::remove,
+        onLoadMore = vm::loadMore,
+    )
+}
+
+/**
  * @param highlightedTaskId the task a tapped chat card was about, or null when Todo
  *   was opened from the Apps tab. Tints that row and scrolls it into view once the
  *   loaded page holds it, so the user lands on the thing they asked about rather than
  *   on a list where they have to find it again. A task that is not in the loaded page
  *   is neither tinted nor scrolled to: the screen loads one page and does not page
  *   through the rest hunting for it.
+ * @param onAdd the title, plus what to run only if the create succeeded -- the Screen
+ *   passes its own "clear the draft", so a failed add leaves the typed text in place.
+ *   `TodoViewModel.add` has exactly this shape, which is why it needs no wrapper.
  */
 @Composable
-fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
-    LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
-    val state by vm.state.collectAsStateWithLifecycle()
+fun TodoScreen(
+    state: ScreenState<TodoContent>,
+    highlightedTaskId: String?,
+    onRefresh: () -> Unit,
+    onAdd: (title: String, onSuccess: () -> Unit) -> Unit,
+    onToggle: (TodoTaskOut) -> Unit,
+    onDelete: (TodoTaskOut) -> Unit,
+    onLoadMore: () -> Unit,
+) {
     var input by remember { mutableStateOf("") }
     // Saveable: a rotation must not silently drop the user back to "Tất cả".
     // TodoFilter is an enum, so the default Saver handles it.
@@ -107,12 +148,12 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
             // No horizontal modifier on the inline error, and none needed on anything
             // ScreenContent draws: the Column above already insets every child. Error
             // line first, so a failure still shows over an empty list.
-            ScreenContent(state, onRetry = vm::refresh, modifier = Modifier.weight(1f)) { content, error ->
-                error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
+                error?.let { SuperinInlineError(it, onRetry = onRefresh) }
 
                 PullToRefreshBox(
                     isRefreshing = state.isRefreshing,
-                    onRefresh = vm::refresh,
+                    onRefresh = onRefresh,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     // A Column inside the box, not the if/else directly: BoxScope and
@@ -136,9 +177,9 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
                                 onFilterChange = { filter = it },
                                 highlightedTaskId = highlightedTaskId,
                                 hasMore = content.hasMore,
-                                onLoadMore = { vm.loadMore() },
-                                onToggle = { vm.toggle(it) },
-                                onDelete = { vm.remove(it) },
+                                onLoadMore = onLoadMore,
+                                onToggle = onToggle,
+                                onDelete = onDelete,
                                 listModifier = Modifier.weight(1f),
                             )
                         }
@@ -155,7 +196,7 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
                 // Clear the draft only once add()'s local update has actually run, so a
                 // failed add leaves the typed text in place instead of silently discarding
                 // it alongside the error message.
-                vm.add(input.trim()) { input = "" }
+                onAdd(input.trim()) { input = "" }
             },
         )
     }
@@ -383,33 +424,55 @@ private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String)
     }
 }
 
-@Preview(name = "Todo list, light", showBackground = true, widthDp = 360, heightDp = 640)
-@Composable
-private fun TodoListSectionPreviewLight() = TodoListSectionPreview(darkTheme = false)
+private val PREVIEW_TASKS = listOf(
+    TodoTaskOut(id = "1", title = "Mua sữa", done = false, createdAt = "2026-09-06T09:00:00Z"),
+    TodoTaskOut(id = "2", title = "Gửi báo cáo", done = true, createdAt = "2026-09-06T09:00:00Z"),
+    TodoTaskOut(id = "3", title = "Tập thể dục", done = false, createdAt = "2026-09-06T09:00:00Z"),
+)
 
-@Preview(name = "Todo list, dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(name = "Todo, light", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun TodoListSectionPreviewDark() = TodoListSectionPreview(darkTheme = true)
+private fun TodoScreenPreviewLight() = TodoScreenPreview(darkTheme = false)
 
+@Preview(name = "Todo, dark", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun TodoListSectionPreview(darkTheme: Boolean) {
-    val tasks = listOf(
-        TodoTaskOut(id = "1", title = "Mua sữa", done = false, createdAt = "2026-09-06T09:00:00Z"),
-        TodoTaskOut(id = "2", title = "Gửi báo cáo", done = true, createdAt = "2026-09-06T09:00:00Z"),
-        TodoTaskOut(id = "3", title = "Tập thể dục", done = false, createdAt = "2026-09-06T09:00:00Z"),
-    )
+private fun TodoScreenPreviewDark() = TodoScreenPreview(darkTheme = true)
+
+/** A failed mutation standing over the list it failed on -- what launchGuarded's catch produces. */
+@Preview(name = "Todo, error over content", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun TodoScreenPreviewFailing() = TodoScreenPreview(
+    darkTheme = false,
+    error = UserMessage(R.string.todo_task_not_found),
+)
+
+/** The branch the loaded previews cannot show, and the one whose scrollability the pull needs. */
+@Preview(name = "Todo, empty", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun TodoScreenPreviewEmpty() = TodoScreenPreview(darkTheme = false, tasks = emptyList())
+
+/**
+ * The whole screen rather than [TodoListSection] alone, which is what this replaced: the
+ * Screen is a pure function now, so previewing it costs the same and also covers the
+ * composer, the empty branch and the inline error -- three things a section preview cannot
+ * reach. The section previews carried one thing this keeps: a non-null `highlightedTaskId`,
+ * so the tint a chat card produces stays visible without a device.
+ */
+@Composable
+private fun TodoScreenPreview(
+    darkTheme: Boolean,
+    tasks: List<TodoTaskOut> = PREVIEW_TASKS,
+    error: UserMessage? = null,
+) {
     SuperinTheme(darkTheme = darkTheme) {
-        Column(Modifier.fillMaxSize().padding(Spacing.screenMargin)) {
-            TodoListSection(
-                tasks = tasks,
-                filter = TodoFilter.ALL,
-                onFilterChange = {},
-                highlightedTaskId = "2",
-                hasMore = true,
-                onLoadMore = {},
-                onToggle = {},
-                onDelete = {},
-            )
-        }
+        TodoScreen(
+            state = ScreenState.Data(TodoContent(tasks, hasMore = tasks.isNotEmpty()), error = error),
+            highlightedTaskId = "2",
+            onRefresh = {},
+            onAdd = { _, _ -> },
+            onToggle = {},
+            onDelete = {},
+            onLoadMore = {},
+        )
     }
 }

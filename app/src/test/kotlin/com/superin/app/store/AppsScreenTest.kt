@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.platformHttp
-import com.superin.app.store.StoreViewModel
 import com.superin.app.storeViewModel
 import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -96,7 +95,7 @@ class AppsScreenTest {
     private fun show(vm: StoreViewModel) {
         compose.setContent {
             SuperinTheme {
-                AppsScreen(
+                AppsRoute(
                     vm,
                     bundled = mapOf("todo" to TodoAppEntry()),
                     onOpenApp = { opened += it },
@@ -217,8 +216,11 @@ class AppsScreenTest {
         compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
             .assertIsDisplayed()
         // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
-        // repeat the failed load, not just the pull gesture. Nothing else in the gate
-        // catches `onRetry = vm::refresh` being dropped from this call site.
+        // repeat the failed load, not just the pull gesture. This pins the Screen's own
+        // half of the wiring -- `onRetry = onRefresh` at the `SuperinInlineError` call
+        // site, whose `onRetry` is optional, so dropping it renders no button and fails
+        // here. It says nothing about the Route's `onRefresh = vm::refresh`: measured,
+        // `onRefresh = {}` in the Route leaves this green. The test below is that half.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 
@@ -240,5 +242,36 @@ class AppsScreenTest {
         // reason.
         compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.apps_empty)))))
             .assertExists()
+    }
+
+    @Test
+    fun `tapping retry after a failed refresh asks the server again`() {
+        // The half of the affordance the test above cannot see. Rendering the button proves
+        // the Screen passed a retry lambda down; only clicking it proves the lambda the
+        // Route passed in reaches the ViewModel. Two links, two tests.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true}]
+        """.trimIndent()
+        var loadCount = 0
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            // Only the second load fails, so the retry's own request has something to
+            // succeed with and the count can tell a third request from a second.
+            if (loadCount == 2) {
+                respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        show(vm)
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(3, loadCount)
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.AppGlyph
@@ -45,17 +46,42 @@ import com.superin.app.AppIcon
 import com.superin.app.R
 import com.superin.app.appIconOf
 import com.superin.app.routeForApp
-import com.superin.app.store.StoreContent
-import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+
+/**
+ * The Apps tab's integration half. Same shape as [StoreRoute], and over the same
+ * ViewModel: the two tabs are two views of one catalogue, which is why installing in one
+ * is visible in the other without either asking.
+ *
+ * @param vm received, never created -- see [StoreRoute] for why the shell owns it.
+ * @param bundled see [AppsScreen].
+ */
+@Composable
+fun AppsRoute(
+    vm: StoreViewModel,
+    bundled: Map<String, AppEntry>,
+    onOpenApp: (appId: String) -> Unit,
+    onBrowseStore: () -> Unit,
+) {
+    AppsScreen(
+        state = vm.state.collectAsStateWithLifecycle().value,
+        bundled = bundled,
+        onRefresh = vm::refresh,
+        onUninstall = vm::uninstall,
+        onOpenApp = onOpenApp,
+        onBrowseStore = onBrowseStore,
+    )
+}
 
 /**
  * @param bundled app id -> that plugin's `AppEntry`, for the plugins this build ships.
@@ -66,15 +92,16 @@ import com.superin.platform.sdk.ui.theme.Spacing
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(
-    vm: StoreViewModel,
+    state: ScreenState<StoreContent>,
     bundled: Map<String, AppEntry>,
+    onRefresh: () -> Unit,
+    onUninstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
-    val state = vm.state.collectAsStateWithLifecycle().value
     ScreenContent(
         state,
-        onRetry = vm::refresh,
+        onRetry = onRefresh,
         modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
     ) { content, error ->
         AppsData(
@@ -82,10 +109,13 @@ fun AppsScreen(
             error = error,
             // The slot hands down `value` and `error` only, so the flag is read from the
             // state here. Widening the slot to pass the whole ScreenState would give every
-            // screen back the branch matching that ScreenContent exists to remove.
+            // screen back the branch matching that ScreenContent exists to remove -- which
+            // is also why the Route hands the whole ScreenState down rather than unwrapping
+            // it: that match belongs to ScreenContent, once, not to every Route.
             refreshing = state.isRefreshing,
-            vm = vm,
             bundled = bundled,
+            onRefresh = onRefresh,
+            onUninstall = onUninstall,
             onOpenApp = onOpenApp,
             onBrowseStore = onBrowseStore,
             modifier = Modifier.fillMaxSize(),
@@ -99,8 +129,9 @@ private fun AppsData(
     content: StoreContent,
     error: UserMessage?,
     refreshing: Boolean,
-    vm: StoreViewModel,
     bundled: Map<String, AppEntry>,
+    onRefresh: () -> Unit,
+    onUninstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
     modifier: Modifier = Modifier,
@@ -117,7 +148,7 @@ private fun AppsData(
         error?.let {
             SuperinInlineError(
                 it,
-                onRetry = vm::refresh,
+                onRetry = onRefresh,
                 modifier = Modifier.padding(horizontal = Spacing.screenMargin),
             )
         }
@@ -125,7 +156,7 @@ private fun AppsData(
         if (installed.isEmpty()) {
             PullToRefreshBox(
                 isRefreshing = refreshing,
-                onRefresh = vm::refresh,
+                onRefresh = onRefresh,
                 modifier = Modifier.weight(1f),
             ) {
                 Column(
@@ -168,7 +199,7 @@ private fun AppsData(
 
             PullToRefreshBox(
                 isRefreshing = refreshing,
-                onRefresh = vm::refresh,
+                onRefresh = onRefresh,
                 modifier = Modifier.weight(1f),
             ) {
                 LazyColumn(
@@ -188,7 +219,7 @@ private fun AppsData(
                             descriptionRes = bundled[app.id]?.descriptionRes,
                             busy = app.id in content.pending,
                             onOpenApp = if (route == null) null else onOpenApp,
-                            onUninstall = { vm.uninstall(app.id) },
+                            onUninstall = { onUninstall(app.id) },
                         )
                     }
                 }
@@ -289,5 +320,53 @@ private fun InstalledAppCard(
                 }
             }
         }
+    }
+}
+
+/** One bundled app, and one installed app this build has no code for -- see [routeForApp]. */
+private val PREVIEW_INSTALLED_APPS = listOf(
+    StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = true),
+    StoreAppOut(id = "wallet", name = "Wallet", icon = "👛", premium = false, installed = true),
+)
+
+@Preview(name = "Apps, light", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun AppsScreenPreviewLight() = AppsScreenPreview(darkTheme = false)
+
+@Preview(name = "Apps, dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun AppsScreenPreviewDark() = AppsScreenPreview(darkTheme = true)
+
+/** A failed uninstall over the list it failed on -- the state `mutate`'s error arm produces. */
+@Preview(name = "Apps, error over content", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun AppsScreenPreviewFailing() = AppsScreenPreview(
+    darkTheme = false,
+    error = UserMessage(com.superin.platform.sdk.R.string.superin_error_network),
+)
+
+/**
+ * The branch a signed-in user with nothing installed sees, and the one the list previews
+ * cannot show: its own scrollable empty state, so the pull gesture still reaches it.
+ */
+@Preview(name = "Apps, nothing installed", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun AppsScreenPreviewEmpty() = AppsScreenPreview(darkTheme = false, apps = emptyList())
+
+@Composable
+private fun AppsScreenPreview(
+    darkTheme: Boolean,
+    apps: List<StoreAppOut> = PREVIEW_INSTALLED_APPS,
+    error: UserMessage? = null,
+) {
+    SuperinTheme(darkTheme = darkTheme) {
+        AppsScreen(
+            state = ScreenState.Data(StoreContent(apps), error = error),
+            bundled = mapOf("todo" to PreviewAppEntry),
+            onRefresh = {},
+            onUninstall = {},
+            onOpenApp = {},
+            onBrowseStore = {},
+        )
     }
 }

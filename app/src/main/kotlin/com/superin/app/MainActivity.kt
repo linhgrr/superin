@@ -27,14 +27,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.superin.app.ProfileScreen
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
-import com.superin.app.auth.SignInScreen
-import com.superin.app.chat.ChatScreen
+import com.superin.app.auth.SignInRoute
+import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
-import com.superin.app.store.AppsScreen
-import com.superin.app.store.StoreScreen
+import com.superin.app.store.AppsRoute
+import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.ScreenState
@@ -102,7 +101,7 @@ class MainActivity : AppCompatActivity() {
                             deviceId = graph.deviceId,
                         )
                     }
-                    SignInScreen(authViewModel)
+                    SignInRoute(authViewModel)
                 }
             }
         }
@@ -221,7 +220,7 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
             // fallback above and this all mean "the tab the stack is rooted in".
             NavHost(navController, startDestination = TABS.first().route) {
                 composable("chat") {
-                    ChatScreen(
+                    ChatRoute(
                         chatViewModel,
                         entitledAppIds = entitledAppIds,
                         bundled = bundled,
@@ -229,12 +228,12 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
-                    StoreScreen(storeViewModel, bundled) { appId ->
+                    StoreRoute(storeViewModel, bundled) { appId ->
                         navController.navigate(AppRegistry.routeOf(appId))
                     }
                 }
                 composable("apps") {
-                    AppsScreen(
+                    AppsRoute(
                         storeViewModel,
                         bundled,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
