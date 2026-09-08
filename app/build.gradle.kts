@@ -140,4 +140,11 @@ dependencies {
     // see the version catalog comment for why that one crashes touch injection on this
     // device's API level.
     androidTestImplementation(libs.androidx.test.espresso.core)
+    // defaultConfig.testInstrumentationRunner above names this class as a string, so
+    // nothing else in this file would fail to compile if it disappeared -- declared
+    // explicitly rather than left to arrive as a side effect of the espresso pin.
+    androidTestImplementation(libs.androidx.test.runner)
+    // Supplies AndroidJUnit4, which every @RunWith in this source set depends on --
+    // same reasoning as the runner above, pinned rather than left transitive.
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

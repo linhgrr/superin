@@ -6,6 +6,10 @@ import org.gradle.kotlin.dsl.getByType
 // Three modules need this identically -- :app, :platform-sdk, and every
 // apps/<id>/ui -- and the offline wiring below needed a comment to explain itself,
 // so it lives here once rather than in three copies that can drift apart.
+// Exception: :app also has an `androidTest` source set (see app/build.gradle.kts) for
+// the handful of tests that need a real device -- an emulator gesture, not a Robolectric
+// one. Its wiring is declared in app/build.gradle.kts itself, not here, since it is not
+// shared by the other two modules.
 //
 // Apply AFTER an AGP plugin: this script configures dependencies and Test tasks and
 // deliberately does not touch the `android {}` block. `isIncludeAndroidResources`
