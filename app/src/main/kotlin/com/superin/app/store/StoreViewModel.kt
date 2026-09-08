@@ -52,6 +52,23 @@ fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
     (state as? ScreenState.Data)?.value?.installed()
 
 /**
+ * The whole catalogue, or none of it while the first load is in flight or has failed.
+ *
+ * Empty and not null, deliberately the opposite of [installedApps] one function up: the
+ * only reader is the Chat tab, which looks a card's app up by id for a name and an icon,
+ * and "no answer yet" and "no such row" are the same answer to that question. The
+ * distinction [installedApps] protects is about *entitlement*, where treating an unanswered
+ * request as "installed nothing" would deny the user a plugin they own.
+ *
+ * Here rather than as a match in `Shell`: which rows exist is a fact about the catalogue,
+ * and `ScreenContent` exists precisely so no composable writes that match by hand. Not a
+ * second `StateFlow` either -- `Shell` already collects this state for two other readers,
+ * and a derived flow beside it would be a second thing to keep in step for no gain.
+ */
+val ScreenState<StoreContent>.apps: List<StoreAppOut>
+    get() = (this as? ScreenState.Data)?.value?.apps.orEmpty()
+
+/**
  * The catalogue with one row's entitlement replaced by what a mutation just confirmed --
  * the local half of "apply the result rather than re-read it".
  *
