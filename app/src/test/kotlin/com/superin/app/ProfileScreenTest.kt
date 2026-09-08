@@ -29,8 +29,9 @@ import java.io.IOException
 import com.superin.platform.sdk.R as SdkR
 
 /**
- * The profile screen carries the two settings a user changes and the one action they
- * cannot undo.
+ * The profile tab carries the two settings a user changes and the one action they cannot
+ * undo. The tab rather than [ProfileScreen], because since the split one of those two
+ * settings is written by the Route.
  *
  * Deletion being irreversible is what decides which properties are worth a test: one
  * tap must not delete, cancelling must not delete, an in-flight request must not be
