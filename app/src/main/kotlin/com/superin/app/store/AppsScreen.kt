@@ -46,8 +46,6 @@ import com.superin.app.AppIcon
 import com.superin.app.R
 import com.superin.app.appIconOf
 import com.superin.app.routeForApp
-import com.superin.app.store.StoreContent
-import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut

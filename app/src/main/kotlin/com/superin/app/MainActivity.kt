@@ -27,7 +27,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.superin.app.ProfileScreen
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.SignInRoute

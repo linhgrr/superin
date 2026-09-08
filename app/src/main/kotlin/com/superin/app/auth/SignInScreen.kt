@@ -17,8 +17,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.auth.AuthViewModel
-import com.superin.app.auth.SignInUiState
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.SuperinTheme

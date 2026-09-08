@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.platformHttp
-import com.superin.app.store.StoreViewModel
 import com.superin.app.storeViewModel
 import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme

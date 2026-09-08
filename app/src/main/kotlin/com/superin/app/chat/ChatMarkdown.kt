@@ -33,8 +33,6 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownExtendedSpans
 import com.mikepenz.markdown.model.markdownPadding
-import com.superin.app.chat.ChatMessage
-import com.superin.app.chat.ToolStep
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.intellij.markdown.MarkdownElementTypes
 
