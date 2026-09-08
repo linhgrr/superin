@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -72,7 +74,7 @@ class TodoScreenTest {
     private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
     private fun render(vm: TodoViewModel) {
-        compose.setContent { SuperinTheme { TodoScreen(vm) } }
+        compose.setContent { SuperinTheme { TodoRoute(vm) } }
     }
 
     @Test
@@ -152,9 +154,44 @@ class TodoScreenTest {
 
         compose.onNodeWithText("Mua sữa").assertIsDisplayed()
         // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
-        // repeat the failed load, not just the pull gesture. Nothing else in the gate
-        // catches `onRetry = vm::refresh` being dropped from this call site.
+        // repeat the failed load, not just the pull gesture. This pins the Screen's own
+        // half of the wiring -- `onRetry = onRefresh` at the `SuperinInlineError` call
+        // site, whose `onRetry` is optional, so dropping it renders no button and fails
+        // here. It says nothing about the Route's `onRefresh = vm::refresh`: measured,
+        // `onRefresh = {}` in the Route leaves this green. The test below is that half.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping retry after a failed refresh asks the server again`() {
+        // The half of the affordance the test above cannot see. Rendering the button proves
+        // the Screen passed a retry lambda down; only clicking it proves the lambda the
+        // Route passed in reaches the ViewModel. Two links, two tests -- same split, and
+        // the same measurement, as StoreScreenTest and AppsScreenTest.
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            // Only the second load fails, so the retry's own request has something to
+            // succeed with and the count can tell a third request from a second. Call one
+            // is TodoRoute's own refreshIfUnloaded, which is what puts content on screen
+            // for the failure to stand over.
+            if (call == 2) {
+                respond("", HttpStatusCode.InternalServerError)
+            } else {
+                respond(loadedListBody("Mua sữa"), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(3, call)
     }
 
     @Test
