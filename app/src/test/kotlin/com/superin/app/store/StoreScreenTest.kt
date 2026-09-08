@@ -239,10 +239,43 @@ class StoreScreenTest {
         compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
             .assertIsDisplayed()
         // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
-        // repeat the failed load, not just the pull gesture. Nothing else in the gate
-        // catches the retry being dropped -- and since the Route/Screen split that is two
-        // links rather than one, `onRefresh = vm::refresh` in the Route and
-        // `onRetry = onRefresh` in the Screen, either of which this test still fails on.
+        // repeat the failed load, not just the pull gesture. This pins the Screen's own
+        // half of the wiring -- `onRetry = onRefresh` at the `SuperinInlineError` call
+        // site, whose `onRetry` is optional, so dropping it renders no button and fails
+        // here. It says nothing about the Route's `onRefresh = vm::refresh`: measured,
+        // `onRefresh = {}` in the Route leaves this green. The test below is that half.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping retry after a failed refresh asks the server again`() {
+        // The half of the affordance the test above cannot see. Rendering the button proves
+        // the Screen passed a retry lambda down; only clicking it proves the lambda the
+        // Route passed in reaches the ViewModel. Two links, two tests.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        var loadCount = 0
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            // Only the second load fails, so the retry's own request has something to
+            // succeed with and the count can tell a third request from a second.
+            if (loadCount == 2) {
+                respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(3, loadCount)
     }
 }
