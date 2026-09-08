@@ -54,6 +54,19 @@ class ScreenStateTest {
     }
 
     @Test
+    fun `isRefreshing answers for the two branches that cannot carry the flag too`() {
+        // Every call site reads this off a ScreenState it has not narrowed, so Loading and
+        // Error have to answer as well -- and "no" is the answer that matches what they
+        // draw: Loading has its own full-screen spinner, Error has no content to spin over.
+        // Those two are also where `refreshing()` is a documented no-op, so a "yes" here
+        // would describe a state the type cannot reach.
+        assertTrue(ScreenState.Data("xin chào").refreshing().isRefreshing)
+        assertFalse(ScreenState.Data("xin chào").isRefreshing)
+        assertFalse(ScreenState.Loading.isRefreshing)
+        assertFalse(ScreenState.Error(network).isRefreshing)
+    }
+
+    @Test
     fun `a failure ends the refresh it was refreshing for`() {
         // Without this the indicator spins for the rest of the session and the screen
         // lies about being busy -- worse than the missing affordance this work adds.

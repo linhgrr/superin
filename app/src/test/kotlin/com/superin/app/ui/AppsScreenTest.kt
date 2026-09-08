@@ -16,9 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
-import com.superin.app.StoreApi
 import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
+import com.superin.app.storeViewModel
 import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -87,7 +87,7 @@ class AppsScreenTest {
             if (request.method == HttpMethod.Delete) deleted = request.url.encodedPath
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
-        return StoreViewModel(StoreApi(http))
+        return storeViewModel(http)
     }
 
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
@@ -179,7 +179,7 @@ class AppsScreenTest {
             if (loadCount > 1) refreshHangs.await()
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         show(vm)
 
         vm.refresh()
@@ -206,7 +206,7 @@ class AppsScreenTest {
                 respond(apps, HttpStatusCode.OK, JSON_HEADERS)
             }
         }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         show(vm)
 
         vm.refresh()
@@ -231,7 +231,7 @@ class AppsScreenTest {
             [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         show(vm)
 
         // Scoped to the empty state's own node (by its descendant text) rather than any

@@ -8,9 +8,11 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +52,19 @@ fun StoreContent.installed(): List<StoreAppOut> = apps.filter { it.installed }
 fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
     (state as? ScreenState.Data)?.value?.installed()
 
-class StoreViewModel(private val api: StoreApi) : ViewModel() {
+class StoreViewModel(
+    private val api: StoreApi,
+    /**
+     * The platform's entitlement-rejection signal -- `PlatformHttp.entitlementRejected`,
+     * which fires when the backend refuses a call with `app_not_installed` or
+     * `premium_required`. Reloading the catalogue then is what heals an uninstall this
+     * device has not seen, one done on another device, and a lapsed premium subscription.
+     *
+     * A `Flow<Unit>` rather than the `PlatformHttp` it comes from: this ViewModel needs the
+     * one fact, and taking the client would let it make any call the client can.
+     */
+    entitlementRejected: Flow<Unit>,
+) : ViewModel() {
     private val catalog = MutableStateFlow<ScreenState<StoreContent>>(ScreenState.Loading)
 
     /**
@@ -120,8 +134,18 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      *
      * A SupervisorJob so one failed child cannot take the others down, parented to the
      * scope's job so it still dies with the ViewModel.
+     *
+     * A scope rather than a bare Job handed to each builder: `launch(context: Job)` is
+     * deprecated -- "Passing a Job to coroutine builders breaks structured concurrency...
+     * will be deprecated with an error in the future" -- and the Job was only ever passed
+     * to say which parent a child belonged to, which is what a scope says by being one.
+     *
+     * Spelled out rather than `viewModelScope + SupervisorJob(...)`: `CoroutineScope.plus`
+     * does not resolve on the pinned coroutines 1.11.0.
      */
-    private val work = SupervisorJob(viewModelScope.coroutineContext.job)
+    private val work = CoroutineScope(
+        viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job),
+    )
 
     private var refreshJob: Job? = null
 
@@ -134,6 +158,25 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * read-modify-write to lose.
      */
     private var loadEpoch = 0
+
+    init {
+        // Below [loadEpoch] on purpose, not merely by convention. Kotlin runs initialisers
+        // in declaration order, and this collector starts eagerly on `Main.immediate`: hand
+        // this constructor a flow that already has a value at subscription and `refresh()`
+        // would run inline, reaching `++loadEpoch` before `loadEpoch = 0` executes and
+        // resetting it under the in-flight load, which then drops its own response and
+        // leaves the catalogue on Loading for good. Today's flow replays nothing, so it
+        // cannot happen -- but the ordering costs nothing and the failure is silent.
+        //
+        // In `viewModelScope`, deliberately NOT in [work]: [signOut] cancels `work`'s
+        // children, and a collector that died there would leave the next signed-in account
+        // deaf to every rejection for the life of the Activity.
+        //
+        // The one-signal buffer on the upstream is sized on `refresh()` not suspending, so
+        // this collector can never fall more than a dispatch behind. If it ever gains a
+        // suspending step, that buffer starts dropping signals that matter.
+        viewModelScope.launch { entitlementRejected.collect { refresh() } }
+    }
 
     fun refresh() {
         // Cancel rather than skip: the caller asking again means the caller
@@ -154,11 +197,55 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // (`server/store.py`), so the cost is one redundant no-op request and a briefly
         // stale button. Upgrade path: move `pending` inside the catalogue state, or apply
         // the mutation locally instead of reloading at all.
+        //
+        // The window has a second trigger now, and it needs no user: a plugin's entitlement
+        // rejection calls this from the init collector, so it can supersede an install's
+        // reload mid-flight where before only a deliberate pull could. Same consequence,
+        // same reason it is accepted; only the odds change.
         refreshJob?.cancel()
         // Only refresh sets the flag, not mutate: an install's row already shows its own
         // spinner through inFlight -> pending, and two indicators for one action is noise.
         catalog.update { it.refreshing() }
-        refreshJob = viewModelScope.launch(work) { loadCatalog() }
+        refreshJob = work.launch { loadCatalog() }
+    }
+
+    /**
+     * Loads the catalogue only if there is nothing loaded yet.
+     *
+     * For a caller whose effect re-runs while this ViewModel does not. `Shell`'s
+     * `LaunchedEffect(Unit)` is rebuilt on every configuration change -- rotation, fold,
+     * split-screen resize, dark-mode toggle -- against a ViewModel that is Activity-scoped
+     * and still holding its catalogue; unguarded, each of those costs a request and, since
+     * [refresh] sets the refreshing flag, paints a pull indicator over content nobody asked
+     * to reload.
+     *
+     * Here rather than as an `if` at the call site: *when* a load is needed is a fact about
+     * this ViewModel's state, and a composable that decides it is a UI file holding a rule
+     * that a screen redesign is free to drop. [ScreenState.Data] -- content standing on
+     * screen -- is the only state worth protecting from a reload, so it is the whole
+     * predicate; see the comment in the body for the two cases that turns on.
+     *
+     * Accepted ceiling: this carries no staleness policy, so once a load has succeeded the
+     * catalogue is not re-read again for the life of the Activity, and an app published
+     * meanwhile appears only on a pull. A `stateIn(SharingStarted.WhileSubscribed(t))`
+     * shape is what buys that, and it needs [catalog] to become a cold upstream first --
+     * it is written imperatively by [loadCatalog] and [mutate] today, and `Eagerly` is
+     * load-bearing for [entitledAppIds].
+     */
+    fun refreshIfUnloaded() {
+        // Not `is ScreenState.Loading`: [ScreenState.Error] is "a first load that produced
+        // nothing to keep" by its own KDoc, which is equally unloaded. Treating it as loaded
+        // would leave an offline launch stuck on the error screen with no retry of its own,
+        // and -- the sharper case this class can now reach -- a rejection whose reload lands
+        // just after [signOut] fails on a cleared token store, stamping Error over Loading,
+        // so the NEXT account would open on the previous session's error and skip its load.
+        //
+        // [catalog], not [state]: `state` is a `combine(...).stateIn(...)`, so its value
+        // trails a write to `catalog` by one dispatch. Reading it here would make a caller
+        // that signs out and asks to load in the same turn see the signed-out account's
+        // catalogue and skip the load -- and `catalog` is what decides the branch anyway,
+        // since the `inFlight` half only ever adds `pending` to a `Data`.
+        if (catalog.value !is ScreenState.Data) refresh()
     }
 
     fun install(appId: String) = mutate(appId) { api.install(appId) }
@@ -175,7 +262,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
         // so the screen never shows a stale failure under a fresh spinner (ChatViewModel
         // .send does the same for the same reason).
         catalog.update { if (it is ScreenState.Data) it.copy(error = null) else it }
-        viewModelScope.launch(work) {
+        work.launch {
             try {
                 block()
                 loadCatalog()
@@ -219,7 +306,7 @@ class StoreViewModel(private val api: StoreApi) : ViewModel() {
      * local -- after this returns, nothing that account started can write here again.
      */
     fun signOut() {
-        work.cancelChildren()
+        work.coroutineContext.cancelChildren()
         catalog.value = ScreenState.Loading
         inFlight.value = emptySet()
     }

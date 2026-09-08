@@ -13,9 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
-import com.superin.app.StoreApi
 import com.superin.app.StoreViewModel
 import com.superin.app.platformHttp
+import com.superin.app.storeViewModel
 import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -111,7 +111,7 @@ class StoreScreenTest {
             if (request.method == HttpMethod.Post) installNeverAnswers.await()
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
-        return StoreViewModel(StoreApi(http))
+        return storeViewModel(http)
     }
 
     private fun mixedViewModel(): StoreViewModel {
@@ -122,7 +122,7 @@ class StoreScreenTest {
              {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
-        return StoreViewModel(StoreApi(http))
+        return storeViewModel(http)
     }
 
     private val openLabel: String
@@ -198,7 +198,7 @@ class StoreScreenTest {
             if (loadCount > 1) refreshHangs.await()
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
@@ -227,7 +227,7 @@ class StoreScreenTest {
                 respond(apps, HttpStatusCode.OK, JSON_HEADERS)
             }
         }
-        val vm = StoreViewModel(StoreApi(http))
+        val vm = storeViewModel(http)
         compose.setContent { SuperinTheme { StoreScreen(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()

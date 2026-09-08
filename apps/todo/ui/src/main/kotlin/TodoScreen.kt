@@ -61,6 +61,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -89,7 +90,7 @@ fun visibleTasks(tasks: List<TodoTaskOut>, filter: TodoFilter): List<TodoTaskOut
  */
 @Composable
 fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
-    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
     val state by vm.state.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
     // Saveable: a rotation must not silently drop the user back to "Tất cả".
@@ -110,7 +111,7 @@ fun TodoScreen(vm: TodoViewModel, highlightedTaskId: String? = null) {
                 error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
 
                 PullToRefreshBox(
-                    isRefreshing = (state as? ScreenState.Data)?.refreshing == true,
+                    isRefreshing = state.isRefreshing,
                     onRefresh = vm::refresh,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {

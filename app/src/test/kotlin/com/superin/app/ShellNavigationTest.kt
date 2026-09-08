@@ -101,7 +101,7 @@ class ShellNavigationTest {
 
     private val chatViewModel = ChatViewModel(OneReplyChatApi())
 
-    private val storeViewModel = StoreViewModel(graph.storeApi)
+    private val storeViewModel = StoreViewModel(graph.storeApi, graph.http.entitlementRejected)
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 

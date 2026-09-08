@@ -434,6 +434,30 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
         _state.value = ScreenState.Data(__ID__Content(page.items, page.nextCursor != null))
     }
 
+    /**
+     * Loads the list only if there is nothing loaded yet.
+     *
+     * For a caller whose effect re-runs while this ViewModel does not. `__ID__AppEntry`
+     * builds it with `viewModel { }`, scoping it to the `NavBackStackEntry`, which survives
+     * a configuration change -- rotation, fold, split-screen resize, dark-mode toggle --
+     * while the composition around it is rebuilt. Unguarded, each of those costs a request
+     * and, since [refresh] sets the refreshing flag, paints a pull indicator over a list
+     * nobody asked to reload.
+     *
+     * Here rather than as an `if` in the screen: *when* a load is needed is a fact about
+     * this ViewModel's state, not a rendering decision. [ScreenState.Data] -- a list
+     * standing on screen -- is the only state a reload would disturb, so it is the whole
+     * predicate; see the comment in the body.
+     */
+    fun refreshIfUnloaded() {
+        // Not `is ScreenState.Loading`: [ScreenState.Error] is "a first load that produced
+        // nothing to keep" by its own KDoc, which is equally unloaded -- so treating it as
+        // loaded would leave a launch that failed offline stuck on the error screen with no
+        // retry beyond the user's own tap. [ScreenState.Data] is the only state a reload
+        // would disturb, so it is the whole predicate.
+        if (state.value !is ScreenState.Data) refresh()
+    }
+
     fun loadMore() {
         val requestCursor = cursor ?: return
         launchGuarded {
@@ -498,16 +522,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.ui.ScreenContent
-import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
 @Composable
 fun __ID__Screen(vm: __ID__ViewModel) {
-    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
     val state by vm.state.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
@@ -527,7 +551,7 @@ fun __ID__Screen(vm: __ID__ViewModel) {
             error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
 
             PullToRefreshBox(
-                isRefreshing = (state as? ScreenState.Data)?.refreshing == true,
+                isRefreshing = state.isRefreshing,
                 onRefresh = vm::refresh,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {

@@ -90,6 +90,30 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         reload()
     }
 
+    /**
+     * Loads the list only if there is nothing loaded yet.
+     *
+     * For a caller whose effect re-runs while this ViewModel does not. `TodoAppEntry`
+     * builds it with `viewModel { }`, scoping it to the `NavBackStackEntry`, which survives
+     * a configuration change -- rotation, fold, split-screen resize, dark-mode toggle --
+     * while the composition around it is rebuilt. Unguarded, each of those costs a request
+     * and, since [refresh] sets the refreshing flag, paints a pull indicator over a list
+     * nobody asked to reload.
+     *
+     * Here rather than as an `if` in the screen: *when* a load is needed is a fact about
+     * this ViewModel's state, not a rendering decision. [ScreenState.Data] -- a list
+     * standing on screen -- is the only state a reload would disturb, so it is the whole
+     * predicate; see the comment in the body.
+     */
+    fun refreshIfUnloaded() {
+        // Not `is ScreenState.Loading`: [ScreenState.Error] is "a first load that produced
+        // nothing to keep" by its own KDoc, which is equally unloaded -- so treating it as
+        // loaded would leave a launch that failed offline stuck on the error screen with no
+        // retry beyond the user's own tap. [ScreenState.Data] is the only state a reload
+        // would disturb, so it is the whole predicate.
+        if (state.value !is ScreenState.Data) refresh()
+    }
+
     fun loadMore() {
         val requestCursor = cursor ?: return
         launchGuarded {

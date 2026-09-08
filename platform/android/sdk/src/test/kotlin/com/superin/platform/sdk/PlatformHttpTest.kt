@@ -11,13 +11,19 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 private val JSON = headersOf(HttpHeaders.ContentType, "application/json")
+
+// A plugin route -- where server/main.py mounts every plugin router, and the only prefix
+// whose entitlement refusal is about an app rather than about the host's own store call.
+private const val PLUGIN_PATH = "/v1/apps/todo/tasks"
 
 class PlatformHttpTest {
     @Test
@@ -106,6 +112,66 @@ class PlatformHttpTest {
         } finally {
             assertFalse(store.isSignedIn.value) // store cleared on the failed refresh
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an entitlement refusal on a plugin route signals the host, on either code`() = runTest {
+        // Both codes are the server -- the authority, since it re-reads the UserApp row and
+        // live premium state on every plugin request -- telling this client its own picture
+        // is stale. `app_not_installed` is an uninstall the client has not seen (its own,
+        // or another device's); `premium_required` is a subscription that lapsed under it.
+        assertEquals(1, signalsFor("app_not_installed", HttpStatusCode.Forbidden, PLUGIN_PATH))
+        assertEquals(1, signalsFor("premium_required", HttpStatusCode.Forbidden, PLUGIN_PATH))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `the same refusal on the host's own store route signals nothing`() = runTest {
+        // `POST /v1/store/apps/{id}/install` answers `premium_required` when the user taps
+        // Install on a premium app they have not bought, and the Store offers that tap with
+        // only a badge to warn them. Signalling there made the host reload its catalogue,
+        // and a reload clears the inline error -- so the one tap that most needs an
+        // explanation showed a spinner and nothing else. A failed install also cannot have
+        // changed what the catalogue says.
+        assertEquals(0, signalsFor("premium_required", HttpStatusCode.Forbidden, "/v1/store/apps/notes/install"))
+        assertEquals(0, signalsFor("app_not_installed", HttpStatusCode.Forbidden, "/v1/store/apps/notes/install"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an error that says nothing about entitlement signals nothing`() = runTest {
+        // Branching on the code and not the status is what keeps this narrow: 403 also
+        // carries plain `forbidden`, and without the distinction every rate limit and
+        // every backend hiccup would turn one failed request into two.
+        assertEquals(0, signalsFor("rate_limited", HttpStatusCode.TooManyRequests, PLUGIN_PATH))
+        assertEquals(0, signalsFor("forbidden", HttpStatusCode.Forbidden, PLUGIN_PATH))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun TestScope.signalsFor(code: String, status: HttpStatusCode, path: String): Int {
+        val http = platformHttp(
+            store = InMemoryTokenStore(TokenPair("a", "r")),
+            dispatcher = StandardTestDispatcher(testScheduler),
+        ) {
+            respond("""{"error":{"code":"$code"}}""", status, JSON)
+        }
+        var signals = 0
+        // Subscribed before the request goes out: the flow replays nothing, so a signal
+        // emitted while no one is collecting is gone rather than queued for whoever
+        // subscribes next -- which is the property that keeps a late subscriber from being
+        // told about a rejection that has already been reconciled.
+        val collector = launch { http.entitlementRejected.collect { signals++ } }
+        testScheduler.runCurrent()
+        try {
+            http.client.get(path)
+        } catch (expected: ApiException) {
+            // Thrown as before -- the signal is emitted on the way to throwing, so every
+            // existing caller still sees the failure it already handled.
+        }
+        testScheduler.advanceUntilIdle()
+        collector.cancel()
+        return signals
     }
 
     private fun platformHttp(
