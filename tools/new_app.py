@@ -23,8 +23,16 @@ diff the author never wrote; satisfy the gate without deleting and two `<Id>Item
 types exist in sibling packages, with the explicit import winning in one file only.
 README §"Thêm một app con (plugin) mới" step 1 is that step.
 
-Known gap, named rather than papered over: `tools/test_new_app.py` lints the output,
-so a template that stops *compiling* is caught by the next real plugin, not by CI.
+Known gap, named rather than papered over: `tools/test_new_app.py` renders the output and
+checks it -- the repo's two custom lints, the column limit, and the two ktlint signature
+rules whose thresholds it reads out of `.editorconfig` -- but nothing *compiles* it, so a
+template that stops compiling is caught by the next real plugin rather than by CI.
+
+Nothing runs real ktlint on it either. The two comments inside a parameter list below are
+what keep `function-signature` and `class-signature` from collapsing a wrapped signature,
+and deleting one leaves every rendered line short, so only
+`test_no_wrapped_signature_relies_on_ktlint_declining_to_collapse_it` stands between that
+deletion and a stamped plugin that fails `ktlintCheck` on its first commit.
 
 The template stamps no instrumented (androidTest) suite for the screen it writes.
 That is a decision, not an oversight: `apps/todo`'s real-device suite already proved

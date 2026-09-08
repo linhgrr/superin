@@ -61,8 +61,9 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  *
  * @param vm received, never created. It is Activity-scoped and shared with the Apps tab
  *   because a destination-scoped one dies on every tab switch -- see `openTab`'s KDoc in
- *   [com.superin.app.MainActivity] for the navigation decision that forces it. This is
- *   the one part of the Route/Screen split that does not put `viewModel {}` in the Route.
+ *   [com.superin.app.MainActivity] for the navigation decision that forces it. No Route in
+ *   this repo creates its own ViewModel: the shell's four receive one it owns, and a
+ *   plugin's arrives from `viewModel {}` at the `AppEntry.Content` call site.
  * @param bundled see [StoreScreen].
  */
 @Composable
@@ -92,16 +93,11 @@ fun StoreScreen(
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     ScreenContent(
         state,
         onRetry = onRefresh,
-        // ScreenContent's own modifier reaches only the states the platform draws, so the
-        // screen's root has to be applied on both sides of the slot for the parameter to
-        // mean what its name says. Not a double application: exactly one branch renders,
-        // and a Modifier chain is immutable, so reusing it is free.
-        modifier = modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
     ) { content, error ->
         StoreData(
             content = content,
@@ -116,7 +112,7 @@ fun StoreScreen(
             onRefresh = onRefresh,
             onInstall = onInstall,
             onOpenApp = onOpenApp,
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }

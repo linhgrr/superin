@@ -98,14 +98,11 @@ fun AppsScreen(
     onUninstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     ScreenContent(
         state,
         onRetry = onRefresh,
-        // The screen's root applied on both sides of the slot, for the reason StoreScreen
-        // gives at the same call.
-        modifier = modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
     ) { content, error ->
         AppsData(
             content = content,
@@ -121,7 +118,7 @@ fun AppsScreen(
             onUninstall = onUninstall,
             onOpenApp = onOpenApp,
             onBrowseStore = onBrowseStore,
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
