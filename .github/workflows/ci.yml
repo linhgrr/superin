@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "21"}
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug :app:assembleRelease
+      - run: ./gradlew ktlintCheck :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug :app:assembleRelease
       - name: Release APK keeps every plugin's service file
         run: |
           # Release-only, and not covered by AppEntryConformanceTest: that test runs on the

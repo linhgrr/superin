@@ -69,3 +69,7 @@ same file.
   uv run python tools/lint/check_composable_strings.py
   ./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest
   ```
+- `:app`'s `androidTest` source set (a handful of emulator-only gesture tests) is a
+  local-only gate: `./gradlew :app:connectedDebugAndroidTest`, run against a booted
+  device. CI compiles it (`:app:assembleDebugAndroidTest`) so a signature change is
+  caught, but does not run it — no KVM/emulator in that environment.
