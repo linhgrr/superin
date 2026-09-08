@@ -23,7 +23,7 @@ import com.superin.platform.sdk.UserMessage
  *
  * **Enforced on the render side only.** [ScreenContent] cannot draw content that is not
  * there, but nothing here stops a ViewModel assigning [Error] over a standing [Data].
- * [failing] is the one place that choice is made.
+ * [failing] and [refreshing] are the two places that choice is made.
  */
 @Immutable
 sealed interface ScreenState<out T> {
@@ -34,8 +34,15 @@ sealed interface ScreenState<out T> {
      *   over a catalogue, a failed toggle over a list. Carried *with* the payload
      *   rather than replacing it, because one failed action must not blank something
      *   the user is still reading. [Error] is for a first load that produced nothing.
+     * @param refreshing a reload in flight over this same content. Not screen-specific --
+     *   every screen that loads anything can be reloading -- which is why it is here and
+     *   not in `T` alongside `hasMore` and `nextCursor`.
      */
-    data class Data<T>(val value: T, val error: UserMessage? = null) : ScreenState<T>
+    data class Data<T>(
+        val value: T,
+        val error: UserMessage? = null,
+        val refreshing: Boolean = false,
+    ) : ScreenState<T>
 
     /** A first load that produced nothing to keep, so there is nothing to show but this. */
     data class Error(val message: UserMessage) : ScreenState<Nothing>
@@ -53,6 +60,23 @@ sealed interface ScreenState<out T> {
  * The rule it encodes is a **transition**, not a fourth render state: nothing draws
  * "failed while refreshing" differently from "failed with content standing", so a
  * branch for it in [ScreenState] would be one nobody draws.
+ *
+ * It also ends a refresh in progress -- a failure and a live indicator can't both be true
+ * of the same content at once.
  */
 fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
-    if (this is ScreenState.Data) copy(error = message) else ScreenState.Error(message)
+    if (this is ScreenState.Data) copy(error = message, refreshing = false) else ScreenState.Error(message)
+
+/**
+ * A reload starting over content that still stands.
+ *
+ * Clears [ScreenState.Data.error] in the same emission that sets the flag, matching what
+ * `StoreViewModel.mutate` and `ChatViewModel.send` already do for their own spinners.
+ *
+ * A no-op on [ScreenState.Loading], which already draws a full-screen spinner, and on
+ * [ScreenState.Error], which has no content to keep. That condition is the reason this
+ * exists at all rather than being a `copy` at each call site -- the same reason [failing]
+ * exists.
+ */
+fun <T> ScreenState<T>.refreshing(): ScreenState<T> =
+    if (this is ScreenState.Data) copy(error = null, refreshing = true) else this

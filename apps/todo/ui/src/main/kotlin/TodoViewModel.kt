@@ -7,6 +7,7 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
+import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,12 +83,23 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         _state.update { state -> if (state is ScreenState.Data) state.copy(value = transform(state.value)) else state }
     }
 
-    fun refresh() = launchGuarded { reload() }
+    fun refresh() = launchGuarded {
+        // Only refresh, not the mutations: each of those applies a result it already has
+        // and shows no indicator of its own.
+        _state.update { it.refreshing() }
+        reload()
+    }
 
     fun loadMore() {
         val requestCursor = cursor ?: return
         launchGuarded {
             val page = api.list(cursor = requestCursor)
+            // A refresh landed while this page was in flight and reset the cursor chain,
+            // so this response belongs to a pagination sequence that no longer exists.
+            // Dropping it is not a lost page: the refreshed first page is what the user
+            // is looking at, and appending page three to it would leave page two missing
+            // for the session.
+            if (cursor != requestCursor) return@launchGuarded
             // Read fresh, after the await, not captured before launchGuarded started: a
             // mutation racing this load-more must not be clobbered by a stale snapshot.
             val current = (_state.value as? ScreenState.Data)?.value?.tasks.orEmpty()

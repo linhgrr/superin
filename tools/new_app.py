@@ -25,6 +25,13 @@ README §"Thêm một app con (plugin) mới" step 1 is that step.
 
 Known gap, named rather than papered over: `tools/test_new_app.py` lints the output,
 so a template that stops *compiling* is caught by the next real plugin, not by CI.
+
+The template stamps no instrumented (androidTest) suite for the screen it writes.
+That is a decision, not an oversight: `apps/todo`'s real-device suite already proved
+that `PullToRefreshBox` needs a scrollable child to receive its gesture -- a material3
+platform fact that holds for every plugin alike, not something a per-plugin copy would
+teach anyone twice. `:app` owns that coverage; a plugin module has no instrumented
+suite of its own.
 """
 
 import argparse
@@ -363,6 +370,7 @@ import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
+import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -418,6 +426,9 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
 
     /** Replaces the list with the first page. */
     fun refresh() = launchGuarded {
+        // Only refresh, not the mutations: each of those applies a result it already has
+        // and shows no indicator of its own.
+        _state.update { it.refreshing() }
         val page = api.list(cursor = null)
         cursor = page.nextCursor
         _state.value = ScreenState.Data(__ID__Content(page.items, page.nextCursor != null))
@@ -427,12 +438,14 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
         val requestCursor = cursor ?: return
         launchGuarded {
             val page = api.list(cursor = requestCursor)
-            // Read fresh, after the await rather than captured before the launch, so a
-            // refresh that lands mid-flight keeps its rows: they are what this appends
-            // onto. Its *cursor* is another matter -- the write below overwrites
-            // whatever refresh() set, so an interleaved refresh loses its paging chain
-            // and the next page continues from this one. The id dedupe just below is
-            // what makes that harmless rather than a duplicated page.
+            // A refresh landed while this page was in flight and reset the cursor chain,
+            // so this response belongs to a pagination sequence that no longer exists.
+            // Dropping it is not a lost page: the refreshed first page is what the user
+            // is looking at, and appending page three to it would leave page two missing
+            // for the session.
+            if (cursor != requestCursor) return@launchGuarded
+            // Read fresh, after the await, not captured before launchGuarded started: a
+            // mutation racing this load-more must not be clobbered by a stale snapshot.
             val current = (_state.value as? ScreenState.Data)?.value?.items.orEmpty()
             // Append rather than replace, and guard against a double-tap appending the
             // same page twice.
@@ -470,10 +483,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -482,6 +498,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
@@ -507,20 +524,40 @@ fun __ID__Screen(vm: __ID__ViewModel) {
             // by screenMargin, so a modifier here would double the inset. A screen
             // whose siblings are *not* inset passes
             // Modifier.padding(horizontal = Spacing.screenMargin) instead.
-            error?.let { SuperinInlineError(it) }
+            error?.let { SuperinInlineError(it, onRetry = vm::refresh) }
 
-            if (content.items.isEmpty()) {
-                SuperinEmpty(stringResource(R.string.__APP_ID___empty), Modifier.weight(1f))
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    items(content.items, key = { it.id }) { item -> __ID__ItemRow(item) }
-                    // The client half of the endpoint's cursor paging. Without it the
-                    // screen would show only the first page, for good and in silence.
-                    if (content.hasMore) {
-                        item { SuperinLoadMoreRow(vm::loadMore) }
+            PullToRefreshBox(
+                isRefreshing = (state as? ScreenState.Data)?.refreshing == true,
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                // A Column inside the box, not the if/else directly: BoxScope and
+                // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                // receiver is hidden here -- and both branches below need it, the
+                // empty state for its weight and the list for being declared on
+                // ColumnScope.
+                Column(Modifier.fillMaxSize()) {
+                    if (content.items.isEmpty()) {
+                        // PullToRefreshBox delivers its gesture through nested scroll
+                        // alone -- no pointer input of its own -- so a non-scrollable
+                        // child here would leave the pull with nothing to dispatch to.
+                        SuperinEmpty(
+                            stringResource(R.string.__APP_ID___empty),
+                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            items(content.items, key = { it.id }) { item -> __ID__ItemRow(item) }
+                            // The client half of the endpoint's cursor paging. Without
+                            // it the screen would show only the first page, for good
+                            // and in silence.
+                            if (content.hasMore) {
+                                item { SuperinLoadMoreRow(vm::loadMore) }
+                            }
+                        }
                     }
                 }
             }

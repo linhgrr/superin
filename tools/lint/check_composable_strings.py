@@ -33,7 +33,7 @@ from pathlib import Path
 # ktlint wraps in as readily as the space it would leave on one line.
 _TEXT_LITERAL = re.compile(r'\bText\(\s*("""|")')
 _ALLOW = "noqa: i18n"
-_SKIP_PARTS = ("/build/", "/src/test/", "/src/androidTest/", "/generated/")
+_SKIP_PARTS = ("/build/", "/src/test/", "/src/androidTest/", "/src/sharedTest/", "/generated/")
 
 
 def check_composable_strings(repo_root: Path) -> list[str]:

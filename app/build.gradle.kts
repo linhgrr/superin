@@ -29,6 +29,7 @@ android {
             "GOOGLE_WEB_CLIENT_ID",
             "\"${localProps.getProperty("SUPERIN_GOOGLE_WEB_CLIENT_ID", "")}\"",
         )
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { buildConfig = true }
     androidResources {
@@ -50,6 +51,9 @@ android {
         // ordinary `test` source set and inside the same `./gradlew test` gate as
         // everything else. Robolectric needs the merged resources for the
         // stringResource() lookups a composable under test performs.
+        // Exception: this module also declares an `androidTest` source set below, for
+        // the handful of tests that need a real device -- an emulator gesture, not a
+        // Robolectric one.
         unitTests { isIncludeAndroidResources = true }
     }
     buildTypes {
@@ -79,6 +83,14 @@ android {
                 "proguard-rules.pro",
             )
         }
+    }
+    sourceSets {
+        // One copy of TestPlatformHttp.kt, compiled into both test source sets.
+        // Kotlin `internal` is per-compilation and androidTest is not a friend of
+        // test, so a shared directory is the only way the instrumented suite reaches
+        // platformHttp() without a second copy of it drifting from the first.
+        getByName("test") { kotlin.srcDir("src/sharedTest/kotlin") }
+        getByName("androidTest") { kotlin.srcDir("src/sharedTest/kotlin") }
     }
 }
 
@@ -121,4 +133,21 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.serialization.json)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.ktor.client.mock)
+    androidTestImplementation(libs.ktor.client.content.negotiation)
+    androidTestImplementation(libs.ktor.serialization.json)
+    // Forces espresso-core above the 3.5.0 compose-ui-test-junit4 pulls in transitively --
+    // see the version catalog comment for why that one crashes touch injection on this
+    // device's API level.
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    // defaultConfig.testInstrumentationRunner above names this class as a string, so
+    // nothing else in this file would fail to compile if it disappeared -- declared
+    // explicitly rather than left to arrive as a side effect of the espresso pin.
+    androidTestImplementation(libs.androidx.test.runner)
+    // Supplies AndroidJUnit4, which every @RunWith in this source set depends on --
+    // same reasoning as the runner above, pinned rather than left transitive.
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

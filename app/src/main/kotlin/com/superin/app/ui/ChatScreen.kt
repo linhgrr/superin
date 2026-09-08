@@ -175,7 +175,7 @@ fun ChatScreen(
         AnimatedVisibility(visible = state.error != null) {
             val message = state.error
             if (message != null) {
-                SuperinInlineError(message, Modifier.padding(horizontal = Spacing.screenMargin))
+                SuperinInlineError(message, modifier = Modifier.padding(horizontal = Spacing.screenMargin))
             }
         }
 

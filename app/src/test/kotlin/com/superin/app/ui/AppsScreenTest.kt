@@ -1,7 +1,13 @@
 package com.superin.app.ui
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +24,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -33,6 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import com.superin.apps.todo.R as TodoR
+import com.superin.platform.sdk.R as SdkR
 
 /**
  * Guards the crash `routeForApp` was extracted for: this screen used to offer Open for
@@ -155,5 +163,82 @@ class AppsScreenTest {
         // The Button merges its label's semantics, so the text matcher lands on
         // the button node itself -- which is the node whose height matters.
         compose.onNodeWithText(string(R.string.apps_action_open)).assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun `a refresh over a standing list shows the pull indicator`() {
+        // The flag StoreViewModel.refresh() sets has to reach the screen, or the gesture
+        // gives no feedback and the user pulls again on top of the load already running.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true}]
+        """.trimIndent()
+        var loadCount = 0
+        val refreshHangs = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            if (loadCount > 1) refreshHangs.await()
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = StoreViewModel(StoreApi(http))
+        show(vm)
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+    }
+
+    @Test
+    fun `a failed refresh leaves no indicator spinning`() {
+        // The one bug this design is most likely to ship: a `copy` that preserved
+        // `refreshing` through failing() leaves the screen claiming to be busy for the
+        // rest of the session. Asserted here, at the screen, and not only on the
+        // transition function -- that is what makes it a regression net.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true}]
+        """.trimIndent()
+        var loadCount = 0
+        val http = platformHttp(dispatcher) {
+            loadCount++
+            if (loadCount > 1) {
+                respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = StoreViewModel(StoreApi(http))
+        show(vm)
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+        // The positive half: absence alone also passes for a blank screen.
+        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
+            .assertIsDisplayed()
+        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
+        // repeat the failed load, not just the pull gesture. Nothing else in the gate
+        // catches `onRetry = vm::refresh` being dropped from this call site.
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an empty list is scrollable, so the pull can reach it`() {
+        // PullToRefreshBox only sees nested-scroll events, so a non-scrollable empty
+        // state swallows the gesture -- and an empty Apps tab is exactly where a user
+        // pulls to check whether an install landed.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = StoreViewModel(StoreApi(http))
+        show(vm)
+
+        // Scoped to the empty state's own node (by its descendant text) rather than any
+        // scrollable node in the tree, so a coincidental scroll action elsewhere in the
+        // composition -- e.g. inside a text field -- can't make this pass for the wrong
+        // reason.
+        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.apps_empty)))))
+            .assertExists()
     }
 }

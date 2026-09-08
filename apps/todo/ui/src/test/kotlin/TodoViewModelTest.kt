@@ -5,6 +5,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -409,5 +410,63 @@ class TodoViewModelTest {
         vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
         assertEquals(2, call)
+    }
+
+    @Test
+    fun `a page response whose cursor chain a refresh replaced is dropped`() = runTest(dispatcher) {
+        // Not merged: the refreshed first page is what the user is looking at, and
+        // appending a page from the superseded chain leaves a hole -- page two missing
+        // for the session, and the next Load more skipping it.
+        val loadMoreGate = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
+            when (cursor) {
+                null -> respond(
+                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c2"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                "c2" -> respond(
+                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":"c3"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                "c3" -> {
+                    // Held back so the refresh issued right after this request goes out
+                    // gets to land first and reset the cursor chain before this response
+                    // arrives.
+                    loadMoreGate.await()
+                    respond(
+                        """{"items":[{"id":"3","title":"c","done":false,"created_at":"now"}],"next_cursor":"c4"}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+                else -> error("unexpected cursor $cursor")
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        // Setup checkpoint, before the race: both pages loaded and the cursor sits at
+        // "c3" -- a guard that mis-fires on this ordinary load-more too (not only the
+        // racy one below) shows up right here instead of hiding behind the race.
+        assertEquals(listOf("1", "2"), data(vm).value.tasks.map { it.id })
+        assertTrue(data(vm).value.hasMore)
+
+        // loadMore's request goes out and parks on the gate before the refresh even starts.
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        // The refresh's own request has no gate, so it lands fully -- resetting the cursor
+        // chain -- while loadMore's response is still held back.
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        loadMoreGate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("1"), data(vm).value.tasks.map { it.id })
+        assertTrue(data(vm).value.hasMore)
     }
 }

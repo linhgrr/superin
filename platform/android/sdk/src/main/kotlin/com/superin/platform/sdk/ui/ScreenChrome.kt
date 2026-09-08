@@ -3,6 +3,7 @@ package com.superin.platform.sdk.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -55,17 +56,30 @@ fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modif
  * A live region because nothing else changes when it appears -- the content the user
  * is reading is still there, so silence would read as the action having worked.
  * Polite rather than Assertive: whatever is being read matters more than this row.
+ *
+ * @param onRetry non-null only where the failure was a *load* that no visible control
+ *   repeats. A failed action leaves its own control on screen, so passing this there
+ *   would offer a second, ambiguous affordance. Where a screen also has pull-to-refresh
+ *   this button is the WCAG 2.5.1 single-pointer equivalent of that gesture, not a
+ *   duplicate of it.
  */
+// ModifierParameter (lint): onRetry before modifier is settled, matching SuperinErrorRetry above --
+// unlike there, onRetry here is defaulted, so it (not modifier) is the first optional parameter.
 @Composable
-fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(R.string.superin_error_prefix, message.resolve()),
-        color = MaterialTheme.colorScheme.error,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = Spacing.sm)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
+fun SuperinInlineError(message: UserMessage, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.superin_error_prefix, message.resolve()),
+            color = MaterialTheme.colorScheme.error,
+            // weight, so a long message wraps instead of pushing the button off-screen.
+            modifier = Modifier
+                .weight(1f)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (onRetry != null) {
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) }
+        }
+    }
 }
 
 /** The caller owns the copy: "no tasks yet" and "no apps yet" are different sentences. */

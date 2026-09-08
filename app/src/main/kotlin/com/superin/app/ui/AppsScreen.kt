@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -71,7 +75,19 @@ fun AppsScreen(
         onRetry = vm::refresh,
         modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
     ) { content, error ->
-        AppsData(content, error, vm, bundled, onOpenApp, onBrowseStore, modifier = Modifier.fillMaxSize())
+        AppsData(
+            content = content,
+            error = error,
+            // The slot hands down `value` and `error` only, so the flag is read from the
+            // state here. Widening the slot to pass the whole ScreenState would give every
+            // screen back the branch matching that ScreenContent exists to remove.
+            refreshing = (state as? ScreenState.Data)?.refreshing == true,
+            vm = vm,
+            bundled = bundled,
+            onOpenApp = onOpenApp,
+            onBrowseStore = onBrowseStore,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -80,6 +96,7 @@ fun AppsScreen(
 private fun AppsData(
     content: StoreContent,
     error: UserMessage?,
+    refreshing: Boolean,
     vm: StoreViewModel,
     bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
@@ -95,22 +112,39 @@ private fun AppsData(
         // uninstall same as install, and uninstall is this tab's own action. This
         // screen's root Column has no inset of its own -- same as StoreScreen's, unlike
         // ChatHistorySheet's -- so the margin is passed in here too.
-        error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
+        error?.let {
+            SuperinInlineError(
+                it,
+                onRetry = vm::refresh,
+                modifier = Modifier.padding(horizontal = Spacing.screenMargin),
+            )
+        }
 
         if (installed.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(Spacing.screenMargin),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_extension),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SuperinEmpty(stringResource(R.string.apps_empty))
-                Button(onClick = onBrowseStore, modifier = Modifier.padding(top = Spacing.base)) {
-                    Text(stringResource(R.string.apps_action_browse_store))
+                Column(
+                    // PullToRefreshBox only ever sees nested-scroll events, so a
+                    // non-scrollable empty state swallows the gesture and the pull does
+                    // nothing, silently. An empty Apps tab is exactly where a user pulls
+                    // to check whether an install landed.
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(Spacing.screenMargin),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_extension),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SuperinEmpty(stringResource(R.string.apps_empty))
+                    Button(onClick = onBrowseStore, modifier = Modifier.padding(top = Spacing.base)) {
+                        Text(stringResource(R.string.apps_action_browse_store))
+                    }
                 }
             }
         } else {
@@ -130,25 +164,31 @@ private fun AppsData(
                 )
             }
 
-            LazyColumn(
-                contentPadding = PaddingValues(Spacing.screenMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f),
             ) {
-                items(installed, key = { it.id }) { app ->
-                    // Ask routeForApp rather than testing the map directly: the bundled
-                    // precondition stays named in exactly one place, and the card offers
-                    // Open only when a destination really is registered.
-                    val route = routeForApp(app.id, bundled.keys)
-                    InstalledAppCard(
-                        app = app,
-                        icon = appIconOf(app.id, bundled, app.icon),
-                        // Null == this build has no code for the app, so there is no
-                        // description resource to read and nothing to open.
-                        descriptionRes = bundled[app.id]?.descriptionRes,
-                        busy = app.id in content.pending,
-                        onOpenApp = if (route == null) null else onOpenApp,
-                        onUninstall = { vm.uninstall(app.id) },
-                    )
+                LazyColumn(
+                    contentPadding = PaddingValues(Spacing.screenMargin),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    items(installed, key = { it.id }) { app ->
+                        // Ask routeForApp rather than testing the map directly: the bundled
+                        // precondition stays named in exactly one place, and the card offers
+                        // Open only when a destination really is registered.
+                        val route = routeForApp(app.id, bundled.keys)
+                        InstalledAppCard(
+                            app = app,
+                            icon = appIconOf(app.id, bundled, app.icon),
+                            // Null == this build has no code for the app, so there is no
+                            // description resource to read and nothing to open.
+                            descriptionRes = bundled[app.id]?.descriptionRes,
+                            busy = app.id in content.pending,
+                            onOpenApp = if (route == null) null else onOpenApp,
+                            onUninstall = { vm.uninstall(app.id) },
+                        )
+                    }
                 }
             }
         }
