@@ -16,15 +16,17 @@ class NotesAppEntry : AppEntry {
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
-        // `params` are this plugin's own keys, carried uninterpreted from whatever
-        // ChatCard the user tapped. Unused until this plugin emits a card that points
-        // at something; read them in a LaunchedEffect(params), never on every
-        // recomposition.
-        // The Route, not the Screen: the Screen is a pure function of state (see
-        // NotesScreen.kt), so it is the Route that owns the ViewModel. `viewModel { }`
-        // scopes it to this plugin's NavBackStackEntry, which is right for a plugin --
-        // the shell's own ViewModels are Activity-scoped for a navigation reason of
-        // their own, see MainActivity.openTab.
-        NotesRoute(viewModel { NotesViewModel(NotesApi(platform.http)) })
+        // `noteId` is Notes' own key, set by the notes.add tool's card
+        // (apps/notes/service/tools.py). The platform never reads it.
+        //
+        // Read straight into the Route rather than in a LaunchedEffect(params), which is
+        // what AppEntry's KDoc asks of a plugin that acts on its params: this one only
+        // carries the id on to a composable that tints and scrolls to that note, so
+        // reading it on recomposition costs nothing -- the shell already `remember`s one
+        // map instance per route (see PluginDestinations) so the value is stable.
+        NotesRoute(
+            viewModel { NotesViewModel(NotesApi(platform.http)) },
+            noteId = params["noteId"],
+        )
     }
 }
