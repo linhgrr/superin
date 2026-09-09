@@ -23,10 +23,13 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 // accepting characters rather than by a round trip that answers validation_error. Single
 // source of truth is still apps/notes/service/models.py -- these are a copy on the far
 // side of a network boundary, which is the one place a copy is unavoidable.
+// NOTE_QUERY_MAX is the list route's `q` rather than a field of a note (it is declared in
+// apps/notes/service/api.py), and lives here so all four bounds read as one set.
 internal const val NOTE_TITLE_MAX = 200
 internal const val NOTE_BODY_MAX = 20_000
 internal const val NOTE_TAG_MAX = 40
 internal const val NOTE_TAG_LIMIT = 20
+internal const val NOTE_QUERY_MAX = 200
 
 /**
  * The tags a comma-separated field means.
@@ -50,9 +53,11 @@ internal fun parseTags(text: String): List<String> = text.split(',')
  * no nav host of its own -- the platform owns every route string (see `AppEntry`'s KDoc),
  * so a plugin cannot push one. Its draft lives in [NotesScreen] rather than in the
  * ViewModel: which note is open and what has been typed into it are the screen's own
- * state, the same call `ProfileScreen` makes for its delete-confirm dialog, and it is what
- * lets [NotesViewModel.create] and friends stay method references with an `onSuccess`
- * continuation instead of the draft moving up into the ViewModel.
+ * state, not the ViewModel's -- the call `ProfileScreen` makes for its delete-confirm
+ * dialog, though it holds its dialog's state in a plain `remember` where a typed draft
+ * needs `rememberSaveable`. That is also what lets [NotesViewModel.create] and friends
+ * stay method references with an `onSuccess` continuation instead of the draft moving up
+ * into the ViewModel.
  *
  * @param editing false while composing a new note -- the heading, and whether there is
  *   anything to delete.

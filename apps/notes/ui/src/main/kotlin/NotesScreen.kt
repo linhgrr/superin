@@ -110,13 +110,20 @@ fun NotesScreen(
     onLoadMore: () -> Unit,
 ) {
     // The editor's own state, in the Screen and not the ViewModel: which note is open and
-    // what has been typed into it are this screen's business, the same call ProfileScreen
-    // makes for its delete-confirm dialog. Saveable, so a rotation mid-note does not throw
-    // the draft away -- four Strings, which the default Saver handles as they are.
+    // what has been typed into it are this screen's business, not the ViewModel's -- the
+    // call ProfileScreen makes for its delete-confirm dialog. `rememberSaveable` and not
+    // `remember`, unlike there: a typed draft has to survive a rotation where a confirm
+    // prompt does not. Four Strings, which the default Saver handles as they are.
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     var draftTitle by rememberSaveable { mutableStateOf("") }
     var draftBody by rememberSaveable { mutableStateOf("") }
     var draftTags by rememberSaveable { mutableStateOf("") }
+
+    // Whether this editor has tried to save. The payload's `error` is whatever last failed,
+    // including a refresh from before the sheet was even open, and presenting that above
+    // the fields would read as a rejected save. Keyed on `target`, so it resets each time
+    // the editor opens on a different note.
+    var saveAttempted by rememberSaveable(target) { mutableStateOf(false) }
 
     fun openEditor(note: NoteRow?) {
         target = note?.id ?: NEW_NOTE
@@ -193,8 +200,9 @@ fun NotesScreen(
             body = draftBody,
             tagText = draftTags,
             // Read off the state rather than taken from the slot above: the sheet is drawn
-            // outside it, and this is the one failure the user cannot see behind the scrim.
-            error = (state as? ScreenState.Data)?.error,
+            // outside it, and a failed save is the one failure the user cannot see behind
+            // the scrim. Only after a save has been tried, though -- see `saveAttempted`.
+            error = if (saveAttempted) (state as? ScreenState.Data)?.error else null,
             onTitleChange = { draftTitle = it },
             onBodyChange = { draftBody = it },
             onTagTextChange = { draftTags = it },
@@ -202,6 +210,7 @@ fun NotesScreen(
                 // Closed only once the mutation's local update has actually run, so a
                 // failed save leaves the draft in the fields instead of discarding it
                 // alongside the error message.
+                saveAttempted = true
                 val tags = parseTags(draftTags)
                 val title = draftTitle.trim()
                 if (id == NEW_NOTE) {
@@ -242,7 +251,10 @@ private fun emptyLine(content: NotesContent): String = when {
 private fun NotesSearchField(query: String, onSearch: (String) -> Unit) {
     OutlinedTextField(
         value = query,
-        onValueChange = onSearch,
+        // Capped like the editor's fields, and for the same reason: `q` is declared
+        // max_length=200, so a pasted 201st character would answer validation_error on
+        // every keystroke past the cap instead of just not fitting.
+        onValueChange = { if (it.length <= NOTE_QUERY_MAX) onSearch(it) },
         // A floating label rather than a placeholder, which is what the chat and Todo
         // composers use: a placeholder is gone the moment there is text, so the field a
         // screen reader lands on after the first keystroke would have no name at all
@@ -303,18 +315,21 @@ private fun NotesList(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    // Keyed on the resolved index, not the id alone: `notes` arrives after the first
-    // frame, and the index is -1 both then and for a note on a page this screen never
-    // loaded, so one guard covers both. It scrolls when the row appears, and again only if
-    // the row moves -- deleting a note above it keeps it in view. Animated so the move is
-    // legible rather than looking like the row simply rendered at the top.
+    // Keyed on whether the row is locatable, not on where it is: `notes` arrives after the
+    // first frame, and the index is -1 both then and for a note on a page this screen never
+    // loaded, so one flag covers both. Keying on the index instead would re-fire on every
+    // change of *position*, and create and update both move rows to the head by design --
+    // so writing a note would yank the viewport back to whatever a chat card pointed at,
+    // away from the note just written, every time. Animated so the one scroll that does
+    // happen is legible rather than looking like the row simply rendered at the top.
     //
     // A search or a tag filter that excludes the highlighted note therefore neither tints
     // nor scrolls to it, which is the same answer as "not in the loaded page" and the right
     // one: the filter is the user's own more recent choice.
     val highlightedIndex = notes.indexOfFirst { it.id == highlightedNoteId }
-    LaunchedEffect(highlightedNoteId, highlightedIndex) {
-        if (highlightedIndex >= 0) listState.animateScrollToItem(highlightedIndex)
+    val located = highlightedIndex >= 0
+    LaunchedEffect(highlightedNoteId, located) {
+        if (located) listState.animateScrollToItem(highlightedIndex)
     }
 
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -515,6 +530,19 @@ private fun NotesScreenPreviewNoMatch() = NotesScreenPreview(
 )
 
 /**
+ * The third empty sentence, and the one the tag row's stated ceiling depends on being
+ * visible: a chip whose last note was deleted or edited away stays in the row, and this is
+ * what tapping it shows.
+ */
+@Preview(name = "Notes, no notes for this tag", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewNoTagMatch() = NotesScreenPreview(
+    darkTheme = false,
+    notes = emptyList(),
+    tag = "saigon",
+)
+
+/**
  * The whole screen from one state literal, which is what the Route/Screen split above
  * buys: no ViewModel, no API, no MockEngine. `highlightedNoteId` is set, so the tint a chat
  * card produces stays visible without a device.
@@ -524,12 +552,13 @@ private fun NotesScreenPreview(
     darkTheme: Boolean,
     notes: List<NoteRow> = PREVIEW_NOTES,
     query: String = "",
+    tag: String? = null,
     error: UserMessage? = null,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         NotesScreen(
             state = ScreenState.Data(
-                NotesContent(notes, hasMore = notes.isNotEmpty(), query = query, tags = PREVIEW_TAGS),
+                NotesContent(notes, notes.isNotEmpty(), query, tag, PREVIEW_TAGS),
                 error = error,
             ),
             highlightedNoteId = "2",
