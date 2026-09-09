@@ -24,6 +24,7 @@ from httpx import ASGITransport, AsyncClient
 
 from server.loader import discover_apps
 from server.main import REPO_APPS_DIR, create_app
+from server.models import Entitlement
 from server.tests.conftest import auth_headers, make_settings
 
 _REGISTRY = discover_apps(REPO_APPS_DIR)
@@ -101,6 +102,12 @@ async def test_the_gate_opens_once_installed(plugin_client, app_id, method, path
     # The counterpart the two tests above need to mean anything: a gate that
     # denied everything unconditionally would pass both of them.
     headers = auth_headers("u-conf")
+    if _REGISTRY.apps[app_id].manifest.premium:
+        # A premium plugin's install is refused outright without the entitlement,
+        # and this test is about the install gate rather than the billing one.
+        # Read off the manifest so no plugin has to be named here -- notes is
+        # merely the first shipping plugin for which the two gates differ.
+        await Entitlement(user_id="u-conf", premium_apps=True).insert()
     assert (await plugin_client.post(f"/v1/store/apps/{app_id}/install", headers=headers)).status_code == 204
     resp = await plugin_client.request(method, path, headers=headers, **_kwargs(method))
     assert resp.status_code not in (401, 403), f"{method} {path} still refused after install"
