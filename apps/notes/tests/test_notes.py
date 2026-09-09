@@ -1,7 +1,9 @@
+import json
 import sys
 
 import pytest
 
+from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS
 from server.models import Entitlement, UserApp
 from server.sdk import AppContext, utc_now
 from server.tests.conftest import auth_headers
@@ -55,10 +57,11 @@ async def test_notes_crud(notes_client):
 
 
 async def test_a_never_edited_note_reports_equal_timestamps(notes_client):
-    # A client that shows "edited" branches on these two differing, so a brand-new note
-    # must not look edited. Killed by moving create_note's second read after the insert;
-    # not by splitting it into two adjacent utc_now() calls, which tie at millisecond
-    # resolution.
+    # created_at == updated_at is how a reader tells an untouched note from an edited one.
+    # No client reads createdAt today -- checked, not assumed -- so this pins the row's
+    # shape rather than a rendering. Killed by moving create_note's second read after the
+    # insert; NOT by splitting it into two adjacent utc_now() calls, which tie at
+    # millisecond resolution, so the comment above create_note must not claim otherwise.
     note = await _create(notes_client, title="mới")
     assert note["created_at"] == note["updated_at"]
 
@@ -387,3 +390,68 @@ async def test_notes_search_tool_excludes_another_users_note(notes_client):
     await _create(notes_client, title="confidential merger")
     rows = await _tools().notes_search(AppContext(user_id="someone-else"), "confidential")
     assert rows == []
+
+
+async def test_a_full_page_of_search_results_fits_the_dispatchers_cap(notes_client, notes_user):
+    # Measured end to end rather than estimated, because the estimate was wrong once: the
+    # comment above SEARCH_LIMIT used to say ten rows at "roughly 500 characters" and the
+    # real worst case is about 1,460 a row, most of it `tags`. The platform truncates the
+    # serialized result at DEFAULT_MAX_RESULT_CHARS and does it by slicing the string, so
+    # going over does not drop a row -- it hands the model JSON cut mid-token.
+    #
+    # Every field at its cap, on every row of a full page. Asserted against the real
+    # serialization of the real tool output, so it also fails if a field is added to the
+    # row or a cap is raised, not only if SEARCH_LIMIT is.
+    tools_mod = _tools()
+    models_mod = _models()
+
+    # Read off the Annotated types rather than retyped, so raising a cap in models.py
+    # re-runs this measurement instead of silently invalidating it. Pydantic keeps the
+    # constraints as annotated_types objects in FieldInfo.metadata.
+    def cap(annotated) -> int:
+        return next(m.max_length for m in annotated.__metadata__[0].metadata if hasattr(m, "max_length"))
+
+    title_cap = cap(models_mod.NoteTitle)
+    tag_cap = cap(models_mod.NoteTags)
+    # NoteTags is Annotated[list[Annotated[str, ...]], ...] -- two levels down for the
+    # per-tag bound, which is the one that sets a row's width.
+    tag_len = cap(models_mod.NoteTags.__args__[0].__args__[0])
+    for i in range(tools_mod.SEARCH_LIMIT):
+        await _create(
+            notes_client,
+            # Distinct trailing digits so the rows are distinguishable; the width is what
+            # matters.
+            title=("T" * (title_cap - 3)) + f"{i:03d}",
+            # Only has to exceed EXCERPT_CHARS: what lands in the row is the excerpt, so
+            # that is the width being measured, not the stored body.
+            body="capacious " + "x" * (tools_mod.EXCERPT_CHARS * 2),
+            tags=["g" * tag_len] * tag_cap,
+        )
+
+    rows = await tools_mod.notes_search(AppContext(user_id=notes_user), "capacious")
+    assert len(rows) == tools_mod.SEARCH_LIMIT, "the page must be full, or this measures nothing"
+    assert len(json.dumps(rows)) <= DEFAULT_MAX_RESULT_CHARS
+
+
+async def test_the_search_tool_bounds_its_query_like_the_rest_route_does(notes_client):
+    # The tool was the one user-writable input in this plugin with no ceiling: REST caps
+    # `q` at 1..200 and the tool took a bare `str`, so the AI path accepted an empty query
+    # and an arbitrarily long one for MongoDB to tokenise. Asserted on the exposed schema,
+    # which is what the model is handed and what the platform validates against -- calling
+    # the function directly would bypass exactly the layer under test.
+    tools = (await notes_client.get("/v1/debug/tools")).json()
+    search = next(t for t in tools if t["name"] == "notes.search")
+    q_schema = search["parameters"]["properties"]["q"]
+    assert q_schema["minLength"] == 1
+    assert q_schema["maxLength"] == 200
+
+
+async def test_a_note_the_tool_created_also_reports_equal_timestamps(notes_client, notes_user):
+    # The same property test_a_never_edited_note_reports_equal_timestamps pins on the REST
+    # path, and notes.add writes the same collection. Honest about what the fix bought:
+    # nothing observable today -- the two default_factory calls it replaced also tie at
+    # millisecond resolution, measured, and that mutation kills neither test. What it
+    # removes is one write path saying the timestamps are the same instant while the other
+    # left it to the clock, and it forecloses the same future edit the REST comment names.
+    added = await _tools().notes_add(AppContext(user_id=notes_user), "từ chat")
+    assert added["created_at"] == added["updated_at"]

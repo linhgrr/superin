@@ -12,7 +12,7 @@ from server.sdk import (
     utc_now,
 )
 
-from .models import Note, NoteCreate, NoteOut, NotePage, NoteUpdate, to_out
+from .models import Note, NoteCreate, NoteOut, NotePage, NoteQuery, NoteUpdate, to_out
 
 router = APIRouter()
 # Identity only. The platform gates every route of this router on install + entitlement at
@@ -25,7 +25,7 @@ async def list_notes(
     ctx: AppContext = Ctx,
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     cursor: str | None = Query(default=None),
-    q: str | None = Query(default=None, min_length=1, max_length=200),
+    q: NoteQuery | None = Query(default=None),
     tag: str | None = Query(default=None, min_length=1, max_length=40),
 ) -> NotePage:
     """List, search and tag-filter, all one route because they are one page shape.
@@ -71,7 +71,9 @@ async def list_notes(
     rows = await repo.find(*clauses).sort("-updated_at", "-_id").limit(limit + 1).to_list()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    next_cursor = encode_cursor(rows[-1].updated_at, str(rows[-1].id)) if has_more and rows else None
+    # `has_more` already implies a non-empty page: it is `len(rows) > limit` and `limit`
+    # is at least 1, so a second `and rows` guard would be dead.
+    next_cursor = encode_cursor(rows[-1].updated_at, str(rows[-1].id)) if has_more else None
     return NotePage(items=[to_out(n) for n in rows], next_cursor=next_cursor)
 
 
@@ -80,7 +82,8 @@ async def create_note(body: NoteCreate, ctx: AppContext = Ctx) -> NoteOut:
     # One timestamp for both, so a fresh note reports created_at == updated_at by
     # construction rather than by two reads landing in the same millisecond -- which,
     # measured, two adjacent utc_now() calls do. What this forecloses is a later second
-    # read placed after an await, which does not.
+    # read placed after an await, which does not. `notes.add` does the same, so the
+    # invariant holds on both write paths.
     now = utc_now()
     note = await ctx.repo(Note).insert(
         title=body.title,

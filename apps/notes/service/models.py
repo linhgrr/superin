@@ -24,6 +24,12 @@ NoteTags = Annotated[
     list[Annotated[str, Field(min_length=1, max_length=40)]],
     Field(max_length=20),
 ]
+# What may be searched for. Shared for the same reason as the fields above, and it was
+# the one user-writable input that had a cap on the REST path and none on the tool path:
+# `notes.search` took a bare `str`, so the AI route accepted an empty query and an
+# arbitrarily long one that MongoDB would then tokenise. 200 is the title cap -- a query
+# longer than the longest thing it can match is not a query.
+NoteQuery = Annotated[str, Field(min_length=1, max_length=200)]
 
 
 class Note(Document):
