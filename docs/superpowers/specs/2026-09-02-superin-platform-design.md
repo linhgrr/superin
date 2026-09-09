@@ -65,6 +65,8 @@ apps/todo/
 ├── app.toml                  # manifest: id, tên, icon, cờ premium (KHÔNG có mô tả —
 │                             #  mô tả là prose, nằm ở string resource của ui/)
 ├── service/                  # Python package (backend quét lúc startup)
+│   ├── __init__.py           # export `router`, `TOOLS`, `DOCUMENTS` — cả ba tuỳ chọn,
+│   │                         #  và là TOÀN BỘ bề mặt backend loader đọc (getattr)
 │   ├── models.py             # Pydantic/Beanie models — SOURCE OF TRUTH
 │   ├── tools.py              # tools cho AI: typed function + docstring
 │   └── api.py                # FastAPI router cho UI trực tiếp
@@ -73,7 +75,8 @@ apps/todo/
 │                             #  file-location spec dưới tên superin_apps.<id>.service)
 └── ui/                       # Gradle module Kotlin (app quét lúc build)
     ├── build.gradle.kts
-    └── src/.../TodoEntry.kt  # entry point đăng ký màn hình Compose
+    └── src/.../TodoAppEntry.kt # entry point đăng ký màn hình Compose (ServiceLoader)
+    └── src/.../TodoScreen.kt # `<Id>Route` (tích hợp) + `<Id>Screen` thuần (§5) + preview
     └── src/.../generated/    # Kotlin DTO sinh tự động — CẤM SỬA TAY
     └── src/main/res/values*/ # string resources của plugin, prefix `<id>_`
                               #  (gồm `<id>_store_description` cho row ở Store)
@@ -301,7 +304,25 @@ Mỗi sub-project có spec/plan + vòng implement riêng:
 
    **Thứ tự này có lý do kỹ thuật, không phải tuỳ ý:** không debug được một vòng lặp tool-calling của LLM khi chưa có logging, nên 2a phải trước 2c; và xây UI chat trước khi có i18n là tự tạo việc retrofit, nên 2b trước 2c.
 3. **Auth + subscription** — 🔶 **một phần đã xong, ngoài thứ tự.** Đã có: Google Sign-In (verify ID token thật qua `google-auth`), JWT access token + refresh rotation với reuse detection, `X-Device-Id` đã bị thay hoàn toàn bằng Bearer token và có migrate device→user (`test_device_claim.py`), entitlement + quota đọc thật từ DB mỗi request. **Chưa có:** username/password (7 edge case liên kết account), Play Billing thật (`server/billing.py` chỉ có `StubPlayVerifier` sau một `Protocol`, gated bằng `billing_stub_enabled`), email provider cho verify/reset. Phần còn lại vẫn là một sub-project riêng — chỗ đã làm được làm vì 2a/2c cần một danh tính thật để gate, không phải vì scope đã đóng.
-4. **Notes + Expense** — viết bằng đúng quy trình plugin; đồng thời là bài test độ cô lập (thêm app mà phải sửa platform = kiến trúc fail).
+4. **Notes + Expense** — viết bằng đúng quy trình plugin; đồng thời là bài test độ cô lập (thêm app mà phải sửa platform = kiến trúc fail). 🔶 **Notes xong (2026-09-09); Expense vẫn mở** — Expense để dành cho sub-project 6, nơi một ngưỡng chi tiêu là trigger tự nhiên đầu tiên. Một plugin thứ hai đã đủ trả lời câu hỏi cô lập.
+
+   **Kết quả bài thi cô lập.** Tính từ `7a9536e`, Notes là **28 file trong `apps/notes/`** và **đúng hai file ngoài nó**: plan của chính sub-project (ngoại lệ đã ghi trong plan) và `server/tests/test_plugin_conformance.py`. Không có file nào trong `server/` (ngoài test), `platform/`, `app/`, `build-logic/` hay `settings.gradle.kts` bị sửa, và `apps/notes/ui/build.gradle.kts` không cần thêm một dependency nào — mọi thứ màn hình cần đã có sẵn qua convention `superin.plugin-ui` và platform SDK.
+
+   Gỡ vật lý từng plugin (`mv`, không phải `git rm --cached`) rồi chạy lại:
+
+   | Gỡ | Backend boot | `GET /v1/store/apps` | Tool đăng ký | `:app:assembleDebug` | `uv run pytest` | `check_isolation` |
+   |---|---|---|---|---|---|---|
+   | `apps/notes` | ✅ | `['todo']` | 3 tool của todo | ✅ | 363 passed, 1 skipped | ✅ |
+   | `apps/todo` | ✅ | `['notes']` | 2 tool của notes | ✅ | 378 passed, 1 skipped | ✅ |
+   | (cả hai có) | ✅ | `['notes','todo']` | 5 tool | ✅ | 415 passed, 1 skipped | ✅ |
+
+   **Ba finding, đáng hơn cái plugin:**
+
+   a. **`server/tests/test_plugin_conformance.py` phải sửa** — và đây là finding *tốt*: Notes là plugin premium đầu tiên được ship, mà suite conformance viết trước khi có cái nào, nên `test_the_gate_opens_once_installed` install bằng user không entitlement rồi assert 204. Sửa bằng cách đọc `manifest.premium` từ registry, không hardcode tên plugin. Nói cách khác: kiến trúc không fail, *bộ test của platform* thiếu một chiều mà chính plugin mới phơi ra.
+
+   b. **`:app:assembleDebugAndroidTest` vỡ khi gỡ `apps/todo`** — `app/src/androidTest/.../store/RefreshGestureTest.kt` import `com.superin.apps.todo.{TodoApi, TodoRoute, TodoViewModel}` và `todo.R`, nên shell có **dependency compile-time vào một plugin cụ thể**, theo chiều ngược với luật cô lập (luật chỉ chặn plugin với ra ngoài). `:app:assembleDebug` vẫn xanh nên bài thi như plan viết sẽ không thấy; CI thì compile source set đó. Bất đối xứng: gỡ `apps/notes` không vỡ gì. Chưa sửa — nó có trước sub-project 4 và nằm ngoài ranh giới của nó.
+
+   c. **Plugin không tự khai được icon.** README bước 3 bảo thêm một dòng vào `PLUGIN_ICONS` ở `tools/assets/fetch_design_assets.py` — ngoài `apps/<id>/`. Nên bước đó không thể làm mà vẫn giữ luật, và Notes ship với đúng cái `tools/new_app.py` copy sẵn: `superin_ic_extension.xml` của SDK, tức glyph "extension" chung — mọi plugin mới đều mang cùng một icon cho tới khi ai đó sửa một file ngoài ranh giới. Cùng họ với nó: SDK không có helper thời gian nào (Notes phải copy gần-nguyên `serverTimeMillis`/`relativeTimeOf` từ `:app`), không có glyph dùng chung, không có động từ dùng chung (Save/Cancel/Delete), và plugin không với được TopAppBar của shell nên khi không có lỗi trên màn hình thì pull-to-refresh là đường reload duy nhất — một gesture theo đường, không có tương đương một-ngón (WCAG 2.5.1 Level A), và Todo/Store/chat history đều y hệt. Tất cả là *tiện lợi thiếu*, không phải *khả năng thiếu*: không cái nào ép Notes phải với ra ngoài ranh giới.
 5. **Agent memory** — cắm MemoryProvider thật.
 6. **Proactive agent + notifications** — scheduler, plugin TRIGGERS, FCM push (mục 9).
 
