@@ -200,6 +200,13 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
                 error = null,
             )
         }
+        // A load issued before this mutation has a request out against pre-mutation server
+        // state, and reload()'s wholesale write would land over the row just applied -- the
+        // note the user wrote, gone, with the editor already closed behind it. Ask again
+        // rather than drop it: refresh() cancels the stale load, and whoever started it
+        // wanted current data, which this is. StoreViewModel's mutate() ends the same way;
+        // this is the half of its protocol the loadJob guard alone does not cover.
+        if (loadJob?.isActive == true) refresh()
     }
 
     /**

@@ -582,4 +582,41 @@ class NotesViewModelTest {
         gate.complete(Unit)
         idle()
     }
+
+    @Test
+    fun `a mutation is not clobbered by a load that was already in flight`() = runTest(dispatcher) {
+        // The load's request went out against pre-mutation server state, so reload()'s
+        // wholesale write would land over the row the mutation just applied -- the note the
+        // user wrote, gone, with the editor already closed behind it.
+        val gate = CompletableDeferred<Unit>()
+        var gets = 0
+        var created = false
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                created = true
+                respond(note("2", "just written"), HttpStatusCode.Created, JSON_HEADERS)
+            } else {
+                gets++
+                // Snapshotted at request time, the way a server answers from the state it
+                // had: the second GET goes out before the POST, so its page cannot hold the
+                // new note however late it lands.
+                val body = if (created) page(note("2", "just written"), note("1", "a")) else page(note("1", "a"))
+                if (gets == 2) gate.await()
+                respond(body, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+
+        // A pull-to-refresh, still on the wire when the save lands.
+        vm.refresh()
+        idle()
+        vm.create("just written", "", emptyList())
+        idle()
+        gate.complete(Unit)
+        idle()
+
+        assertEquals(listOf("just written", "a"), data(vm).value.notes.map { it.title })
+    }
 }
