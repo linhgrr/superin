@@ -1,7 +1,6 @@
 import asyncio
 import gc
-from datetime import UTC, datetime, timedelta, timezone
-from zoneinfo import ZoneInfoNotFoundError
+from datetime import UTC, datetime
 
 import pytest
 from beanie import init_beanie
@@ -376,14 +375,6 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
 
 async def test_the_prompt_has_the_current_time_in_the_users_timezone(agent_db, monkeypatch):
     seen: dict[str, str] = {}
-
-    def known_zone(key):
-        if key != "Asia/Ho_Chi_Minh":
-            raise ZoneInfoNotFoundError(key)
-        return timezone(timedelta(hours=7))
-
-    monkeypatch.setattr("server.agent.protocol.ZoneInfo", known_zone)
-    monkeypatch.setattr("server.agent.loop.ZoneInfo", known_zone)
     monkeypatch.setattr("server.agent.loop.utc_now", lambda: datetime(2026, 9, 8, 18, 42, tzinfo=UTC))
 
     await _collect(
