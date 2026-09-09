@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">Ghi chú</string>
+    <string name="notes_empty">Chưa có gì ở đây</string>
+    <string name="notes_store_description">Ghi lại rồi tìm lại được: tìm theo nội dung, gom bằng thẻ, hoặc chỉ cần nói với trợ lý.</string>
+    <string name="notes_note_not_found">Ghi chú này không còn nữa.</string>
+</resources>
