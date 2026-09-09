@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -58,6 +59,24 @@ def test_every_event_type_is_constructible_and_flat():
 
 def test_a_chat_request_without_a_conversation_id_starts_a_new_one():
     assert ChatRequest(message="hi").conversation_id is None
+
+
+def test_a_known_timezone_is_kept(monkeypatch):
+    validated = []
+
+    def known_zone(key):
+        validated.append(key)
+        return timezone(timedelta(hours=7))
+
+    monkeypatch.setattr("server.agent.protocol.ZoneInfo", known_zone)
+
+    assert ChatRequest(message="hi", timezone="Asia/Ho_Chi_Minh").timezone == "Asia/Ho_Chi_Minh"
+    assert validated == ["Asia/Ho_Chi_Minh"]
+
+
+@pytest.mark.parametrize("value", ["Mars/Olympus", "../UTC"])
+def test_an_unknown_or_unsafe_timezone_falls_back_instead_of_rejecting_the_turn(value):
+    assert ChatRequest(message="hi", timezone=value).timezone is None
 
 
 def test_an_empty_message_is_rejected():

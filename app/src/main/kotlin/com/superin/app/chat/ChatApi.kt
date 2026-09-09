@@ -19,6 +19,7 @@ import io.ktor.utils.io.readLine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.decodeFromString
+import java.time.ZoneId
 
 /**
  * Thrown when a `/v1/chat` SSE stream reaches EOF without either terminal event
@@ -87,7 +88,13 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
         var sawTerminalEvent = false
         client.preparePost("/v1/chat") {
             accept(ContentType.Text.EventStream)
-            setBody(ChatRequest(message = message, conversationId = conversationId))
+            setBody(
+                ChatRequest(
+                    message = message,
+                    conversationId = conversationId,
+                    timezone = ZoneId.systemDefault().id,
+                ),
+            )
         }.execute { response ->
             // Named `body`, not `channel`: `send` below is ProducerScope's, and having a
             // local called `channel` next to it invites a misreading.
