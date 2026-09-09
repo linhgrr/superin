@@ -19,9 +19,22 @@ shaped around its only tenant".
   cannot be done without touching `server/`, `platform/`, `app/`, `build-logic/` or
   `settings.gradle.kts`, **stop and report it** — that is a finding about the platform,
   not a step to push through. Docs and the spec are the only exceptions, at the end.
-- A UI redesign is live in a separate worktree (`C:\dev\superin-ui`, `feat/ui-redesign`).
-  Notes' screen will be restyled by it. Build the screen plainly and do not invest in
-  visual design here; the module's job in this plan is to prove registration and routing.
+- **Notes gets a finished screen, not a placeholder** — corrected 2026-09-09. This plan
+  originally said to build it plainly because a UI redesign was live in a separate
+  worktree and would restyle it. That is no longer true: `feat/ui-redesign` merged (only
+  the `pre-merge-ui-redesign` tag remains), `git worktree list` shows one working copy,
+  and `C:\dev\superin-ui` was an empty directory, now deleted. Nothing is coming to
+  restyle Notes, so plain here means plain in the product.
+  Design it to the standard of the other surfaces. **This is part of the exam, not a
+  detour from it:** a plugin that cannot produce a decent screen from inside the
+  `apps/notes/` boundary — only SDK theme tokens, its own resources, no `project(":")` —
+  is a finding about the platform, which is exactly what this sub-project is for.
+- **Route/Screen is a hard rule now** (`AGENTS.md`, merge `7a9536e`): `NotesRoute` does
+  integration, `NotesScreen` is a pure function of state and takes no ViewModel, and the
+  screen earns `@Preview` from a `ScreenState.Data(…)` literal. `tools/new_app.py` stamps
+  that shape, so following README step 1 produces it — the task text below predates the
+  rule; the generator is the authority where they disagree. This sub-project is also the
+  first end-to-end use of that template, so a defect in it is a finding worth reporting.
 
 ## What a probe already established — do not re-derive
 
@@ -65,7 +78,9 @@ apps/notes/
 └── ui/
     ├── build.gradle.kts   # `id("superin.plugin-ui")` + namespace, nothing else
     └── src/main/
-        ├── kotlin/{NotesApi,NotesEntry,NotesScreen,NotesViewModel}.kt
+        ├── kotlin/{NotesApi,NotesAppEntry,NotesScreen,NotesViewModel}.kt
+        │       # NotesScreen.kt holds NotesRoute and NotesScreen both -- the
+        │       # generator writes them into one file; see Task 5
         ├── kotlin/generated/   # codegen output -- never hand-edited
         └── res/values{,-vi}/strings.xml   # every key prefixed `notes_`
 ```
@@ -206,14 +221,31 @@ Must cover:
 `build.gradle.kts` is `plugins { id("superin.plugin-ui") }` plus `android { namespace }`
 and nothing else — `check_isolation.py` fails any `project(":")` here.
 
-`NotesEntry` registers through ServiceLoader. `NotesViewModel` exposes one `StateFlow` of
-a `NotesUiState`; the convention settled on the `UiState` suffix (see `StoreUiState`).
+`NotesAppEntry` registers through ServiceLoader.
+
+**The naming sentence that was here is now wrong and would cost an hour.** It said
+`NotesViewModel` exposes a `NotesUiState`, "the convention settled on the `UiState` suffix
+(see `StoreUiState`)". `StoreUiState` no longer exists — the SDK's `ScreenState<T>`
+replaced it, and the payload inside it is named `<Id>Content`: `StoreContent`,
+`TodoContent`, and `__ID__Content` in the generator. So `NotesViewModel` exposes
+`StateFlow<ScreenState<NotesContent>>`. `ChatUiState` keeps the old suffix because Chat is
+the one screen that does not use `ScreenState` at all.
+
+`NotesRoute` collects that flow with `collectAsStateWithLifecycle()`, owns the
+`LaunchedEffect(Unit) { refreshIfUnloaded() }` and hands `NotesScreen` state plus
+callbacks. `NotesScreen` takes no ViewModel and is previewed from a
+`ScreenState.Data(NotesContent(…))` literal — at minimum loaded, empty, and
+error-over-content. `AGENTS.md` has the rule; `tools/new_app.py` stamps it.
+
 Strings live in `res/values{,-vi}/strings.xml` with every key prefixed `notes_`;
 `check_composable_strings.py` fails a literal inside `Text(`. `values/` is English and is
 the fallback for every unmatched locale — that is settled by the overseas target, not a
 preference (spec §4b rule 3).
 
-Keep the screen plain. The redesign worktree owns visual design.
+**Design the screen properly** — see the Global Constraints. Nothing is queued to restyle
+it, and doing it well from inside `apps/notes/` using only SDK theme tokens is part of
+what this sub-project is testing. A thing the plugin genuinely cannot express within its
+boundary is a finding to report, not a corner to cut quietly.
 
 ---
 
