@@ -3,6 +3,7 @@ package com.superin.app.store
 import com.superin.app.JSON_HEADERS
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
+import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -732,5 +733,27 @@ class StoreViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(1, listCalls)
+    }
+
+    @Test
+    fun `the catalogue accessor yields every row, installed or not, and none before it loads`() {
+        // Two things the Chat tab depends on, and both are easy to get wrong in the same
+        // one-line body. It reads this for a card's app name and icon, so it needs the
+        // *whole* catalogue: narrowing to installed() would leave a card about an app the
+        // user has since uninstalled with no name at all. And Loading has to be empty
+        // rather than a throw, because the Chat tab renders before the Store answers --
+        // which is the opposite of installedApps' contract one function above, where
+        // "unanswered" must stay distinguishable from "installed nothing".
+        val loaded = ScreenState.Data(
+            StoreContent(
+                listOf(
+                    StoreAppOut(id = "todo", name = "Todo", icon = "x", premium = false, installed = true),
+                    StoreAppOut(id = "notes", name = "Notes", icon = "y", premium = false, installed = false),
+                ),
+            ),
+        )
+
+        assertEquals(listOf("todo", "notes"), loaded.apps.map { it.id })
+        assertEquals(emptyList<StoreAppOut>(), ScreenState.Loading.apps)
     }
 }

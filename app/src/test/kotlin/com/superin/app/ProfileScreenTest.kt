@@ -29,13 +29,19 @@ import java.io.IOException
 import com.superin.platform.sdk.R as SdkR
 
 /**
- * The profile screen carries the two settings a user changes and the one action they
- * cannot undo.
+ * The profile tab carries the two settings a user changes and the one action they cannot
+ * undo. The tab rather than [ProfileScreen], because since the split one of those two
+ * settings is written by the Route.
  *
  * Deletion being irreversible is what decides which properties are worth a test: one
  * tap must not delete, cancelling must not delete, an in-flight request must not be
  * tappable twice, and a failure must both say so and leave the screen in a state the
  * user can act from -- including trying again.
+ *
+ * Six of the seven drive [ProfileScreen], because the delete flow and the sign-out button
+ * are the screen's own -- and driving them there means no test but one has to stand an
+ * Activity up or touch the process-wide locale. The locale test drives [ProfileRoute],
+ * which is what performs that write.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -51,10 +57,26 @@ class ProfileScreenTest {
     // signature keeps one idiom in the module.
     @get:Rule val compose = createComposeRule(StandardTestDispatcher())
 
+    // The language pair is fixture noise everywhere except the locale test, which drives
+    // the Route instead -- so it is named once here rather than at six call sites. Same
+    // idiom as ChatScreenTest.render and AppsScreenTest.show.
+    private fun show(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Unit = {}) {
+        compose.setContent {
+            SuperinTheme {
+                ProfileScreen(
+                    selectedLanguage = "",
+                    onSelectLanguage = {},
+                    onSignOut = onSignOut,
+                    onDeleteAccount = onDeleteAccount,
+                )
+            }
+        }
+    }
+
     @Test
     fun `sign out button reports the tap`() {
         var signedOut = false
-        compose.setContent { SuperinTheme { ProfileScreen(onSignOut = { signedOut = true }) } }
+        show(onSignOut = { signedOut = true })
 
         compose.onNodeWithText(string(R.string.settings_sign_out)).performClick()
 
@@ -70,7 +92,15 @@ class ProfileScreenTest {
         // and every assertion below would read back "" no matter what shipped.
         Robolectric.buildActivity(AppCompatActivity::class.java).setup()
 
-        compose.setContent { SuperinTheme { ProfileScreen(onSignOut = {}) } }
+        // The Route, not the Screen: the Route is what reads and writes the
+        // process-wide locale, and this test's assertions are about that write.
+        //
+        // Driving the Route puts the whole chain inside one test's reach, unlike the retry
+        // assertions in StoreScreenTest. Measured: dropping `onSelectLanguage(option.tag)`
+        // from the Screen's LanguageRow, and dropping `setApplicationLocales` from the
+        // Route, each leave 7 tests with this one failing -- so both halves are pinned, and
+        // no second test is needed to cover the Route's own link.
+        compose.setContent { SuperinTheme { ProfileRoute(onSignOut = {}, onDeleteAccount = {}) } }
 
         compose.onNodeWithText(string(R.string.settings_language_vi)).performClick()
         assertEquals("vi", AppCompatDelegate.getApplicationLocales().toLanguageTags())
@@ -84,7 +114,7 @@ class ProfileScreenTest {
     @Test
     fun `opening the dialog deletes nothing`() {
         var calls = 0
-        compose.setContent { SuperinTheme { ProfileScreen(onDeleteAccount = { calls++ }) } }
+        show(onDeleteAccount = { calls++ })
 
         // Scrolled to first, because the profile content scrolls and the delete card sits
         // below the fold on a phone-sized window: an un-scrolled click is injected
@@ -106,7 +136,7 @@ class ProfileScreenTest {
         // it by accident. Nothing else asserts that Cancel is wired to the dismiss and
         // not to the confirm -- the two buttons sit four lines apart.
         var calls = 0
-        compose.setContent { SuperinTheme { ProfileScreen(onDeleteAccount = { calls++ }) } }
+        show(onDeleteAccount = { calls++ })
 
         compose.onNodeWithText(string(R.string.settings_delete_account))
             .performScrollTo()
@@ -122,7 +152,7 @@ class ProfileScreenTest {
     fun `a delete in flight cannot be tapped again`() {
         // Never returns, so "in flight" is a fact about the request rather than an
         // artefact of a scheduler the test declines to advance.
-        compose.setContent { SuperinTheme { ProfileScreen(onDeleteAccount = { awaitCancellation() }) } }
+        show(onDeleteAccount = { awaitCancellation() })
 
         compose.onNodeWithText(string(R.string.settings_delete_account))
             .performScrollTo()
@@ -138,9 +168,7 @@ class ProfileScreenTest {
 
     @Test
     fun `a failed delete is reported and the dialog closes`() {
-        compose.setContent {
-            SuperinTheme { ProfileScreen(onDeleteAccount = { throw IOException("offline") }) }
-        }
+        show(onDeleteAccount = { throw IOException("offline") })
 
         compose.onNodeWithText(string(R.string.settings_delete_account))
             .performScrollTo()
@@ -173,16 +201,12 @@ class ProfileScreenTest {
         // user the ability to delete their account at all, and it would look like a dead
         // button rather than an error.
         var attempts = 0
-        compose.setContent {
-            SuperinTheme {
-                ProfileScreen(
-                    onDeleteAccount = {
-                        attempts++
-                        throw IOException("offline")
-                    },
-                )
-            }
-        }
+        show(
+            onDeleteAccount = {
+                attempts++
+                throw IOException("offline")
+            },
+        )
 
         repeat(2) {
             compose.onNodeWithText(string(R.string.settings_delete_account))

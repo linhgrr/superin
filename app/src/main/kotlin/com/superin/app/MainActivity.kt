@@ -35,8 +35,8 @@ import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.AppsRoute
 import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
+import com.superin.app.store.apps
 import com.superin.platform.sdk.AppRegistry
-import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
 
@@ -224,7 +224,7 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
                         chatViewModel,
                         entitledAppIds = entitledAppIds,
                         bundled = bundled,
-                        apps = (storeState as? ScreenState.Data)?.value?.apps.orEmpty(),
+                        apps = storeState.apps,
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {
@@ -244,7 +244,7 @@ internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel
                 }
                 composable("profile") {
                     val scope = rememberCoroutineScope()
-                    ProfileScreen(
+                    ProfileRoute(
                         onSignOut = { scope.launch { graph.authService.logout() } },
                         // No scope here: deleteAccount's outcome is a message the screen
                         // renders, so the screen owns the call's lifetime. The graph stays.
