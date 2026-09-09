@@ -96,11 +96,13 @@ private fun NotePage.rows(): List<NoteRow> = items.map { it.row() }
  * row to the chip already selected and leave no way to switch to another tag.
  *
  * ponytail: there is no tags endpoint, so this is the whole vocabulary available and it has
- * two ceilings. A tag that appears only on a page this session never loaded is missing from
- * the row, and a tag whose last use was deleted -- or edited away, which is the commoner
+ * three ceilings. A tag that appears only on a page this session never loaded is missing
+ * from the row. A tag whose last use was deleted -- or edited away, which is the commoner
  * gesture, since the tag field is in every open of the editor -- lingers in it until the
  * plugin is reopened (tapping it then shows the "nothing matched" line, which is
- * recoverable). Both close the same way: a `GET /notes/tags` endpoint, out of scope here.
+ * recoverable). And a tag introduced by a note created or edited *outside* the filter in
+ * force is missing until a reload that returns that note, because [applyNotes] never took
+ * the row. All three close the same way: a `GET /notes/tags` endpoint, out of scope here.
  */
 private fun tagsOf(known: List<String>, notes: List<NoteRow>): List<String> =
     (known + notes.flatMap { it.tags }).distinct().sorted()
@@ -151,8 +153,10 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
         get() = (_state.value as? ScreenState.Data)?.value?.tags.orEmpty()
 
     // Named launchGuarded rather than `run` so it does not shadow Kotlin's stdlib `run`
-    // scope function inside this class. Every coroutine this ViewModel starts goes
+    // scope function inside this class. Every coroutine that touches the API goes
     // through it, so the two error positions below are decided in exactly one place.
+    // The debounce timer in [search] is deliberately outside it: it makes no request
+    // and so has no error position of its own.
     // `onSuccess` runs only after `block()` succeeds, so a caller (the editor clearing its
     // draft) can rely on it never firing for a failed operation.
     private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) =
@@ -190,7 +194,9 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
 
     /**
      * Maps a mutation's known result into the standing payload, and refreshes the chip
-     * vocabulary with any tag it introduced.
+     * vocabulary with any tag a row it *kept* introduced -- a row the filter in force
+     * excludes brings its tags no further than the request that created it, which is
+     * the third ceiling [tagsOf] names.
      *
      * A mutation cannot succeed against a screen that never loaded, so any other state is
      * left alone -- provably, not just assumed: every mutation here runs on a note taken
@@ -368,18 +374,23 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
      */
     private fun matchesFilter(row: NoteRow): Boolean = tag == null || tag in row.tags
 
-    fun create(title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
-        // Prepended, not appended: an unfiltered list is ordered -updated_at and a new
-        // note's stamp is now, so the server's own next page one would put it first too.
-        // Applied locally rather than by reloading page one, which would drop every page
-        // loaded after it. Left out entirely when the tag filter in force excludes it --
-        // that same page one would not return it at all, so inserting it would be a row
-        // contradicting the filter the user is looking at.
-        val created = api.create(title, body, tags).row()
-        applyNotes { if (matchesFilter(created)) listOf(created) + it else it }
+    // A block body, not `= launchGuarded(...)`: the expression form infers Job, and a
+    // cancellable handle to a mutation nobody should cancel is not a promise this class
+    // wants to make. refresh() and loadMore() are block-bodied for the same reason.
+    fun create(title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) {
+        launchGuarded(onSuccess) {
+            // Prepended, not appended: an unfiltered list is ordered -updated_at and a new
+            // note's stamp is now, so the server's own next page one would put it first too.
+            // Applied locally rather than by reloading page one, which would drop every page
+            // loaded after it. Left out entirely when the tag filter in force excludes it --
+            // that same page one would not return it at all, so inserting it would be a row
+            // contradicting the filter the user is looking at.
+            val created = api.create(title, body, tags).row()
+            applyNotes { if (matchesFilter(created)) listOf(created) + it else it }
+        }
     }
 
-    fun update(id: String, title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) =
+    fun update(id: String, title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) {
         launchGuarded(onSuccess) {
             val updated = api.update(id, title, body, tags).row()
             // Moved to the front, not swapped in place. Every accepted PATCH bumps
@@ -394,11 +405,14 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
                 if (matchesFilter(updated)) listOf(updated) + without else without
             }
         }
+    }
 
-    fun delete(id: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
-        api.delete(id)
-        // By id rather than by reloading: the deleted note may sit on page one while later
-        // pages are loaded, and page one alone would drop those.
-        applyNotes { notes -> notes.filterNot { it.id == id } }
+    fun delete(id: String, onSuccess: () -> Unit = {}) {
+        launchGuarded(onSuccess) {
+            api.delete(id)
+            // By id rather than by reloading: the deleted note may sit on page one while
+            // later pages are loaded, and page one alone would drop those.
+            applyNotes { notes -> notes.filterNot { it.id == id } }
+        }
     }
 }
