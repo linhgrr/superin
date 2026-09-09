@@ -60,6 +60,7 @@ data class NoteRow(
  * @param tags the vocabulary the chip row offers. See [tagsOf] for how it is built and
  *   what that costs.
  */
+@Immutable
 data class NotesContent(
     val notes: List<NoteRow>,
     val hasMore: Boolean = false,
@@ -96,9 +97,10 @@ private fun NotePage.rows(): List<NoteRow> = items.map { it.row() }
  *
  * ponytail: there is no tags endpoint, so this is the whole vocabulary available and it has
  * two ceilings. A tag that appears only on a page this session never loaded is missing from
- * the row, and a tag whose last note was deleted lingers in it until the plugin is reopened
- * (tapping it then shows the "nothing matched" line, which is recoverable). Both close the
- * same way: a `GET /notes/tags` endpoint, which is out of scope for this task.
+ * the row, and a tag whose last use was deleted -- or edited away, which is the commoner
+ * gesture, since the tag field is in every open of the editor -- lingers in it until the
+ * plugin is reopened (tapping it then shows the "nothing matched" line, which is
+ * recoverable). Both close the same way: a `GET /notes/tags` endpoint, out of scope here.
  */
 private fun tagsOf(known: List<String>, notes: List<NoteRow>): List<String> =
     (known + notes.flatMap { it.tags }).distinct().sorted()
@@ -124,8 +126,15 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     private var query: String = ""
     private var tag: String? = null
 
-    // The pending debounced reload, kept so the next keystroke can cancel it.
+    // The pending debounced reload, kept so the next keystroke can cancel it. Only the
+    // timer: `refresh()` starts a coroutine of its own, so this job completes the moment
+    // the delay elapses and cancelling it afterwards stops nothing -- which is what
+    // [loadJob] is for.
     private var searchJob: Job? = null
+
+    // The list load in flight, and the only one there is: refresh, search, the chip row,
+    // the inline error's Retry and pull-to-refresh all go through [refresh].
+    private var loadJob: Job? = null
 
     private val knownTags: List<String>
         get() = (_state.value as? ScreenState.Data)?.value?.tags.orEmpty()
@@ -135,7 +144,7 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     // through it, so the two error positions below are decided in exactly one place.
     // `onSuccess` runs only after `block()` succeeds, so a caller (the editor clearing its
     // draft) can rely on it never firing for a failed operation.
-    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
+    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) =
         viewModelScope.launch {
             try {
                 block()
@@ -156,7 +165,6 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
                 _state.update { it.failing(e.toUserMessage(messages)) }
             }
         }
-    }
 
     /** Replaces the list with the first page for the parameters in force. */
     private suspend fun reload() {
@@ -205,11 +213,22 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
         }
     }
 
-    fun refresh() = launchGuarded {
+    fun refresh() {
+        // Cancel rather than skip, and here rather than in the debounce: the caller asking
+        // again means the caller wants current data, and a stale in-flight response landing
+        // after a newer one would show older state -- the old query's rows under the new
+        // query's box, and worse, the old chain's cursor, which the next loadMore would then
+        // page from. Cancelling is the whole guard: a load suspended in api.list() resumes
+        // with CancellationException instead of a value, and no suspension point stands
+        // between a value arriving and reload()'s writes, so a cancelled load can never
+        // assign. StoreViewModel.refresh guards its own loader the same way and for the
+        // same reason. Cancelling `searchJob` cannot do this job -- refresh() starts its own
+        // coroutine, so that one has already completed by the time a request is in flight.
+        loadJob?.cancel()
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
-        reload()
+        loadJob = launchGuarded { reload() }
     }
 
     /**
@@ -241,9 +260,9 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
      *
      * The debounce is the point: `q` is a `$text` query behind a text index, and firing one
      * per keystroke would spend a request on every prefix of a word nobody meant to search
-     * for. Cancelling the pending job rather than filtering the responses also means only
-     * the last query is ever in flight, so a slow early response cannot land after a fast
-     * later one and leave the list disagreeing with the box.
+     * for. It is only a timer, though: two keystrokes further apart than the window each
+     * reach [refresh], and it is [refresh]'s own `loadJob?.cancel()` -- not `searchJob` --
+     * that keeps a slow early response from landing after a fast later one.
      */
     fun search(text: String) {
         query = text
@@ -282,35 +301,78 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
             // Read fresh, after the await, not captured before launchGuarded started: a
             // mutation racing this load-more must not be clobbered by a stale snapshot.
             val current = (_state.value as? ScreenState.Data)?.value?.notes.orEmpty()
-            // Append rather than replace, and guard against a double-tap appending the
-            // same page twice.
+            // Append rather than replace, and de-dupe by id: a note created or edited
+            // between the two requests shifts the server's keyset window, so a row can
+            // legitimately arrive on both pages. (A double tap is already dropped by the
+            // cursor guard above -- both reads see the same cursor, so the second response
+            // returns there before reaching this.)
             val known = current.mapTo(mutableSetOf()) { it.id }
             val merged = current + page.rows().filterNot { it.id in known }
             cursor = page.nextCursor
-            _state.value = ScreenState.Data(
-                NotesContent(merged, page.nextCursor != null, query, tag, tagsOf(knownTags, merged)),
-            )
+            // A copy, not a fresh ScreenState.Data: rebuilding it takes the defaults
+            // `error = null, refreshing = false`, which would retract the pull indicator
+            // over a refresh still in flight and quietly clear a message this append has
+            // nothing to say about. reload() rebuilds on purpose -- a completed refresh
+            // legitimately ends both.
+            _state.update { state ->
+                if (state !is ScreenState.Data) {
+                    state
+                } else {
+                    state.copy(
+                        value = NotesContent(
+                            merged,
+                            page.nextCursor != null,
+                            query,
+                            tag,
+                            tagsOf(state.value.tags, merged),
+                        ),
+                    )
+                }
+            }
         }
     }
 
+    /**
+     * Whether a row the server just handed back belongs in the list as it is filtered now.
+     *
+     * Exact for the tag: equality against a list field is containment in Mongo, so this is
+     * the same clause `list_notes` applies.
+     *
+     * ponytail: `q` is not evaluated here, so a note created or edited while a search is in
+     * force stays in the list even if it does not match -- a `$text` match (stemming,
+     * tokenisation, the index's own language) cannot be reproduced client-side. Of the two
+     * wrong answers that leaves, keeping the note the user just saved beats hiding it, which
+     * reads as a save that failed; either way the next refresh settles it. Upgrade path:
+     * `reload()` instead of applying locally while `query` is non-blank, at the cost of
+     * every page loaded after the first.
+     */
+    private fun matchesFilter(row: NoteRow): Boolean = tag == null || tag in row.tags
+
     fun create(title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
-        // Prepended, not appended: the list is ordered -updated_at and a new note's
-        // stamp is now, so the server's own next page one would put it first too.
-        // Applied locally rather than by reloading page one, which would drop every
-        // page loaded after it.
-        val created = api.create(title, body, tags)
-        applyNotes { listOf(created.row()) + it }
+        // Prepended, not appended: an unfiltered list is ordered -updated_at and a new
+        // note's stamp is now, so the server's own next page one would put it first too.
+        // Applied locally rather than by reloading page one, which would drop every page
+        // loaded after it. Left out entirely when the tag filter in force excludes it --
+        // that same page one would not return it at all, so inserting it would be a row
+        // contradicting the filter the user is looking at.
+        val created = api.create(title, body, tags).row()
+        applyNotes { if (matchesFilter(created)) listOf(created) + it else it }
     }
 
     fun update(id: String, title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) =
         launchGuarded(onSuccess) {
-            val updated = api.update(id, title, body, tags)
+            val updated = api.update(id, title, body, tags).row()
             // Moved to the front, not swapped in place. Every accepted PATCH bumps
             // `updated_at` (apps/notes/service/api.py) and the list is ordered by it, so a
             // row left where it was would disagree with the very next refresh -- and with
             // the note the user just edited being, by the server's own ordering, the newest
-            // thing they have.
-            applyNotes { notes -> listOf(updated.row()) + notes.filterNot { it.id == id } }
+            // thing they have. An edit that takes the note outside the tag filter in force
+            // removes it instead: promoting a row that page one would no longer return is
+            // the disagreement, not the fix.
+            applyNotes { notes ->
+                val without = notes.filterNot { it.id == id }
+                if (matchesFilter(updated)) listOf(updated) + without else without
+            }
         }
 
     fun delete(id: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
