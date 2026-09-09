@@ -1,6 +1,7 @@
 package com.superin.app.store
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
@@ -9,15 +10,21 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
+import com.superin.app.TestAppEntry
 import com.superin.app.platformHttp
+import com.superin.app.pluginDestinations
 import com.superin.app.storeViewModel
-import com.superin.apps.todo.TodoApi
-import com.superin.apps.todo.TodoRoute
-import com.superin.apps.todo.TodoViewModel
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -26,16 +33,28 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
-import com.superin.apps.todo.R as TodoR
 
 private const val WAIT_MS = 5_000L
 
+@Composable
+private fun TestPluginHost(entry: AppEntry, http: PlatformHttp) {
+    val navController = rememberNavController()
+    NavHost(navController, startDestination = AppRegistry.routeOf(entry.appId)) {
+        pluginDestinations(
+            entries = listOf(entry),
+            platform = PlatformContext(http),
+            storeState = { ScreenState.Loading },
+            onBack = {},
+        )
+    }
+}
+
 /**
  * The chain a JVM test can't reach: a real finger drag through `PullToRefreshBox`, down
- * through `StoreViewModel`/`TodoViewModel`'s real `refresh()`, out over a real
- * `PlatformHttp`/`MockEngine` round trip, landing as a second GET. Every screen's own
- * indicator behaviour is already covered on the JVM (`StoreScreenTest`, `AppsScreenTest`,
- * `TodoScreenTest`) -- this file asserts the one link none of them can exercise: that the
+ * through `StoreViewModel` or a test plugin's real `refresh()`, out over a real
+ * `PlatformHttp`/`MockEngine` round trip, landing as a second GET. Each screen's own
+ * indicator behaviour is already covered on the JVM -- this file asserts the one link
+ * none of those tests can exercise: that the
  * gesture itself, not just the ViewModel method, is what a user's thumb reaches.
  *
  * `platformHttp(Dispatchers.IO) { ... }`, not a `TestDispatcher`: there is no virtual clock
@@ -119,41 +138,39 @@ class RefreshGestureTest {
     }
 
     @Test
-    fun swiping_down_the_Todo_list_reloads_it() {
-        // The plugin surface, and the shape tools/new_app.py stamps.
+    fun swiping_down_a_plugin_list_reloads_it() {
+        // The plugin boundary, using a shell-owned AppEntry so this suite is independent
+        // of the plugins present in the build.
         val requests = AtomicInteger(0)
-        val body = """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}"""
         val http = platformHttp(Dispatchers.IO) {
             requests.incrementAndGet()
-            respond(body, HttpStatusCode.OK, JSON_HEADERS)
+            respond("Test item", HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = TodoViewModel(TodoApi(http))
-        // TodoScreen calls vm.refresh() from its own LaunchedEffect(Unit), so the first
-        // load needs no priming -- count from here.
-        compose.setContent { SuperinTheme { TodoRoute(vm) } }
+        val entry = TestAppEntry()
+        compose.setContent { SuperinTheme { TestPluginHost(entry, http) } }
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
-        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Mua sua")))).performPullDown()
+        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Test item")))).performPullDown()
         compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 
     @Test
-    fun swiping_down_an_empty_Todo_list_reloads_it() {
-        // Todo's own empty branch, so task 6's verticalScroll gets the same functional
-        // check Apps' does rather than only the structural one.
+    fun swiping_down_an_empty_plugin_list_reloads_it() {
+        // The shared fake keeps an explicit empty branch so the scrollable surface gets
+        // the same functional check as its populated list.
         val requests = AtomicInteger(0)
         val http = platformHttp(Dispatchers.IO) {
             requests.incrementAndGet()
-            respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+            respond("", HttpStatusCode.OK, JSON_HEADERS)
         }
-        val vm = TodoViewModel(TodoApi(http))
-        compose.setContent { SuperinTheme { TodoRoute(vm) } }
+        val entry = TestAppEntry()
+        compose.setContent { SuperinTheme { TestPluginHost(entry, http) } }
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 
         // Same reasoning as the Apps empty case: select by the empty-state text, not by
         // hasScrollAction(), so a dropped verticalScroll kills this test at the refresh
         // that never arrives, not at a node lookup that finds nothing.
-        compose.onNode(hasText(string(TodoR.string.todo_empty))).performPullDown()
+        compose.onNode(hasText(string(R.string.apps_empty))).performPullDown()
         compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 }

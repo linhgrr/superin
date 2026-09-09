@@ -13,9 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
+import com.superin.app.TestAppEntry
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
-import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -90,13 +90,12 @@ class StoreScreenTest {
         get() = string(R.string.action_install)
 
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
-    // Both fixture apps point at the same real entry because these tests are about
-    // which button is disabled, not about which sentence is rendered -- and a stub
-    // naming made-up resource ids would fail to resolve under Robolectric. The screen
-    // looks an entry up by the map key, never by its own appId.
+    // Both fixture apps point at the shell-owned entry because these tests are about
+    // which button is disabled, not about which sentence is rendered. The screen looks
+    // an entry up by the map key, never by its own appId.
     private val bundled: Map<String, AppEntry> = mapOf(
-        "todo" to TodoAppEntry(),
-        "notes" to TodoAppEntry(),
+        "todo" to TestAppEntry("todo"),
+        "notes" to TestAppEntry("notes"),
     )
 
     private fun viewModel(): StoreViewModel {
