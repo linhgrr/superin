@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.UserMessage
@@ -176,5 +177,26 @@ class NotesScreenTest {
         // The sheet is open -- its Save button says so -- and carries no message of its own.
         compose.onNodeWithText(string(R.string.notes_action_save)).assertExists()
         compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a delete that fails says why, in the sheet the user is looking at`() {
+        // An onDelete that never calls onSuccess is exactly a failed delete: the sheet stays
+        // open, and its one error slot is the only report the user can reach -- the screen's
+        // own error row is behind the scrim. Delete is also this plugin's only delete
+        // affordance, so silence here is a button that does nothing, on every retry.
+        val message = string(R.string.notes_note_not_found)
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, error = notFound()) }
+
+        compose.onNodeWithText("Note 1").performClick()
+        // Just the screen's own row so far: nothing has been attempted in this editor.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+
+        // Scrolled to first: Delete sits at the far end of a sheet taller than the window,
+        // and a click on a node outside the root's bounds lands nowhere -- silently, which
+        // is how this test first "passed" the code it was written to catch.
+        compose.onNodeWithText(string(R.string.notes_action_delete)).performScrollTo().performClick()
+
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
     }
 }

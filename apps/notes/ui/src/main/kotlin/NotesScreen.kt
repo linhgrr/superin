@@ -119,11 +119,13 @@ fun NotesScreen(
     var draftBody by rememberSaveable { mutableStateOf("") }
     var draftTags by rememberSaveable { mutableStateOf("") }
 
-    // Whether this editor has tried to save. The payload's `error` is whatever last failed,
-    // including a refresh from before the sheet was even open, and presenting that above
-    // the fields would read as a rejected save. Keyed on `target`, so it resets each time
-    // the editor opens on a different note.
-    var saveAttempted by rememberSaveable(target) { mutableStateOf(false) }
+    // Whether this editor has tried anything -- saved or deleted. The payload's `error` is
+    // whatever last failed, including a refresh from before the sheet was even open, and
+    // presenting that above the fields would read as a rejected save; showing nothing at
+    // all is worse, though, because the sheet's one error slot is the only report either
+    // action has. Both lambdas below set it. Keyed on `target`, so it resets each time the
+    // editor opens on a different note.
+    var actionAttempted by rememberSaveable(target) { mutableStateOf(false) }
 
     fun openEditor(note: NoteRow?) {
         target = note?.id ?: NEW_NOTE
@@ -200,9 +202,10 @@ fun NotesScreen(
             body = draftBody,
             tagText = draftTags,
             // Read off the state rather than taken from the slot above: the sheet is drawn
-            // outside it, and a failed save is the one failure the user cannot see behind
-            // the scrim. Only after a save has been tried, though -- see `saveAttempted`.
-            error = if (saveAttempted) (state as? ScreenState.Data)?.error else null,
+            // outside it, and a save or a delete that failed is the one failure the user
+            // cannot see behind the scrim -- `onSuccess` never fires, so the sheet stays
+            // open over it. Only once something has been tried -- see `actionAttempted`.
+            error = if (actionAttempted) (state as? ScreenState.Data)?.error else null,
             onTitleChange = { draftTitle = it },
             onBodyChange = { draftBody = it },
             onTagTextChange = { draftTags = it },
@@ -210,7 +213,7 @@ fun NotesScreen(
                 // Closed only once the mutation's local update has actually run, so a
                 // failed save leaves the draft in the fields instead of discarding it
                 // alongside the error message.
-                saveAttempted = true
+                actionAttempted = true
                 val tags = parseTags(draftTags)
                 val title = draftTitle.trim()
                 if (id == NEW_NOTE) {
@@ -219,7 +222,19 @@ fun NotesScreen(
                     onUpdate(id, title, draftBody, tags) { target = null }
                 }
             },
-            onDelete = if (id == NEW_NOTE) null else ({ onDelete(id) { target = null } }),
+            onDelete = if (id == NEW_NOTE) {
+                null
+            } else {
+                // The flag as much as the call: delete is this plugin's only delete
+                // affordance and it lives in this sheet, so a failure it did not record
+                // is a button that does nothing, twice, with no reason given.
+                (
+                    {
+                        actionAttempted = true
+                        onDelete(id) { target = null }
+                    }
+                    )
+            },
             onDismiss = { target = null },
         )
     }
