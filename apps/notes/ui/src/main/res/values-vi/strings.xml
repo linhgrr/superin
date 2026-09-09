@@ -1,7 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notes_title">Ghi chú</string>
-    <string name="notes_empty">Chưa có gì ở đây</string>
+    <string name="notes_empty">Chưa có ghi chú nào</string>
+    <string name="notes_empty_search">Không có gì khớp “%1$s”</string>
+    <string name="notes_empty_tag">Không có gì mang thẻ “%1$s”</string>
+    <string name="notes_search_placeholder">Tìm trong ghi chú</string>
+    <string name="notes_filter_all">Tất cả</string>
+    <string name="notes_tags_more">+%1$d</string>
+    <string name="notes_action_new">Ghi chú mới</string>
+    <string name="notes_action_save">Lưu</string>
+    <string name="notes_action_cancel">Huỷ</string>
+    <string name="notes_action_delete">Xoá</string>
+    <string name="notes_editor_edit">Sửa ghi chú</string>
+    <string name="notes_field_title">Tiêu đề</string>
+    <string name="notes_field_body">Nội dung</string>
+    <string name="notes_field_tags">Thẻ</string>
+    <string name="notes_field_tags_help">Các thẻ cách nhau bằng dấu phẩy</string>
     <string name="notes_store_description">Ghi lại rồi tìm lại được: tìm theo nội dung, gom bằng thẻ, hoặc chỉ cần nói với trợ lý.</string>
     <string name="notes_note_not_found">Ghi chú này không còn nữa.</string>
 </resources>
