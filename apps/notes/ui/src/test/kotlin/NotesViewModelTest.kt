@@ -1,6 +1,7 @@
 package com.superin.apps.notes
 
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.isRefreshing
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -25,9 +26,17 @@ private const val NOTES = "/v1/apps/notes/notes"
 // load here rather than being ignored.
 private const val AT = "2026-09-06T09:00:00+00:00"
 
-private fun note(id: String, title: String = "n$id", tags: List<String> = emptyList(), at: String = AT): String {
+private fun note(
+    id: String,
+    title: String = "n$id",
+    tags: List<String> = emptyList(),
+    at: String = AT,
+    // Separate from `at` so an edited fixture can bump only updated_at, the way an accepted
+    // PATCH does -- which is what makes the row's own stamp assertable.
+    updatedAt: String = at,
+): String {
     val tagsJson = tags.joinToString(",", "[", "]") { "\"$it\"" }
-    return """{"id":"$id","title":"$title","body":"","tags":$tagsJson,"created_at":"$at","updated_at":"$at"}"""
+    return """{"id":"$id","title":"$title","body":"","tags":$tagsJson,"created_at":"$at","updated_at":"$updatedAt"}"""
 }
 
 private fun page(vararg notes: String, next: String? = null): String =
@@ -175,7 +184,11 @@ class NotesViewModelTest {
                 request.method == HttpMethod.Get ->
                     respond(page(note("1", "a"), note("2", "b")), HttpStatusCode.OK, JSON_HEADERS)
                 request.method == HttpMethod.Patch && request.url.encodedPath == "$NOTES/2" ->
-                    respond(note("2", "b edited", at = "2026-09-07T09:00:00+00:00"), HttpStatusCode.OK, JSON_HEADERS)
+                    respond(
+                        note("2", "b edited", updatedAt = "2026-09-07T09:00:00+00:00"),
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
                 else -> respond("", HttpStatusCode.NotFound)
             }
         }
@@ -187,6 +200,12 @@ class NotesViewModelTest {
         idle()
 
         assertEquals(listOf("b edited", "a"), data(vm).value.notes.map { it.title })
+        // The PATCH response's own stamp is a day later than every other fixture here, and
+        // this is what says the row carries it: a refactor that reordered the list while
+        // reusing the row already in it would pass the assertion above and leave the card
+        // reporting the old "when changed" line for good.
+        val (newest, older) = data(vm).value.notes
+        assertTrue(newest.updatedAtMillis > older.updatedAtMillis)
     }
 
     @Test
@@ -397,5 +416,170 @@ class NotesViewModelTest {
         // the SDK's own fallback -- toUserMessage maps backend error codes, and a
         // client-side parse failure has none to offer it.
         assertTrue("expected an error state, got ${vm.state.value}", vm.state.value is ScreenState.Error)
+    }
+
+    @Test
+    fun `refreshIfUnloaded loads once, then not again over a loaded list`() = runTest(dispatcher) {
+        // NotesAppEntry builds this ViewModel with `viewModel { }`, so it is scoped to the
+        // NavBackStackEntry and survives a configuration change while the composition
+        // around it -- and NotesRoute's LaunchedEffect(Unit) -- is rebuilt, which is what
+        // the second call here is. Unguarded it costs a request and paints a pull indicator
+        // over a list nobody asked to reload.
+        var calls = 0
+        val http = platformHttp(dispatcher) {
+            calls++
+            respond(page(), HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = NotesViewModel(NotesApi(http))
+
+        vm.refreshIfUnloaded()
+        idle()
+        vm.refreshIfUnloaded()
+        idle()
+
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `refreshIfUnloaded loads again after a load that failed`() = runTest(dispatcher) {
+        // ScreenState.Error is "a first load that produced nothing to keep" -- equally
+        // unloaded. Asking only about Loading would leave a plugin opened offline stuck on
+        // its error screen with nothing but the user's own tap to retry.
+        var calls = 0
+        val http = platformHttp(dispatcher) {
+            calls++
+            if (calls == 1) {
+                respond("", HttpStatusCode.ServiceUnavailable)
+            } else {
+                respond(page(), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+
+        vm.refreshIfUnloaded()
+        idle()
+        vm.refreshIfUnloaded()
+        idle()
+
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `a stale search response cannot land after a newer one`() = runTest(dispatcher) {
+        // Two keystrokes further apart than the debounce window each reach refresh(), so
+        // the timer cannot be what serialises them -- cancelling the load is. Without that
+        // guard whichever response lands last wins: the old query's rows under the new
+        // query's box.
+        val gate = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) { request ->
+            when (request.url.parameters["q"]) {
+                "ba" -> {
+                    gate.await()
+                    respond(page(note("1", "stale"), next = "stale"), HttpStatusCode.OK, JSON_HEADERS)
+                }
+                else -> respond(page(note("2", "fresh")), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+
+        vm.search("ba")
+        idle()
+        vm.search("banh")
+        idle()
+        gate.complete(Unit)
+        idle()
+
+        assertEquals(listOf("fresh"), data(vm).value.notes.map { it.title })
+        // The cursor half, and the worse one: a stale chain's cursor becoming the live one
+        // makes the next loadMore append page two of a query nobody is looking at.
+        assertEquals(false, data(vm).value.hasMore)
+    }
+
+    @Test
+    fun `a note created outside the tag filter does not join the list`() = runTest(dispatcher) {
+        // The list on screen is "work only" and the server's next page one would not return
+        // this note at all, so inserting it locally puts up a row that contradicts the
+        // filter the user chose and then vanishes on the next refresh.
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond(note("2", "home thing", tags = listOf("home")), HttpStatusCode.Created, JSON_HEADERS)
+            } else {
+                respond(page(note("1", "work thing", tags = listOf("work"))), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+        vm.selectTag("work")
+        idle()
+
+        vm.create("home thing", "", listOf("home"))
+        idle()
+
+        assertEquals(listOf("work thing"), data(vm).value.notes.map { it.title })
+    }
+
+    @Test
+    fun `an edit that drops the filtered tag takes the note out of the list`() = runTest(dispatcher) {
+        // The mirror of the create case, and the one the move-to-front rule makes worse: a
+        // row that no longer matches would be promoted to the top of the list it has just
+        // left.
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Patch) {
+                respond(note("2", "b", tags = emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond(
+                    page(note("1", "a", tags = listOf("work")), note("2", "b", tags = listOf("work"))),
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+        vm.selectTag("work")
+        idle()
+
+        vm.update("2", "b", "", emptyList())
+        idle()
+
+        assertEquals(listOf("a"), data(vm).value.notes.map { it.title })
+    }
+
+    @Test
+    fun `a page append leaves a refresh in flight still looking like one`() = runTest(dispatcher) {
+        // PullToRefreshBox reads state.isRefreshing, so a page append that rebuilds Data
+        // from scratch -- taking the default refreshing = false -- retracts the pull
+        // indicator while the refresh it belongs to is still on the wire.
+        val gate = CompletableDeferred<Unit>()
+        var firstPageCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.parameters["cursor"] == null) {
+                firstPageCalls++
+                // The second first-page request is the refresh under test, held back so it
+                // is still in flight when the append below lands.
+                if (firstPageCalls > 1) gate.await()
+                respond(page(note("1"), next = "c1"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond(page(note("2")), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+
+        vm.refresh()
+        idle()
+        assertTrue("setup: the gated refresh should be in flight", vm.state.value.isRefreshing)
+        vm.loadMore()
+        idle()
+
+        assertEquals(listOf("n1", "n2"), data(vm).value.notes.map { it.title })
+        assertTrue("the append retracted the pull indicator", vm.state.value.isRefreshing)
+        gate.complete(Unit)
+        idle()
     }
 }

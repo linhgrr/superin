@@ -6,9 +6,10 @@ import org.junit.Test
 /**
  * The editor's one piece of logic: what a comma-separated field means.
  *
- * A pure function, so it is tested here rather than through a Compose rule -- the sheet
- * around it has no branch of its own beyond "new note or existing", which its previews
- * show. `TodoFilterTest` covers `visibleTasks` the same way.
+ * A pure function, so it is tested here rather than through a Compose rule. The sheet
+ * around it has three branches -- new note or existing, and a failed save's message above
+ * the fields -- and each has a preview of its own in `NotesEditor.kt`, which is what the
+ * Route/Screen split buys. `TodoFilterTest` covers `visibleTasks` the same way.
  */
 class NotesEditorTest {
 
