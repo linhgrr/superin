@@ -60,6 +60,7 @@ logger = get_logger(__name__)
 # every turn (models.py), so both the result and the model-supplied args that
 # land in it need a ceiling, not just the payload dispatch() already bounds.
 _RECORD_FIELD_CHARS = 2_000
+_WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
@@ -135,7 +136,10 @@ def _current_time_prompt(timezone_name: str | None) -> str:
     local_now = utc_now().astimezone(zone)
     compact_offset = local_now.strftime("%z")
     offset = f"{compact_offset[:3]}:{compact_offset[3:]}"
-    return f"Current time: {local_now:%Y-%m-%d %H:%M} ({local_now:%A}), timezone {zone_name} (UTC{offset})."
+    # `%A` follows process-global LC_TIME, so a dependency calling setlocale()
+    # could silently put localized, non-ASCII model-facing text in this prompt.
+    weekday = _WEEKDAY_NAMES[local_now.weekday()]
+    return f"Current time: {local_now:%Y-%m-%d %H:%M} ({weekday}), timezone {zone_name} (UTC{offset})."
 
 
 async def run_turn(
