@@ -619,4 +619,37 @@ class NotesViewModelTest {
 
         assertEquals(listOf("just written", "a"), data(vm).value.notes.map { it.title })
     }
+
+    @Test
+    fun `a load-more from a replaced chain is dropped even when the cursor value repeats`() = runTest(dispatcher) {
+        // A cursor encodes only the last row's (updated_at, _id), so two chains whose page
+        // one ends on the same row spell their cursors identically -- and a guard comparing
+        // the value would then append the unfiltered query's page two to a filtered list.
+        val gate = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) { request ->
+            val cursor = request.url.parameters["cursor"]
+            when {
+                cursor == null -> respond(page(note("1", "a"), next = "c1"), HttpStatusCode.OK, JSON_HEADERS)
+                request.url.parameters["tag"] == null -> {
+                    gate.await()
+                    respond(page(note("2", "unfiltered")), HttpStatusCode.OK, JSON_HEADERS)
+                }
+                else -> error("the filtered chain never asks for a second page in this test")
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+
+        vm.loadMore()
+        idle()
+        // The chip tap starts a new chain whose page one happens to end on the same row, so
+        // `cursor` reads exactly what the parked load-more asked against.
+        vm.selectTag("work")
+        idle()
+        gate.complete(Unit)
+        idle()
+
+        assertEquals(listOf("a"), data(vm).value.notes.map { it.title })
+    }
 }

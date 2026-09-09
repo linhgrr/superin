@@ -120,6 +120,17 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     // of their own, and only the Boolean it implies goes out in the payload.
     private var cursor: String? = null
 
+    // Which cursor chain [cursor] belongs to, bumped by every reload. A load-more
+    // compares this and not the cursor value, because a cursor encodes only the last
+    // row's (updated_at, _id) -- see encode_cursor in apps/notes/service/api.py -- so
+    // two chains whose page one ends on the same row spell their cursors identically.
+    // A chip tap makes that plausible (the newest matching note is often page one's
+    // tail), and a value comparison would then pass a page belonging to the parameters
+    // the user has just left. Store retired its own epoch counter by cancelling the
+    // loader instead; a load-more cannot be cancelled-and-restarted that way, because
+    // there is no request to reissue -- the chain it belonged to is gone.
+    private var chain = 0
+
     // The two list parameters. Here rather than only in the payload because the payload
     // exists only in ScreenState.Data, and a reload has to know what to ask for from any
     // state -- including the Error a failed search left behind.
@@ -170,6 +181,7 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     private suspend fun reload() {
         val page = api.list(cursor = null, q = query.ifBlank { null }, tag = tag)
         cursor = page.nextCursor
+        chain++
         val notes = page.rows()
         _state.value = ScreenState.Data(
             NotesContent(notes, page.nextCursor != null, query, tag, tagsOf(knownTags, notes)),
@@ -297,14 +309,15 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
 
     fun loadMore() {
         val requestCursor = cursor ?: return
+        val requestChain = chain
         launchGuarded {
             val page = api.list(cursor = requestCursor, q = query.ifBlank { null }, tag = tag)
-            // A refresh landed while this page was in flight and reset the cursor chain,
-            // so this response belongs to a pagination sequence that no longer exists.
-            // Dropping it is not a lost page: the refreshed first page is what the user
-            // is looking at, and appending page three to it would leave page two missing
-            // for the session.
-            if (cursor != requestCursor) return@launchGuarded
+            // A refresh landed while this page was in flight and started a new cursor
+            // chain, so this response belongs to a pagination sequence that no longer
+            // exists. Dropping it is not a lost page: the refreshed first page is what the
+            // user is looking at, and appending page three to it would leave page two
+            // missing for the session.
+            if (chain != requestChain) return@launchGuarded
             // Read fresh, after the await, not captured before launchGuarded started: a
             // mutation racing this load-more must not be clobbered by a stale snapshot.
             val current = (_state.value as? ScreenState.Data)?.value?.notes.orEmpty()
