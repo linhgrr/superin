@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
@@ -48,26 +49,21 @@ private class TestAppApi(http: PlatformHttp) {
         .toList()
 }
 
-private data class TestAppState(
-    val items: List<String> = emptyList(),
-    val loaded: Boolean = false,
-    val refreshing: Boolean = false,
-)
+private data class TestAppState(val items: List<String> = emptyList(), val refreshing: Boolean = false)
 
 private class TestAppViewModel(private val api: TestAppApi) : ViewModel() {
     private val _state = MutableStateFlow(TestAppState())
     val state: StateFlow<TestAppState> = _state
 
-    fun refreshIfUnloaded() {
-        if (!_state.value.loaded) refresh()
-    }
-
     fun refresh() {
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
             try {
-                _state.value = TestAppState(items = api.items(), loaded = true)
+                val items = api.items()
+                _state.update { it.copy(items = items) }
             } finally {
+                // The one place refreshing is cleared, so the success path leaves it set
+                // and no write publishes a state with the indicator already off early.
                 _state.update { it.copy(refreshing = false) }
             }
         }
@@ -76,11 +72,9 @@ private class TestAppViewModel(private val api: TestAppApi) : ViewModel() {
 
 @Composable
 private fun TestAppRoute(viewModel: TestAppViewModel) {
-    LaunchedEffect(Unit) { viewModel.refreshIfUnloaded() }
-    TestAppScreen(
-        state = viewModel.state.collectAsStateWithLifecycle().value,
-        onRefresh = viewModel::refresh,
-    )
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    TestAppScreen(state = state, onRefresh = viewModel::refresh)
 }
 
 @Composable
@@ -91,6 +85,11 @@ private fun TestAppScreen(state: TestAppState, onRefresh: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
     ) {
         if (state.items.isEmpty()) {
+            // verticalScroll is load-bearing, not decoration: PullToRefreshBox drives the
+            // pull through a nested-scroll connection, so the empty branch still needs a
+            // scrollable child or the gesture never reaches onRefresh. The only thing that
+            // fails without it is RefreshGestureTest's empty case, and no Gradle gate runs
+            // instrumented tests -- only compiles them -- so nothing else would catch it.
             Text(
                 text = stringResource(R.string.apps_empty),
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),

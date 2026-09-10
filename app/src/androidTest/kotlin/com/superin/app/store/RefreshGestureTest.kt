@@ -54,8 +54,8 @@ private fun TestPluginHost(entry: AppEntry, http: PlatformHttp) {
  * through `StoreViewModel` or a test plugin's real `refresh()`, out over a real
  * `PlatformHttp`/`MockEngine` round trip, landing as a second GET. Each screen's own
  * indicator behaviour is already covered on the JVM -- this file asserts the one link
- * none of those tests can exercise: that the
- * gesture itself, not just the ViewModel method, is what a user's thumb reaches.
+ * none of those tests can exercise: that the gesture itself, not just the ViewModel
+ * method, is what a user's thumb reaches.
  *
  * `platformHttp(Dispatchers.IO) { ... }`, not a `TestDispatcher`: there is no virtual clock
  * on a device, so the ViewModel's coroutines and the mock engine both run on a real one.
