@@ -2,8 +2,8 @@
 
 Superapp Android: chat AI làm màn hình chính, app con phân phối qua store in-app.
 Nền tảng đã chạy: backend tự quét plugin, Android shell + platform SDK, chat agent gọi
-được tool của plugin, sign-in Google + entitlement, và một plugin thật (Todo) chứng minh
-thêm app con không cần sửa platform.
+được tool của plugin, sign-in Google + entitlement, và hai plugin thật — Todo, và Notes
+(premium: tìm toàn văn, thẻ, sửa/xoá) — chứng minh thêm app con không cần sửa platform.
 
 Spec đầy đủ: `docs/superpowers/specs/2026-09-02-superin-platform-design.md`
 
@@ -249,7 +249,7 @@ TOOLS = [todo_add]
 ## Test / gates
 
 ```
-uv run pytest                                        # backend: health, db, loader, store, todo, tools, chat, agent, codegen
+uv run pytest                                        # backend: health, db, loader, store, todo, notes, tools, chat, agent, codegen
 uv run python tools/lint/check_isolation.py          # luật cô lập plugin (exit 0 = sạch)
 uv run python tools/lint/check_composable_strings.py # chuỗi cứng trong Text() (exit 0 = sạch)
 ./gradlew ktlintCheck                                # format Kotlin; ./gradlew ktlintFormat để tự sửa
@@ -354,9 +354,21 @@ feature. Ba việc làm ngay sau khi stamp:
    lại script. Icon là licensed content, nên chỗ nó tới từ đâu được ghi ở đó chứ không
    paste tay.
 
+   **Bước này là ngoại lệ duy nhất của luật cô lập, và nó chưa được giải quyết.**
+   `PLUGIN_ICONS` nằm ở `tools/`, ngoài `apps/<id>/` — nên một tác giả plugin tuân thủ
+   luật "không sửa file ngoài thư mục của mình" *không làm được bước 3*. Notes phát hiện
+   điều này ở sub-project 4 và ship với icon placeholder của generator (mục 10.4). Hai
+   đường đóng: cho script đọc một khai báo trong `apps/<id>/` (vd một key `icon_symbol`
+   ở `app.toml`, chỗ `icon` emoji đã ở sẵn), hoặc coi việc thêm một dòng vào
+   `PLUGIN_ICONS` là ngoại lệ có chủ đích và nói thẳng ra ở luật cô lập. Chưa chọn.
+
 - Viết mutation đầu tiên (tạo/sửa/xoá) cho plugin: `apps/todo/ui` là worked example —
   ba luật ở comment cuối `<Id>ViewModel.kt` (generator stamp sẵn) áp dụng cho mọi
-  mutation bạn thêm.
+  mutation bạn thêm. `apps/notes/ui` là ví dụ khó hơn, cho lúc list có **filter**: một
+  mutation apply local phải hỏi thêm là row vừa ghi có còn khớp filter đang bật hay
+  không, nếu không thì một note tạo dưới `tag=work` sẽ nhảy lên đầu một danh sách mà
+  server không trả nó về (`matchesFilter`). Và search `q` thì *không* kiểm được ở client
+  — `$text` có stemming — nên chỗ đó là một `ponytail:` có ghi trần.
 
 Luật cô lập không đổi, và generator chỉ là cách nhanh nhất để không phạm:
 

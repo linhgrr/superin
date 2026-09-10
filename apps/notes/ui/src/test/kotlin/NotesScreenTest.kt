@@ -1,0 +1,202 @@
+package com.superin.apps.notes
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.dp
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+private const val EMPTY_PAGE = "{\"items\":[],\"next_cursor\":null}"
+
+private fun rows(count: Int) = (1..count).map {
+    NoteRow(id = "id$it", title = "Note $it", body = "", tags = emptyList(), updatedAtMillis = 0L)
+}
+
+/**
+ * The real screen from a state literal, in a box short enough that a thirty-note list does
+ * not fit -- which is what makes "was it scrolled to" an assertion rather than a coincidence.
+ * No ViewModel and no transport, because [NotesScreen] takes the deep link as plain data.
+ */
+@Composable
+private fun NotesScreenUnderTest(
+    notes: List<NoteRow>,
+    highlighted: String?,
+    // The comment keeps ktlint from collapsing three parameters onto one line.
+    error: UserMessage? = null,
+) {
+    SuperinTheme {
+        Box(Modifier.fillMaxWidth().height(320.dp)) {
+            NotesScreen(
+                state = ScreenState.Data(NotesContent(notes), error = error),
+                highlightedNoteId = highlighted,
+                onRefresh = {},
+                onSearch = {},
+                onSelectTag = {},
+                onCreate = { _, _, _, _ -> },
+                onUpdate = { _, _, _, _, _ -> },
+                onDelete = { _, _ -> },
+                onLoadMore = {},
+            )
+        }
+    }
+}
+
+/**
+ * The one row of the platform's behaviour table that a plugin cannot get right by
+ * accident: a first load still in flight must read as a spinner, never as an empty
+ * list. A screen that starts from an empty payload and asks `if (items.isEmpty())`
+ * tells a user with data that they have none for as long as the request takes, and
+ * for good if it fails -- which is why the platform draws Loading and Error itself
+ * and runs this screen's slot only for Data.
+ *
+ * Plugin discovery is deliberately not tested here: :app's AppEntryConformanceTest
+ * covers every bundled plugin at once, and a per-plugin copy is the duplication it
+ * replaced.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// Plain Application: this test needs Resources and nothing the real app builds in
+// onCreate(), so a failure there would otherwise surface as a broken screen test.
+@Config(application = android.app.Application::class)
+class NotesScreenTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val compose = createComposeRule(dispatcher)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    // Resolved rather than hard-coded: values-vi/ translates these, and the label a
+    // hermetic test asserts on must not depend on the JVM's default locale.
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun notFound() = UserMessage(R.string.notes_note_not_found)
+
+    @Test
+    fun `a first load in flight is a spinner, not an empty list`() {
+        val hang = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            // Never answers while the assertions below run.
+            hang.await()
+            respond(EMPTY_PAGE, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        // The Route: this test is about the wiring from a real ViewModel to the screen,
+        // which is exactly what the Route owns. NotesScreen itself needs no ViewModel,
+        // and is covered from state literals by its previews.
+        compose.setContent { SuperinTheme { NotesRoute(vm) } }
+
+        // Asserts the spinner rendered, not merely that the empty line did not: a
+        // blank screen would pass the second assertion on its own.
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText(string(R.string.notes_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the note a chat card pointed at is scrolled into view`() {
+        // Requirement 10 of the brief, and the half of the deep link a preview cannot show:
+        // the tint is visible in NotesScreen's previews, the scroll is only observable
+        // against a list taller than the viewport.
+        compose.setContent { NotesScreenUnderTest(rows(30), highlighted = "id25") }
+
+        // Both halves, because without the scroll the pair inverts exactly: the target on
+        // screen, and the top of the list no longer composed.
+        compose.onNodeWithText("Note 25").assertIsDisplayed()
+        compose.onNodeWithText("Note 1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `writing a note does not pull the viewport back to the deep-linked one`() {
+        // create() and update() both put a row at the head, so every index below it moves.
+        // An effect keyed on the highlighted row's *position* re-fires on that and yanks the
+        // list back to whatever the chat card pointed at -- away from the note just written,
+        // and again on every write for the rest of the session.
+        val notes = mutableStateOf(rows(30))
+        compose.setContent { NotesScreenUnderTest(notes.value, highlighted = "id25") }
+        compose.onNodeWithText("Note 25").assertIsDisplayed()
+
+        // What the user does next: scrolls somewhere of their own choosing.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText("Note 1").assertIsDisplayed()
+
+        // What a create does to the payload.
+        notes.value = listOf(NoteRow("new", "Just written", "", emptyList(), 0L)) + notes.value
+
+        compose.onNodeWithText("Note 1").assertIsDisplayed()
+        compose.onNodeWithText("Note 25").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the editor does not present a failure it did not cause`() {
+        // The payload's `error` is whatever last failed -- a pull-to-refresh, from before
+        // the sheet was even open. The sheet draws it because the scrim hides the screen's
+        // own error row, so what it draws has to be this save's failure or nothing at all.
+        val message = string(R.string.notes_note_not_found)
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, error = notFound()) }
+        // The screen's own inline row, once, under the list.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+
+        compose.onNodeWithText(string(R.string.notes_action_new)).performClick()
+
+        // The sheet is open -- its Save button says so -- and carries no message of its own.
+        compose.onNodeWithText(string(R.string.notes_action_save)).assertExists()
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a delete that fails says why, in the sheet the user is looking at`() {
+        // An onDelete that never calls onSuccess is exactly a failed delete: the sheet stays
+        // open, and its one error slot is the only report the user can reach -- the screen's
+        // own error row is behind the scrim. Delete is also this plugin's only delete
+        // affordance, so silence here is a button that does nothing, on every retry.
+        val message = string(R.string.notes_note_not_found)
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, error = notFound()) }
+
+        compose.onNodeWithText("Note 1").performClick()
+        // Just the screen's own row so far: nothing has been attempted in this editor.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+
+        // Scrolled to first: Delete sits at the far end of a sheet taller than the window,
+        // and a click on a node outside the root's bounds lands nowhere -- silently, which
+        // is how this test first "passed" the code it was written to catch.
+        compose.onNodeWithText(string(R.string.notes_action_delete)).performScrollTo().performClick()
+
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
+    }
+}

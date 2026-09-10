@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">Notes</string>
+    <string name="notes_empty">No notes yet</string>
+    <!-- Three empty states, because they call for three different next actions: write
+         your first note, search for something else, or pick another tag. -->
+    <string name="notes_empty_search">Nothing matches “%1$s”</string>
+    <string name="notes_empty_tag">Nothing tagged “%1$s”</string>
+    <string name="notes_search_placeholder">Search your notes</string>
+    <string name="notes_filter_all">All</string>
+    <!-- The tags a card has no room for, e.g. "+3". -->
+    <string name="notes_tags_more">+%1$d</string>
+    <string name="notes_action_new">New note</string>
+    <string name="notes_action_save">Save</string>
+    <string name="notes_action_cancel">Cancel</string>
+    <string name="notes_action_delete">Delete</string>
+    <string name="notes_editor_edit">Edit note</string>
+    <string name="notes_field_title">Title</string>
+    <string name="notes_field_body">Note</string>
+    <string name="notes_field_tags">Tags</string>
+    <string name="notes_field_tags_help">Separate tags with commas</string>
+    <string name="notes_store_description">Write notes and find them again: search the text, group them with tags, or just tell the assistant.</string>
+    <!-- The plugin's own error code. `notes_note_not_found` is raised by every
+         route that takes a note id (apps/notes/service/api.py), and the platform
+         maps only its own codes, so this string is what stops it rendering as a
+         bare token. tools/lint/check_isolation.py fails if it goes missing. -->
+    <string name="notes_note_not_found">That note no longer exists.</string>
+</resources>

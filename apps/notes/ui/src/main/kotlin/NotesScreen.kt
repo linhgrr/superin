@@ -1,0 +1,589 @@
+package com.superin.apps.notes
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.ScreenContent
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+
+/**
+ * The editor's target while composing a note the server has not seen yet.
+ *
+ * A sentinel rather than a second `Boolean` beside the id, because the whole of "which
+ * note is open" then survives a rotation as one `rememberSaveable` String with no custom
+ * Saver. Safe as the empty string: a stored id is a Mongo ObjectId, which never is.
+ */
+private const val NEW_NOTE = ""
+
+/** How many tags a card shows before the rest become a "+n". */
+private const val CARD_TAGS = 3
+
+/**
+ * This screen's integration half: the ViewModel's state collected here, its methods
+ * handed on as callbacks, so [NotesScreen] stays a pure function of that state. Splitting
+ * the two is the platform's hard rule -- never pass a ViewModel into a Screen, nor into
+ * any composable under one. What it buys is at the bottom of this file: previews of the
+ * real screen, from a state literal, with no API and no transport.
+ *
+ * @param noteId see [NotesScreen]. Arrives from the chat card's params via
+ *   [NotesAppEntry], as plain data -- the platform carries this plugin's own keys and
+ *   never reads them.
+ */
+@Composable
+fun NotesRoute(vm: NotesViewModel, noteId: String? = null) {
+    // Here and not in the Screen: asking for a load is integration, and a Screen that
+    // fired it could not be previewed or driven from a state literal. Keyed on Unit, so
+    // it runs once per entry into this destination -- see NotesViewModel.refreshIfUnloaded
+    // for why that still re-runs against a ViewModel which survives the composition.
+    LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
+    NotesScreen(
+        state = vm.state.collectAsStateWithLifecycle().value,
+        highlightedNoteId = noteId,
+        onRefresh = vm::refresh,
+        onSearch = vm::search,
+        onSelectTag = vm::selectTag,
+        // Four parameters each, not three: `create` and `update` take the continuation
+        // that closes the editor, so the Screen keeps ownership of its own draft and these
+        // stay method references rather than lambdas needing the draft hoisted up here.
+        onCreate = vm::create,
+        onUpdate = vm::update,
+        onDelete = vm::delete,
+        onLoadMore = vm::loadMore,
+    )
+}
+
+/**
+ * @param highlightedNoteId the note a tapped chat card was about, or null when Notes was
+ *   opened from the Apps tab. Tints that card and scrolls it into view once the loaded page
+ *   holds it, so the user lands on the thing they asked about rather than on a list where
+ *   they have to find it again. A note that is not in the loaded page is neither tinted nor
+ *   scrolled to: the screen loads one page and does not page through the rest hunting.
+ * @param onCreate title, body, tags, plus what to run only if the create succeeded -- the
+ *   Screen passes its own "close the editor", so a failed save leaves the draft in the
+ *   fields with the message above them. [NotesViewModel.create] has exactly this shape,
+ *   which is why it needs no wrapper.
+ */
+@Composable
+fun NotesScreen(
+    // The whole ScreenState, not its unwrapped payload: ScreenContent below is what
+    // matches on it, in one place, so no Route ever has to. The comment is also what keeps
+    // ktlint's function-signature rule from collapsing these parameters onto one line.
+    state: ScreenState<NotesContent>,
+    highlightedNoteId: String?,
+    onRefresh: () -> Unit,
+    onSearch: (text: String) -> Unit,
+    onSelectTag: (tag: String?) -> Unit,
+    onCreate: (title: String, body: String, tags: List<String>, onSuccess: () -> Unit) -> Unit,
+    onUpdate: (id: String, title: String, body: String, tags: List<String>, onSuccess: () -> Unit) -> Unit,
+    onDelete: (id: String, onSuccess: () -> Unit) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    // The editor's own state, in the Screen and not the ViewModel: which note is open and
+    // what has been typed into it are this screen's business, not the ViewModel's -- the
+    // call ProfileScreen makes for its delete-confirm dialog. `rememberSaveable` and not
+    // `remember`, unlike there: a typed draft has to survive a rotation where a confirm
+    // prompt does not. Four Strings, which the default Saver handles as they are.
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftTitle by rememberSaveable { mutableStateOf("") }
+    var draftBody by rememberSaveable { mutableStateOf("") }
+    var draftTags by rememberSaveable { mutableStateOf("") }
+
+    // Whether this editor has tried anything -- saved or deleted. The payload's `error` is
+    // whatever last failed, including a refresh from before the sheet was even open, and
+    // presenting that above the fields would read as a rejected save; showing nothing at
+    // all is worse, though, because the sheet's one error slot is the only report either
+    // action has. Both lambdas below set it. Keyed on `target`, so it resets each time the
+    // editor opens on a different note.
+    var actionAttempted by rememberSaveable(target) { mutableStateOf(false) }
+
+    fun openEditor(note: NoteRow?) {
+        target = note?.id ?: NEW_NOTE
+        draftTitle = note?.title.orEmpty()
+        draftBody = note?.body.orEmpty()
+        // Joined with the separator parseTags splits on, so opening a note and saving it
+        // untouched cannot change its tags.
+        draftTags = note?.tags?.joinToString(", ").orEmpty()
+    }
+
+    // Same treatment as the chat composer: the bottom-anchored new-note button is the last
+    // child, so the root lifts over the keyboard the search field raises. foundation-layout
+    // only -- the plugin stays isolation-clean.
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
+            // ScreenContent draws Loading and Error itself and runs the slot below for
+            // Data alone, so this screen cannot render its list -- or its "nothing here
+            // yet" line, or a search box over a list that does not exist yet -- while the
+            // first request is still in flight.
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
+                // Error row first, then the search, filter and empty/list branches.
+                // Reversing them means a Data carrying both an empty list and a failed
+                // action silently drops the message, because the empty branch would return
+                // before drawing it.
+                //
+                // No horizontal padding passed to SuperinInlineError: it insets nothing
+                // horizontally by design, and the Column above already insets every child
+                // by screenMargin, so a modifier here would double the inset.
+                error?.let { SuperinInlineError(it, onRetry = onRefresh) }
+
+                NotesSearchField(content.query, onSearch)
+                NotesTagRow(content.tags, content.tag, onSelectTag)
+
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    // A Column inside the box, not the if/else directly: BoxScope and
+                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                    // receiver is hidden here -- and both branches below need it, the
+                    // empty state for its weight and the list for its own.
+                    Column(Modifier.fillMaxSize()) {
+                        if (content.notes.isEmpty()) {
+                            // PullToRefreshBox delivers its gesture through nested scroll
+                            // alone -- no pointer input of its own -- so a non-scrollable
+                            // child here would leave the pull with nothing to dispatch to.
+                            SuperinEmpty(
+                                emptyLine(content),
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            )
+                        } else {
+                            NotesList(
+                                notes = content.notes,
+                                highlightedNoteId = highlightedNoteId,
+                                hasMore = content.hasMore,
+                                onOpen = { openEditor(it) },
+                                onLoadMore = onLoadMore,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        NewNoteButton(canCreate = state is ScreenState.Data, onClick = { openEditor(null) })
+    }
+
+    target?.let { id ->
+        NotesEditorSheet(
+            editing = id != NEW_NOTE,
+            title = draftTitle,
+            body = draftBody,
+            tagText = draftTags,
+            // Read off the state rather than taken from the slot above: the sheet is drawn
+            // outside it, and a save or a delete that failed is the one failure the user
+            // cannot see behind the scrim -- `onSuccess` never fires, so the sheet stays
+            // open over it. Only once something has been tried -- see `actionAttempted`.
+            error = if (actionAttempted) (state as? ScreenState.Data)?.error else null,
+            onTitleChange = { draftTitle = it },
+            onBodyChange = { draftBody = it },
+            onTagTextChange = { draftTags = it },
+            onSave = {
+                // Closed only once the mutation's local update has actually run, so a
+                // failed save leaves the draft in the fields instead of discarding it
+                // alongside the error message.
+                actionAttempted = true
+                val tags = parseTags(draftTags)
+                val title = draftTitle.trim()
+                if (id == NEW_NOTE) {
+                    onCreate(title, draftBody, tags) { target = null }
+                } else {
+                    onUpdate(id, title, draftBody, tags) { target = null }
+                }
+            },
+            onDelete = if (id == NEW_NOTE) {
+                null
+            } else {
+                // The flag as much as the call: delete is this plugin's only delete
+                // affordance and it lives in this sheet, so a failure it did not record
+                // is a button that does nothing, twice, with no reason given.
+                (
+                    {
+                        actionAttempted = true
+                        onDelete(id) { target = null }
+                    }
+                    )
+            },
+            onDismiss = { target = null },
+        )
+    }
+}
+
+/**
+ * The line an empty list shows, and it is three different sentences.
+ *
+ * "You have no notes" and "your search found none" call for different next actions -- write
+ * one, or search for something else -- and telling a user with two hundred notes that they
+ * have none is the failure this branch exists to avoid. The search text wins over the tag
+ * when both are set: it is the more specific thing the user just typed.
+ */
+@Composable
+private fun emptyLine(content: NotesContent): String = when {
+    content.query.isNotBlank() -> stringResource(R.string.notes_empty_search, content.query.trim())
+    content.tag != null -> stringResource(R.string.notes_empty_tag, content.tag)
+    else -> stringResource(R.string.notes_empty)
+}
+
+/**
+ * The search box, which drives the `q` parameter.
+ *
+ * Every keystroke goes straight out to [NotesViewModel.search] -- the debounce is there,
+ * not here, because *when to ask the server* is a fact about the request and a screen that
+ * held a timer of its own could not be driven from a state literal.
+ */
+@Composable
+private fun NotesSearchField(query: String, onSearch: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        // Capped like the editor's fields, and for the same reason: `q` is declared
+        // max_length=200, so a pasted 201st character would answer validation_error on
+        // every keystroke past the cap instead of just not fitting.
+        onValueChange = { if (it.length <= NOTE_QUERY_MAX) onSearch(it) },
+        // A floating label rather than a placeholder, which is what the chat and Todo
+        // composers use: a placeholder is gone the moment there is text, so the field a
+        // screen reader lands on after the first keystroke would have no name at all
+        // (WCAG 3.3.2, Level A). The label survives the input, and the notch it sits in is
+        // also why the shape is `large` and not the design's pill -- a notch cut into a
+        // fully rounded outline lands on the curve.
+        label = { Text(stringResource(R.string.notes_search_placeholder)) },
+        singleLine = true,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
+    )
+}
+
+/**
+ * The tag filter, which drives the `tag` parameter and combines with the search above.
+ *
+ * Horizontally scrollable rather than wrapped: a note may carry twenty tags, and a row that
+ * grew downwards would push the list off the screen. Absent entirely until some loaded note
+ * has a tag, so a user who does not use tags never sees a filter for them.
+ */
+@Composable
+private fun NotesTagRow(tags: List<String>, selected: String?, onSelectTag: (String?) -> Unit) {
+    if (tags.isNotEmpty()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            FilterChip(
+                selected = selected == null,
+                onClick = { onSelectTag(null) },
+                label = { Text(stringResource(R.string.notes_filter_all)) },
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            )
+            tags.forEach { tag ->
+                FilterChip(
+                    selected = selected == tag,
+                    // Tapping the selected chip clears the filter, so the row needs no
+                    // second control to undo itself.
+                    onClick = { onSelectTag(tag.takeIf { it != selected }) },
+                    label = { Text(tag) },
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotesList(
+    notes: List<NoteRow>,
+    highlightedNoteId: String?,
+    hasMore: Boolean,
+    onOpen: (NoteRow) -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    // Keyed on whether the row is locatable, not on where it is: `notes` arrives after the
+    // first frame, and the index is -1 both then and for a note on a page this screen never
+    // loaded, so one flag covers both. Keying on the index instead would re-fire on every
+    // change of *position*, and create and update both move rows to the head by design --
+    // so writing a note would yank the viewport back to whatever a chat card pointed at,
+    // away from the note just written, every time. Animated so the one scroll that does
+    // happen is legible rather than looking like the row simply rendered at the top.
+    //
+    // A search or a tag filter that excludes the highlighted note therefore neither tints
+    // nor scrolls to it, which is the same answer as "not in the loaded page" and the right
+    // one: the filter is the user's own more recent choice.
+    val highlightedIndex = notes.indexOfFirst { it.id == highlightedNoteId }
+    val located = highlightedIndex >= 0
+    LaunchedEffect(highlightedNoteId, located) {
+        if (located) listState.animateScrollToItem(highlightedIndex)
+    }
+
+    LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        items(notes, key = { it.id }) { note ->
+            NoteCard(note, highlighted = note.id == highlightedNoteId, onOpen = { onOpen(note) })
+        }
+        // The client half of the endpoint's cursor paging. Without it the screen would show
+        // only the first page, for good and in silence.
+        if (hasMore) {
+            item { SuperinLoadMoreRow(onLoadMore) }
+        }
+    }
+}
+
+@Composable
+private fun NoteCard(note: NoteRow, highlighted: Boolean, onOpen: () -> Unit) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            // The card already owns this row's background, so the highlight is its
+            // container colour rather than a Modifier.background underneath it -- two
+            // backgrounds would leave the tint clipped to the card's corners.
+            containerColor = if (highlighted) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                // The whole card opens the editor, which is also this plugin's only route
+                // to editing and deleting. Role.Button, because a card is not one by shape.
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(Spacing.base),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    note.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                // The title takes the weight and ellipsizes, so a long one shortens itself
+                // rather than pushing the timestamp off the card.
+                Text(
+                    updatedLine(note.updatedAtMillis),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Spacing.sm),
+                )
+            }
+
+            if (note.body.isNotBlank()) {
+                // The excerpt, cut by the layout rather than by slicing the string: two
+                // lines of whatever fits this width in this locale, and no risk of cutting
+                // a multi-byte character in half.
+                Text(
+                    note.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (note.tags.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    // fill = false, so short tags stay short and only a long one is capped
+                    // at its share of the row and ellipsized.
+                    note.tags.take(CARD_TAGS).forEach { NoteTagPill(it, Modifier.weight(1f, fill = false)) }
+                    if (note.tags.size > CARD_TAGS) {
+                        Text(
+                            stringResource(R.string.notes_tags_more, note.tags.size - CARD_TAGS),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * @param canCreate false until the first load has landed: `create` applies its result
+ *   through a helper that is deliberately a no-op on any other state, so a note created
+ *   before the list existed would be one this screen then never shows. TodoScreen gates its
+ *   add button on the same condition.
+ */
+@Composable
+private fun NewNoteButton(canCreate: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = canCreate,
+        shape = PillShape,
+        // 48dp is the design's own control height, and here it is the touch target too --
+        // this is the widest, most-used affordance on the screen.
+        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = 48.dp),
+    ) { Text(stringResource(R.string.notes_action_new)) }
+}
+
+/**
+ * "Today, 14:32" for a note's last change, in the in-app locale.
+ *
+ * [DateUtils.getRelativeDateTimeString] is correct across midnight by construction and
+ * localises "Today"/"Yesterday"/an absolute date itself, which a `notes_updated` resource
+ * fed a bare time could not: it would hard-code the word, so a screen left open across
+ * midnight would label yesterday's notes Today. `:app`'s chat transcript formats its own
+ * timestamps with the identical call, which a plugin cannot reach -- see the report's
+ * findings on the SDK's surface.
+ */
+@Composable
+private fun updatedLine(millis: Long): String = DateUtils.getRelativeDateTimeString(
+    LocalContext.current,
+    millis,
+    DateUtils.DAY_IN_MILLIS,
+    DateUtils.WEEK_IN_MILLIS,
+    0,
+).toString()
+
+// A fixed instant rather than `now()`, so a preview renders the same string every time it
+// is opened -- 2026-02-25T09:33:20Z.
+private const val PREVIEW_AT = 1_772_012_000_000L
+
+private val PREVIEW_NOTES = listOf(
+    NoteRow(
+        id = "1",
+        title = "Standup notes",
+        body = "Ship the notes plugin. Ask whether the tags endpoint is worth doing before the store listing.",
+        tags = listOf("work", "standup"),
+        updatedAtMillis = PREVIEW_AT,
+    ),
+    NoteRow(
+        id = "2",
+        title = "Bánh mì recipe",
+        body = "",
+        tags = listOf("food", "recipe", "saigon", "weekend"),
+        updatedAtMillis = PREVIEW_AT,
+    ),
+    NoteRow(
+        id = "3",
+        title = "Books to read",
+        body = "Seeing Like a State.",
+        tags = emptyList(),
+        updatedAtMillis = PREVIEW_AT,
+    ),
+)
+
+private val PREVIEW_TAGS = listOf("food", "recipe", "saigon", "standup", "weekend", "work")
+
+@Preview(name = "Notes, light", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewLight() = NotesScreenPreview(darkTheme = false)
+
+@Preview(name = "Notes, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewDark() = NotesScreenPreview(darkTheme = true)
+
+/** A failed mutation standing over the list it failed on -- what launchGuarded's catch produces. */
+@Preview(name = "Notes, error over content", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewFailingLight() = NotesScreenPreview(
+    darkTheme = false,
+    error = UserMessage(R.string.notes_note_not_found),
+)
+
+@Preview(name = "Notes, error over content, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewFailingDark() = NotesScreenPreview(
+    darkTheme = true,
+    error = UserMessage(R.string.notes_note_not_found),
+)
+
+/** The branch the loaded previews cannot show, and the one whose scrollability the pull needs. */
+@Preview(name = "Notes, empty", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewEmptyLight() = NotesScreenPreview(darkTheme = false, notes = emptyList())
+
+@Preview(name = "Notes, empty, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewEmptyDark() = NotesScreenPreview(darkTheme = true, notes = emptyList())
+
+/**
+ * The other empty state: a search that matched nothing, which is a different sentence from
+ * having no notes and the one a reviewer would otherwise have to type a query to see.
+ */
+@Preview(name = "Notes, search matched nothing", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewNoMatch() = NotesScreenPreview(
+    darkTheme = false,
+    notes = emptyList(),
+    query = "bánh mì",
+)
+
+/**
+ * The third empty sentence, and the one the tag row's stated ceiling depends on being
+ * visible: a chip whose last note was deleted or edited away stays in the row, and this is
+ * what tapping it shows.
+ */
+@Preview(name = "Notes, no notes for this tag", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun NotesScreenPreviewNoTagMatch() = NotesScreenPreview(
+    darkTheme = false,
+    notes = emptyList(),
+    tag = "saigon",
+)
+
+/**
+ * The whole screen from one state literal, which is what the Route/Screen split above
+ * buys: no ViewModel, no API, no MockEngine. `highlightedNoteId` is set, so the tint a chat
+ * card produces stays visible without a device.
+ */
+@Composable
+private fun NotesScreenPreview(
+    darkTheme: Boolean,
+    notes: List<NoteRow> = PREVIEW_NOTES,
+    query: String = "",
+    tag: String? = null,
+    error: UserMessage? = null,
+) {
+    SuperinTheme(darkTheme = darkTheme) {
+        NotesScreen(
+            state = ScreenState.Data(
+                NotesContent(notes, notes.isNotEmpty(), query, tag, PREVIEW_TAGS),
+                error = error,
+            ),
+            highlightedNoteId = "2",
+            onRefresh = {},
+            onSearch = {},
+            onSelectTag = {},
+            onCreate = { _, _, _, _ -> },
+            onUpdate = { _, _, _, _, _ -> },
+            onDelete = { _, _ -> },
+            onLoadMore = {},
+        )
+    }
+}
