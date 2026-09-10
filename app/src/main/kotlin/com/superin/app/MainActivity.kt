@@ -36,6 +36,7 @@ import com.superin.app.store.AppsRoute
 import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
 import com.superin.app.store.apps
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
@@ -89,7 +90,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 if (signedIn) {
-                    Shell(graph, chatViewModel, storeViewModel)
+                    val entries = remember { AppRegistry.load() }
+                    Shell(graph, chatViewModel, storeViewModel, entries)
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -134,9 +136,13 @@ private fun NavController.openTab(route: String) {
 }
 
 @Composable
-internal fun Shell(graph: AppGraph, chatViewModel: ChatViewModel, storeViewModel: StoreViewModel) {
+internal fun Shell(
+    graph: AppGraph,
+    chatViewModel: ChatViewModel,
+    storeViewModel: StoreViewModel,
+    entries: List<AppEntry>,
+) {
     val navController = rememberNavController()
-    val entries = remember { AppRegistry.load() }
     // appId -> that plugin's whole AppEntry, for every app on this build's classpath.
     // One value rather than a bundled-id set plus a lookup table per field: the keys are
     // "what this build bundles" (routeForCard, routeForApp) and the entry carries every

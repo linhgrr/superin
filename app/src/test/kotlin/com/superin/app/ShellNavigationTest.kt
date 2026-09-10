@@ -93,9 +93,8 @@ class ShellNavigationTest {
         http = platformHttp(dispatcher) { request ->
             when (request.url.encodedPath) {
                 "/v1/store/apps" -> respond(CATALOGUE, HttpStatusCode.OK, JSON_HEADERS)
-                // The plugin's own first request, answered so its screen renders an
-                // empty list rather than an error. Nothing here asserts on it.
-                "/v1/apps/todo/tasks" -> respond("""{"items":[]}""", HttpStatusCode.OK, JSON_HEADERS)
+                // The test plugin's own first request. Nothing here asserts on its data.
+                "/test-app/items" -> respond("", HttpStatusCode.OK, JSON_HEADERS)
                 else -> respond("""{"error":{"code":"not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS)
             }
         },
@@ -115,7 +114,11 @@ class ShellNavigationTest {
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     private fun start() {
-        compose.setContent { SuperinTheme { Shell(graph, chatViewModel, storeViewModel) } }
+        compose.setContent {
+            SuperinTheme {
+                Shell(graph, chatViewModel, storeViewModel, entries = listOf(TestAppEntry("todo")))
+            }
+        }
         compose.waitForIdle()
     }
 

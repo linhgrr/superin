@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.app.R
-import com.superin.apps.todo.TodoAppEntry
+import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.AppEntry
@@ -544,7 +544,7 @@ class ChatScreenTest {
         )
         // Bundled and entitled, or routeForCard returns null, no button renders at all,
         // and this would pass vacuously.
-        show(vm, apps = listOf(app), bundled = mapOf("todo" to TodoAppEntry()))
+        show(vm, apps = listOf(app), bundled = mapOf("todo" to TestAppEntry("todo")))
 
         // The title only exists in the unmerged tree: the card is `clickable`, so the
         // merged tree resolves its text to the whole card.

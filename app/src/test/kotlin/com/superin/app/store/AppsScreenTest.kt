@@ -16,9 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
+import com.superin.app.TestAppEntry
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
-import com.superin.apps.todo.TodoAppEntry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -38,7 +38,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import com.superin.apps.todo.R as TodoR
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -90,14 +89,14 @@ class AppsScreenTest {
     }
 
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
-    // The real entry rather than a stub, because the row reads two resources off it
-    // (its description, its icon) and a made-up id would fail to resolve.
+    // The shell-owned entry has real shell/SDK resources, so the row exercises resource
+    // resolution without coupling this suite to whichever plugins the build bundles.
     private fun show(vm: StoreViewModel) {
         compose.setContent {
             SuperinTheme {
                 AppsRoute(
                     vm,
-                    bundled = mapOf("todo" to TodoAppEntry()),
+                    bundled = mapOf("todo" to TestAppEntry("todo")),
                     onOpenApp = { opened += it },
                     onBrowseStore = {},
                 )
@@ -144,7 +143,7 @@ class AppsScreenTest {
     fun `an app this build does not bundle says so instead of describing itself`() {
         show(viewModel())
 
-        compose.onNodeWithText(string(TodoR.string.todo_store_description)).assertExists()
+        compose.onNodeWithText(string(R.string.store_intro_body)).assertExists()
         compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
     }
 
