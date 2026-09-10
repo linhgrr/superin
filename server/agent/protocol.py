@@ -10,6 +10,7 @@ generates cleanly wins over a shape that reads better in Python.
 """
 
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
@@ -22,6 +23,7 @@ EventType = Literal["text", "tool_started", "tool_finished", "card", "done", "er
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4_000)
     conversation_id: str | None = None
+    timezone: str | None = None
 
     @field_validator("message")
     @classmethod
@@ -30,6 +32,19 @@ class ChatRequest(BaseModel):
         if not stripped:
             raise ValueError("message must not be blank")
         return stripped
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone_or_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            # A phone can report a zone its server does not know yet. Losing the
+            # user's zone must degrade the clock to UTC, not reject the whole turn.
+            return None
+        return value
 
 
 class ChatCard(BaseModel):

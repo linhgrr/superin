@@ -29,7 +29,9 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
+from datetime import UTC
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
@@ -58,6 +60,7 @@ logger = get_logger(__name__)
 # every turn (models.py), so both the result and the model-supplied args that
 # land in it need a ceiling, not just the payload dispatch() already bounds.
 _RECORD_FIELD_CHARS = 2_000
+_WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
@@ -120,6 +123,25 @@ def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
     return {"_truncated": text[:limit]}
 
 
+def _current_time_prompt(timezone_name: str | None) -> str:
+    zone_name = timezone_name or "UTC"
+    try:
+        zone = ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        # Validation normally converts unknown zones to None. Keep prompt assembly
+        # safe if the host's timezone database changes between validation and use.
+        zone_name = "UTC"
+        zone = UTC
+
+    local_now = utc_now().astimezone(zone)
+    compact_offset = local_now.strftime("%z")
+    offset = f"{compact_offset[:3]}:{compact_offset[3:]}"
+    # `%A` follows process-global LC_TIME, so a dependency calling setlocale()
+    # could silently put localized, non-ASCII model-facing text in this prompt.
+    weekday = _WEEKDAY_NAMES[local_now.weekday()]
+    return f"Current time: {local_now:%Y-%m-%d %H:%M} ({weekday}), timezone {zone_name} (UTC{offset})."
+
+
 async def run_turn(
     ctx: AppContext,
     request: ChatRequest,
@@ -176,6 +198,7 @@ async def run_turn(
             if installed_apps
             else "Mini-apps installed: none yet. The user can install some from Superin's Store."
         )
+        prompt_parts.append(_current_time_prompt(request.timezone))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:

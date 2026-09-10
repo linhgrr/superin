@@ -128,8 +128,12 @@ def _wrapped_declarations(root):
             params = [p.strip() for p in body if not p.strip().startswith("//")]
             collapsed = line.rstrip() + " ".join(params).rstrip(",") + lines[k].strip()
             yield (
-                f.relative_to(root).as_posix(), n + 1, "fun" if m.group(1) else "class",
-                len(params), len(collapsed), len(params) != len(body),
+                f.relative_to(root).as_posix(),
+                n + 1,
+                "fun" if m.group(1) else "class",
+                len(params),
+                len(collapsed),
+                len(params) != len(body),
             )
 
 
@@ -155,8 +159,6 @@ def test_no_wrapped_signature_relies_on_ktlint_declining_to_collapse_it(tmp_path
     collapsible = [
         (path, line, kind, count, length)
         for path, line, kind, count, length, has_comment in _wrapped_declarations(tmp_path)
-        if not has_comment
-        and length <= max_line
-        and count < (class_threshold if kind == "class" else fun_threshold)
+        if not has_comment and length <= max_line and count < (class_threshold if kind == "class" else fun_threshold)
     ]
     assert collapsible == [], collapsible

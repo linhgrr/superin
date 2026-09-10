@@ -1,5 +1,6 @@
 import asyncio
 import gc
+from datetime import UTC, datetime
 
 import pytest
 from beanie import init_beanie
@@ -370,6 +371,42 @@ async def test_cancelling_while_the_producer_drains_still_propagates(agent_db, c
 
 
 # --- The prompt the model actually receives ---------------------------------
+
+
+async def test_the_prompt_has_the_current_time_in_the_users_timezone(agent_db, monkeypatch):
+    seen: dict[str, str] = {}
+    monkeypatch.setattr("server.agent.loop.utc_now", lambda: datetime(2026, 9, 8, 18, 42, tzinfo=UTC))
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="what time is it?", timezone="Asia/Ho_Chi_Minh"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+
+    assert "Current time: 2026-09-09 01:42 (Wednesday), timezone Asia/Ho_Chi_Minh (UTC+07:00)." in seen["prompt"]
+
+
+async def test_a_missing_timezone_makes_the_prompt_say_utc(agent_db, monkeypatch):
+    seen: dict[str, str] = {}
+    monkeypatch.setattr("server.agent.loop.utc_now", lambda: datetime(2026, 9, 9, 17, 42, tzinfo=UTC))
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="what time is it?"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+
+    assert "Current time: 2026-09-09 17:42 (Wednesday), timezone UTC (UTC+00:00)." in seen["prompt"]
 
 
 async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):

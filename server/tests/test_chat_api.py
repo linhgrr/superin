@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -339,6 +340,23 @@ async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
 # Asserted through the endpoint rather than against `run_turn` directly: the list
 # has to survive the whole path (install rows, entitlement filter, the endpoint,
 # the loop's prompt assembly), and the entitlement filter is only on that path.
+
+
+async def test_an_unknown_timezone_reaches_the_turn_as_a_utc_fallback(clean_db, monkeypatch):
+    seen: dict[str, str] = {}
+    app = _app()
+    app.state.model = capture_system_prompt(seen)
+    monkeypatch.setattr("server.agent.loop.utc_now", lambda: datetime(2026, 9, 9, 17, 42, tzinfo=UTC))
+
+    async for c in _client(app):
+        turn = await c.post(
+            "/v1/chat",
+            json={"message": "what time is it?", "timezone": "Mars/Olympus"},
+            headers=auth_headers("u-unknown-zone"),
+        )
+
+    assert turn.status_code == 200
+    assert "Current time: 2026-09-09 17:42 (Wednesday), timezone UTC (UTC+00:00)." in seen["prompt"]
 
 
 async def test_the_prompt_names_the_mini_apps_the_user_has_installed(clean_db):

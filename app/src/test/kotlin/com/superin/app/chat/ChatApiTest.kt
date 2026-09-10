@@ -13,14 +13,26 @@ import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import java.util.TimeZone
 
 // Real serialization + real HTTP wire format through the real PlatformHttp/ChatApiImpl (see
 // PlatformHttpTest.kt / ApiErrorTest.kt / StoreViewModelTest.kt for the same shape), not a
@@ -45,7 +57,41 @@ private fun chatApi(
     ),
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatApiTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `each chat request carries the current system timezone`() = runTest {
+        val originalTimezone = TimeZone.getDefault()
+        val sentTimezones = mutableListOf<String>()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val api = chatApi(
+                body = """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+                onRequest = { request ->
+                    val body = (request.body as TextContent).text
+                    sentTimezones += Json.parseToJsonElement(body).jsonObject.getValue("timezone").jsonPrimitive.content
+                },
+            )
+
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"))
+            api.send("first", null).toList()
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            api.send("second", null).toList()
+
+            assertEquals(listOf("Asia/Ho_Chi_Minh", "Europe/Berlin"), sentTimezones)
+        } finally {
+            TimeZone.setDefault(originalTimezone)
+        }
+    }
+
     @Test
     fun `text events are emitted in order and the stream ends at done`() = runTest {
         val events = chatApi(
