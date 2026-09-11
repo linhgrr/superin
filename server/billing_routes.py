@@ -1,14 +1,12 @@
 """Billing routes, kept out of server/auth: verifying a purchase is a
 separate concern from signing in."""
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from server.billing import StubPlayVerifier, apply_purchase
 from server.errors import AppError
-from server.sdk import AppContext, get_app_context, utc_now
+from server.sdk import AppContext, UtcMillis, get_app_context, utc_now
 
 router = APIRouter(prefix="/v1/billing")
 
@@ -19,7 +17,7 @@ class VerifyIn(BaseModel):
 
 class EntitlementOut(BaseModel):
     premium_active: bool
-    premium_until: datetime | None
+    premium_until: UtcMillis | None
 
 
 @router.post("/verify", response_model=EntitlementOut)
