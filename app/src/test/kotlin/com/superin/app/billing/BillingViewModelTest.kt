@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 private val PREMIUM_PRODUCT =
     BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99")
@@ -85,6 +86,13 @@ class BillingViewModelTest {
         respond(CLAIMED_BODY, HttpStatusCode.Conflict, JSON_HEADERS)
     }
 
+    // Simulates a dropped connection: PlatformHttp's response validator only wraps a
+    // non-2xx HTTP response as ApiException, so a transport failure during the request
+    // itself surfaces as a plain IOException instead.
+    private fun droppedConnectionHttp(): PlatformHttp = platformHttp(dispatcher) {
+        throw IOException("dropped connection")
+    }
+
     @Test
     fun `a purchase is verified and reports success`() = runTest(dispatcher) {
         val billing = FakeBillingClient()
@@ -106,6 +114,20 @@ class BillingViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(CLAIMED_MESSAGE, vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a dropped connection during verify surfaces an error instead of crashing`() = runTest(dispatcher) {
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(droppedConnectionHttp()), onEntitlementChanged = {})
+
+        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+        // Reaching this line at all is half of what this test checks: a raw IOException
+        // escaping the collector (the bug this guards) would fail the test right here
+        // rather than let assertNotNull below run.
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("verify's IOException must surface as an error, not vanish", vm.uiState.value.error != null)
     }
 
     @Test

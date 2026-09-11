@@ -3,7 +3,6 @@ package com.superin.app.billing
 import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
@@ -77,6 +76,11 @@ class BillingViewModel(
         viewModelScope.launch { verifyUnacknowledged(lastPurchases) }
     }
 
+    // Loops over every unacknowledged purchase in one emission and writes `error`/`inFlight`
+    // per iteration, so a multi-item emission would leave only the last purchase's outcome
+    // standing. Unmodeled deliberately: `purchases` carries one purchase per emission in
+    // practice (see StubBillingClient/the real Play wrapper it stands in for), so there is
+    // nothing today that aggregates across a batch.
     private suspend fun verifyUnacknowledged(purchases: List<Purchase>) {
         for (purchase in purchases.filterNot { it.acknowledged }) {
             try {
@@ -84,12 +88,19 @@ class BillingViewModel(
                 _uiState.update { it.copy(inFlight = false, error = null) }
                 onEntitlementChanged()
             } catch (e: CancellationException) {
-                // Rethrown before the ApiException arm below, mirroring AuthService.logout --
+                // Rethrown before the Exception arm below, mirroring AuthService.logout --
                 // structured concurrency needs cancellation to keep propagating.
                 throw e
-            } catch (e: ApiException) {
-                // toUserMessage() already maps purchase_already_claimed/billing_disabled (see
-                // its KDoc) -- no second code->message table belongs here.
+            } catch (e: Exception) {
+                // Generic Exception, not just ApiException: PlatformHttp wraps only a non-2xx
+                // HTTP response as ApiException -- a dropped connection, timeout, or malformed
+                // body during api.verify() surfaces as an IOException/SerializationException/
+                // transport exception instead, and this collector runs for the life of the
+                // ViewModel, so letting one escape here would crash the app (or, past that,
+                // silently kill purchase verification for good). toUserMessage()'s `else`
+                // branch already maps anything that is not an ApiException to
+                // superin_error_network, so no second `when` belongs here (same shape as
+                // StoreViewModel.mutate/loadCatalog).
                 _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
             }
         }
