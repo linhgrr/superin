@@ -297,7 +297,7 @@ internal fun Shell(
                         // No scope here: deleteAccount's outcome is a message the screen
                         // renders, so the screen owns the call's lifetime. The graph stays.
                         onDeleteAccount = graph.authService::deleteAccount,
-                        onUpgrade = { navController.navigate("billing") },
+                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                     )
                 }
                 // A pushed detail, like a plugin route, not a fifth tab -- see TABS. No

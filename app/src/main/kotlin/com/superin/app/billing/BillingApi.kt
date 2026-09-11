@@ -14,6 +14,12 @@ import io.ktor.client.request.setBody
  * to the caller -- same shape as [com.superin.app.store.StoreApi].
  */
 class BillingApi(private val http: PlatformHttp) {
+    /**
+     * The returned [EntitlementOut] is intentionally not this app's update path for premium
+     * UI: [BillingViewModel] discards it and instead relies on the store-catalogue refresh
+     * `onEntitlementChanged` triggers on a successful verify, which is what the Store/Apps
+     * tabs actually render entitlement off. Do not wire premium UI off this return value.
+     */
     suspend fun verify(purchaseToken: String): EntitlementOut =
         http.client.post("/v1/billing/verify") { setBody(VerifyIn(purchaseToken = purchaseToken)) }.body()
 }
