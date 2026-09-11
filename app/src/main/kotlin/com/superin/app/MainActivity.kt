@@ -224,7 +224,9 @@ internal fun Shell(
     // turns that into a nav call. At Shell, not inside StoreRoute or StoreScreen -- neither
     // needs to change for this wiring to exist. The "billing" destination below takes no
     // appId (see its own comment for why), so the emitted value is not read here either.
-    LaunchedEffect(Unit) { storeViewModel.openBilling.collect { navController.navigate("billing") } }
+    LaunchedEffect(Unit) {
+        storeViewModel.openBilling.collect { navController.navigate("billing") { launchSingleTop = true } }
+    }
 
     // Runs even when BillingRoute is not on screen: a purchase can verify while the user is
     // back in Chat, and onEntitlementChanged (catalogue refresh) has to fire regardless --
@@ -299,18 +301,17 @@ internal fun Shell(
                     )
                 }
                 // A pushed detail, like a plugin route, not a fifth tab -- see TABS. No
-                // appId param: after a purchase verifies, onPurchased refreshes the
-                // catalogue and pops back, and the user retries Install from there --
-                // carrying the id through for a direct return is YAGNI until that is
-                // observed to matter.
+                // appId param: after a purchase verifies, onPurchased only pops back --
+                // onEntitlementChanged already refreshed the catalogue on that same verify,
+                // above `purchased` in BillingViewModel's emission order, so a second
+                // refresh here would be redundant -- and the user retries Install from
+                // there. Carrying the id through for a direct return is YAGNI until that
+                // is observed to matter.
                 composable("billing") {
                     BillingRoute(
                         billingViewModel,
                         onClose = { navController.popBackStack() },
-                        onPurchased = {
-                            storeViewModel.refresh()
-                            navController.popBackStack()
-                        },
+                        onPurchased = { navController.popBackStack() },
                     )
                 }
                 pluginDestinations(
