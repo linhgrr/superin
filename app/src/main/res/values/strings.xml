@@ -66,4 +66,7 @@
     <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. It cannot be undone.</string>
     <string name="settings_delete_account_confirm">Delete forever</string>
     <string name="store_needs_update">Update Superin to use this app</string>
+    <string name="billing_title">Go Premium</string>
+    <string name="billing_subscribe">Subscribe</string>
+    <string name="billing_unavailable">Purchases aren\'t available right now.</string>
 </resources>

@@ -6,8 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +47,17 @@ class BillingViewModel(
 
     private val _uiState = MutableStateFlow(BillingUiState())
     val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
+
+    /**
+     * Fires once each time a purchase verifies, so the Route can navigate away. A
+     * [SharedFlow], not a field on [uiState]: navigation is a one-shot event, and a
+     * StateFlow would re-deliver its latest value on every re-subscribe -- a config
+     * change would then navigate a second time off a purchase already handled. Distinct
+     * from [onEntitlementChanged], which refreshes the shell's entitlement rather than
+     * moving the user: the two consumers are not the same event.
+     */
+    private val _purchased = MutableSharedFlow<Unit>()
+    val purchased: SharedFlow<Unit> = _purchased.asSharedFlow()
 
     /**
      * What [reconcile] re-posts from. `billing.purchases` is a plain `Flow` -- Play delivers
@@ -87,6 +101,7 @@ class BillingViewModel(
                 api.verify(purchase.token)
                 _uiState.update { it.copy(inFlight = false, error = null) }
                 onEntitlementChanged()
+                _purchased.emit(Unit)
             } catch (e: CancellationException) {
                 // Rethrown before the Exception arm below, mirroring AuthService.logout --
                 // structured concurrency needs cancellation to keep propagating.

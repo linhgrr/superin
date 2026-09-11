@@ -1,0 +1,194 @@
+package com.superin.app.billing
+
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.R
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+
+/**
+ * The purchase screen's integration half: the ViewModel's state collected here and its
+ * methods handed on as callbacks, so [BillingScreen] stays a pure function of that state
+ * and can be previewed and tested without one -- same shape as `StoreRoute`.
+ *
+ * @param viewModel received, never created. Task 7 constructs it and wires
+ *   `onEntitlementChanged`; no Route in this repo creates its own shell ViewModel.
+ * @param onPurchased driven by the VM's one-shot `purchased` event, not by reading
+ *   `uiState`: a StateFlow re-delivers its latest value on a config-change re-subscribe,
+ *   which would navigate a second time off a purchase already handled.
+ */
+@Composable
+fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: () -> Unit) {
+    // LocalActivity, not `LocalContext.current as Activity`: the composition context is a
+    // ContextThemeWrapper around the Activity, so the bare cast can throw; LocalActivity
+    // walks the wrapper chain. Nullable only outside an Activity host, which the shell
+    // never is -- the guard at the call site keeps the pure Screen from having to know it.
+    val activity = LocalActivity.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.purchased.collect { onPurchased() } }
+    BillingScreen(
+        uiState = uiState,
+        onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
+        onClose = onClose,
+    )
+}
+
+/**
+ * @param uiState everything the screen renders, in one value. [BillingUiState.available]
+ *   gates the catalogue: false withholds the whole list (and its Subscribe buttons) in
+ *   favour of the unavailable message, because a store the app cannot reach must offer no
+ *   dead button to press.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BillingScreen(uiState: BillingUiState, onSubscribe: (BillingProduct) -> Unit, onClose: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.billing_title)) },
+            navigationIcon = {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_arrow_back),
+                        contentDescription = stringResource(com.superin.platform.sdk.R.string.superin_cd_back),
+                    )
+                }
+            },
+        )
+
+        // Inline and above the content, not instead of it: a failed verify must not blank a
+        // catalogue the user is still reading -- StoreScreen surfaces its errors the same way.
+        uiState.error?.let {
+            SuperinInlineError(it, modifier = Modifier.padding(horizontal = Spacing.screenMargin))
+        }
+
+        // AnimatedVisibility, so the progress bar fades rather than snapping as a purchase
+        // starts and settles.
+        AnimatedVisibility(visible = uiState.inFlight) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+
+        if (!uiState.available) {
+            SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.weight(1f))
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(Spacing.screenMargin),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                items(uiState.products, key = { it.id }) { product ->
+                    // A purchase already in flight disables every Subscribe: the stub turns
+                    // one tap into one purchase, and a second tap mid-verify would stack a
+                    // second unacknowledged purchase behind the first.
+                    BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubscribe: (BillingProduct) -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(
+            Modifier.padding(Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = Spacing.base)) {
+                Text(product.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    product.displayPrice,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Button(
+                onClick = { onSubscribe(product) },
+                enabled = enabled,
+                shape = PillShape,
+                // 48dp, the minimum touch target -- height applied after any padding so the
+                // gap is not counted inside a shrunken button (see StoreScreen's Install).
+                modifier = Modifier.height(48.dp),
+            ) {
+                Text(stringResource(R.string.billing_subscribe))
+            }
+        }
+    }
+}
+
+private val PREVIEW_PRODUCTS = listOf(
+    BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99"),
+    BillingProduct(id = "premium_yearly", title = "Premium (Yearly)", displayPrice = "$39.99"),
+)
+
+@Preview(name = "Billing, populated, light", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingScreenPreviewLight() = BillingScreenPreview(darkTheme = false)
+
+@Preview(name = "Billing, populated, dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingScreenPreviewDark() = BillingScreenPreview(darkTheme = true)
+
+/** A verify in flight, over the catalogue it was launched from -- Subscribe disabled. */
+@Preview(name = "Billing, in flight", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingScreenPreviewInFlight() = BillingScreenPreview(darkTheme = false, inFlight = true)
+
+/** No products and no reachable store: the unavailable message, and no button to press. */
+@Preview(name = "Billing, unavailable", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingScreenPreviewUnavailable() =
+    BillingScreenPreview(darkTheme = false, products = emptyList(), available = false)
+
+@Composable
+private fun BillingScreenPreview(
+    darkTheme: Boolean,
+    products: List<BillingProduct> = PREVIEW_PRODUCTS,
+    available: Boolean = true,
+    inFlight: Boolean = false,
+    error: UserMessage? = null,
+) {
+    SuperinTheme(darkTheme = darkTheme) {
+        BillingScreen(
+            uiState = BillingUiState(products = products, available = available, inFlight = inFlight, error = error),
+            onSubscribe = {},
+            onClose = {},
+        )
+    }
+}
