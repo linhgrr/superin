@@ -4,6 +4,7 @@
     <string name="superin_error_google_sign_in">Không xác minh được tài khoản Google.</string>
     <string name="superin_error_premium_required">App này thuộc gói premium.</string>
     <string name="superin_error_billing_unavailable">Hiện chưa thể mua gói.</string>
+    <string name="superin_error_purchase_claimed">Giao dịch này đã được liên kết với một tài khoản khác.</string>
     <string name="superin_error_app_not_installed">Ứng dụng chưa được cài đặt.</string>
     <string name="superin_error_forbidden">Không có quyền truy cập.</string>
     <string name="superin_error_unknown_app">Không tìm thấy ứng dụng.</string>

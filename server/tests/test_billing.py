@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import pytest
@@ -18,6 +19,19 @@ def _app(billing_stub_enabled: bool):
     return create_app(
         settings=Settings(mongo_db=TEST_DB, jwt_secret=JWT_SECRET, billing_stub_enabled=billing_stub_enabled)
     )
+
+
+@asynccontextmanager
+async def _client(*, stub: bool):
+    """An authenticated client (default caller "u1") against `_app(stub)`.
+
+    A second identity for the cross-user test is a per-request `headers=` override
+    (httpx overrides a client default header with one passed to the individual call).
+    """
+    async with LifespanManager(_app(stub)) as m:
+        transport = ASGITransport(app=m.app)
+        async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers()) as c:
+            yield c
 
 
 async def test_the_stub_verifier_returns_an_active_month():
@@ -41,9 +55,9 @@ async def test_apply_purchase_grants_premium(core_db):
 
 async def test_apply_purchase_uses_the_verifier_expiry_time(core_db):
     class DistinctExpiry:
-        # microsecond=0: Mongo's BSON datetime is millisecond-precision, so a save()
-        # round-trip would otherwise shave sub-millisecond digits off before this
-        # test ever compares the value (a pre-existing trap, not this test's bug).
+        # microsecond=0 just keeps the value round for eyeballing a failure; it isn't
+        # masking a Mongo round-trip here, `ent` below is the same in-memory object
+        # apply_purchase returned, never re-fetched, so no BSON precision trap applies.
         expiry = (_utcnow() + timedelta(days=7)).replace(microsecond=0)  # deliberately not the stub's +30d
 
         async def verify(self, purchase_token: str) -> VerifiedSubscription:
@@ -116,3 +130,33 @@ async def test_verify_route_refuses_when_stub_disabled(clean_db):
             r = await c.post("/v1/billing/verify", json={"purchase_token": "tok"})
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "billing_disabled"
+
+
+async def test_a_verified_purchase_makes_the_caller_premium(clean_db):
+    async with _client(stub=True) as c:
+        r = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
+    assert r.status_code == 200 and r.json()["premium_active"] is True
+
+
+async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
+    async with _client(stub=True) as c:
+        a = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
+        b = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
+    assert a.status_code == 200 and b.status_code == 200
+
+
+async def test_a_second_user_cannot_claim_another_users_token(clean_db):
+    async with _client(stub=True) as c:
+        await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})  # user "u1" (client default)
+        r = await c.post(
+            "/v1/billing/verify",
+            json={"purchase_token": "tok-1"},
+            headers=auth_headers(user_id="user-B"),
+        )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "purchase_already_claimed"
+
+
+async def test_verify_still_refuses_when_the_stub_is_disabled(clean_db):
+    async with _client(stub=False) as c:
+        r = await c.post("/v1/billing/verify", json={"purchase_token": "tok"})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "billing_disabled"

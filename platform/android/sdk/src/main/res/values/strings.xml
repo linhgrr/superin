@@ -6,6 +6,7 @@
     <string name="superin_error_google_sign_in">Could not verify your Google account.</string>
     <string name="superin_error_premium_required">This app is part of the premium plan.</string>
     <string name="superin_error_billing_unavailable">Purchases are not available right now.</string>
+    <string name="superin_error_purchase_claimed">This purchase is already linked to another account.</string>
     <string name="superin_error_app_not_installed">This app is not installed.</string>
     <string name="superin_error_forbidden">You do not have access to this.</string>
     <string name="superin_error_unknown_app">App not found.</string>
