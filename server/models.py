@@ -4,7 +4,7 @@ from beanie import Document
 from pydantic import Field
 from pymongo import IndexModel
 
-from server.sdk.datetime_utils import as_utc
+from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
 
 
 def _utcnow() -> datetime:
@@ -110,4 +110,14 @@ class Entitlement(Document):
         ]
 
 
-CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement]
+class UserMemory(Document):
+    user_id: str
+    facts: list[str] = Field(default_factory=list)
+    updated_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "user_memories"
+        indexes = [IndexModel([("user_id", 1)], unique=True)]
+
+
+CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement, UserMemory]
