@@ -80,7 +80,7 @@ private val LANGUAGES = listOf(
  * @param onDeleteAccount see [ProfileScreen] -- passed straight through.
  */
 @Composable
-fun ProfileRoute(onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit) {
+fun ProfileRoute(onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit, onUpgrade: () -> Unit = {}) {
     // Read once on entry: setApplicationLocales recreates the activity, so
     // this composable is rebuilt with the new value anyway.
     var selected by remember {
@@ -94,6 +94,7 @@ fun ProfileRoute(onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit) {
         },
         onSignOut = onSignOut,
         onDeleteAccount = onDeleteAccount,
+        onUpgrade = onUpgrade,
     )
 }
 
@@ -114,6 +115,7 @@ fun ProfileScreen(
     onSelectLanguage: (tag: String) -> Unit,
     onSignOut: () -> Unit = {},
     onDeleteAccount: suspend () -> Unit = {},
+    onUpgrade: () -> Unit = {},
 ) {
     var confirming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -167,9 +169,25 @@ fun ProfileScreen(
                 LanguageRow(option, selectedLanguage) { onSelectLanguage(option.tag) }
             }
 
+            // Its own entry point rather than a Store-tab-only affordance: a user who
+            // never opens the Store still has to be able to find this.
+            TextButton(
+                onClick = onUpgrade,
+                modifier = Modifier.padding(top = Spacing.lg),
+            ) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                    contentDescription = null,
+                )
+                Text(
+                    stringResource(R.string.profile_upgrade),
+                    Modifier.padding(start = Spacing.sm),
+                )
+            }
+
             TextButton(
                 onClick = onSignOut,
-                modifier = Modifier.padding(top = Spacing.lg),
+                modifier = Modifier.padding(top = Spacing.base),
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),

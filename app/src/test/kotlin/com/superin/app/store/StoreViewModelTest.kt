@@ -317,6 +317,82 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `Install on an unentitled premium row opens billing instead of setting an error`() = runTest(dispatcher) {
+        // premium_required is the server refusing an Install the user cannot pay for yet
+        // -- the billing screen IS the response to that, not a dead error message, so this
+        // asserts openBilling fires and that the ordinary failing() path does not.
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/premium-app/install") {
+                respond(
+                    """{"error":{"code":"premium_required","params":{}}}""",
+                    HttpStatusCode.Forbidden,
+                    JSON_HEADERS,
+                )
+            } else {
+                respond(
+                    """[{"id":"premium-app","name":"premium-app","icon":"x","premium":true,"installed":false}]""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = storeViewModel(http)
+        // backgroundScope, so this collector is cancelled with the test -- same idiom as
+        // the `pending` collector further down this file.
+        val opened = mutableListOf<String>()
+        backgroundScope.launch { vm.openBilling.collect { opened += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("premium-app")
+        dispatcher.scheduler.advanceUntilIdle()
+        // A SharedFlow emission to a backgroundScope collector is the same trap as the
+        // `pending` test below: advanceUntilIdle() drains the foreground work that calls
+        // emit(), but the collector's own resumption is a background task queued at that
+        // same virtual time, so it needs one more runCurrent() to actually land in `opened`.
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf("premium-app"), opened)
+        val state = vm.state.value as ScreenState.Data
+        // The mutation this test exists to catch: `premium_required` still only setting
+        // `failing()` looks identical from `opened` alone if the error also happened to be
+        // null for some other reason, so `error` is asserted directly.
+        assertNull(state.error)
+        assertEquals(false, state.value.apps.single().installed)
+        assertEquals(emptySet<String>(), state.value.pending)
+    }
+
+    @Test
+    fun `install on a free app never opens billing`() = runTest(dispatcher) {
+        // The other half of the mutation table: the premium_required branch must not
+        // fire for the ordinary path every other Install test exercises.
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post && request.url.encodedPath == "/v1/store/apps/todo/install") {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        val opened = mutableListOf<String>()
+        backgroundScope.launch { vm.openBilling.collect { opened += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        dispatcher.scheduler.runCurrent()
+
+        // The positive half `opened.isEmpty()` needs to be worth anything: the install
+        // itself has to have gone through, or an install that silently did nothing at all
+        // would pass this test for the wrong reason.
+        assertEquals(true, (vm.state.value as ScreenState.Data).value.apps.single().installed)
+        assertTrue("a free install should never open billing: $opened", opened.isEmpty())
+    }
+
+    @Test
     fun `uninstall drops the row's entitlement, and entitledAppIds with it`() = runTest(dispatcher) {
         // The other direction of the same flip, and the one whose wrong answer looks right:
         // `installed = true` for both would leave an uninstalled app still reading as

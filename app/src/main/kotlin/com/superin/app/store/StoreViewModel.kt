@@ -2,6 +2,7 @@ package com.superin.app.store
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
@@ -13,9 +14,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -169,6 +173,17 @@ class StoreViewModel(
     val entitledAppIds: StateFlow<Set<String>?> = store
         .map { snapshot -> installedApps(snapshot.screen)?.mapTo(mutableSetOf()) { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Fires once per Install tapped on a row the user is not entitled to, carrying the
+     * appId so a retry after purchase knows nothing beyond "go try Install again" --
+     * see [mutate]'s `premium_required` arm. A [SharedFlow], not a field on [state]: this
+     * is a one-shot navigation event, the same shape as `BillingViewModel.purchased` -- a
+     * StateFlow would re-navigate on every re-subscribe (a config change) off a tap
+     * already handled.
+     */
+    private val _openBilling = MutableSharedFlow<String>()
+    val openBilling: SharedFlow<String> = _openBilling.asSharedFlow()
 
     /**
      * Parents this ViewModel's *work* -- a refresh, an install -- so [signOut] can cancel
@@ -327,14 +342,23 @@ class StoreViewModel(
                 // this class deliberately keeps in one hand.
                 throw e
             } catch (e: Exception) {
-                // block() failed: surface it and keep the catalogue. Only a failure with
-                // nothing to keep becomes ScreenState.Error, which is what failing() encodes.
-                //
-                // Resolved before the update, not inside it: `update` is a compare-and-set
-                // loop that may re-invoke what it is given, so its lambda has to be pure --
-                // trivially so once the message is already in hand.
-                val message = e.toUserMessage()
-                store.update { it.copy(screen = it.screen.failing(message), pending = it.pending - appId) }
+                if (e is ApiException && e.error.code == "premium_required") {
+                    // The billing screen IS the response here, not a dead error message:
+                    // an unentitled Install on a premium row means "go buy it", which is a
+                    // place to send the user, not a string to show them. `pending` still has
+                    // to clear or the row's button stays dead after the user backs out.
+                    store.update { it.copy(pending = it.pending - appId) }
+                    _openBilling.emit(appId)
+                } else {
+                    // block() failed: surface it and keep the catalogue. Only a failure with
+                    // nothing to keep becomes ScreenState.Error, which is what failing() encodes.
+                    //
+                    // Resolved before the update, not inside it: `update` is a compare-and-set
+                    // loop that may re-invoke what it is given, so its lambda has to be pure --
+                    // trivially so once the message is already in hand.
+                    val message = e.toUserMessage()
+                    store.update { it.copy(screen = it.screen.failing(message), pending = it.pending - appId) }
+                }
             }
         }
     }

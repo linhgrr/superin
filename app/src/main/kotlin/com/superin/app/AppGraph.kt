@@ -1,6 +1,9 @@
 package com.superin.app
 
 import com.superin.app.auth.AuthService
+import com.superin.app.billing.BillingApi
+import com.superin.app.billing.BillingClient
+import com.superin.app.billing.StubBillingClient
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatApiImpl
 import com.superin.app.store.StoreApi
@@ -59,4 +62,14 @@ class AppGraph(
 
     val storeApi = StoreApi(http)
     val chatApi: ChatApi = ChatApiImpl(http)
+
+    val billingApi = BillingApi(http)
+
+    /**
+     * `{ null }`: nothing this graph holds decodes a user id off the access/refresh
+     * token pair -- [TokenStore] never carries one -- and standing up a JWT decoder
+     * just to feed this seam would be speculative. The stub ignores the value
+     * regardless (see [StubBillingClient]); what matters now is that the seam exists.
+     */
+    val billingClient: BillingClient = StubBillingClient(obfuscatedAccountId = { null })
 }

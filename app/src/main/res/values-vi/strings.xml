@@ -58,6 +58,7 @@
     <string name="profile_title">Hồ sơ</string>
     <string name="profile_signed_in">Đã đăng nhập</string>
     <string name="profile_section_settings">Cài đặt</string>
+    <string name="profile_upgrade">Nâng cấp Premium</string>
     <string name="settings_delete_account">Xóa tài khoản</string>
     <string name="settings_delete_account_warning">Việc này sẽ xóa vĩnh viễn tài khoản, lịch sử trò chuyện và toàn bộ dữ liệu của bạn trong mọi ứng dụng. Không thể hoàn tác.</string>
     <string name="settings_delete_account_confirm">Xóa vĩnh viễn</string>
