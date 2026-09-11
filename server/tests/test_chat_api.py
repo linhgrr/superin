@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -409,7 +409,7 @@ async def test_a_mini_app_whose_entitlement_lapsed_is_not_named_either(clean_db)
 
     async for c in _client(app):
         headers = auth_headers("u-lapsed")
-        await Entitlement(user_id="u-lapsed", premium_apps=True).insert()
+        await Entitlement(user_id="u-lapsed", premium_until=datetime.now(UTC) + timedelta(days=30)).insert()
         assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
 
         # Downgrade: entitlement gone, the install row untouched.

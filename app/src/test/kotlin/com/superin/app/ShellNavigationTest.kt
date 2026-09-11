@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.StoreViewModel
@@ -105,6 +106,14 @@ class ShellNavigationTest {
 
     private val storeViewModel = StoreViewModel(graph.storeApi, graph.http.entitlementRejected)
 
+    // Built the same way MainActivity builds it -- Shell now takes one, purely to satisfy
+    // its signature; no test here exercises billing.
+    private val billingViewModel = BillingViewModel(
+        billing = graph.billingClient,
+        api = graph.billingApi,
+        onEntitlementChanged = { storeViewModel.refresh() },
+    )
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -116,7 +125,7 @@ class ShellNavigationTest {
     private fun start() {
         compose.setContent {
             SuperinTheme {
-                Shell(graph, chatViewModel, storeViewModel, entries = listOf(TestAppEntry("todo")))
+                Shell(graph, chatViewModel, storeViewModel, billingViewModel, entries = listOf(TestAppEntry("todo")))
             }
         }
         compose.waitForIdle()

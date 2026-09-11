@@ -1,5 +1,6 @@
 import json
 import sys
+from datetime import timedelta
 
 import pytest
 
@@ -145,7 +146,7 @@ async def test_install_is_refused_without_the_premium_entitlement(notes_client):
 async def test_notes_routes_require_install(notes_client):
     # Entitled but has not installed: the gate is the platform's, applied at
     # mount time -- this asserts it is on, not that the plugin re-implements it.
-    await Entitlement(user_id="dev-entitled-no-install", premium_apps=True).insert()
+    await Entitlement(user_id="dev-entitled-no-install", premium_until=utc_now() + timedelta(days=30)).insert()
     headers = auth_headers(user_id="dev-entitled-no-install")
     resp = await notes_client.get(NOTES, headers=headers)
     assert resp.status_code == 403

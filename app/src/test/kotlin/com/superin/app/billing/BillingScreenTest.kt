@@ -1,0 +1,81 @@
+package com.superin.app.billing
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * The Route/Screen split's payoff: [BillingScreen] is a pure function of a
+ * [BillingUiState], so what no ViewModel test could reach -- whether the composable wires
+ * Subscribe to the right product, and whether the unavailable branch really withholds the
+ * button -- is asserted here by handing the Screen a state and lambdas directly, with no
+ * ViewModel, HTTP client, or dispatcher in sight. Runs on the JVM under Robolectric, so it
+ * sits inside the same `./gradlew test` gate as everything else (see StoreScreenTest).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class BillingScreenTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val product = BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99")
+
+    // Resolved rather than hard-coded: res/values-vi translates these, and a hermetic test
+    // must not depend on the JVM's default locale to find the label it clicks.
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
+    private val subscribeLabel: String
+        get() = string(com.superin.app.R.string.billing_subscribe)
+
+    @Test
+    fun `the product row and its price render and Subscribe fires`() {
+        var subscribed: BillingProduct? = null
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(product), available = true),
+                    onSubscribe = { subscribed = it },
+                    onClose = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(product.title).assertIsDisplayed()
+        compose.onNodeWithText(product.displayPrice).assertIsDisplayed()
+
+        compose.onNodeWithText(subscribeLabel).performClick()
+        // The exact product, not merely "some click happened": a Subscribe wired to a stale
+        // or wrong product would click through to the wrong lambda and leave this null/other.
+        assertEquals(product, subscribed)
+    }
+
+    @Test
+    fun `an unavailable billing state shows the unavailable message, not Subscribe`() {
+        // available = false with a product still in the list on purpose: the ONLY thing that
+        // may withhold Subscribe here is the `available` gate, so a branch that ignores it
+        // and renders the list would show a Subscribe button and fail the assertion below.
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(product), available = false),
+                    onSubscribe = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
+    }
+}

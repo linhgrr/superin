@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -19,6 +20,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -30,6 +34,8 @@ import androidx.navigation.compose.rememberNavController
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.SignInRoute
+import com.superin.app.billing.BillingRoute
+import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.AppsRoute
@@ -83,6 +89,17 @@ class MainActivity : AppCompatActivity() {
                         entitlementRejected = graph.http.entitlementRejected,
                     )
                 }
+                // Shell-level, like the two above: the reconciliation observer in Shell and
+                // BillingRoute both need to share the one instance, and a Route-scoped VM
+                // would die every time BillingRoute leaves the back stack -- taking the
+                // catalogue-refresh wiring below with it.
+                val billingViewModel: BillingViewModel = viewModel {
+                    BillingViewModel(
+                        billing = graph.billingClient,
+                        api = graph.billingApi,
+                        onEntitlementChanged = { storeViewModel.refresh() },
+                    )
+                }
                 LaunchedEffect(signedIn) {
                     if (!signedIn) {
                         chatViewModel.signOut()
@@ -91,7 +108,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (signedIn) {
                     val entries = remember { AppRegistry.load() }
-                    Shell(graph, chatViewModel, storeViewModel, entries)
+                    Shell(graph, chatViewModel, storeViewModel, billingViewModel, entries)
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -140,6 +157,7 @@ internal fun Shell(
     graph: AppGraph,
     chatViewModel: ChatViewModel,
     storeViewModel: StoreViewModel,
+    billingViewModel: BillingViewModel,
     entries: List<AppEntry>,
 ) {
     val navController = rememberNavController()
@@ -201,6 +219,30 @@ internal fun Shell(
     // time downstream, where two copies of one flow would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
 
+    // The one place an Install-on-premium tap and the billing screen meet: StoreViewModel
+    // has no NavController to push with, so it emits the appId and this collector is what
+    // turns that into a nav call. At Shell, not inside StoreRoute or StoreScreen -- neither
+    // needs to change for this wiring to exist. The "billing" destination below takes no
+    // appId (see its own comment for why), so the emitted value is not read here either.
+    LaunchedEffect(Unit) {
+        storeViewModel.openBilling.collect { navController.navigate("billing") { launchSingleTop = true } }
+    }
+
+    // Runs even when BillingRoute is not on screen: a purchase can verify while the user is
+    // back in Chat, and onEntitlementChanged (catalogue refresh) has to fire regardless --
+    // onPurchased (navigation) only fires when BillingRoute's LaunchedEffect is there to
+    // collect `purchased`. ON_START rather than a LaunchedEffect keyed on Unit: this has to
+    // re-run every time the Activity comes back to the foreground (app switcher, lock
+    // screen), not just once for the life of the composition.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) billingViewModel.reconcile()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
@@ -255,6 +297,21 @@ internal fun Shell(
                         // No scope here: deleteAccount's outcome is a message the screen
                         // renders, so the screen owns the call's lifetime. The graph stays.
                         onDeleteAccount = graph.authService::deleteAccount,
+                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                    )
+                }
+                // A pushed detail, like a plugin route, not a fifth tab -- see TABS. No
+                // appId param: after a purchase verifies, onPurchased only pops back --
+                // onEntitlementChanged already refreshed the catalogue on that same verify,
+                // above `purchased` in BillingViewModel's emission order, so a second
+                // refresh here would be redundant -- and the user retries Install from
+                // there. Carrying the id through for a direct return is YAGNI until that
+                // is observed to matter.
+                composable("billing") {
+                    BillingRoute(
+                        billingViewModel,
+                        onClose = { navController.popBackStack() },
+                        onPurchased = { navController.popBackStack() },
                     )
                 }
                 pluginDestinations(

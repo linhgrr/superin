@@ -18,6 +18,7 @@ proven false through the real app / real atomic counter — not a mock:
 
 import asyncio
 import time
+from datetime import timedelta
 
 import jwt
 from asgi_lifespan import LifespanManager
@@ -33,6 +34,7 @@ from server.entitlements import Entitlement
 from server.errors import AppError
 from server.main import create_app
 from server.models import User, UserApp
+from server.sdk import utc_now
 from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, auth_headers, make_settings
 
 
@@ -105,7 +107,7 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             headers = auth_headers("u-priv")
-            await Entitlement(user_id="u-priv", premium_apps=True).insert()
+            await Entitlement(user_id="u-priv", premium_until=utc_now() + timedelta(days=30)).insert()
             install = await c.post("/v1/store/apps/demo/install", headers=headers)
             assert install.status_code == 204
 

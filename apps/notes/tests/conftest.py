@@ -17,19 +17,22 @@ user id. `apps/` is deliberately not a package (see `AGENTS.md`), so
 spelled out in the test module would agree with this one only by luck.
 """
 
+from datetime import timedelta
+
 import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.main import create_app
 from server.models import Entitlement
+from server.sdk import utc_now
 from server.tests.conftest import auth_headers, make_settings
 
 _NOTES_USER = "dev-notes"
 
 
 async def _grant_premium(user_id: str) -> None:
-    await Entitlement(user_id=user_id, premium_apps=True).insert()
+    await Entitlement(user_id=user_id, premium_until=utc_now() + timedelta(days=30)).insert()
 
 
 @pytest.fixture
