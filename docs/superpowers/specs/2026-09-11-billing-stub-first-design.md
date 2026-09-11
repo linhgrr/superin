@@ -309,9 +309,24 @@ Client:
 Manual end-to-end (emulator, dev stub): tap Install on Notes → purchase screen →
 Subscribe → Notes installs, badge lights.
 
-## Open question for review
+## Decided
 
-The **data-model migration depth** (remove `ai_quota_tier` + `premium_apps`
-entirely vs. add `premium_until` alongside them). The design recommends the full
-collapse for "migrate triệt để", at the cost of a ~18-file (mostly test) ripple.
-Confirm or dial back before the plan is written.
+**Migration depth (2026-09-11): full collapse.** `ai_quota_tier` and `premium_apps`
+are removed entirely; `premium_until` is the single source of truth, and every
+consumer derives `premium_active` from it. The ~18-file ripple (6 production, ~12
+test-fixture) is accepted as the cost of leaving no redundant field behind.
+
+## Config vs per-user state (not moved by this work)
+
+Two layers, kept separate; the migration touches only the second:
+
+- **What premium is worth / which apps are premium** — config, unchanged. Quota
+  numbers live in `server/config.py` (`quota_free_monthly`, `quota_premium_monthly`,
+  env-overridable via `SUPERIN_QUOTA_*`); a plugin's `premium = true` lives in its
+  own `app.toml`; `billing_stub_enabled` is a `config.py` flag
+  (`SUPERIN_BILLING_STUB_ENABLED`). The subscription's product id + price come from
+  Play Console in the real world; in the stub they are a constant in
+  `StubBillingClient`.
+- **Whether a given user has premium, and until when** — the per-user `Entitlement`
+  document in Mongo. This is the only layer the migration changes; it does not move
+  any quota number or any `app.toml` premium flag.
