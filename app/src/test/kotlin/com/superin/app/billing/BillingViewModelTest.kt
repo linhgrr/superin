@@ -1,0 +1,129 @@
+package com.superin.app.billing
+
+import android.app.Activity
+import com.superin.app.JSON_HEADERS
+import com.superin.app.platformHttp
+import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.UserMessage
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private val PREMIUM_PRODUCT =
+    BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99")
+
+private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
+private const val CLAIMED_BODY = """{"error":{"code":"purchase_already_claimed"}}"""
+
+private val CLAIMED_MESSAGE = UserMessage(com.superin.platform.sdk.R.string.superin_error_purchase_claimed)
+
+/**
+ * A hand-rolled [BillingClient], modelled on [StubBillingClient] and its own test: a
+ * `MutableStateFlow` for [products] (seeded empty when [available] is false, so
+ * `BillingUiState.available` -- derived off the product list, not a flag of its own -- reads
+ * false too) and a replay-1 `MutableSharedFlow` for [purchases], the shape a subscriber that
+ * arrives after a purchase already happened still needs to see it.
+ */
+private class FakeBillingClient(available: Boolean = true) : BillingClient {
+    private val _products = MutableStateFlow(if (available) listOf(PREMIUM_PRODUCT) else emptyList())
+    override val products = _products.asStateFlow()
+
+    private val _purchases = MutableSharedFlow<List<Purchase>>(replay = 1)
+    override val purchases = _purchases.asSharedFlow()
+
+    fun emitPurchase(purchase: Purchase) {
+        _purchases.tryEmit(listOf(purchase))
+    }
+
+    override fun launchPurchase(activity: Activity, product: BillingProduct) {
+        emitPurchase(Purchase(token = "tok", productId = product.id, acknowledged = false))
+    }
+}
+
+/**
+ * `launchPurchase`'s `subscribe` test needs a real `android.app.Activity` -- see
+ * [StubBillingClientTest]'s KDoc for why a plain unit test cannot construct one.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class BillingViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val activity: Activity = Robolectric.buildActivity(Activity::class.java).get()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun okHttp(): PlatformHttp = platformHttp(dispatcher) { request ->
+        assertEquals("/v1/billing/verify", request.url.encodedPath)
+        respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+    }
+
+    private fun claimedHttp(): PlatformHttp = platformHttp(dispatcher) {
+        respond(CLAIMED_BODY, HttpStatusCode.Conflict, JSON_HEADERS)
+    }
+
+    @Test
+    fun `a purchase is verified and reports success`() = runTest(dispatcher) {
+        val billing = FakeBillingClient()
+        var refreshed = false
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = { refreshed = true })
+
+        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(refreshed)
+        assertNull(vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a claimed token surfaces the claimed message, not a connection error`() = runTest(dispatcher) {
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(claimedHttp()), onEntitlementChanged = {})
+
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CLAIMED_MESSAGE, vm.uiState.value.error)
+    }
+
+    @Test
+    fun `no play store leaves the screen unavailable rather than a dead button`() = runTest(dispatcher) {
+        val vm = BillingViewModel(
+            FakeBillingClient(available = false),
+            BillingApi(okHttp()),
+            onEntitlementChanged = {},
+        )
+
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.available)
+        // Paired positive: FakeBillingClient's default (available = true) really does read
+        // true, so the assertFalse above is exercising `available`'s wiring to the product
+        // list rather than a value that never comes back true at all.
+        val defaultClientVm = BillingViewModel(FakeBillingClient(), BillingApi(okHttp()), onEntitlementChanged = {})
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(defaultClientVm.uiState.value.available)
+    }
+}
