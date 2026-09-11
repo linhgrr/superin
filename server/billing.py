@@ -5,31 +5,48 @@ real deployment cannot grant free premium. The real Google Play Developer API
 verifier is a scheduled second implementation of PlayVerifier — that is why
 this is a Protocol and not inlined."""
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from server.entitlements import Entitlement
-from server.errors import AppError
 from server.models import _utcnow
 
 
+@dataclass(frozen=True)
+class VerifiedSubscription:
+    product_id: str
+    state: str  # Google's SubscriptionState string, verbatim
+    expiry_time: datetime
+    linked_purchase_token: str | None
+    obfuscated_account_id: str | None
+
+
 class PlayVerifier(Protocol):
-    async def verify(self, purchase_token: str) -> bool: ...
+    async def verify(self, purchase_token: str) -> VerifiedSubscription: ...
+    async def acknowledge(self, purchase_token: str) -> None: ...
 
 
 class StubPlayVerifier:
-    async def verify(self, purchase_token: str) -> bool:
-        return True
+    async def verify(self, purchase_token: str) -> VerifiedSubscription:
+        return VerifiedSubscription(
+            product_id="premium_monthly",
+            state="ACTIVE",
+            expiry_time=_utcnow() + timedelta(days=30),
+            linked_purchase_token=None,
+            obfuscated_account_id=None,
+        )
+
+    async def acknowledge(self, purchase_token: str) -> None:
+        return None
 
 
 async def apply_purchase(user_id: str, purchase_token: str, verifier: PlayVerifier) -> Entitlement:
-    # INTERIM: grants a flat 30-day window off a bool `verify`. Task 2 upgrades
-    # the verifier to return the real Play expiryTime instead of this stand-in.
-    if not await verifier.verify(purchase_token):
-        raise AppError("purchase_verification_failed", status_code=402)
+    sub = await verifier.verify(purchase_token)  # raises AppError(402) on invalid
     ent = await Entitlement.find_one(Entitlement.user_id == user_id) or Entitlement(user_id=user_id)
     ent.purchase_token = purchase_token
-    ent.premium_until = _utcnow() + timedelta(days=30)
+    ent.premium_until = sub.expiry_time
     ent.updated_at = _utcnow()
     await ent.save()
+    await verifier.acknowledge(purchase_token)
     return ent

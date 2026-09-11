@@ -41,7 +41,6 @@ class ErrorMessagesTest {
             "bad_request" to R.string.superin_error_invalid_input,
             "conflict" to R.string.superin_error_conflict,
             "billing_disabled" to R.string.superin_error_billing_unavailable,
-            "purchase_verification_failed" to R.string.superin_error_purchase_failed,
             "internal_error" to R.string.superin_error_server_down,
             "not_ready" to R.string.superin_error_server_down,
             "service_unavailable" to R.string.superin_error_server_down,

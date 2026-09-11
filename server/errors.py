@@ -70,7 +70,6 @@ PLATFORM_ERROR_CODES: frozenset[str] = frozenset(
         "not_found",
         "not_ready",
         "premium_required",
-        "purchase_verification_failed",
         "quota_exceeded",
         "rate_limited",
         "service_unavailable",

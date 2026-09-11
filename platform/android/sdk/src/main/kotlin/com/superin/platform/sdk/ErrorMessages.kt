@@ -39,7 +39,6 @@ fun Throwable.toUserMessage(pluginMessages: Map<String, UserMessage> = emptyMap(
         "validation_error", "bad_request" -> UserMessage(R.string.superin_error_invalid_input)
         "conflict" -> UserMessage(R.string.superin_error_conflict)
         "billing_disabled" -> UserMessage(R.string.superin_error_billing_unavailable)
-        "purchase_verification_failed" -> UserMessage(R.string.superin_error_purchase_failed)
         // service_unavailable is a reachable-but-degraded backend: a DB outage
         // (server/errors.py) or an unconfigured LLM provider (server/agent/api.py).
         // Same message as internal_error/not_ready -- all three mean "not us, try
