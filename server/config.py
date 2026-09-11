@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # reason about rather than two.
     prompt_history_chars: int = 8_000
 
+    # Durable per-user fact memory. Global kill switch plus the prompt/storage cap.
+    memory_enabled: bool = True
+    memory_max_facts: int = 50
+
     # One cheap model for every user — premium buys more messages, not a
     # better model. Provider-prefixed so switching provider is a config
     # change: "deepseek:deepseek-chat", "openai:gpt-4o-mini",

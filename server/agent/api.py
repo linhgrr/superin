@@ -20,7 +20,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
 from server.agent.loop import run_turn
-from server.agent.memory import NoopMemory
+from server.agent.memory import FactMemory, NoopMemory
 from server.agent.models import Conversation, Message
 from server.agent.protocol import (
     ChatEvent,
@@ -117,6 +117,9 @@ async def chat(
     settings = request.app.state.settings
     model = request.app.state.model
     apps = await _live_apps(request, ctx)
+    memory = (
+        FactMemory(model=model, settings=settings) if settings.memory_enabled and model is not None else NoopMemory()
+    )
 
     # Held outside `stream()` so the `background` task below can close this
     # same generator object.
@@ -125,7 +128,7 @@ async def chat(
         body,
         [tool_def for loaded in apps for tool_def in loaded.tools],
         settings,
-        NoopMemory(),
+        memory,
         installed_apps=[loaded.manifest.name for loaded in apps],
         model=model,
     )

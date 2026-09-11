@@ -30,13 +30,18 @@ FIXTURE_APPS = Path(__file__).parent / "fixtures" / "apps"
 _NEVER_A_REAL_PROVIDER = "test-never-real:not-a-provider"
 
 
-def make_settings() -> Settings:
-    return Settings(
-        mongo_db=TEST_DB,
-        debug_endpoints=True,
-        jwt_secret=JWT_SECRET,
-        llm_model=_NEVER_A_REAL_PROVIDER,
-    )
+def make_settings(**overrides) -> Settings:
+    values = {
+        "mongo_db": TEST_DB,
+        "debug_endpoints": True,
+        "jwt_secret": JWT_SECRET,
+        "llm_model": _NEVER_A_REAL_PROVIDER,
+        # Endpoint tests use chat models scripted for one user-facing turn;
+        # memory behavior is enabled explicitly by its own tests.
+        "memory_enabled": False,
+    }
+    values.update(overrides)
+    return Settings(**values)
 
 
 def auth_headers(user_id: str = "u1") -> dict:

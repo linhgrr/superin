@@ -19,7 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from server.account import _CORE_OWNED, delete_user_data
 from server.agent.models import Conversation, Message
 from server.main import create_app
-from server.models import CORE_DOCUMENTS, Entitlement, RateCounter, RefreshToken, User, UserApp
+from server.models import CORE_DOCUMENTS, Entitlement, RateCounter, RefreshToken, User, UserApp, UserMemory
 from server.sdk import utc_now
 from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
 
@@ -50,6 +50,7 @@ async def _populate(client, user_id: str) -> None:
     await Message(user_id=user_id, conversation_id=str(conversation.id), role="user", content="hi").insert()
     await Entitlement(user_id=user_id, premium_until=utc_now() + timedelta(days=30)).insert()
     await RateCounter(user_id=user_id, bucket="ai_chat", window_key="w", used=3).insert()
+    await UserMemory(user_id=user_id, facts=["prefers concise replies"], updated_at=utc_now()).insert()
 
 
 async def test_deleting_an_account_reaches_a_plugins_own_collection(client):
@@ -67,6 +68,7 @@ async def test_deleting_an_account_reaches_a_plugins_own_collection(client):
     assert await UserApp.find(UserApp.user_id == user).count() == 0
     assert await Entitlement.find(Entitlement.user_id == user).count() == 0
     assert await RateCounter.find(RateCounter.user_id == user).count() == 0
+    assert await UserMemory.find(UserMemory.user_id == user).count() == 0
     # Chat history is the most personal data in the app and the easiest to forget:
     # it is registered through the same `extra_documents` list as a plugin's, not
     # through CORE_DOCUMENTS, and the first version of the endpoint left it behind.
@@ -89,6 +91,7 @@ async def test_another_users_data_is_untouched(client):
     assert await Message.find(Message.user_id == bystander).count() == 1
     assert await UserApp.find(UserApp.user_id == bystander).count() == 1
     assert await Entitlement.find(Entitlement.user_id == bystander).count() == 1
+    assert await UserMemory.find(UserMemory.user_id == bystander).count() == 1
     assert await User.get(PydanticObjectId(bystander)) is not None
 
 
