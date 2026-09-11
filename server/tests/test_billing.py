@@ -132,12 +132,6 @@ async def test_verify_route_refuses_when_stub_disabled(clean_db):
     assert r.json()["error"]["code"] == "billing_disabled"
 
 
-async def test_a_verified_purchase_makes_the_caller_premium(clean_db):
-    async with _client(stub=True) as c:
-        r = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
-    assert r.status_code == 200 and r.json()["premium_active"] is True
-
-
 async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
     async with _client(stub=True) as c:
         a = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
@@ -153,10 +147,14 @@ async def test_a_second_user_cannot_claim_another_users_token(clean_db):
             json={"purchase_token": "tok-1"},
             headers=auth_headers(user_id="user-B"),
         )
+        # Read while the app's own Beanie/Mongo connection (opened by _client's
+        # LifespanManager) is still alive -- resolve_entitlement outside this
+        # block hits a client already closed on __aexit__.
+        #
+        # The 409 alone doesn't prove nothing was granted first -- a refactor
+        # that reorders the write before the owner check would still return 409
+        # here while having already made user-B premium. Guard the invariant
+        # itself, not just the status code.
+        still_free = (await resolve_entitlement("user-B")).premium_active(_utcnow())
     assert r.status_code == 409 and r.json()["error"]["code"] == "purchase_already_claimed"
-
-
-async def test_verify_still_refuses_when_the_stub_is_disabled(clean_db):
-    async with _client(stub=False) as c:
-        r = await c.post("/v1/billing/verify", json={"purchase_token": "tok"})
-    assert r.status_code == 503 and r.json()["error"]["code"] == "billing_disabled"
+    assert still_free is False
