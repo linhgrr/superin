@@ -4,6 +4,7 @@ from beanie import init_beanie
 from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
+from server.agent.memory import drain_memory_tasks
 from server.config import Settings
 from server.models import CORE_DOCUMENTS
 
@@ -27,5 +28,8 @@ async def db_lifespan(app: FastAPI):
         client.close()
         raise
     app.state.mongo_client = client
-    yield
-    client.close()
+    try:
+        yield
+    finally:
+        await drain_memory_tasks()
+        client.close()
