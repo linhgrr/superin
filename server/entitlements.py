@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 
 from server.errors import AppError
 from server.models import Entitlement, UserApp
+from server.sdk import utc_now
 from server.sdk.context import AppContext, get_app_context
 
 
@@ -22,7 +23,7 @@ async def require_app_entitlement(manifest, user_id: str) -> None:
     only at install time. `manifest` is any object with `.premium`/`.id`."""
     if manifest.premium:
         ent = await resolve_entitlement(user_id)
-        if not ent.premium_apps:
+        if not ent.premium_active(utc_now()):
             raise AppError("premium_required", status_code=403, app_id=manifest.id)
 
 
@@ -54,5 +55,5 @@ def installed_context(app_id: str):
     return dep
 
 
-def monthly_quota(tier: str, settings) -> int:
-    return settings.quota_premium_monthly if tier == "premium" else settings.quota_free_monthly
+def monthly_quota(premium: bool, settings) -> int:
+    return settings.quota_premium_monthly if premium else settings.quota_free_monthly

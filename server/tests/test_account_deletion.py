@@ -48,7 +48,7 @@ async def _populate(client, user_id: str) -> None:
     await _demo_thing()(user_id=user_id, label="a note").insert()
     conversation = await Conversation(user_id=user_id, title=None).insert()
     await Message(user_id=user_id, conversation_id=str(conversation.id), role="user", content="hi").insert()
-    await Entitlement(user_id=user_id, ai_quota_tier="premium").insert()
+    await Entitlement(user_id=user_id, premium_until=utc_now() + timedelta(days=30)).insert()
     await RateCounter(user_id=user_id, bucket="ai_chat", window_key="w", used=3).insert()
 
 

@@ -16,6 +16,7 @@ not merely refuse the next install.
 """
 
 import sys
+from datetime import timedelta
 
 import pytest
 from asgi_lifespan import LifespanManager
@@ -26,6 +27,7 @@ from pydantic_ai.models.function import FunctionModel
 from server.agent.registry import wire_name
 from server.main import create_app
 from server.models import Entitlement
+from server.sdk import utc_now
 from server.tests.conftest import auth_headers, make_settings, sse_events
 
 CHAT_USER = "dev-notes-e2e"
@@ -72,7 +74,7 @@ async def chat_client(clean_db):
             base_url="http://test",
             headers=auth_headers(user_id=CHAT_USER),
         ) as c:
-            await Entitlement(user_id=CHAT_USER, premium_apps=True).insert()
+            await Entitlement(user_id=CHAT_USER, premium_until=utc_now() + timedelta(days=30)).insert()
             assert (await c.post("/v1/store/apps/notes/install")).status_code == 204
             yield c, offered
 

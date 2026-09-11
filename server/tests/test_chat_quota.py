@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from server.config import Settings
 from server.entitlements import Entitlement
 from server.errors import AppError
 from server.ratelimit import consume
-from server.sdk import AppContext
+from server.sdk import AppContext, utc_now
 
 
 async def _run(dep, settings, user_id):
@@ -66,7 +67,7 @@ async def test_the_chat_bucket_is_separate_from_other_buckets(core_db):
 
 async def test_premium_tier_gets_the_higher_limit(core_db):
     settings = Settings(quota_free_monthly=1, quota_premium_monthly=3)
-    await Entitlement(user_id="u1", ai_quota_tier="premium").insert()
+    await Entitlement(user_id="u1", premium_until=utc_now() + timedelta(days=30)).insert()
     for _ in range(3):
         await _run(chat_quota, settings, "u1")  # would fail at 2 on the free tier
 
@@ -75,7 +76,7 @@ async def test_downgrade_takes_effect_immediately(core_db):
     """A lapsed premium subscription must lose the higher limit at once, not
     on a cached value from an earlier read."""
     settings = Settings(quota_free_monthly=1, quota_premium_monthly=5)
-    await Entitlement(user_id="u1", ai_quota_tier="premium").insert()
+    await Entitlement(user_id="u1", premium_until=utc_now() + timedelta(days=30)).insert()
     for _ in range(3):
         await _run(chat_quota, settings, "u1")  # premium: well under 5
 

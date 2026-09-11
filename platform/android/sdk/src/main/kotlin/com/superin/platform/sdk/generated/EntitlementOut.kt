@@ -24,18 +24,18 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param aiQuotaTier 
- * @param premiumApps 
+ * @param premiumActive 
+ * @param premiumUntil 
  */
 @Serializable
 
 data class EntitlementOut (
 
-    @SerialName(value = "ai_quota_tier")
-    val aiQuotaTier: kotlin.String,
+    @SerialName(value = "premium_active")
+    val premiumActive: kotlin.Boolean,
 
-    @SerialName(value = "premium_apps")
-    val premiumApps: kotlin.Boolean
+    @SerialName(value = "premium_until")
+    val premiumUntil: kotlin.String?
 
 ) {
 

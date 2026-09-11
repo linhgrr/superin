@@ -36,7 +36,7 @@ from server.errors import AppError
 from server.loader import LoadedApp
 from server.models import UserApp
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
-from server.sdk import AppContext, get_app_context
+from server.sdk import AppContext, get_app_context, utc_now
 
 router = APIRouter(prefix="/v1")
 
@@ -71,7 +71,7 @@ async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
     # premium, which is the common case.
     premium_ok = True
     if any(loaded.manifest.premium for loaded in apps):
-        premium_ok = (await resolve_entitlement(ctx.user_id)).premium_apps
+        premium_ok = (await resolve_entitlement(ctx.user_id)).premium_active(utc_now())
 
     return [loaded for loaded in apps if premium_ok or not loaded.manifest.premium]
 

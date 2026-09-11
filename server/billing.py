@@ -5,6 +5,7 @@ real deployment cannot grant free premium. The real Google Play Developer API
 verifier is a scheduled second implementation of PlayVerifier — that is why
 this is a Protocol and not inlined."""
 
+from datetime import timedelta
 from typing import Protocol
 
 from server.entitlements import Entitlement
@@ -22,13 +23,13 @@ class StubPlayVerifier:
 
 
 async def apply_purchase(user_id: str, purchase_token: str, verifier: PlayVerifier) -> Entitlement:
+    # INTERIM: grants a flat 30-day window off a bool `verify`. Task 2 upgrades
+    # the verifier to return the real Play expiryTime instead of this stand-in.
     if not await verifier.verify(purchase_token):
         raise AppError("purchase_verification_failed", status_code=402)
-    ent = await Entitlement.find_one(Entitlement.user_id == user_id)
-    if ent is None:
-        ent = Entitlement(user_id=user_id)
-    ent.ai_quota_tier = "premium"
-    ent.premium_apps = True
+    ent = await Entitlement.find_one(Entitlement.user_id == user_id) or Entitlement(user_id=user_id)
+    ent.purchase_token = purchase_token
+    ent.premium_until = _utcnow() + timedelta(days=30)
     ent.updated_at = _utcnow()
     await ent.save()
     return ent

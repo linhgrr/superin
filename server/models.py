@@ -4,6 +4,8 @@ from beanie import Document
 from pydantic import Field
 from pymongo import IndexModel
 
+from server.sdk.datetime_utils import as_utc
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
@@ -83,13 +85,29 @@ class RefreshToken(Document):
 
 class Entitlement(Document):
     user_id: str
-    ai_quota_tier: str = "free"
-    premium_apps: bool = False
+    # Google's expiryTime, stored verbatim (UTC). Premium is derived from it, never
+    # cached: a fresh read every gated request means a lapse needs no flag flip.
+    premium_until: datetime | None = None
+    # The Play purchase token, bound to this user under the unique index below so a
+    # leaked token cannot grant premium to a second account.
+    purchase_token: str | None = None
     updated_at: datetime = Field(default_factory=_utcnow)
+
+    def premium_active(self, now: datetime) -> bool:
+        # `as_utc`: Mongo strips the tz on read, same trap `server/auth/refresh.py`
+        # guards against for RefreshToken.expires_at — a naive value straight out of
+        # a fresh find_one() compared to an aware `now` would raise, not just misfire.
+        return self.premium_until is not None and as_utc(self.premium_until) > now
 
     class Settings:
         name = "entitlements"
-        indexes = [IndexModel([("user_id", 1)], unique=True)]
+        # keep_nulls=False so many null-token free users do not collide on the
+        # unique sparse index.
+        keep_nulls = False
+        indexes = [
+            IndexModel([("user_id", 1)], unique=True),
+            IndexModel([("purchase_token", 1)], unique=True, sparse=True),
+        ]
 
 
 CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement]
