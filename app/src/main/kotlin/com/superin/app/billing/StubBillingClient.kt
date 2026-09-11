@@ -3,6 +3,7 @@ package com.superin.app.billing
 import android.app.Activity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
@@ -22,7 +23,7 @@ class StubBillingClient : BillingClient {
     // sees the latest purchase set, matching how a real purchase state survives past the
     // moment it happened.
     private val _purchases = MutableSharedFlow<List<Purchase>>(replay = 1)
-    override val purchases = _purchases
+    override val purchases = _purchases.asSharedFlow()
 
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
         val purchase = Purchase(token = UUID.randomUUID().toString(), productId = product.id, acknowledged = false)
