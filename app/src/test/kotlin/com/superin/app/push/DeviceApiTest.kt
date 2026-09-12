@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -35,7 +36,9 @@ class DeviceApiTest {
         assertEquals("/v1/devices", request!!.url.encodedPath)
         val body = Json.parseToJsonElement((request!!.body as TextContent).text).jsonObject
         assertEquals("fcm-token", body.getValue("fcm_token").jsonPrimitive.content)
-        assertEquals("android", body.getValue("platform").jsonPrimitive.content)
+        // platform defaults to "android" on both client and server, so kotlinx omits it
+        // from the wire (encodeDefaults is off); the backend fills the same default in.
+        assertFalse(body.containsKey("platform"))
     }
 
     @Test
