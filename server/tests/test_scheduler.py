@@ -1,7 +1,13 @@
+from types import SimpleNamespace
+
 from asgi_lifespan import LifespanManager
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 
 from server.main import create_app
-from server.scheduler import start_scheduler
+from server.models import Device, UserApp
+from server.scheduler import _scan_user, start_scheduler
+from server.sdk import TriggerEvent
 from server.tests.conftest import FIXTURE_APPS, make_settings
 
 
@@ -24,3 +30,87 @@ async def test_lifespan_starts_and_stops_enabled_scheduler(clean_db):
         assert task.done() is False
 
     assert task.done() is True
+
+
+class _FakePush:
+    def __init__(self):
+        self.sent: list[tuple[str, dict]] = []
+
+    async def send_data_to_user(self, user_id, data):
+        self.sent.append((user_id, data))
+
+
+def _compose_event():
+    return TriggerEvent(key="k1", type="todo_due", params={"title": "Buy milk"}, compose=True)
+
+
+def _loaded_app(app_id, event):
+    async def trigger(ctx):
+        return [event]
+
+    return SimpleNamespace(
+        manifest=SimpleNamespace(id=app_id, name=app_id, premium=False),
+        tools=[],
+        triggers=[trigger],
+    )
+
+
+def _app(model, push, loaded):
+    return SimpleNamespace(
+        state=SimpleNamespace(
+            settings=make_settings(notify_compose_timeout_seconds=5),
+            model=model,
+            push=push,
+            registry=SimpleNamespace(apps={loaded.manifest.id: loaded}),
+        )
+    )
+
+
+def _model_final(title, body):
+    return FunctionModel(
+        lambda m, i: ModelResponse(parts=[ToolCallPart(tool_name="final_result", args={"title": title, "body": body})])
+    )
+
+
+async def test_a_compose_event_sends_one_agent_message(core_db):
+    await UserApp(user_id="u1", app_id="todo").insert()
+    await Device(user_id="u1", fcm_token="t", locale="en", timezone="UTC").insert()
+    push = _FakePush()
+    loaded = _loaded_app("todo", _compose_event())
+    app = _app(_model_final("Reminder", "Buy milk is due"), push, loaded)
+
+    await _scan_user(app, "u1", {"todo": loaded})
+
+    assert len(push.sent) == 1
+    _, data = push.sent[0]
+    assert data == {"type": "agent_message", "title": "Reminder", "body": "Buy milk is due"}
+
+
+async def test_no_model_falls_back_to_templated(core_db, monkeypatch):
+    async def fail_if_composed(*args, **kwargs):
+        raise AssertionError("composer must not run without a model")
+
+    monkeypatch.setattr("server.scheduler.compose_notification", fail_if_composed)
+    await UserApp(user_id="u1", app_id="todo").insert()
+    push = _FakePush()
+    loaded = _loaded_app("todo", _compose_event())
+    app = _app(None, push, loaded)
+
+    await _scan_user(app, "u1", {"todo": loaded})
+
+    _, data = push.sent[0]
+    assert data["type"] == "todo_due" and data["title"] == "Buy milk"
+
+
+async def test_composer_failure_falls_back_to_templated(core_db):
+    await UserApp(user_id="u1", app_id="todo").insert()
+    push = _FakePush()
+    loaded = _loaded_app("todo", _compose_event())
+    # A model that returns text (not final_result) → output validation fails → None.
+    bad = FunctionModel(lambda m, i: ModelResponse(parts=[TextPart("nope")]))
+    app = _app(bad, push, loaded)
+
+    await _scan_user(app, "u1", {"todo": loaded})
+
+    _, data = push.sent[0]
+    assert data["type"] == "todo_due"
