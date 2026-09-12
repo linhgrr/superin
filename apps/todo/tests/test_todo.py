@@ -1,4 +1,5 @@
 import sys
+from datetime import UTC, datetime
 
 import pytest
 
@@ -7,11 +8,13 @@ from server.tests.conftest import auth_headers
 
 
 async def test_todo_crud(todo_client):
-    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "Mua sữa"})
+    due_at = "2026-09-13T09:30:00Z"
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "Mua sữa", "due_at": due_at})
     assert created.status_code == 201
     task = created.json()
     assert task["title"] == "Mua sữa"
     assert task["done"] is False
+    assert task["due_at"] == due_at
     task_id = task["id"]
 
     listed = (await todo_client.get("/v1/apps/todo/tasks")).json()
@@ -19,6 +22,7 @@ async def test_todo_crud(todo_client):
 
     updated = await todo_client.patch(f"/v1/apps/todo/tasks/{task_id}", json={"done": True})
     assert updated.json()["done"] is True
+    assert updated.json()["due_at"] == due_at
 
     assert (await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}")).status_code == 204
     assert (await todo_client.get("/v1/apps/todo/tasks")).json() == {
@@ -58,6 +62,7 @@ async def test_cannot_patch_or_delete_another_users_task(todo_client):
             "id": task_id,
             "title": "của dev-todo",
             "done": False,
+            "due_at": None,
             "created_at": listed["items"][0]["created_at"],
         }
     ]
@@ -79,7 +84,8 @@ async def test_todo_requires_install(todo_client):
 async def test_todo_tools_registered(todo_client):
     tools = (await todo_client.get("/v1/debug/tools")).json()
     names = {t["name"] for t in tools}
-    assert {"todo.add", "todo.list", "todo.complete"} <= names
+    assert {"todo.add", "todo.list", "todo.update"} <= names
+    assert "todo.complete" not in names
 
 
 async def test_patch_unknown_task_404(todo_client):
@@ -104,20 +110,96 @@ async def test_todo_add_tool_schema_shares_rest_title_constraint(todo_client):
     assert title_schema["maxLength"] == 500
 
 
-async def test_todo_complete_tool_raises_for_unknown_task(todo_client):
+async def test_todo_add_tool_accepts_due_at(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    due_at = datetime(2026, 9, 13, 9, 30, tzinfo=UTC)
+
+    added = await tools_mod.todo_add(AppContext(user_id="dev-todo"), "Từ trò chuyện", due_at)
+
+    assert added["title"] == "Từ trò chuyện"
+    assert added["done"] is False
+    assert added["due_at"] == "2026-09-13T09:30:00Z"
+    listed = (await todo_client.get("/v1/apps/todo/tasks")).json()["items"]
+    assert listed[0]["id"] == added["id"]
+    assert listed[0]["due_at"] == "2026-09-13T09:30:00Z"
+
+
+async def test_todo_update_tool_raises_for_unknown_task(todo_client):
     # A tool raises on failure and the platform's dispatcher turns that into a
     # structured error for the model. This asserts the raising half, by calling
     # the plain async function -- the dispatcher's half is server-side, in
     # server/tests/test_tool_dispatch.py.
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     with pytest.raises(LookupError):
-        await tools_mod.todo_complete(AppContext(user_id="anyone"), "000000000000000000000000")
+        await tools_mod.todo_update(AppContext(user_id="anyone"), "000000000000000000000000", done=True)
 
 
-async def test_todo_complete_tool_raises_for_malformed_id(todo_client):
+async def test_todo_update_tool_raises_for_malformed_id(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     with pytest.raises(LookupError):
-        await tools_mod.todo_complete(AppContext(user_id="anyone"), "not-an-object-id")
+        await tools_mod.todo_update(AppContext(user_id="anyone"), "not-an-object-id", done=True)
+
+
+async def test_rest_update_explicit_null_clears_due_at_without_changing_other_fields(todo_client):
+    due_at = "2026-09-13T09:30:00Z"
+    created = await todo_client.post(
+        "/v1/apps/todo/tasks",
+        json={"title": "Giữ nguyên", "due_at": due_at},
+    )
+    task_id = created.json()["id"]
+
+    updated = await todo_client.patch(f"/v1/apps/todo/tasks/{task_id}", json={"due_at": None})
+
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "Giữ nguyên"
+    assert updated.json()["done"] is False
+    assert updated.json()["due_at"] is None
+    listed = (await todo_client.get("/v1/apps/todo/tasks")).json()["items"]
+    assert listed[0]["due_at"] is None
+
+
+async def test_todo_update_changes_every_provided_field_and_list_includes_due_at(todo_client):
+    created = await todo_client.post(
+        "/v1/apps/todo/tasks",
+        json={"title": "Cũ", "due_at": "2026-09-13T09:30:00Z"},
+    )
+    task_id = created.json()["id"]
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    new_due_at = datetime(2026, 9, 14, 10, 45, tzinfo=UTC)
+
+    updated = await tools_mod.todo_update(
+        AppContext(user_id="dev-todo"),
+        task_id,
+        title="Mới",
+        done=True,
+        due_at=new_due_at,
+    )
+
+    assert updated["title"] == "Mới"
+    assert updated["done"] is True
+    assert updated["due_at"] == "2026-09-14T10:45:00Z"
+    listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), include_done=True)
+    assert listed[0]["id"] == task_id
+    assert listed[0]["title"] == "Mới"
+    assert listed[0]["done"] is True
+    assert listed[0]["due_at"] == "2026-09-14T10:45:00Z"
+
+
+async def test_todo_update_none_deadline_leaves_existing_deadline_unchanged(todo_client):
+    due_at = "2026-09-13T09:30:00Z"
+    created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "Cũ", "due_at": due_at})
+    task_id = created.json()["id"]
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+
+    updated = await tools_mod.todo_update(
+        AppContext(user_id="dev-todo"),
+        task_id,
+        title="Mới",
+        due_at=None,
+    )
+
+    assert updated["title"] == "Mới"
+    assert updated["due_at"] == due_at
 
 
 async def test_created_at_identical_string_between_create_and_read(todo_client):
@@ -138,7 +220,7 @@ async def test_created_at_identical_string_between_create_and_read(todo_client):
     assert created_at_from_post.endswith("+00:00") or created_at_from_post.endswith("Z")
 
 
-async def test_todo_complete_tool_raises_for_another_users_task(todo_client):
+async def test_todo_update_tool_raises_for_another_users_task(todo_client):
     # A foreign task must raise the same way a missing task does -- it must
     # not be distinguishable as "exists but isn't yours".
     created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})
@@ -146,7 +228,7 @@ async def test_todo_complete_tool_raises_for_another_users_task(todo_client):
 
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     with pytest.raises(LookupError):
-        await tools_mod.todo_complete(AppContext(user_id="someone-else"), task_id)
+        await tools_mod.todo_update(AppContext(user_id="someone-else"), task_id, done=True)
 
 
 async def test_task_list_is_paginated_and_walks_without_gaps(todo_client):

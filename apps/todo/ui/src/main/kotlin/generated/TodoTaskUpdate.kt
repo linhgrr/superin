@@ -26,6 +26,7 @@ import kotlinx.serialization.Contextual
  *
  * @param title 
  * @param done 
+ * @param dueAt 
  */
 @Serializable
 
@@ -35,7 +36,10 @@ data class TodoTaskUpdate (
     val title: kotlin.String? = null,
 
     @SerialName(value = "done")
-    val done: kotlin.Boolean? = null
+    val done: kotlin.Boolean? = null,
+
+    @SerialName(value = "due_at")
+    val dueAt: kotlin.String? = null
 
 ) {
 

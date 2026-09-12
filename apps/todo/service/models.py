@@ -17,6 +17,7 @@ class TodoTask(Document):
     user_id: str
     title: str
     done: bool = False
+    due_at: UtcMillis | None = None
     created_at: UtcMillis = Field(default_factory=utc_now)
 
     class Settings:
@@ -35,16 +36,19 @@ class TodoTaskOut(BaseModel):
     id: str
     title: str
     done: bool
+    due_at: UtcMillis | None
     created_at: UtcMillis
 
 
 class TodoTaskCreate(BaseModel):
     title: TaskTitle
+    due_at: UtcMillis | None = None
 
 
 class TodoTaskUpdate(BaseModel):
     title: TaskTitle | None = None
     done: bool | None = None
+    due_at: UtcMillis | None = None
 
 
 def to_out(task: TodoTask) -> TodoTaskOut:
@@ -52,6 +56,7 @@ def to_out(task: TodoTask) -> TodoTaskOut:
         id=str(task.id),
         title=task.title,
         done=task.done,
+        due_at=task.due_at,
         created_at=task.created_at,
     )
 

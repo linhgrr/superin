@@ -151,6 +151,11 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         update { c -> c.copy(tasks = c.tasks.map { if (it.id == task.id) updated else it }) }
     }
 
+    fun setDueAt(task: TodoTaskOut, dueAt: String?) = launchGuarded {
+        val updated = api.setDueAt(task.id, dueAt)
+        update { c -> c.copy(tasks = c.tasks.map { if (it.id == task.id) updated else it }) }
+    }
+
     fun remove(task: TodoTaskOut) = launchGuarded {
         api.delete(task.id)
         update { c -> c.copy(tasks = c.tasks.filterNot { it.id == task.id }) }

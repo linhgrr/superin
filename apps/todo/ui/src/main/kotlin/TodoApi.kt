@@ -12,6 +12,9 @@ import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 // The platform's PlatformHttp allocates a single per-process HttpClient (see PlatformContext),
 // so TodoApi is always constructed from the PlatformHttp handed down via AppEntry.Content()'s
@@ -38,6 +41,13 @@ class TodoApi(http: PlatformHttp) {
 
     suspend fun setDone(id: String, done: Boolean): TodoTaskOut = client.patch("/v1/apps/todo/tasks/$id") {
         setBody(TodoTaskUpdate(done = done))
+    }.body()
+
+    suspend fun setDueAt(id: String, dueAt: String?): TodoTaskOut = client.patch("/v1/apps/todo/tasks/$id") {
+        // Generated nullable properties use null as their default, which kotlinx.serialization
+        // omits. Build this one-field patch explicitly so null reaches Pydantic as "clear"
+        // instead of disappearing as "leave unchanged".
+        setBody(buildJsonObject { put("due_at", dueAt?.let { JsonPrimitive(it) } ?: JsonNull) })
     }.body()
 
     suspend fun delete(id: String) {

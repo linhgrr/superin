@@ -13,7 +13,7 @@ class TodoFilterTest {
 
     // createdAt is required: the generated DTO is id/title/done/created_at.
     private fun task(id: String, title: String, done: Boolean) =
-        TodoTaskOut(id = id, title = title, done = done, createdAt = "2026-09-06T09:00:00Z")
+        TodoTaskOut(id = id, title = title, done = done, dueAt = null, createdAt = "2026-09-06T09:00:00Z")
 
     private val tasks = listOf(
         task("1", "Mua sữa", done = false),

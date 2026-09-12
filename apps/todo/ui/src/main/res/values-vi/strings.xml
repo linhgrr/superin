@@ -12,6 +12,14 @@
     <string name="todo_empty">Chưa có việc nào</string>
     <string name="todo_cd_delete">Xoá %1$s</string>
     <string name="todo_cd_add">Thêm việc</string>
+    <string name="todo_due_at">Hạn %1$s</string>
+    <string name="todo_set_deadline">Đặt hạn chót</string>
+    <string name="todo_clear_deadline">Xóa hạn chót</string>
+    <string name="todo_choose_date">Chọn ngày</string>
+    <string name="todo_choose_time">Chọn giờ</string>
+    <string name="todo_action_next">Tiếp</string>
+    <string name="todo_action_save">Lưu</string>
+    <string name="todo_action_cancel">Hủy</string>
     <string name="todo_store_description">Quản lý công việc: thêm, hoàn thành, xóa task.</string>
     <string name="todo_task_not_found">Task này không còn nữa.</string>
 </resources>

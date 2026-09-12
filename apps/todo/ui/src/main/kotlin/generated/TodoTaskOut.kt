@@ -27,6 +27,7 @@ import kotlinx.serialization.Contextual
  * @param id 
  * @param title 
  * @param done 
+ * @param dueAt 
  * @param createdAt 
  */
 @Serializable
@@ -41,6 +42,9 @@ data class TodoTaskOut (
 
     @SerialName(value = "done")
     val done: kotlin.Boolean,
+
+    @SerialName(value = "due_at")
+    val dueAt: kotlin.String?,
 
     @SerialName(value = "created_at")
     val createdAt: kotlin.String
