@@ -5,6 +5,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -12,6 +13,10 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -85,7 +90,7 @@ class TodoViewModelTest {
             assertEquals(HttpMethod.Get, request.method)
             assertEquals("/v1/apps/todo/tasks", request.url.encodedPath)
             respond(
-                """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                 HttpStatusCode.OK,
                 JSON_HEADERS,
             )
@@ -106,17 +111,17 @@ class TodoViewModelTest {
             val cursor = request.url.parameters["cursor"]
             when {
                 request.method == HttpMethod.Get && cursor == null -> respond(
-                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    """{"items":[{"id":"1","title":"a","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c1"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Get && cursor == "c1" -> respond(
-                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"2","title":"b","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Post -> respond(
-                    """{"id":"3","title":"c","done":false,"created_at":"later"}""",
+                    """{"id":"3","title":"c","done":false,"due_at":null,"created_at":"later"}""",
                     HttpStatusCode.Created,
                     JSON_HEADERS,
                 )
@@ -141,12 +146,12 @@ class TodoViewModelTest {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"id":"2","title":"Mua banh","done":false,"created_at":"later"}""",
+                    """{"id":"2","title":"Mua banh","done":false,"due_at":null,"created_at":"later"}""",
                     HttpStatusCode.Created,
                     JSON_HEADERS,
                 )
@@ -169,17 +174,17 @@ class TodoViewModelTest {
             val cursor = request.url.parameters["cursor"]
             when {
                 request.method == HttpMethod.Get && cursor == null -> respond(
-                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    """{"items":[{"id":"1","title":"a","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c1"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Get && cursor == "c1" -> respond(
-                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"2","title":"b","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/2" -> respond(
-                    """{"id":"2","title":"b","done":true,"created_at":"now"}""",
+                    """{"id":"2","title":"b","done":true,"due_at":null,"created_at":"now"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -192,7 +197,7 @@ class TodoViewModelTest {
         vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.toggle(TodoTaskOut(id = "2", title = "b", done = false, createdAt = "now"))
+        vm.toggle(TodoTaskOut(id = "2", title = "b", done = false, dueAt = null, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         // A reload of page one would drop "b" (page two) entirely instead of showing it toggled.
@@ -205,13 +210,13 @@ class TodoViewModelTest {
             val cursor = request.url.parameters["cursor"]
             when {
                 request.method == HttpMethod.Get && cursor == null -> respond(
-                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c1"}""",
+                    """{"items":[{"id":"1","title":"a","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c1"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Get && cursor == "c1" -> respond(
-                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"},""" +
-                        """{"id":"3","title":"c","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"2","title":"b","done":false,"due_at":null,"created_at":"now"},""" +
+                        """{"id":"3","title":"c","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -226,7 +231,7 @@ class TodoViewModelTest {
         vm.loadMore()
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.remove(TodoTaskOut(id = "3", title = "c", done = false, createdAt = "now"))
+        vm.remove(TodoTaskOut(id = "3", title = "c", done = false, dueAt = null, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         // "b" (page two's other task) surviving is what distinguishes this from a reload that
@@ -244,7 +249,7 @@ class TodoViewModelTest {
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Post && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"id":"1","title":"Mua sua","done":false,"created_at":"now"}""",
+                    """{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}""",
                     HttpStatusCode.Created,
                     JSON_HEADERS,
                 )
@@ -290,12 +295,12 @@ class TodoViewModelTest {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 request.method == HttpMethod.Patch && request.url.encodedPath == "/v1/apps/todo/tasks/1" -> respond(
-                    """{"id":"1","title":"Mua sua","done":true,"created_at":"now"}""",
+                    """{"id":"1","title":"Mua sua","done":true,"due_at":null,"created_at":"now"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -306,10 +311,54 @@ class TodoViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
+        vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, dueAt = null, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(true, data(vm).value.tasks.single().done)
+    }
+
+    @Test
+    fun `setting and clearing a deadline send due_at and update the task in place`() = runTest(dispatcher) {
+        val dueAt = "2026-09-14T10:45:00Z"
+        val patchBodies = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get -> respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Patch -> {
+                    val body = (request.body as TextContent).text
+                    patchBodies += body
+                    val responseDueAt = if (Json.parseToJsonElement(body).jsonObject["due_at"] == JsonNull) {
+                        "null"
+                    } else {
+                        "\"$dueAt\""
+                    }
+                    respond(
+                        """{"id":"1","title":"Mua sua","done":false,"due_at":$responseDueAt,"created_at":"now"}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        val task = data(vm).value.tasks.single()
+
+        vm.setDueAt(task, dueAt)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(dueAt, data(vm).value.tasks.single().dueAt)
+
+        vm.setDueAt(data(vm).value.tasks.single(), null)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(data(vm).value.tasks.single().dueAt)
+        assertEquals(dueAt, Json.parseToJsonElement(patchBodies[0]).jsonObject.getValue("due_at").jsonPrimitive.content)
+        assertEquals(JsonNull, Json.parseToJsonElement(patchBodies[1]).jsonObject.getValue("due_at"))
     }
 
     @Test
@@ -317,7 +366,7 @@ class TodoViewModelTest {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -334,7 +383,7 @@ class TodoViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
+        vm.toggle(TodoTaskOut(id = "1", title = "Mua sua", done = false, dueAt = null, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         // "error line, list intact" is two clauses. A catch that only guards the second
@@ -351,7 +400,7 @@ class TodoViewModelTest {
         val http = platformHttp(dispatcher) { request ->
             when {
                 request.method == HttpMethod.Get && request.url.encodedPath == "/v1/apps/todo/tasks" -> respond(
-                    """{"items":[{"id":"1","title":"Mua sua","done":false,"created_at":"now"}],"next_cursor":null}""",
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -366,7 +415,7 @@ class TodoViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.remove(TodoTaskOut(id = "1", title = "Mua sua", done = false, createdAt = "now"))
+        vm.remove(TodoTaskOut(id = "1", title = "Mua sua", done = false, dueAt = null, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(deleted)
@@ -410,7 +459,7 @@ class TodoViewModelTest {
         }
         val vm = TodoViewModel(TodoApi(http))
 
-        vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, createdAt = "now"))
+        vm.toggle(TodoTaskOut(id = "missing", title = "Ghost", done = false, dueAt = null, createdAt = "now"))
         dispatcher.scheduler.advanceUntilIdle()
 
         // Todo's own code, so Todo's own resource -- the SDK never learns a plugin's codes and
@@ -427,12 +476,12 @@ class TodoViewModelTest {
             val cursor = request.url.parameters["cursor"]
             when (cursor) {
                 null -> respond(
-                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"2026-09-02T10:00:02+00:00"}],"next_cursor":"c1"}""",
+                    """{"items":[{"id":"1","title":"a","done":false,"due_at":null,"created_at":"2026-09-02T10:00:02+00:00"}],"next_cursor":"c1"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 "c1" -> respond(
-                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"2026-09-02T10:00:01+00:00"}],"next_cursor":null}""",
+                    """{"items":[{"id":"2","title":"b","done":false,"due_at":null,"created_at":"2026-09-02T10:00:01+00:00"}],"next_cursor":null}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -468,12 +517,12 @@ class TodoViewModelTest {
             val cursor = request.url.parameters["cursor"]
             when (cursor) {
                 null -> respond(
-                    """{"items":[{"id":"1","title":"a","done":false,"created_at":"now"}],"next_cursor":"c2"}""",
+                    """{"items":[{"id":"1","title":"a","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c2"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
                 "c2" -> respond(
-                    """{"items":[{"id":"2","title":"b","done":false,"created_at":"now"}],"next_cursor":"c3"}""",
+                    """{"items":[{"id":"2","title":"b","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c3"}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -483,7 +532,7 @@ class TodoViewModelTest {
                     // arrives.
                     loadMoreGate.await()
                     respond(
-                        """{"items":[{"id":"3","title":"c","done":false,"created_at":"now"}],"next_cursor":"c4"}""",
+                        """{"items":[{"id":"3","title":"c","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c4"}""",
                         HttpStatusCode.OK,
                         JSON_HEADERS,
                     )

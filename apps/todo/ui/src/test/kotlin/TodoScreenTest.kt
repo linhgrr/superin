@@ -1,5 +1,6 @@
 package com.superin.apps.todo
 
+import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,12 +34,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.Instant
 import com.superin.platform.sdk.R as SdkR
 
 private const val TASKS_PATH = "/v1/apps/todo/tasks"
 
 private fun loadedListBody(title: String) =
-    """{"items":[{"id":"1","title":"$title","done":false,"created_at":"now"}],"next_cursor":null}"""
+    """{"items":[{"id":"1","title":"$title","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}"""
 
 /**
  * The first Compose screen tests this plugin has ever had, one per row of the migration's
@@ -280,5 +282,28 @@ class TodoScreenTest {
         // composition -- e.g. inside TextField -- can't make this pass for the wrong reason.
         compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.todo_empty)))))
             .assertExists()
+    }
+
+    @Test
+    fun `a task with a deadline renders it in the device date and time format`() {
+        val dueAt = "2000-01-02T03:04:00Z"
+        val http = platformHttp(dispatcher) {
+            respond(
+                """{"items":[{"id":"1","title":"Mua sữa","done":false,"due_at":"$dueAt","created_at":"now"}],"next_cursor":null}""",
+                HttpStatusCode.OK,
+                JSON_HEADERS,
+            )
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        render(vm)
+        compose.waitForIdle()
+        val app = RuntimeEnvironment.getApplication()
+        val formatted = DateUtils.formatDateTime(
+            app,
+            Instant.parse(dueAt).toEpochMilli(),
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+
+        compose.onNodeWithText(app.getString(R.string.todo_due_at, formatted)).assertIsDisplayed()
     }
 }
