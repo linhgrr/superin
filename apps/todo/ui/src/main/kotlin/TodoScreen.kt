@@ -1,5 +1,7 @@
 package com.superin.apps.todo
 
+import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,10 +19,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -30,8 +36,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -44,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +75,9 @@ import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 enum class TodoFilter { ALL, OPEN, DONE }
 
@@ -107,6 +120,7 @@ fun TodoRoute(vm: TodoViewModel, highlightedTaskId: String? = null) {
         // reference rather than a lambda that would need the input hoisted up here.
         onAdd = vm::add,
         onToggle = vm::toggle,
+        onSetDueAt = vm::setDueAt,
         onDelete = vm::remove,
         onLoadMore = vm::loadMore,
     )
@@ -130,6 +144,7 @@ fun TodoScreen(
     onRefresh: () -> Unit,
     onAdd: (title: String, onSuccess: () -> Unit) -> Unit,
     onToggle: (TodoTaskOut) -> Unit,
+    onSetDueAt: (TodoTaskOut, String?) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
     onLoadMore: () -> Unit,
 ) {
@@ -137,6 +152,7 @@ fun TodoScreen(
     // Saveable: a rotation must not silently drop the user back to "Tất cả".
     // TodoFilter is an enum, so the default Saver handles it.
     var filter by rememberSaveable { mutableStateOf(TodoFilter.ALL) }
+    var deadlineTask by remember { mutableStateOf<TodoTaskOut?>(null) }
 
     // Same treatment as the chat composer: the bottom-anchored TodoComposer is the
     // last child, so the root lifts over the keyboard. foundation-layout only --
@@ -179,6 +195,8 @@ fun TodoScreen(
                                 hasMore = content.hasMore,
                                 onLoadMore = onLoadMore,
                                 onToggle = onToggle,
+                                onEditDeadline = { deadlineTask = it },
+                                onClearDeadline = { onSetDueAt(it, null) },
                                 onDelete = onDelete,
                                 listModifier = Modifier.weight(1f),
                             )
@@ -200,6 +218,17 @@ fun TodoScreen(
             },
         )
     }
+
+    deadlineTask?.let { task ->
+        DeadlinePickerDialog(
+            task = task,
+            onDismiss = { deadlineTask = null },
+            onSave = { dueAt ->
+                onSetDueAt(task, dueAt)
+                deadlineTask = null
+            },
+        )
+    }
 }
 
 /** Progress card, chips and the paged task list -- everything shown once at least one task is loaded. */
@@ -212,6 +241,8 @@ private fun ColumnScope.TodoListSection(
     hasMore: Boolean,
     onLoadMore: () -> Unit,
     onToggle: (TodoTaskOut) -> Unit,
+    onEditDeadline: (TodoTaskOut) -> Unit,
+    onClearDeadline: (TodoTaskOut) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
     listModifier: Modifier = Modifier,
 ) {
@@ -253,6 +284,8 @@ private fun ColumnScope.TodoListSection(
                 task,
                 highlighted = task.id == highlightedTaskId,
                 onToggle = { onToggle(task) },
+                onEditDeadline = { onEditDeadline(task) },
+                onClearDeadline = { onClearDeadline(task) },
                 onDelete = { onDelete(task) },
             )
         }
@@ -335,7 +368,14 @@ private fun TodoFilterChips(
 }
 
 @Composable
-private fun TodoTaskRow(task: TodoTaskOut, highlighted: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun TodoTaskRow(
+    task: TodoTaskOut,
+    highlighted: Boolean,
+    onToggle: () -> Unit,
+    onEditDeadline: () -> Unit,
+    onClearDeadline: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
@@ -349,30 +389,148 @@ private fun TodoTaskRow(task: TodoTaskOut, highlighted: Boolean, onToggle: () ->
             },
         ),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle() })
-                .padding(Spacing.base),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // The row above is what toggles (and what TalkBack announces as the
-            // checkbox), so the checkbox itself takes no click of its own.
-            Checkbox(checked = task.done, onCheckedChange = null)
-            Text(
-                task.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                modifier = Modifier.weight(1f).padding(start = Spacing.sm),
-            )
-            IconButton(onClick = onDelete) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
-                    contentDescription = stringResource(R.string.todo_cd_delete, task.title),
+        Column {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle() })
+                    .padding(Spacing.base),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // The row above is what toggles (and what TalkBack announces as the
+                // checkbox), so the checkbox itself takes no click of its own.
+                Checkbox(checked = task.done, onCheckedChange = null)
+                Text(
+                    task.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                    modifier = Modifier.weight(1f).padding(start = Spacing.sm),
                 )
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
+                        contentDescription = stringResource(R.string.todo_cd_delete, task.title),
+                    )
+                }
+            }
+            TodoDeadlineRow(task, onEditDeadline, onClearDeadline)
+        }
+    }
+}
+
+@Composable
+private fun TodoDeadlineRow(task: TodoTaskOut, onEdit: () -> Unit, onClear: () -> Unit) {
+    val dueMillis = remember(task.dueAt) {
+        task.dueAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+    }
+    val overdue = !task.done && dueMillis != null && dueMillis < System.currentTimeMillis()
+    val deadlineColor = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val label = dueMillis?.let { formattedDeadline(it) } ?: stringResource(R.string.todo_set_deadline)
+
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.base, bottom = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(
+            onClick = onEdit,
+            colors = TextButtonDefaults.textButtonColors(contentColor = deadlineColor),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+        if (task.dueAt != null) {
+            TextButton(onClick = onClear) {
+                Text(stringResource(R.string.todo_clear_deadline))
             }
         }
+    }
+}
+
+@Composable
+private fun formattedDeadline(dueMillis: Long): String {
+    val context = LocalContext.current
+    val formatted = remember(context, dueMillis) {
+        DateUtils.formatDateTime(
+            context,
+            dueMillis,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+    }
+    return stringResource(R.string.todo_due_at, formatted)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeadlinePickerDialog(task: TodoTaskOut, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val context = LocalContext.current
+    val zone = remember { ZoneId.systemDefault() }
+    val initial = remember(task.dueAt, zone) {
+        task.dueAt?.let { runCatching { Instant.parse(it).atZone(zone) }.getOrNull() }
+            ?: Instant.now().atZone(zone)
+    }
+    val dateState = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = initial
+            .toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli(),
+    )
+    val timeState = androidx.compose.material3.rememberTimePickerState(
+        initialHour = initial.hour,
+        initialMinute = initial.minute,
+        is24Hour = DateFormat.is24HourFormat(context),
+    )
+    var choosingTime by remember(task.id, task.dueAt) { mutableStateOf(false) }
+
+    if (!choosingTime) {
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                TextButton(
+                    onClick = { choosingTime = true },
+                    enabled = dateState.selectedDateMillis != null,
+                ) {
+                    Text(stringResource(R.string.todo_action_next))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.todo_action_cancel)) }
+            },
+        ) {
+            DatePicker(
+                state = dateState,
+                title = {
+                    Text(stringResource(R.string.todo_choose_date), modifier = Modifier.padding(Spacing.xl))
+                },
+            )
+        }
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.todo_choose_time)) },
+            text = { TimePicker(state = timeState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selectedDate = Instant.ofEpochMilli(requireNotNull(dateState.selectedDateMillis))
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                        val dueAt = selectedDate
+                            .atTime(timeState.hour, timeState.minute)
+                            .atZone(zone)
+                            .toInstant()
+                            .toString()
+                        onSave(dueAt)
+                    },
+                ) {
+                    Text(stringResource(R.string.todo_action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.todo_action_cancel)) }
+            },
+        )
     }
 }
 
@@ -425,9 +583,27 @@ private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String)
 }
 
 private val PREVIEW_TASKS = listOf(
-    TodoTaskOut(id = "1", title = "Mua sữa", done = false, createdAt = "2026-09-06T09:00:00Z"),
-    TodoTaskOut(id = "2", title = "Gửi báo cáo", done = true, createdAt = "2026-09-06T09:00:00Z"),
-    TodoTaskOut(id = "3", title = "Tập thể dục", done = false, createdAt = "2026-09-06T09:00:00Z"),
+    TodoTaskOut(
+        id = "1",
+        title = "Mua sữa",
+        done = false,
+        dueAt = "2026-09-13T09:00:00Z",
+        createdAt = "2026-09-06T09:00:00Z",
+    ),
+    TodoTaskOut(
+        id = "2",
+        title = "Gửi báo cáo",
+        done = true,
+        dueAt = null,
+        createdAt = "2026-09-06T09:00:00Z",
+    ),
+    TodoTaskOut(
+        id = "3",
+        title = "Tập thể dục",
+        done = false,
+        dueAt = null,
+        createdAt = "2026-09-06T09:00:00Z",
+    ),
 )
 
 @Preview(name = "Todo, light", showBackground = true, widthDp = 360, heightDp = 640)
@@ -471,6 +647,7 @@ private fun TodoScreenPreview(
             onRefresh = {},
             onAdd = { _, _ -> },
             onToggle = {},
+            onSetDueAt = { _, _ -> },
             onDelete = {},
             onLoadMore = {},
         )
