@@ -70,4 +70,8 @@
     <string name="billing_title">Go Premium</string>
     <string name="billing_subscribe">Subscribe</string>
     <string name="billing_unavailable">Purchases aren\'t available right now.</string>
+    <string name="push_channel_id" translatable="false">superin_notifications</string>
+    <string name="push_channel_name">Notifications</string>
+    <string name="push_channel_description">Reminders and updates from Superin</string>
+    <string name="push_notification_fallback_title">Superin</string>
 </resources>
