@@ -24,6 +24,12 @@ async def test_consume_raises_once_the_limit_is_reached(core_db):
     assert excinfo.value.params["limit"] == 2
 
 
+async def test_try_consume_returns_false_without_raising_at_the_limit(core_db):
+    assert await ratelimit.try_consume("u1", "notify", limit=2, window_seconds=86_400) is True
+    assert await ratelimit.try_consume("u1", "notify", limit=2, window_seconds=86_400) is True
+    assert await ratelimit.try_consume("u1", "notify", limit=2, window_seconds=86_400) is False
+
+
 async def test_concurrent_consumers_cannot_exceed_the_limit(core_db):
     # The reason this module exists. Twenty callers race for five slots;
     # a read-then-write implementation lets more than five through.

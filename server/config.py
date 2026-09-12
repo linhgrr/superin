@@ -181,6 +181,7 @@ class Settings(BaseSettings):
     # AI-message quota per calendar-ish month, by entitlement tier.
     quota_free_monthly: int = 100
     quota_premium_monthly: int = 2_000
+    quota_notifications_daily: int = 5
 
     # Dev-only: when true, POST /v1/billing/verify grants a premium
     # entitlement without calling the real Google Play Developer API. MUST be
@@ -191,6 +192,7 @@ class Settings(BaseSettings):
     # disabled state, and startup falls back to a no-op if credentials fail.
     fcm_enabled: bool = False
     fcm_credentials_path: str = ""
+    scheduler_interval_seconds: int = 900
 
 
 def unknown_dotenv_keys() -> list[str]:

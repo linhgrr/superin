@@ -18,6 +18,7 @@ class LoadedApp:
     router: APIRouter | None
     tools: list[ToolDef]
     documents: list
+    triggers: list
 
 
 @dataclass
@@ -29,6 +30,9 @@ class AppRegistry:
 
     def all_documents(self) -> list:
         return [d for a in self.apps.values() for d in a.documents]
+
+    def all_triggers(self) -> list:
+        return [trigger for app in self.apps.values() for trigger in app.triggers]
 
 
 def _import_service(app_id: str, service_dir: Path):
@@ -89,6 +93,14 @@ def _documents(app_id: str, module) -> list:
     return documents
 
 
+def _triggers(app_id: str, module) -> list:
+    triggers = list(getattr(module, "TRIGGERS", []))
+    for trigger in triggers:
+        if not callable(trigger):
+            raise TypeError(f"{app_id}: TRIGGERS entry {trigger!r} is not callable")
+    return triggers
+
+
 def _load_app(app_dir: Path) -> LoadedApp:
     # No separate "duplicate app id" check here: discover_apps() iterates
     # apps_dir.iterdir(), whose entries are necessarily distinct directory
@@ -105,6 +117,7 @@ def _load_app(app_dir: Path) -> LoadedApp:
         router=getattr(module, "router", None),
         tools=_tools(manifest.id, module),
         documents=_documents(manifest.id, module),
+        triggers=_triggers(manifest.id, module),
     )
 
 

@@ -131,4 +131,35 @@ class Device(Document):
         indexes = [IndexModel([("fcm_token", 1)], unique=True)]
 
 
-CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement, UserMemory, Device]
+class NotificationPref(Document):
+    user_id: str
+    app_id: str
+    enabled: bool = True
+    updated_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "notification_prefs"
+        indexes = [IndexModel([("user_id", 1), ("app_id", 1)], unique=True)]
+
+
+class NotifiedEvent(Document):
+    user_id: str
+    event_key: str
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "notified_events"
+        indexes = [IndexModel([("user_id", 1), ("event_key", 1)], unique=True)]
+
+
+CORE_DOCUMENTS = [
+    User,
+    UserApp,
+    RateCounter,
+    RefreshToken,
+    Entitlement,
+    UserMemory,
+    Device,
+    NotificationPref,
+    NotifiedEvent,
+]

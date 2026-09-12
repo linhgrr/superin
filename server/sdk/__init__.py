@@ -4,6 +4,7 @@ from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
 from server.sdk.manifest import AppManifest, load_manifest
 from server.sdk.tools import ToolDef, tool
+from server.sdk.triggers import TriggerEvent
 
 __all__ = [
     "DEFAULT_LIMIT",
@@ -14,6 +15,7 @@ __all__ = [
     "Page",
     "ScopedRepo",
     "ToolDef",
+    "TriggerEvent",
     "UtcMillis",
     "as_utc",
     "decode_cursor",
