@@ -26,6 +26,8 @@ import kotlinx.serialization.Contextual
  *
  * @param fcmToken 
  * @param platform 
+ * @param locale 
+ * @param timezone 
  */
 @Serializable
 
@@ -35,7 +37,13 @@ data class DeviceRegisterIn (
     val fcmToken: kotlin.String,
 
     @SerialName(value = "platform")
-    val platform: kotlin.String? = "android"
+    val platform: kotlin.String? = "android",
+
+    @SerialName(value = "locale")
+    val locale: kotlin.String? = null,
+
+    @SerialName(value = "timezone")
+    val timezone: kotlin.String? = null
 
 ) {
 

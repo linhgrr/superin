@@ -76,3 +76,26 @@ async def test_device_routes_require_auth(client, path, payload):
 
     assert (missing.status_code, invalid.status_code) == (401, 401)
     assert await Device.find_all().count() == 0
+
+
+async def test_register_stores_locale_and_timezone(client):
+    r = await client.post(
+        "/v1/devices",
+        json={"fcm_token": "tok-1", "locale": "vi-VN", "timezone": "Asia/Ho_Chi_Minh"},
+        headers=auth_headers("u1"),
+    )
+    assert r.status_code == 204
+    device = await Device.find_one(Device.fcm_token == "tok-1")
+    assert device.locale == "vi-VN"
+    assert device.timezone == "Asia/Ho_Chi_Minh"
+
+
+async def test_register_drops_an_unknown_timezone_to_none(client):
+    r = await client.post(
+        "/v1/devices",
+        json={"fcm_token": "tok-2", "timezone": "Mars/Phobos"},
+        headers=auth_headers("u1"),
+    )
+    assert r.status_code == 204
+    device = await Device.find_one(Device.fcm_token == "tok-2")
+    assert device.timezone is None
