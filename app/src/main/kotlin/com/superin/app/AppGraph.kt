@@ -1,15 +1,22 @@
 package com.superin.app
 
+import com.google.firebase.messaging.FirebaseMessaging
 import com.superin.app.auth.AuthService
 import com.superin.app.billing.BillingApi
 import com.superin.app.billing.BillingClient
 import com.superin.app.billing.StubBillingClient
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatApiImpl
+import com.superin.app.push.DeviceApi
+import com.superin.app.push.PushRegistrar
 import com.superin.app.store.StoreApi
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.TokenStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.tasks.await
 
 /**
  * Every dependency the shell owns, built once, in one place.
@@ -55,7 +62,20 @@ class AppGraph(
      */
     val deviceId: String,
 ) {
-    val authService = AuthService(http, tokenStore)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val deviceApi = DeviceApi(http)
+    val pushRegistrar = PushRegistrar(
+        deviceApi = deviceApi,
+        scope = appScope,
+        currentToken = { FirebaseMessaging.getInstance().token.await() },
+    )
+    val authService = AuthService(
+        http = http,
+        tokenStore = tokenStore,
+        onSignedIn = pushRegistrar::registerCurrentToken,
+        beforeLogout = pushRegistrar::unregisterCurrentToken,
+    )
 
     /** The only thing a plugin is handed. Narrow on purpose — see [EncryptedTokenStore]. */
     val platformContext = PlatformContext(http)

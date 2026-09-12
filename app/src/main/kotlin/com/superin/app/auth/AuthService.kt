@@ -14,7 +14,12 @@ import kotlinx.coroutines.CancellationException
 
 /** Talks to the `/v1/auth` endpoints and keeps [tokenStore] in sync. Token
  *  refresh itself is owned by PlatformHttp's Auth plugin, not duplicated here. */
-class AuthService(private val http: PlatformHttp, private val tokenStore: TokenStore) {
+class AuthService(
+    private val http: PlatformHttp,
+    private val tokenStore: TokenStore,
+    private val onSignedIn: () -> Unit,
+    private val beforeLogout: suspend () -> Unit,
+) {
 
     suspend fun signInWithGoogle(idToken: String, deviceId: String?) {
         val pair: TokenPair = http.client.post("/v1/auth/google") {
@@ -22,6 +27,7 @@ class AuthService(private val http: PlatformHttp, private val tokenStore: TokenS
             setBody(GoogleSignInIn(idToken = idToken))
         }.body()
         tokenStore.save(pair)
+        runCatching { onSignedIn() }
     }
 
     // Sign-out ends the local session regardless of the server outcome: an expired/reused
@@ -29,6 +35,13 @@ class AuthService(private val http: PlatformHttp, private val tokenStore: TokenS
     // CancellationException is rethrown (not swallowed) so structured concurrency still
     // works — same concern as decodeApiErrorOrUnknown in PlatformHttp.kt.
     suspend fun logout() {
+        try {
+            beforeLogout()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Device unregistration is best-effort; continue with the ordinary logout.
+        }
         try {
             tokenStore.load()?.refreshToken?.let { refresh ->
                 http.client.post("/v1/auth/logout") { setBody(RefreshIn(refreshToken = refresh)) }
