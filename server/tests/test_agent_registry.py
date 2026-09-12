@@ -5,12 +5,13 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from apps.todo.service.tools import todo_add, todo_list
 from server.agent.registry import build_toolset, wire_name
-from server.sdk import AppContext, tool
+from server.sdk import AppContext, TriggerEvent, tool
 
 
 @tool("todo.add", "add a task")
-async def todo_add(ctx: AppContext, title: str) -> dict:
+async def registry_todo_add(ctx: AppContext, title: str) -> dict:
     return {"title": title, "user": ctx.user_id}
 
 
@@ -44,7 +45,7 @@ def test_wire_names_stay_unique_across_apps():
 def test_the_reverse_map_resolves_a_wire_name_to_its_tool():
     # A dict, not string parsing: app ids and tool names both allow
     # underscores, so splitting a wire name back apart is ambiguous.
-    _, by_wire = build_toolset([todo_add.__tool__], AppContext(user_id="u1"), 8_000)
+    _, by_wire = build_toolset([registry_todo_add.__tool__], AppContext(user_id="u1"), 8_000)
     assert by_wire[wire_name("todo.add")].name == "todo.add"
 
 
@@ -60,7 +61,7 @@ def test_the_schema_handed_to_the_model_comes_from_the_params_model():
 async def test_a_tool_call_receives_the_request_context_not_a_model_supplied_one():
     # The user identity comes from the request, never from the model. If the
     # model could supply it, a prompt could read another user's data.
-    _, by_wire = build_toolset([todo_add.__tool__], AppContext(user_id="u1"), 8_000)
+    _, by_wire = build_toolset([registry_todo_add.__tool__], AppContext(user_id="u1"), 8_000)
     from server.agent.dispatch import dispatch
 
     result = await dispatch(by_wire[wire_name("todo.add")], AppContext(user_id="u1"), {"title": "x"})
@@ -110,9 +111,18 @@ def test_duplicate_wire_names_raise_loudly_naming_both_tools():
     # match a message naming some other tool like "todoXadd".
     with pytest.raises(ValueError, match=re.escape("todo.add")) as exc_info:
         build_toolset(
-            [todo_add.__tool__, todo_add_collision.__tool__],
+            [registry_todo_add.__tool__, todo_add_collision.__tool__],
             AppContext(user_id="u1"),
             8_000,
         )
     assert "todo.add" in str(exc_info.value)
     assert "todo__add" in str(exc_info.value)
+
+
+def test_trigger_event_defaults_to_templated():
+    assert TriggerEvent(key="k", type="t", params={}).compose is False
+
+
+def test_read_tools_are_marked_read_only_and_writers_are_not():
+    assert todo_list.__tool__.read_only is True
+    assert todo_add.__tool__.read_only is False
