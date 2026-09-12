@@ -50,7 +50,7 @@ async def list_tasks(
 
 @router.post("/tasks", response_model=TodoTaskOut, status_code=201)
 async def create_task(body: TodoTaskCreate, ctx: AppContext = Ctx) -> TodoTaskOut:
-    task = await ctx.repo(TodoTask).insert(title=body.title)
+    task = await ctx.repo(TodoTask).insert(title=body.title, due_at=body.due_at)
     return to_out(task)
 
 
@@ -64,10 +64,12 @@ async def _owned_or_404(task_id: str, ctx: AppContext) -> TodoTask:
 @router.patch("/tasks/{task_id}", response_model=TodoTaskOut)
 async def update_task(task_id: str, body: TodoTaskUpdate, ctx: AppContext = Ctx) -> TodoTaskOut:
     task = await _owned_or_404(task_id, ctx)
-    if body.title is not None:
+    if "title" in body.model_fields_set and body.title is not None:
         task.title = body.title
-    if body.done is not None:
+    if "done" in body.model_fields_set and body.done is not None:
         task.done = body.done
+    if "due_at" in body.model_fields_set:
+        task.due_at = body.due_at
     await task.save()
     return to_out(task)
 
