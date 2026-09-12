@@ -12,6 +12,7 @@ from server.auth import routes as auth_routes
 from server.billing_routes import router as billing_router
 from server.config import Settings, unknown_dotenv_keys
 from server.db import db_lifespan
+from server.devices_routes import router as devices_router
 from server.entitlements import installed_context
 from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(auth_routes.router)
     app.include_router(account.router)
     app.include_router(billing_router)
+    app.include_router(devices_router)
     # Install + live entitlement are checked here, on the mount, for every route
     # a plugin router has -- including one that declares no dependency at all.
     # Until now each plugin route had to remember `Depends(installed_context(id))`

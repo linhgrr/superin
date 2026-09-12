@@ -120,4 +120,15 @@ class UserMemory(Document):
         indexes = [IndexModel([("user_id", 1)], unique=True)]
 
 
-CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement, UserMemory]
+class Device(Document):
+    user_id: str
+    fcm_token: str
+    platform: str = "android"
+    updated_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "devices"
+        indexes = [IndexModel([("fcm_token", 1)], unique=True)]
+
+
+CORE_DOCUMENTS = [User, UserApp, RateCounter, RefreshToken, Entitlement, UserMemory, Device]
