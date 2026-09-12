@@ -1,11 +1,11 @@
-from server.sdk import AppContext, tool
+from server.sdk import AppContext, UtcMillis, tool
 
 from .models import TaskTitle, TodoTask, to_out
 
 
 @tool("todo.add", "Add a new task to the user's to-do list.")
-async def todo_add(ctx: AppContext, title: TaskTitle) -> dict:
-    task = await ctx.repo(TodoTask).insert(title=title)
+async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None = None) -> dict:
+    task = await ctx.repo(TodoTask).insert(title=title, due_at=due_at)
     out = to_out(task).model_dump(mode="json")
     # `display` is stripped by the platform before the model sees this and
     # rendered as a card in chat; tapping it opens the Todo screen.
@@ -36,18 +36,31 @@ async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20
 
 
 @tool(
-    "todo.complete",
-    "Mark a task as done, by id. task_id must come from the result of an earlier todo.list or todo.add call.",
+    "todo.update",
+    "Update a task by id: change its title, mark it done/undone, or set its deadline.",
 )
-async def todo_complete(ctx: AppContext, task_id: str) -> dict:
+async def todo_update(
+    ctx: AppContext,
+    task_id: str,
+    title: TaskTitle | None = None,
+    done: bool | None = None,
+    due_at: UtcMillis | None = None,
+) -> dict:
     task = await ctx.repo(TodoTask).get(task_id)
     if task is None:
         # A task belonging to another user must be indistinguishable from a
         # task that does not exist at all — same as the REST layer's 404.
         raise LookupError(f"no such task: {task_id}")
-    task.done = True
+    if title is not None:
+        task.title = title
+    if done is not None:
+        task.done = done
+    # Tool v1 has no explicit-null sentinel: None means unchanged. Deadline
+    # clearing remains available through REST and the UI.
+    if due_at is not None:
+        task.due_at = due_at
     await task.save()
     return to_out(task).model_dump(mode="json")
 
 
-TOOLS = [todo_add, todo_list, todo_complete]
+TOOLS = [todo_add, todo_list, todo_update]
