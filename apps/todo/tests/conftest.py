@@ -21,6 +21,13 @@ from server.tests.conftest import auth_headers, make_settings
 
 
 @pytest.fixture
+async def todo_app(clean_db):
+    app = create_app(settings=make_settings())
+    async with LifespanManager(app):
+        yield app
+
+
+@pytest.fixture
 async def todo_client(clean_db):
     # No `apps_dir` override: create_app already defaults to the repo's real
     # `apps/` (server.main.REPO_APPS_DIR), which is the directory these tests

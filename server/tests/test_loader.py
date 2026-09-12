@@ -71,6 +71,7 @@ def test_minimal_plugin_loads_with_no_extras():
     assert minimal.router is None
     assert minimal.tools == []
     assert minimal.documents == []
+    assert minimal.triggers == []
 
 
 def test_directory_without_app_toml_is_skipped(tmp_path):
@@ -89,6 +90,26 @@ def test_app_id_must_match_directory_name(tmp_path):
     _write_app(tmp_path / "todo", "notes")
     with pytest.raises(RuntimeError, match="failed to load app"):
         discover_apps(tmp_path)
+
+
+def test_plugin_triggers_are_loaded_and_aggregated(tmp_path):
+    src = "async def due(ctx):\n    return []\nTRIGGERS = [due]\n"
+    _write_app(tmp_path / "x", "x", service=src)
+
+    registry = discover_apps(tmp_path)
+
+    assert len(registry.apps["x"].triggers) == 1
+    assert registry.apps["x"].triggers[0].__name__ == "due"
+    assert registry.all_triggers() == registry.apps["x"].triggers
+
+
+def test_non_callable_trigger_is_rejected(tmp_path):
+    _write_app(tmp_path / "x", "x", service="TRIGGERS = ['not-callable']\n")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+
+    assert "TRIGGERS entry 'not-callable' is not callable" in str(excinfo.value.__cause__)
 
 
 # The checks below are the plugin contract at the loader boundary. Each used to

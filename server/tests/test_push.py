@@ -44,6 +44,7 @@ async def test_noop_push_is_an_awaitable_noop():
     )
 
     assert result is None
+    assert await NoopPush().send_data_to_user("user-a", {"type": "todo_due"}) is None
 
 
 async def test_fcm_push_fans_out_the_expected_v1_messages(core_db):
@@ -72,6 +73,31 @@ async def test_fcm_push_fans_out_the_expected_v1_messages(core_db):
         }
         for token in ("token-1", "token-2")
     }
+
+
+async def test_data_push_has_no_notification_block_and_prunes_dead_tokens(core_db):
+    await Device(user_id="user-a", fcm_token="dead-token").insert()
+    await Device(user_id="user-a", fcm_token="live-token").insert()
+    session = FakeSession({"dead-token": FakeResponse(400, {"error": {"status": "UNREGISTERED"}})})
+
+    await FcmPush("test-project", session).send_data_to_user(
+        "user-a",
+        {"type": "todo_due", "todo_id": "42", "title": "Buy milk"},
+    )
+
+    assert len(session.calls) == 2
+    assert {url for url, _message in session.calls} == {_URL}
+    assert {payload["message"]["token"]: payload["message"] for _url, payload in session.calls} == {
+        token: {
+            "token": token,
+            "data": {"type": "todo_due", "todo_id": "42", "title": "Buy milk"},
+        }
+        for token in ("dead-token", "live-token")
+    }
+    assert all("notification" not in payload["message"] for _url, payload in session.calls)
+    remaining = await Device.find_one(Device.user_id == "user-a")
+    assert remaining is not None
+    assert remaining.fcm_token == "live-token"
 
 
 @pytest.mark.parametrize(

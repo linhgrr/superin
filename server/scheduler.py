@@ -11,10 +11,7 @@ logger = get_logger(__name__)
 
 
 async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
-    installed = {
-        row.app_id
-        for row in await UserApp.find(UserApp.user_id == user_id).to_list()
-    }
+    installed = {row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list()}
     ctx = AppContext(user_id=user_id)
 
     for app_id, loaded in trigger_apps.items():
@@ -64,11 +61,7 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
 async def scan_once(app) -> None:
     """Scan all installed trigger apps once without letting failures escape."""
     try:
-        trigger_apps = {
-            app_id: loaded
-            for app_id, loaded in app.state.registry.apps.items()
-            if loaded.triggers
-        }
+        trigger_apps = {app_id: loaded for app_id, loaded in app.state.registry.apps.items() if loaded.triggers}
         if not trigger_apps:
             return
         user_ids = await UserApp.distinct(
