@@ -73,6 +73,27 @@ class PushNotificationTest {
         assertFallback(notification())
     }
 
+    @Test
+    fun `agent message renders verbatim title and body and opens chat`() {
+        show(mapOf("type" to "agent_message", "title" to "Reminder", "body" to "Buy milk is due soon"))
+
+        val notification = notification()
+        assertEquals("Reminder", notification.title())
+        assertEquals("Buy milk is due soon", notification.body())
+        assertEquals(
+            "chat",
+            shadowOf(notification.contentIntent).savedIntent
+                .getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE),
+        )
+    }
+
+    @Test
+    fun `agent message with a blank title uses the fallback title`() {
+        show(mapOf("type" to "agent_message", "title" to "", "body" to "some body"))
+
+        assertEquals(context.getString(R.string.push_notification_fallback_title), notification().title())
+    }
+
     private fun show(data: Map<String, String>) = NotificationPresenter(context).show(PushMessage(data))
 
     private fun notification(): Notification = shadowOf(manager).allNotifications.single()

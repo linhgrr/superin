@@ -22,6 +22,7 @@ class NotificationPresenter(private val context: Context) {
         val title: String,
         val body: String?,
         val deepLinkRoute: String?,
+        val bigText: Boolean = false,
     )
 
     fun ensureChannel() {
@@ -64,6 +65,11 @@ class NotificationPresenter(private val context: Context) {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             content.body?.takeIf { it.isNotBlank() }?.let(builder::setContentText)
+            if (content.bigText) {
+                content.body?.takeIf { it.isNotBlank() }?.let {
+                    builder.setStyle(NotificationCompat.BigTextStyle().bigText(it))
+                }
+            }
 
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         }
@@ -79,6 +85,12 @@ class NotificationPresenter(private val context: Context) {
             body = context.getString(R.string.push_todo_due_body, data["title"].orEmpty()),
             // The todo plugin scrolls to + highlights this id via its `taskId` route param.
             deepLinkRoute = data["todo_id"]?.let { AppRegistry.routeOf("todo", mapOf("taskId" to it)) },
+        )
+        "agent_message" -> Content(
+            title = data["title"].orEmpty().ifBlank { fallbackTitle() },
+            body = data["body"], // already localized by the agent; shown verbatim
+            deepLinkRoute = "chat", // the composed path always opens Chat
+            bigText = true,
         )
         // Unknown/absent type: still ping so nothing is silently lost, but no body and no deep link.
         else -> Content(title = fallbackTitle(), body = null, deepLinkRoute = null)
