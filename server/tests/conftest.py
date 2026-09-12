@@ -39,6 +39,10 @@ def make_settings(**overrides) -> Settings:
         # Endpoint tests use chat models scripted for one user-facing turn;
         # memory behavior is enabled explicitly by its own tests.
         "memory_enabled": False,
+        # Tests must never load credentials or reach the live FCM API, even if
+        # a developer has enabled push in the checkout's local .env.
+        "fcm_enabled": False,
+        "fcm_credentials_path": "",
     }
     values.update(overrides)
     return Settings(**values)

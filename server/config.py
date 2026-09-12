@@ -187,6 +187,11 @@ class Settings(BaseSettings):
     # false in any real deployment (the default enforces that).
     billing_stub_enabled: bool = False
 
+    # Best-effort push delivery is opt-in. A missing path behaves like the
+    # disabled state, and startup falls back to a no-op if credentials fail.
+    fcm_enabled: bool = False
+    fcm_credentials_path: str = ""
+
 
 def unknown_dotenv_keys() -> list[str]:
     """`SUPERIN_`-prefixed keys in .env that match no field on Settings.

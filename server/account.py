@@ -21,7 +21,7 @@ from beanie import Document, PydanticObjectId
 from fastapi import APIRouter, Depends, Request, Response
 
 from server.logging_config import get_logger
-from server.models import Entitlement, RateCounter, RefreshToken, User, UserApp, UserMemory
+from server.models import Device, Entitlement, RateCounter, RefreshToken, User, UserApp, UserMemory
 from server.sdk import AppContext, get_app_context
 
 logger = get_logger(__name__)
@@ -31,7 +31,7 @@ router = APIRouter(prefix="/v1/account")
 # The platform's own collections keyed by `user_id`, in the order they are deleted.
 # Sessions first: whatever else happens after, the account's tokens stop working, so
 # a half-finished deletion cannot leave a usable session behind.
-_CORE_OWNED: list[type[Document]] = [RefreshToken, Entitlement, UserApp, RateCounter, UserMemory]
+_CORE_OWNED: list[type[Document]] = [RefreshToken, Entitlement, UserApp, RateCounter, UserMemory, Device]
 
 
 async def delete_user_data(user_id: str, documents: Iterable[type[Document]]) -> dict[str, int]:

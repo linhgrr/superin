@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from google.auth.transport.requests import AuthorizedSession
+from google.oauth2.service_account import Credentials
+from starlette.concurrency import run_in_threadpool
+
+from server.logging_config import get_logger
+from server.models import Device
+
+logger = get_logger(__name__)
+
+_MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
+_SEND_URL = "https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
+_DEAD_TOKEN_CODES = {"NOT_FOUND", "UNREGISTERED"}
+
+
+class PushSender(Protocol):
+    async def send_to_user(
+        self,
+        user_id: str,
+        title: str,
+        body: str,
+        data: dict[str, str] | None = None,
+    ) -> None: ...
+
+
+class NoopPush:
+    async def send_to_user(
+        self,
+        user_id: str,
+        title: str,
+        body: str,
+        data: dict[str, str] | None = None,
+    ) -> None:
+        return None
+
+
+class _Response(Protocol):
+    status_code: int
+    text: str
+
+    def json(self) -> Any: ...
+
+
+class _Session(Protocol):
+    def post(self, url: str, *, json: dict[str, Any]) -> _Response: ...
+
+
+class FcmPush:
+    def __init__(self, project_id: str, session: _Session) -> None:
+        self._project_id = project_id
+        self._session = session
+
+    @classmethod
+    def from_service_account_file(cls, path: str) -> FcmPush:
+        credentials = Credentials.from_service_account_file(
+            path,
+            scopes=[_MESSAGING_SCOPE],
+        )
+        if not credentials.project_id:
+            raise ValueError("Firebase service account has no project_id")
+        return cls(credentials.project_id, AuthorizedSession(credentials))
+
+    async def send_to_user(
+        self,
+        user_id: str,
+        title: str,
+        body: str,
+        data: dict[str, str] | None = None,
+    ) -> None:
+        try:
+            devices = await Device.find(Device.user_id == user_id).to_list()
+        except Exception:
+            logger.exception("push_device_lookup_failed", user_id=user_id)
+            return
+
+        url = _SEND_URL.format(project_id=self._project_id)
+        message_data = {str(key): str(value) for key, value in (data or {}).items()}
+
+        # ponytail: sequential sync-in-threadpool is fine for low notification volume;
+        # batch or async HTTP if volume grows.
+        for device in devices:
+            message = {
+                "message": {
+                    "token": device.fcm_token,
+                    "notification": {"title": title, "body": body},
+                    "data": message_data,
+                }
+            }
+            try:
+                response = await run_in_threadpool(self._session.post, url, json=message)
+                if response.status_code == 404 or _has_dead_token_error(response):
+                    await device.delete()
+                elif response.status_code >= 400:
+                    logger.warning(
+                        "push_send_rejected",
+                        user_id=user_id,
+                        status_code=response.status_code,
+                    )
+            except Exception:
+                logger.exception("push_send_failed", user_id=user_id)
+
+
+def _has_dead_token_error(response: _Response) -> bool:
+    if response.status_code < 400:
+        return False
+    payload = response.json()
+    if not isinstance(payload, dict):
+        return False
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return False
+
+    codes = {error.get("status")}
+    details = error.get("details", [])
+    if isinstance(details, list):
+        codes.update(detail.get("errorCode") for detail in details if isinstance(detail, dict))
+    return bool(codes & _DEAD_TOKEN_CODES)

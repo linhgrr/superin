@@ -12,11 +12,13 @@ from server.auth import routes as auth_routes
 from server.billing_routes import router as billing_router
 from server.config import Settings, unknown_dotenv_keys
 from server.db import db_lifespan
+from server.devices_routes import router as devices_router
 from server.entitlements import installed_context
 from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
 from server.logging_config import configure_logging, get_logger
 from server.middleware import RequestContextMiddleware
+from server.push import FcmPush, NoopPush
 
 logger = get_logger(__name__)
 
@@ -73,6 +75,16 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
         logger.error("llm_model_unavailable", model=app.state.settings.llm_model, error=str(exc))
         app.state.model = None
 
+    try:
+        app.state.push = (
+            FcmPush.from_service_account_file(app.state.settings.fcm_credentials_path)
+            if app.state.settings.fcm_enabled and app.state.settings.fcm_credentials_path
+            else NoopPush()
+        )
+    except Exception:
+        logger.exception("push init failed")
+        app.state.push = NoopPush()
+
     if app.state.settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -95,6 +107,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(auth_routes.router)
     app.include_router(account.router)
     app.include_router(billing_router)
+    app.include_router(devices_router)
     # Install + live entitlement are checked here, on the mount, for every route
     # a plugin router has -- including one that declares no dependency at all.
     # Until now each plugin route had to remember `Depends(installed_context(id))`
