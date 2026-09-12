@@ -1,6 +1,7 @@
 package com.superin.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -43,6 +44,7 @@ import com.superin.app.billing.BillingRoute
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
+import com.superin.app.push.NotificationPresenter
 import com.superin.app.store.AppsRoute
 import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
@@ -66,6 +68,8 @@ private val TABS = listOf(
 )
 
 class MainActivity : AppCompatActivity() {
+    private val deepLinkRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -73,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
+        deepLinkRoute.value = intent.getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE)
         // The composables below never see the Application subclass -- they take the
         // graph. Keeps the "deps are handed down from the root" rule enforceable by
         // signature rather than by review.
@@ -117,7 +122,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (signedIn) {
                     val entries = remember { AppRegistry.load() }
-                    Shell(graph, chatViewModel, storeViewModel, billingViewModel, entries)
+                    Shell(
+                        graph,
+                        chatViewModel,
+                        storeViewModel,
+                        billingViewModel,
+                        entries,
+                        deepLinkRoute = deepLinkRoute.value,
+                        onDeepLinkHandled = { deepLinkRoute.value = null },
+                    )
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -133,6 +146,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE)?.let { deepLinkRoute.value = it }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -178,6 +197,8 @@ internal fun Shell(
     storeViewModel: StoreViewModel,
     billingViewModel: BillingViewModel,
     entries: List<AppEntry>,
+    deepLinkRoute: String?,
+    onDeepLinkHandled: () -> Unit,
 ) {
     val navController = rememberNavController()
     // appId -> that plugin's whole AppEntry, for every app on this build's classpath.
@@ -341,5 +362,12 @@ internal fun Shell(
                 )
             }
         }
+    }
+
+    LaunchedEffect(deepLinkRoute) {
+        val route = deepLinkRoute ?: return@LaunchedEffect
+        // A malformed or stale route must not crash the shell.
+        runCatching { navController.navigate(route) { launchSingleTop = true } }
+        onDeepLinkHandled()
     }
 }
