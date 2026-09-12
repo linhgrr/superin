@@ -23,6 +23,7 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
 @tool(
     "todo.list",
     "List the user's tasks. Returns only unfinished tasks unless include_done is true. limit is capped at 50.",
+    read_only=True,
 )
 async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20) -> list[dict]:
     # Bounded on purpose: an unbounded list goes straight into the model's

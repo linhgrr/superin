@@ -124,6 +124,10 @@ class Device(Document):
     user_id: str
     fcm_token: str
     platform: str = "android"
+    # Captured at register so a proactive push (which has no request) can be
+    # composed in the user's language and clock. Null → English / UTC.
+    locale: str | None = None
+    timezone: str | None = None
     updated_at: UtcMillis = Field(default_factory=utc_now)
 
     class Settings:

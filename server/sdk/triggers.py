@@ -13,3 +13,6 @@ class TriggerEvent:
     key: str
     type: str
     params: dict[str, str]
+    # False → templated (client localizes by `type`). True → the agent composes
+    # the prose server-side; the templated `type`+`params` stay the fallback.
+    compose: bool = False

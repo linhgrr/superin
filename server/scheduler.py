@@ -2,17 +2,30 @@
 
 import asyncio
 
+from server.agent.compose import compose_notification
+from server.entitlements import entitled_apps
 from server.logging_config import get_logger
-from server.models import UserApp
+from server.models import Device, UserApp
 from server.notifications import already_notified, consume_notification_quota, mark_notified, proactive_enabled
-from server.sdk import AppContext
+from server.sdk import AppContext, TriggerEvent
 
 logger = get_logger(__name__)
 
 
+async def _user_locale_tz(user_id: str) -> tuple[str | None, str | None]:
+    rows = await Device.find(Device.user_id == user_id).sort("-updated_at").limit(1).to_list()
+    device = rows[0] if rows else None
+    return (device.locale, device.timezone) if device else (None, None)
+
+
 async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
+    settings = app.state.settings
+    model = app.state.model
+    # Gate before partition: no model or kill-switch off → every event is templated.
+    compose_available = model is not None and settings.notify_compose_enabled
     installed = {row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list()}
     ctx = AppContext(user_id=user_id)
+    composed: list[TriggerEvent] = []
 
     for app_id, loaded in trigger_apps.items():
         if app_id not in installed:
@@ -37,18 +50,17 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
                 continue
 
             for event in events:
+                if compose_available and event.compose:
+                    composed.append(event)
+                    continue
                 try:
                     if await already_notified(user_id, event.key):
                         continue
-                    if not await consume_notification_quota(user_id, app.state.settings):
+                    if not await consume_notification_quota(user_id, settings):
                         return
-                    # Claim before sending. The unique index makes delivery at-most-once
-                    # when scans overlap; a best-effort send lost after this claim is not retried.
                     if not await mark_notified(user_id, event.key):
                         continue
-                    data = {str(key): str(value) for key, value in event.params.items()}
-                    data["type"] = str(event.type)
-                    await app.state.push.send_data_to_user(user_id, data)
+                    await app.state.push.send_data_to_user(user_id, _templated_payload(event))
                 except Exception:
                     logger.exception(
                         "scheduler_event_failed",
@@ -56,6 +68,44 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
                         app_id=app_id,
                         event_key=getattr(event, "key", None),
                     )
+
+    if composed:
+        await _compose_and_send(app, user_id, ctx, composed)
+
+
+def _templated_payload(event: TriggerEvent) -> dict:
+    data = {str(k): str(v) for k, v in event.params.items()}
+    data["type"] = str(event.type)
+    return data
+
+
+async def _compose_and_send(app, user_id: str, ctx, events: list[TriggerEvent]) -> None:
+    settings = app.state.settings
+    try:
+        survivors = [e for e in events if not await already_notified(user_id, e.key)]
+        if not survivors:
+            return
+        if not await consume_notification_quota(user_id, settings):
+            return  # defer; survivors stay unmarked and retry a later scan
+        # Claim before composing: the LLM only ever runs on events this scan owns.
+        claimed = [e for e in survivors if await mark_notified(user_id, e.key)]
+        if not claimed:
+            return  # all lost to an overlapping scan (quota unit spent; rare, accepted)
+        apps = await entitled_apps(app.state.registry, user_id)
+        locale, timezone = await _user_locale_tz(user_id)
+        # Ponytail: this remains serial per user until notification volume justifies
+        # bounded parallel composition with a semaphore.
+        draft = await compose_notification(ctx, claimed, apps, app.state.model, settings, locale, timezone)
+        if draft is None:
+            for event in claimed:  # already marked; templated fallback reuses the quota unit
+                await app.state.push.send_data_to_user(user_id, _templated_payload(event))
+            return
+        await app.state.push.send_data_to_user(
+            user_id,
+            {"type": "agent_message", "title": draft.title, "body": draft.body},
+        )
+    except Exception:
+        logger.exception("scheduler_compose_failed", user_id=user_id)
 
 
 async def scan_once(app) -> None:

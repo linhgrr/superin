@@ -56,6 +56,7 @@ async def notes_add(
     "notes.search",
     "Search the user's notes by words in the title or body. "
     f"Returns at most {SEARCH_LIMIT} notes, newest first, with the body shortened.",
+    read_only=True,
 )
 async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
     # A raw query dict through the scoped repo, which still applies `user_id == caller`.

@@ -42,6 +42,32 @@ class DeviceApiTest {
     }
 
     @Test
+    fun `register sends the device locale and timezone`() = runTest(dispatcher) {
+        val savedLocale = java.util.Locale.getDefault()
+        val savedZone = java.util.TimeZone.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("vi-VN"))
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Ho_Chi_Minh"))
+            var request: HttpRequestData? = null
+            val api = DeviceApi(
+                platformHttp(dispatcher) {
+                    request = it
+                    respond("", HttpStatusCode.NoContent)
+                },
+            )
+
+            api.register("fcm-token")
+
+            val body = Json.parseToJsonElement((request!!.body as TextContent).text).jsonObject
+            assertEquals("vi-VN", body.getValue("locale").jsonPrimitive.content)
+            assertEquals("Asia/Ho_Chi_Minh", body.getValue("timezone").jsonPrimitive.content)
+        } finally {
+            java.util.Locale.setDefault(savedLocale)
+            java.util.TimeZone.setDefault(savedZone)
+        }
+    }
+
+    @Test
     fun `unregister posts the token`() = runTest(dispatcher) {
         var request: HttpRequestData? = null
         val api = DeviceApi(

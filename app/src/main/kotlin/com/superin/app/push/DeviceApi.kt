@@ -17,7 +17,14 @@ class DeviceApi(http: PlatformHttp) : DeviceRegistrationApi {
 
     override suspend fun register(fcmToken: String) {
         client.post("/v1/devices") {
-            setBody(DeviceRegisterIn(fcmToken = fcmToken, platform = "android"))
+            setBody(
+                DeviceRegisterIn(
+                    fcmToken = fcmToken,
+                    platform = "android",
+                    locale = java.util.Locale.getDefault().toLanguageTag(),
+                    timezone = java.util.TimeZone.getDefault().id,
+                ),
+            )
         }
     }
 

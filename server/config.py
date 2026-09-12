@@ -194,6 +194,15 @@ class Settings(BaseSettings):
     fcm_credentials_path: str = ""
     scheduler_interval_seconds: int = 900
 
+    # Agent-composed notifications (SP6.5). The composer reuses the chat model and
+    # the user's read-only tools to write one push, bounded three ways below.
+    notify_compose_enabled: bool = True  # kill switch for the composed path
+    # request cap: with tool-mode structured output the final_result call is itself
+    # a request, so 3 allows at most two enrichment rounds.
+    notify_compose_max_rounds: int = 3
+    notify_compose_max_tool_calls: int = 4  # read-tool calls per composer run
+    notify_compose_timeout_seconds: float = 25  # hard wall (the composer is serial)
+
 
 def unknown_dotenv_keys() -> list[str]:
     """`SUPERIN_`-prefixed keys in .env that match no field on Settings.

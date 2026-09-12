@@ -14,8 +14,24 @@ read path emits an offset too.
 
 from datetime import UTC, datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator
+
+
+def known_timezone_or_none(value: str | None) -> str | None:
+    """An IANA zone the server recognizes, else None.
+
+    A phone can report a zone this server's tzdata does not know yet; losing the
+    zone must degrade to UTC, never reject the write.
+    """
+    if value is None:
+        return None
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+    return value
 
 
 def utc_now() -> datetime:

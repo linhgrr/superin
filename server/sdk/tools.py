@@ -14,6 +14,9 @@ class ToolDef:
     # validates the model's arguments against params_model, then awaits this).
     fn: Callable
     params_model: type[BaseModel]
+    # A tool the unattended notification composer may call. Default False keeps
+    # every existing tool out of the composer's reach until explicitly opted in.
+    read_only: bool = False
 
     @property
     def params_schema(self) -> dict[str, Any]:
@@ -40,9 +43,15 @@ def _params_model(fn: Callable) -> type[BaseModel]:
     return create_model(f"{fn.__name__}_params", **fields)
 
 
-def tool(name: str, description: str):
+def tool(name: str, description: str, *, read_only: bool = False):
     def deco(fn: Callable) -> Callable:
-        fn.__tool__ = ToolDef(name=name, description=description, fn=fn, params_model=_params_model(fn))
+        fn.__tool__ = ToolDef(
+            name=name,
+            description=description,
+            fn=fn,
+            params_model=_params_model(fn),
+            read_only=read_only,
+        )
         return fn
 
     return deco

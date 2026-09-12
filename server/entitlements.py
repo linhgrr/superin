@@ -6,6 +6,7 @@ immediately, so entitlement is a fresh DB read on every gated request."""
 from fastapi import Depends, Request
 
 from server.errors import AppError
+from server.loader import LoadedApp
 from server.models import Entitlement, UserApp
 from server.sdk import utc_now
 from server.sdk.context import AppContext, get_app_context
@@ -14,6 +15,23 @@ from server.sdk.context import AppContext, get_app_context
 async def resolve_entitlement(user_id: str) -> Entitlement:
     ent = await Entitlement.find_one(Entitlement.user_id == user_id)
     return ent or Entitlement(user_id=user_id)  # unpersisted free default
+
+
+async def entitled_apps(registry, user_id: str) -> list[LoadedApp]:
+    """Installed ∩ currently-entitled mini-apps for this user.
+
+    The single source of "which apps are live for this user", shared by the chat
+    turn (server/agent/api.py) and the notification composer (server/scheduler.py).
+    A lapsed premium app disappears here, so its tools vanish from both surfaces
+    at once. Returns LoadedApp (not tools) because both callers also need the app
+    names for their prompt.
+    """
+    installed = {row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list()}
+    apps = [loaded for app_id, loaded in registry.apps.items() if app_id in installed]
+    premium_ok = True
+    if any(loaded.manifest.premium for loaded in apps):
+        premium_ok = (await resolve_entitlement(user_id)).premium_active(utc_now())
+    return [loaded for loaded in apps if premium_ok or not loaded.manifest.premium]
 
 
 async def require_app_entitlement(manifest, user_id: str) -> None:

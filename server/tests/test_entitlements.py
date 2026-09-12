@@ -1,8 +1,9 @@
 from datetime import timedelta
+from types import SimpleNamespace
 
 from server.config import Settings
-from server.entitlements import monthly_quota, resolve_entitlement
-from server.models import Entitlement, _utcnow
+from server.entitlements import entitled_apps, monthly_quota, resolve_entitlement
+from server.models import Entitlement, UserApp, _utcnow
 
 S = Settings(quota_free_monthly=100, quota_premium_monthly=2000)
 
@@ -36,3 +37,31 @@ def test_premium_active_is_true_before_the_expiry_and_false_after():
 def test_monthly_quota_is_premium_only_while_active():
     assert monthly_quota(True, S) == 2000
     assert monthly_quota(False, S) == 100
+
+
+def _registry(*apps):
+    return SimpleNamespace(apps={a.manifest.id: a for a in apps})
+
+
+def _app(app_id, premium):
+    return SimpleNamespace(manifest=SimpleNamespace(id=app_id, premium=premium, name=app_id))
+
+
+async def test_entitled_apps_returns_installed_free_apps(core_db):
+    await UserApp(user_id="u1", app_id="todo").insert()
+    reg = _registry(_app("todo", premium=False), _app("notes", premium=False))
+    result = await entitled_apps(reg, "u1")
+    assert {a.manifest.id for a in result} == {"todo"}
+
+
+async def test_entitled_apps_drops_a_premium_app_without_active_entitlement(core_db):
+    await UserApp(user_id="u1", app_id="pro").insert()
+    reg = _registry(_app("pro", premium=True))
+    assert await entitled_apps(reg, "u1") == []
+
+
+async def test_entitled_apps_keeps_a_premium_app_while_entitled(core_db):
+    await UserApp(user_id="u1", app_id="pro").insert()
+    await Entitlement(user_id="u1", premium_until=_utcnow() + timedelta(days=1)).insert()
+    reg = _registry(_app("pro", premium=True))
+    assert [a.manifest.id for a in await entitled_apps(reg, "u1")] == ["pro"]
