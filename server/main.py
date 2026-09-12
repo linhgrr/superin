@@ -18,6 +18,7 @@ from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
 from server.logging_config import configure_logging, get_logger
 from server.middleware import RequestContextMiddleware
+from server.push import FcmPush, NoopPush
 
 logger = get_logger(__name__)
 
@@ -73,6 +74,16 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     except Exception as exc:
         logger.error("llm_model_unavailable", model=app.state.settings.llm_model, error=str(exc))
         app.state.model = None
+
+    try:
+        app.state.push = (
+            FcmPush.from_service_account_file(app.state.settings.fcm_credentials_path)
+            if app.state.settings.fcm_enabled and app.state.settings.fcm_credentials_path
+            else NoopPush()
+        )
+    except Exception:
+        logger.exception("push init failed")
+        app.state.push = NoopPush()
 
     if app.state.settings.cors_origins:
         app.add_middleware(

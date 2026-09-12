@@ -18,6 +18,8 @@ def test_auth_settings_have_safe_defaults():
     # Stub billing must default OFF so a real deployment cannot accidentally
     # grant free premium; local/dev turns it on explicitly.
     assert s.billing_stub_enabled is False
+    assert s.fcm_enabled is False
+    assert s.fcm_credentials_path == ""
 
 
 def test_settings_ignores_non_superin_keys_in_env_file(tmp_path):
