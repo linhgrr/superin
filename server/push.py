@@ -25,6 +25,8 @@ class PushSender(Protocol):
         data: dict[str, str] | None = None,
     ) -> None: ...
 
+    async def send_data_to_user(self, user_id: str, data: dict[str, str]) -> None: ...
+
 
 class NoopPush:
     async def send_to_user(
@@ -34,6 +36,9 @@ class NoopPush:
         body: str,
         data: dict[str, str] | None = None,
     ) -> None:
+        return None
+
+    async def send_data_to_user(self, user_id: str, data: dict[str, str]) -> None:
         return None
 
 
@@ -70,6 +75,21 @@ class FcmPush:
         body: str,
         data: dict[str, str] | None = None,
     ) -> None:
+        await self._send_payload(
+            user_id,
+            {
+                "notification": {"title": title, "body": body},
+                "data": {str(key): str(value) for key, value in (data or {}).items()},
+            },
+        )
+
+    async def send_data_to_user(self, user_id: str, data: dict[str, str]) -> None:
+        await self._send_payload(
+            user_id,
+            {"data": {str(key): str(value) for key, value in data.items()}},
+        )
+
+    async def _send_payload(self, user_id: str, payload: dict[str, Any]) -> None:
         try:
             devices = await Device.find(Device.user_id == user_id).to_list()
         except Exception:
@@ -77,18 +97,11 @@ class FcmPush:
             return
 
         url = _SEND_URL.format(project_id=self._project_id)
-        message_data = {str(key): str(value) for key, value in (data or {}).items()}
 
         # ponytail: sequential sync-in-threadpool is fine for low notification volume;
         # batch or async HTTP if volume grows.
         for device in devices:
-            message = {
-                "message": {
-                    "token": device.fcm_token,
-                    "notification": {"title": title, "body": body},
-                    "data": message_data,
-                }
-            }
+            message = {"message": {"token": device.fcm_token, **payload}}
             try:
                 response = await run_in_threadpool(self._session.post, url, json=message)
                 if response.status_code == 404 or _has_dead_token_error(response):
