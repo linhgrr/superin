@@ -14,9 +14,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.superin.app.MainActivity
 import com.superin.app.R
+import com.superin.platform.sdk.AppRegistry
 import java.util.concurrent.atomic.AtomicInteger
 
 class NotificationPresenter(private val context: Context) {
+    private data class Content(val title: String, val body: String?, val deepLinkRoute: String?)
+
     fun ensureChannel() {
         runCatching {
             val channel = NotificationChannel(
@@ -31,17 +34,18 @@ class NotificationPresenter(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun show(notification: PushNotification) {
+    fun show(message: PushMessage) {
         if (!canPostNotifications()) return
 
         runCatching {
+            val content = resolve(message.data)
             val channelId = context.getString(R.string.push_channel_id)
             ensureChannel()
 
             val notificationId = nextNotificationId.getAndIncrement()
             val contentIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                notification.deepLinkTaskId?.let { putExtra(EXTRA_DEEP_LINK_TASK_ID, it) }
+                content.deepLinkRoute?.let { putExtra(EXTRA_DEEP_LINK_ROUTE, it) }
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
@@ -51,11 +55,11 @@ class NotificationPresenter(private val context: Context) {
             )
             val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(com.superin.platform.sdk.R.drawable.superin_ic_chat)
-                .setContentTitle(notification.title?.takeIf { it.isNotBlank() } ?: fallbackTitle())
+                .setContentTitle(content.title)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            notification.body?.takeIf { it.isNotBlank() }?.let(builder::setContentText)
+            content.body?.takeIf { it.isNotBlank() }?.let(builder::setContentText)
 
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         }
@@ -65,10 +69,21 @@ class NotificationPresenter(private val context: Context) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
         PackageManager.PERMISSION_GRANTED
 
+    private fun resolve(data: Map<String, String>): Content = when (data["type"]) {
+        "todo_due" -> Content(
+            title = context.getString(R.string.push_todo_due_title),
+            body = context.getString(R.string.push_todo_due_body, data["title"].orEmpty()),
+            // The todo plugin scrolls to + highlights this id via its `taskId` route param.
+            deepLinkRoute = data["todo_id"]?.let { AppRegistry.routeOf("todo", mapOf("taskId" to it)) },
+        )
+        // Unknown/absent type: still ping so nothing is silently lost, but no body and no deep link.
+        else -> Content(title = fallbackTitle(), body = null, deepLinkRoute = null)
+    }
+
     private fun fallbackTitle(): String = context.getString(R.string.push_notification_fallback_title)
 
     companion object {
-        const val EXTRA_DEEP_LINK_TASK_ID = "com.superin.app.extra.TODO_ID"
+        const val EXTRA_DEEP_LINK_ROUTE = "com.superin.app.extra.DEEP_LINK_ROUTE"
 
         private val nextNotificationId = AtomicInteger(1)
     }

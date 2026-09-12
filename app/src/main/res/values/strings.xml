@@ -74,4 +74,6 @@
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>
     <string name="push_notification_fallback_title">Superin</string>
+    <string name="push_todo_due_title">Task due soon</string>
+    <string name="push_todo_due_body">“%1$s” is due soon</string>
 </resources>

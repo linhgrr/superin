@@ -69,4 +69,6 @@
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>
+    <string name="push_todo_due_title">Nhiệm vụ sắp đến hạn</string>
+    <string name="push_todo_due_body">“%1$s” sắp đến hạn</string>
 </resources>

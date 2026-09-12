@@ -10,6 +10,6 @@ class SuperinMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        NotificationPresenter(this).show(message.toPushNotification())
+        NotificationPresenter(this).show(message.toPushMessage())
     }
 }
