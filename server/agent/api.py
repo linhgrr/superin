@@ -31,12 +31,10 @@ from server.agent.protocol import (
     to_message_out,
 )
 from server.agent.quota import chat_quota
-from server.entitlements import resolve_entitlement
 from server.errors import AppError
 from server.loader import LoadedApp
-from server.models import UserApp
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
-from server.sdk import AppContext, get_app_context, utc_now
+from server.sdk import AppContext, get_app_context
 
 router = APIRouter(prefix="/v1")
 
@@ -62,18 +60,9 @@ async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
     must come out of the same filter. Naming a premium mini-app whose
     entitlement has lapsed would disclose something the user can no longer use.
     """
-    installed = {row.app_id for row in await ctx.repo(UserApp).find().to_list()}
-    registry = request.app.state.registry
-    apps = [loaded for app_id, loaded in registry.apps.items() if app_id in installed]
+    from server.entitlements import entitled_apps
 
-    # One entitlement read per request, not one per app (require_app_entitlement
-    # would be N reads) -- and skipped entirely when nothing installed is
-    # premium, which is the common case.
-    premium_ok = True
-    if any(loaded.manifest.premium for loaded in apps):
-        premium_ok = (await resolve_entitlement(ctx.user_id)).premium_active(utc_now())
-
-    return [loaded for loaded in apps if premium_ok or not loaded.manifest.premium]
+    return await entitled_apps(request.app.state.registry, ctx.user_id)
 
 
 async def require_model(request: Request) -> None:
