@@ -1,5 +1,6 @@
 package com.superin.app.push
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -24,7 +25,12 @@ class PushNotificationTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    @Before fun setUp() = manager.cancelAll()
+    @Before fun setUp() {
+        // The presenter suppresses notifications without POST_NOTIFICATIONS on API 33+,
+        // the default Robolectric SDK here; grant it so show() actually posts.
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        manager.cancelAll()
+    }
 
     @After fun tearDown() = manager.cancelAll()
 
