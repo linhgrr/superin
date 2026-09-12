@@ -25,13 +25,17 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param title 
+ * @param dueAt 
  */
 @Serializable
 
 data class TodoTaskCreate (
 
     @SerialName(value = "title")
-    val title: kotlin.String
+    val title: kotlin.String,
+
+    @SerialName(value = "due_at")
+    val dueAt: kotlin.String? = null
 
 ) {
 
