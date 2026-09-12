@@ -20,5 +20,6 @@ class SuperinApp : Application() {
             http = PlatformHttp(BuildConfig.SERVER_BASE_URL, tokenStore),
             deviceId = PrefsDeviceIdStore(this).getOrCreate(),
         )
+        if (tokenStore.isSignedIn.value) graph.pushRegistrar.registerCurrentToken()
     }
 }

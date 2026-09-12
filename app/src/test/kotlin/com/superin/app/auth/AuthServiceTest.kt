@@ -31,7 +31,7 @@ class AuthServiceTest {
                 respond("""{"access_token":"acc","refresh_token":"ref"}""", HttpStatusCode.OK, JSON_HEADERS)
             },
         )
-        AuthService(http, store).signInWithGoogle("google-id-token", deviceId = "dev-1")
+        authService(http, store).signInWithGoogle("google-id-token", deviceId = "dev-1")
 
         assertEquals("/v1/auth/google", seenPath)
         assertEquals("dev-1", seenDevice)
@@ -52,7 +52,7 @@ class AuthServiceTest {
                 respond("", HttpStatusCode.NoContent)
             },
         )
-        AuthService(http, store).logout()
+        authService(http, store).logout()
 
         assertEquals("/v1/auth/logout", seenPath)
         assertFalse(store.isSignedIn.value)
@@ -71,7 +71,7 @@ class AuthServiceTest {
             engine = MockEngine { respond("", HttpStatusCode.NoContent) },
         )
 
-        AuthService(http, store).deleteAccount()
+        authService(http, store).deleteAccount()
 
         assertFalse(store.isSignedIn.value)
         assertEquals(null, store.load())
@@ -94,7 +94,7 @@ class AuthServiceTest {
 
         // The account is still there, so the caller has to be able to say so -- and the
         // user has to be left with a session to try again with.
-        assertTrue(runCatching { AuthService(http, store).deleteAccount() }.isFailure)
+        assertTrue(runCatching { authService(http, store).deleteAccount() }.isFailure)
         assertEquals(HttpMethod.Delete to "/v1/account", seen)
         assertTrue(store.isSignedIn.value)
     }
@@ -107,9 +107,16 @@ class AuthServiceTest {
             tokenStore = store,
             engine = MockEngine { respond("", HttpStatusCode.Unauthorized) },
         )
-        AuthService(http, store).logout()
+        authService(http, store).logout()
 
         assertFalse(store.isSignedIn.value)
         assertEquals(null, store.load())
     }
+
+    private fun authService(http: PlatformHttp, store: InMemoryTokenStore): AuthService = AuthService(
+        http = http,
+        tokenStore = store,
+        onSignedIn = {},
+        beforeLogout = {},
+    )
 }

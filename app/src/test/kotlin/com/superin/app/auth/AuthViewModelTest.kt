@@ -48,7 +48,12 @@ class AuthViewModelTest {
                 },
             ),
         )
-        return AuthService(http, store)
+        return AuthService(
+            http = http,
+            tokenStore = store,
+            onSignedIn = {},
+            beforeLogout = {},
+        )
     }
 
     @Test
