@@ -4,10 +4,13 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,18 +20,24 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
+import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -67,6 +76,8 @@ class AppsScreenTest {
 
     private val opened = mutableListOf<String>()
 
+    private var notificationUpdate: Pair<String, Boolean>? = null
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -91,11 +102,23 @@ class AppsScreenTest {
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
     // The shell-owned entry has real shell/SDK resources, so the row exercises resource
     // resolution without coupling this suite to whichever plugins the build bundles.
-    private fun show(vm: StoreViewModel) {
+    private fun show(vm: StoreViewModel, prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""") {
+        val notifications = notificationsViewModel(
+            platformHttp(dispatcher) { request ->
+                if (request.method == HttpMethod.Put) {
+                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    notificationUpdate = request.url.encodedPath to body.getValue("enabled").jsonPrimitive.boolean
+                    respond("", HttpStatusCode.NoContent)
+                } else {
+                    respond(prefsBody, HttpStatusCode.OK, JSON_HEADERS)
+                }
+            },
+        )
         compose.setContent {
             SuperinTheme {
                 AppsRoute(
                     vm,
+                    notifications,
                     bundled = mapOf("todo" to TestAppEntry("todo")),
                     onOpenApp = { opened += it },
                     onBrowseStore = {},
@@ -106,12 +129,16 @@ class AppsScreenTest {
         compose.waitForIdle()
     }
 
+    private fun openOptions(appName: String) {
+        compose.onNodeWithContentDescription(string(R.string.cd_app_options, appName)).performClick()
+        compose.waitForIdle()
+    }
+
     @Test
     fun `the overflow menu uninstalls the app it belongs to`() {
         show(viewModel())
 
-        compose.onNodeWithContentDescription(string(R.string.cd_app_options, "Todo")).performClick()
-        compose.waitForIdle()
+        openOptions("Todo")
         compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
         compose.waitForIdle()
 
@@ -272,5 +299,44 @@ class AppsScreenTest {
         compose.waitForIdle()
 
         assertEquals(3, loadCount)
+    }
+
+    @Test
+    fun `an enabled proactive app shows an on switch in its menu`() {
+        show(viewModel())
+
+        openOptions("Todo")
+
+        compose.onNodeWithText(string(R.string.apps_proactive_notifications)).assertIsDisplayed()
+        compose.onNode(isToggleable()).assertIsOn()
+    }
+
+    @Test
+    fun `a disabled proactive app shows an off switch in its menu`() {
+        show(viewModel(), prefsBody = """{"prefs":[{"app_id":"todo","enabled":false}]}""")
+
+        openOptions("Todo")
+
+        compose.onNode(isToggleable()).assertIsOff()
+    }
+
+    @Test
+    fun `an app absent from notification preferences has no proactive menu item`() {
+        show(viewModel())
+
+        openOptions("Notes")
+
+        compose.onNodeWithText(string(R.string.apps_proactive_notifications)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping the proactive menu item sends the flipped value`() {
+        show(viewModel())
+
+        openOptions("Todo")
+        compose.onNodeWithText(string(R.string.apps_proactive_notifications)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("/v1/notifications/prefs/todo" to false, notificationUpdate)
     }
 }

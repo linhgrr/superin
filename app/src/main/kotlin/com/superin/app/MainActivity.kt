@@ -1,6 +1,7 @@
 package com.superin.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -43,7 +44,9 @@ import com.superin.app.billing.BillingRoute
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
+import com.superin.app.push.NotificationPresenter
 import com.superin.app.store.AppsRoute
+import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
 import com.superin.app.store.apps
@@ -66,6 +69,8 @@ private val TABS = listOf(
 )
 
 class MainActivity : AppCompatActivity() {
+    private val deepLinkRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -73,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
+        deepLinkRoute.value = intent.getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE)
         // The composables below never see the Application subclass -- they take the
         // graph. Keeps the "deps are handed down from the root" rule enforceable by
         // signature rather than by review.
@@ -80,12 +86,10 @@ class MainActivity : AppCompatActivity() {
         setContent {
             SuperinTheme {
                 val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
-                // Both are Activity-scoped: the chat one hoisted out of the NavHost
-                // (see Shell for why the destination can no longer own it), the store
-                // one always was. That store outlives a sign-out just as it outlives a
-                // tab switch, so what the signed-out account left in either -- a
-                // transcript, and a catalogue with the entitlements someone paid for --
-                // has to be dropped explicitly.
+                // These are Activity-scoped: chat is hoisted out of the NavHost (see Shell
+                // for why the destination can no longer own it), while store and notification
+                // preferences must outlive tab switches. What a signed-out account left in
+                // any of them has to be dropped explicitly.
                 //
                 // Here rather than at the sign-out button, because a failed token
                 // refresh signs the user out too (PlatformHttp clears the store); and
@@ -97,6 +101,9 @@ class MainActivity : AppCompatActivity() {
                         api = graph.storeApi,
                         entitlementRejected = graph.http.entitlementRejected,
                     )
+                }
+                val notificationsViewModel: NotificationsViewModel = viewModel {
+                    NotificationsViewModel(graph.notificationApi)
                 }
                 // Shell-level, like the two above: the reconciliation observer in Shell and
                 // BillingRoute both need to share the one instance, and a Route-scoped VM
@@ -113,11 +120,21 @@ class MainActivity : AppCompatActivity() {
                     if (!signedIn) {
                         chatViewModel.signOut()
                         storeViewModel.signOut()
+                        notificationsViewModel.signOut()
                     }
                 }
                 if (signedIn) {
                     val entries = remember { AppRegistry.load() }
-                    Shell(graph, chatViewModel, storeViewModel, billingViewModel, entries)
+                    Shell(
+                        graph,
+                        chatViewModel,
+                        storeViewModel,
+                        billingViewModel,
+                        notificationsViewModel,
+                        entries,
+                        deepLinkRoute = deepLinkRoute.value,
+                        onDeepLinkHandled = { deepLinkRoute.value = null },
+                    )
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -133,6 +150,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE)?.let { deepLinkRoute.value = it }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -177,7 +200,10 @@ internal fun Shell(
     chatViewModel: ChatViewModel,
     storeViewModel: StoreViewModel,
     billingViewModel: BillingViewModel,
+    notificationsViewModel: NotificationsViewModel,
     entries: List<AppEntry>,
+    deepLinkRoute: String?,
+    onDeepLinkHandled: () -> Unit,
 ) {
     val navController = rememberNavController()
     // appId -> that plugin's whole AppEntry, for every app on this build's classpath.
@@ -302,6 +328,7 @@ internal fun Shell(
                 composable("apps") {
                     AppsRoute(
                         storeViewModel,
+                        notificationsViewModel,
                         bundled,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
                         // The same tap the bar's Store button performs, through the same
@@ -341,5 +368,12 @@ internal fun Shell(
                 )
             }
         }
+    }
+
+    LaunchedEffect(deepLinkRoute) {
+        val route = deepLinkRoute ?: return@LaunchedEffect
+        // A malformed or stale route must not crash the shell.
+        runCatching { navController.navigate(route) { launchSingleTop = true } }
+        onDeepLinkHandled()
     }
 }

@@ -1,42 +1,91 @@
 package com.superin.app.push
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import com.google.firebase.messaging.RemoteMessage
+import com.superin.app.R
+import com.superin.platform.sdk.AppRegistry
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
 class PushNotificationTest {
-    @Test
-    fun `notification fields and todo id map to the presentation model`() {
-        val notification = PushMessage(
-            title = "Todo due",
-            body = "Buy milk",
-            data = mapOf("todo_id" to "42"),
-        ).toPushNotification()
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        assertEquals("Todo due", notification.title)
-        assertEquals("Buy milk", notification.body)
-        assertEquals("42", notification.deepLinkTaskId)
+    @Before fun setUp() {
+        // The presenter suppresses notifications without POST_NOTIFICATIONS on API 33+,
+        // the default Robolectric SDK here; grant it so show() actually posts.
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        manager.cancelAll()
+    }
+
+    @After fun tearDown() = manager.cancelAll()
+
+    @Test
+    fun `remote message data passes through unchanged`() {
+        val data = mapOf("type" to "todo_due", "todo_id" to "42", "title" to "Buy milk")
+        val message = RemoteMessage.Builder("test").setData(data).build()
+
+        assertEquals(data, message.toPushMessage().data)
     }
 
     @Test
-    fun `data title and body are fallbacks for data-only messages`() {
-        val notification = PushMessage(
-            title = null,
-            body = null,
-            data = mapOf("title" to "Data title", "body" to "Data body"),
-        ).toPushNotification()
+    fun `todo due presentation is localized and carries the plugin route`() {
+        val todoId = "42"
+        val taskTitle = "Buy milk"
 
-        assertEquals("Data title", notification.title)
-        assertEquals("Data body", notification.body)
-        assertNull(notification.deepLinkTaskId)
+        show(mapOf("type" to "todo_due", "todo_id" to todoId, "title" to taskTitle))
+
+        val notification = notification()
+        assertEquals(context.getString(R.string.push_todo_due_title), notification.title())
+        assertEquals(context.getString(R.string.push_todo_due_body, taskTitle), notification.body())
+        assertEquals(
+            AppRegistry.routeOf("todo", mapOf("taskId" to todoId)),
+            shadowOf(notification.contentIntent).savedIntent
+                .getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE),
+        )
     }
 
     @Test
-    fun `missing optional fields remain absent`() {
-        val notification = PushMessage(title = null, body = null, data = emptyMap()).toPushNotification()
+    fun `unknown notification type uses fallback content without a deep link`() {
+        show(mapOf("type" to "future_type", "title" to "Ignored"))
 
-        assertNull(notification.title)
-        assertNull(notification.body)
-        assertNull(notification.deepLinkTaskId)
+        assertFallback(notification())
+    }
+
+    @Test
+    fun `missing notification type uses fallback content without a deep link`() {
+        show(mapOf("title" to "Ignored"))
+
+        assertFallback(notification())
+    }
+
+    private fun show(data: Map<String, String>) = NotificationPresenter(context).show(PushMessage(data))
+
+    private fun notification(): Notification = shadowOf(manager).allNotifications.single()
+
+    private fun Notification.title(): String? = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+
+    private fun Notification.body(): String? = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+    private fun assertFallback(notification: Notification) {
+        assertEquals(context.getString(R.string.push_notification_fallback_title), notification.title())
+        assertNull(notification.body())
+        assertFalse(
+            shadowOf(notification.contentIntent).savedIntent.hasExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE),
+        )
     }
 }

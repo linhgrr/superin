@@ -8,7 +8,9 @@ import androidx.compose.ui.test.performClick
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
+import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreViewModel
+import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
@@ -25,6 +27,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -106,6 +109,8 @@ class ShellNavigationTest {
 
     private val storeViewModel = StoreViewModel(graph.storeApi, graph.http.entitlementRejected)
 
+    private val notificationsViewModel = NotificationsViewModel(graph.notificationApi)
+
     // Built the same way MainActivity builds it -- Shell now takes one, purely to satisfy
     // its signature; no test here exercises billing.
     private val billingViewModel = BillingViewModel(
@@ -122,10 +127,19 @@ class ShellNavigationTest {
     // not depend on the JVM's default locale.
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    private fun start() {
+    private fun start(deepLinkRoute: String? = null, onDeepLinkHandled: () -> Unit = {}) {
         compose.setContent {
             SuperinTheme {
-                Shell(graph, chatViewModel, storeViewModel, billingViewModel, entries = listOf(TestAppEntry("todo")))
+                Shell(
+                    graph,
+                    chatViewModel,
+                    storeViewModel,
+                    billingViewModel,
+                    notificationsViewModel,
+                    entries = listOf(TestAppEntry("todo")),
+                    deepLinkRoute = deepLinkRoute,
+                    onDeepLinkHandled = onDeepLinkHandled,
+                )
             }
         }
         compose.waitForIdle()
@@ -204,5 +218,20 @@ class ShellNavigationTest {
         tap(R.string.tab_chat)
 
         compose.onNodeWithText(SENT).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a deep link opens its plugin destination and is consumed`() {
+        var handled = 0
+
+        start(
+            deepLinkRoute = AppRegistry.routeOf("todo", mapOf("taskId" to "t1")),
+            onDeepLinkHandled = { handled++ },
+        )
+
+        // The catalogue title is rendered only by the plugin destination, proving the
+        // parameterized route was accepted by the real NavHost rather than merely consumed.
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        assertEquals(1, handled)
     }
 }

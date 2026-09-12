@@ -10,6 +10,7 @@
     <string name="apps_title">App của tôi</string>
     <string name="apps_section_active">Đã kích hoạt</string>
     <string name="apps_action_open">Mở ứng dụng</string>
+    <string name="apps_proactive_notifications">Thông báo chủ động</string>
     <string name="apps_action_browse_store">Vào Cửa hàng</string>
     <string name="cd_app_options">Tùy chọn cho %1$s</string>
     <string name="store_title">Cửa hàng Mini-app</string>
@@ -69,4 +70,6 @@
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>
+    <string name="push_todo_due_title">Nhiệm vụ sắp đến hạn</string>
+    <string name="push_todo_due_body">“%1$s” sắp đến hạn</string>
 </resources>

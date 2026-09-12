@@ -18,6 +18,7 @@ from server.errors import ErrorEnvelope, register_exception_handlers
 from server.loader import discover_apps
 from server.logging_config import configure_logging, get_logger
 from server.middleware import RequestContextMiddleware
+from server.notifications_routes import router as notifications_router
 from server.push import FcmPush, NoopPush
 
 logger = get_logger(__name__)
@@ -108,6 +109,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(account.router)
     app.include_router(billing_router)
     app.include_router(devices_router)
+    app.include_router(notifications_router)
     # Install + live entitlement are checked here, on the mount, for every route
     # a plugin router has -- including one that declares no dependency at all.
     # Until now each plugin route had to remember `Depends(installed_context(id))`

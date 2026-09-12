@@ -1,5 +1,7 @@
 package com.superin.app
 
+import com.superin.app.push.NotificationApi
+import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreApi
 import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.InMemoryTokenStore
@@ -47,6 +49,9 @@ internal val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Appli
  * real flow, which is where being explicit earns something.
  */
 internal fun storeViewModel(http: PlatformHttp): StoreViewModel = StoreViewModel(StoreApi(http), emptyFlow())
+
+internal fun notificationsViewModel(http: PlatformHttp): NotificationsViewModel =
+    NotificationsViewModel(NotificationApi(http))
 
 internal fun platformHttp(dispatcher: CoroutineDispatcher, handler: MockRequestHandler): PlatformHttp = PlatformHttp(
     baseUrl = "http://localhost",
