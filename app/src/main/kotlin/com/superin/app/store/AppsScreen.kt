@@ -304,7 +304,13 @@ private fun InstalledAppCard(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.apps_proactive_notifications)) },
                                 trailingIcon = {
-                                    Switch(checked = notificationsEnabled, onCheckedChange = null)
+                                    // A real onCheckedChange (not null) so the switch exposes a
+                                    // toggleable state; onClick toggles too, so tapping the row or
+                                    // the switch both flip it (the standard settings-row affordance).
+                                    Switch(
+                                        checked = notificationsEnabled,
+                                        onCheckedChange = { onToggleNotifications?.invoke(it) },
+                                    )
                                 },
                                 onClick = { onToggleNotifications?.invoke(!notificationsEnabled) },
                             )

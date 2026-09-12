@@ -19,7 +19,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = android.app.Application::class, sdk = [32])
+@Config(application = android.app.Application::class)
 class PushNotificationTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
