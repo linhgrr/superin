@@ -26,11 +26,7 @@ def _window_key(window_seconds: int) -> str:
     return f"{window_seconds}:{int(time.time()) // window_seconds}"
 
 
-async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> int:
-    """Take one unit from the caller's allowance. Returns the new usage count.
-
-    Raises AppError("rate_limited") when the allowance is exhausted.
-    """
+async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: int) -> int | None:
     query = {
         "user_id": user_id,
         "bucket": bucket,
@@ -51,7 +47,21 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
         # Retry as a plain conditional update. The document exists now, so
         # None here means "at limit" and nothing else.
         updated = await collection.find_one_and_update(query, inc, return_document=ReturnDocument.AFTER)
-    if updated is None:
+    return None if updated is None else updated["used"]
+
+
+async def try_consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> bool:
+    """Take one unit if available, returning False instead of raising at the limit."""
+    return await _try_increment(user_id, bucket, limit, window_seconds) is not None
+
+
+async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> int:
+    """Take one unit from the caller's allowance. Returns the new usage count.
+
+    Raises AppError("rate_limited") when the allowance is exhausted.
+    """
+    used = await _try_increment(user_id, bucket, limit, window_seconds)
+    if used is None:
         logger.info("rate_limited", bucket=bucket, limit=limit)
         raise AppError(
             "rate_limited",
@@ -60,4 +70,4 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
             limit=limit,
             retry_after_seconds=window_seconds,
         )
-    return updated["used"]
+    return used
