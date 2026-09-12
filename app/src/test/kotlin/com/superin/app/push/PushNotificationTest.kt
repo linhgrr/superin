@@ -19,9 +19,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [32])
+@Config(application = android.app.Application::class, sdk = [32])
 class PushNotificationTest {
-    private val context = RuntimeEnvironment.getApplication()
+    private val context: Context = RuntimeEnvironment.getApplication()
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     @Before fun setUp() = manager.cancelAll()
@@ -71,9 +71,9 @@ class PushNotificationTest {
 
     private fun notification(): Notification = shadowOf(manager).allNotifications.single()
 
-    private fun Notification.title(): CharSequence? = extras.getCharSequence(Notification.EXTRA_TITLE)
+    private fun Notification.title(): String? = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
 
-    private fun Notification.body(): CharSequence? = extras.getCharSequence(Notification.EXTRA_TEXT)
+    private fun Notification.body(): String? = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
 
     private fun assertFallback(notification: Notification) {
         assertEquals(context.getString(R.string.push_notification_fallback_title), notification.title())

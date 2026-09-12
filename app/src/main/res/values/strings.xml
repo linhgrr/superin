@@ -11,6 +11,7 @@
     <string name="apps_title">My apps</string>
     <string name="apps_section_active">Active</string>
     <string name="apps_action_open">Open app</string>
+    <string name="apps_proactive_notifications">Proactive notifications</string>
     <string name="apps_action_browse_store">Browse the Store</string>
     <string name="cd_app_options">Options for %1$s</string>
     <string name="store_title">Mini-app store</string>

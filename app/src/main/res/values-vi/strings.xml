@@ -10,6 +10,7 @@
     <string name="apps_title">App của tôi</string>
     <string name="apps_section_active">Đã kích hoạt</string>
     <string name="apps_action_open">Mở ứng dụng</string>
+    <string name="apps_proactive_notifications">Thông báo chủ động</string>
     <string name="apps_action_browse_store">Vào Cửa hàng</string>
     <string name="cd_app_options">Tùy chọn cho %1$s</string>
     <string name="store_title">Cửa hàng Mini-app</string>

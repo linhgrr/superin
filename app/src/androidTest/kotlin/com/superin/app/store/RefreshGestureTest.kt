@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
+import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.pluginDestinations
 import com.superin.app.storeViewModel
@@ -120,8 +121,13 @@ class RefreshGestureTest {
             respond("[]", HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
+        val notifications = notificationsViewModel(
+            platformHttp(Dispatchers.IO) { respond("""{"prefs":[]}""", HttpStatusCode.OK, JSON_HEADERS) },
+        )
         compose.setContent {
-            SuperinTheme { AppsRoute(vm, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {}) }
+            SuperinTheme {
+                AppsRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {})
+            }
         }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }

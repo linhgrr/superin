@@ -8,6 +8,7 @@ import com.superin.app.billing.StubBillingClient
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatApiImpl
 import com.superin.app.push.DeviceApi
+import com.superin.app.push.NotificationApi
 import com.superin.app.push.PushRegistrar
 import com.superin.app.store.StoreApi
 import com.superin.platform.sdk.PlatformContext
@@ -81,6 +82,7 @@ class AppGraph(
     val platformContext = PlatformContext(http)
 
     val storeApi = StoreApi(http)
+    val notificationApi = NotificationApi(http)
     val chatApi: ChatApi = ChatApiImpl(http)
 
     val billingApi = BillingApi(http)

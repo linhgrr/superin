@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
+import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
@@ -108,6 +109,8 @@ class ShellNavigationTest {
 
     private val storeViewModel = StoreViewModel(graph.storeApi, graph.http.entitlementRejected)
 
+    private val notificationsViewModel = NotificationsViewModel(graph.notificationApi)
+
     // Built the same way MainActivity builds it -- Shell now takes one, purely to satisfy
     // its signature; no test here exercises billing.
     private val billingViewModel = BillingViewModel(
@@ -135,6 +138,7 @@ class ShellNavigationTest {
                     chatViewModel,
                     storeViewModel,
                     billingViewModel,
+                    notificationsViewModel,
                     entries = listOf(TestAppEntry("todo")),
                     deepLinkRoute = deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,

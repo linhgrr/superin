@@ -46,6 +46,7 @@ import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.push.NotificationPresenter
 import com.superin.app.store.AppsRoute
+import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
 import com.superin.app.store.apps
@@ -85,12 +86,10 @@ class MainActivity : AppCompatActivity() {
         setContent {
             SuperinTheme {
                 val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
-                // Both are Activity-scoped: the chat one hoisted out of the NavHost
-                // (see Shell for why the destination can no longer own it), the store
-                // one always was. That store outlives a sign-out just as it outlives a
-                // tab switch, so what the signed-out account left in either -- a
-                // transcript, and a catalogue with the entitlements someone paid for --
-                // has to be dropped explicitly.
+                // These are Activity-scoped: chat is hoisted out of the NavHost (see Shell
+                // for why the destination can no longer own it), while store and notification
+                // preferences must outlive tab switches. What a signed-out account left in
+                // any of them has to be dropped explicitly.
                 //
                 // Here rather than at the sign-out button, because a failed token
                 // refresh signs the user out too (PlatformHttp clears the store); and
@@ -102,6 +101,9 @@ class MainActivity : AppCompatActivity() {
                         api = graph.storeApi,
                         entitlementRejected = graph.http.entitlementRejected,
                     )
+                }
+                val notificationsViewModel: NotificationsViewModel = viewModel {
+                    NotificationsViewModel(graph.notificationApi)
                 }
                 // Shell-level, like the two above: the reconciliation observer in Shell and
                 // BillingRoute both need to share the one instance, and a Route-scoped VM
@@ -118,6 +120,7 @@ class MainActivity : AppCompatActivity() {
                     if (!signedIn) {
                         chatViewModel.signOut()
                         storeViewModel.signOut()
+                        notificationsViewModel.signOut()
                     }
                 }
                 if (signedIn) {
@@ -127,6 +130,7 @@ class MainActivity : AppCompatActivity() {
                         chatViewModel,
                         storeViewModel,
                         billingViewModel,
+                        notificationsViewModel,
                         entries,
                         deepLinkRoute = deepLinkRoute.value,
                         onDeepLinkHandled = { deepLinkRoute.value = null },
@@ -196,6 +200,7 @@ internal fun Shell(
     chatViewModel: ChatViewModel,
     storeViewModel: StoreViewModel,
     billingViewModel: BillingViewModel,
+    notificationsViewModel: NotificationsViewModel,
     entries: List<AppEntry>,
     deepLinkRoute: String?,
     onDeepLinkHandled: () -> Unit,
@@ -323,6 +328,7 @@ internal fun Shell(
                 composable("apps") {
                     AppsRoute(
                         storeViewModel,
+                        notificationsViewModel,
                         bundled,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
                         // The same tap the bar's Store button performs, through the same

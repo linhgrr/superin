@@ -26,10 +26,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,15 +71,20 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 @Composable
 fun AppsRoute(
     vm: StoreViewModel,
+    notifications: NotificationsViewModel,
     bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
+    val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { notifications.refreshIfUnloaded() }
     AppsScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         bundled = bundled,
+        notificationPrefs = notificationPrefs,
         onRefresh = vm::refresh,
         onUninstall = vm::uninstall,
+        onToggleNotifications = notifications::setEnabled,
         onOpenApp = onOpenApp,
         onBrowseStore = onBrowseStore,
     )
@@ -94,8 +101,10 @@ fun AppsRoute(
 fun AppsScreen(
     state: ScreenState<StoreContent>,
     bundled: Map<String, AppEntry>,
+    notificationPrefs: Map<String, Boolean>,
     onRefresh: () -> Unit,
     onUninstall: (appId: String) -> Unit,
+    onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
 ) {
@@ -114,8 +123,10 @@ fun AppsScreen(
             // it: that match belongs to ScreenContent, once, not to every Route.
             refreshing = state.isRefreshing,
             bundled = bundled,
+            notificationPrefs = notificationPrefs,
             onRefresh = onRefresh,
             onUninstall = onUninstall,
+            onToggleNotifications = onToggleNotifications,
             onOpenApp = onOpenApp,
             onBrowseStore = onBrowseStore,
             modifier = Modifier.fillMaxSize(),
@@ -130,8 +141,10 @@ private fun AppsData(
     error: UserMessage?,
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
+    notificationPrefs: Map<String, Boolean>,
     onRefresh: () -> Unit,
     onUninstall: (appId: String) -> Unit,
+    onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
     modifier: Modifier = Modifier,
@@ -218,7 +231,9 @@ private fun AppsData(
                             // description resource to read and nothing to open.
                             descriptionRes = bundled[app.id]?.descriptionRes,
                             busy = app.id in content.pending,
+                            notificationsEnabled = notificationPrefs[app.id],
                             onOpenApp = if (route == null) null else onOpenApp,
+                            onToggleNotifications = { enabled -> onToggleNotifications(app.id, enabled) },
                             onUninstall = { onUninstall(app.id) },
                         )
                     }
@@ -241,7 +256,9 @@ private fun InstalledAppCard(
     icon: AppIcon,
     @StringRes descriptionRes: Int?,
     busy: Boolean,
+    notificationsEnabled: Boolean?,
     onOpenApp: ((appId: String) -> Unit)?,
+    onToggleNotifications: ((Boolean) -> Unit)?,
     onUninstall: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -283,6 +300,15 @@ private fun InstalledAppCard(
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (notificationsEnabled != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.apps_proactive_notifications)) },
+                                trailingIcon = {
+                                    Switch(checked = notificationsEnabled, onCheckedChange = null)
+                                },
+                                onClick = { onToggleNotifications?.invoke(!notificationsEnabled) },
+                            )
+                        }
                         DropdownMenuItem(
                             text = {
                                 Text(stringResource(R.string.action_uninstall), color = MaterialTheme.colorScheme.error)
@@ -363,8 +389,10 @@ private fun AppsScreenPreview(
         AppsScreen(
             state = ScreenState.Data(StoreContent(apps), error = error),
             bundled = mapOf("todo" to PreviewAppEntry),
+            notificationPrefs = mapOf("todo" to true),
             onRefresh = {},
             onUninstall = {},
+            onToggleNotifications = { _, _ -> },
             onOpenApp = {},
             onBrowseStore = {},
         )
