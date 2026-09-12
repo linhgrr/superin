@@ -24,12 +24,13 @@ async def already_notified(user_id: str, key: str) -> bool:
     return event is not None
 
 
-async def mark_notified(user_id: str, key: str) -> None:
+async def mark_notified(user_id: str, key: str) -> bool:
     try:
         await NotifiedEvent(user_id=user_id, event_key=key).insert()
     except DuplicateKeyError:
         # The unique index is the final idempotency guard when scans overlap.
-        pass
+        return False
+    return True
 
 
 async def consume_notification_quota(user_id: str, settings) -> bool:
