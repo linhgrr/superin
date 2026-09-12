@@ -1,0 +1,58 @@
+package com.superin.app.push
+
+import com.superin.app.platformHttp
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DeviceApiTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @Test
+    fun `register posts the Android token`() = runTest(dispatcher) {
+        var request: HttpRequestData? = null
+        val api = DeviceApi(
+            platformHttp(dispatcher) {
+                request = it
+                respond("", HttpStatusCode.NoContent)
+            },
+        )
+
+        api.register("fcm-token")
+
+        assertEquals(HttpMethod.Post, request!!.method)
+        assertEquals("/v1/devices", request!!.url.encodedPath)
+        val body = Json.parseToJsonElement((request!!.body as TextContent).text).jsonObject
+        assertEquals("fcm-token", body.getValue("fcm_token").jsonPrimitive.content)
+        assertEquals("android", body.getValue("platform").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `unregister posts the token`() = runTest(dispatcher) {
+        var request: HttpRequestData? = null
+        val api = DeviceApi(
+            platformHttp(dispatcher) {
+                request = it
+                respond("", HttpStatusCode.NoContent)
+            },
+        )
+
+        api.unregister("old-token")
+
+        assertEquals(HttpMethod.Post, request!!.method)
+        assertEquals("/v1/devices/unregister", request!!.url.encodedPath)
+        val body = Json.parseToJsonElement((request!!.body as TextContent).text).jsonObject
+        assertEquals("old-token", body.getValue("fcm_token").jsonPrimitive.content)
+    }
+}

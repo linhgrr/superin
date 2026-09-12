@@ -113,10 +113,62 @@ class AuthServiceTest {
         assertEquals(null, store.load())
     }
 
-    private fun authService(http: PlatformHttp, store: InMemoryTokenStore): AuthService = AuthService(
+    @Test
+    fun `successful sign-in invokes the push registration hook after saving tokens`() = runBlocking {
+        val store = InMemoryTokenStore()
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine {
+                respond("""{"access_token":"acc","refresh_token":"ref"}""", HttpStatusCode.OK, JSON_HEADERS)
+            },
+        )
+        var hookSawSignedInStore = false
+
+        authService(
+            http = http,
+            store = store,
+            onSignedIn = { hookSawSignedInStore = store.isSignedIn.value },
+        ).signInWithGoogle("google-id-token", deviceId = null)
+
+        assertTrue(hookSawSignedInStore)
+    }
+
+    @Test
+    fun `logout invokes device unregistration before clearing the session`() = runBlocking {
+        val store = InMemoryTokenStore(TokenPair("acc", "ref"))
+        val events = mutableListOf<String>()
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine {
+                events += "server logout"
+                respond("", HttpStatusCode.NoContent)
+            },
+        )
+
+        authService(
+            http = http,
+            store = store,
+            beforeLogout = {
+                assertTrue(store.isSignedIn.value)
+                events += "device unregister"
+            },
+        ).logout()
+
+        assertEquals(listOf("device unregister", "server logout"), events)
+        assertFalse(store.isSignedIn.value)
+    }
+
+    private fun authService(
+        http: PlatformHttp,
+        store: InMemoryTokenStore,
+        onSignedIn: () -> Unit = {},
+        beforeLogout: suspend () -> Unit = {},
+    ): AuthService = AuthService(
         http = http,
         tokenStore = store,
-        onSignedIn = {},
-        beforeLogout = {},
+        onSignedIn = onSignedIn,
+        beforeLogout = beforeLogout,
     )
 }
