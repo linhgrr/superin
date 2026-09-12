@@ -62,7 +62,7 @@ class AppGraph(
      */
     val deviceId: String,
 ) {
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val deviceApi = DeviceApi(http)
     val pushRegistrar = PushRegistrar(
