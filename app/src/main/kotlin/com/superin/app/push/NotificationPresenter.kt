@@ -18,7 +18,11 @@ import com.superin.platform.sdk.AppRegistry
 import java.util.concurrent.atomic.AtomicInteger
 
 class NotificationPresenter(private val context: Context) {
-    private data class Content(val title: String, val body: String?, val deepLinkRoute: String?)
+    private data class Content(
+        val title: String,
+        val body: String?,
+        val deepLinkRoute: String?,
+    )
 
     fun ensureChannel() {
         runCatching {
