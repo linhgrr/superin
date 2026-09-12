@@ -102,10 +102,7 @@ class AppsScreenTest {
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
     // The shell-owned entry has real shell/SDK resources, so the row exercises resource
     // resolution without coupling this suite to whichever plugins the build bundles.
-    private fun show(
-        vm: StoreViewModel,
-        prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""",
-    ) {
+    private fun show(vm: StoreViewModel, prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""") {
         val notifications = notificationsViewModel(
             platformHttp(dispatcher) { request ->
                 if (request.method == HttpMethod.Put) {

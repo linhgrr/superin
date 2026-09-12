@@ -127,10 +127,7 @@ class ShellNavigationTest {
     // not depend on the JVM's default locale.
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    private fun start(
-        deepLinkRoute: String? = null,
-        onDeepLinkHandled: () -> Unit = {},
-    ) {
+    private fun start(deepLinkRoute: String? = null, onDeepLinkHandled: () -> Unit = {}) {
         compose.setContent {
             SuperinTheme {
                 Shell(
