@@ -22,8 +22,11 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -116,7 +119,7 @@ class StoreScreenTest {
         // One installed, one not: the redesign gives them different buttons, and
         // conflating the two states is the mistake this catches.
         val apps = """
-            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true},
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true},
              {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) }
@@ -125,6 +128,35 @@ class StoreScreenTest {
 
     private val openLabel: String
         get() = RuntimeEnvironment.getApplication().getString(R.string.action_open)
+
+    // Every non-catalogue call the screen made, so a test can assert that the upgrade
+    // button asks the server the question it claims to and not some other one.
+    private val requested = mutableListOf<String>()
+
+    private fun lockedViewModel(): StoreViewModel {
+        // Installed and premium, entitlement expired: `UserApp` still exists server-side,
+        // `entitled` is false, and the install endpoint answers `premium_required`.
+        val apps = """
+            [{"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                requested += "POST ${request.url.encodedPath}"
+                respond(
+                    """{"error":{"code":"premium_required"}}""",
+                    HttpStatusCode.Forbidden,
+                    JSON_HEADERS,
+                )
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        return storeViewModel(http)
+    }
+
+    /** Collects `openBilling` off the test scheduler, the way `Shell` collects it. */
+    private fun backgroundCollect(vm: StoreViewModel, onEach: (String) -> Unit): Job =
+        CoroutineScope(dispatcher).launch { vm.openBilling.collect(onEach) }
 
     @Test
     fun `installing one app disables only that app's button`() {
@@ -180,6 +212,43 @@ class StoreScreenTest {
 
         compose.onNodeWithText(openLabel).performClick()
         assertEquals("todo", opened)
+    }
+
+    @Test
+    fun `an installed app whose premium lapsed offers upgrade, not install`() {
+        // The row the two tabs used to lose between them. It is installed, so Open would
+        // be wrong; it is not entitled, so Install is wrong too -- the backend answers
+        // that POST with `premium_required` (server/store.py -> require_app_entitlement),
+        // which is a place to send the user, not a label to put on a button.
+        val vm = lockedViewModel()
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(openLabel).assertCountEquals(0)
+        compose.onAllNodesWithText(installLabel).assertCountEquals(0)
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertIsEnabled()
+    }
+
+    @Test
+    fun `tapping upgrade asks the server and is answered with the billing screen`() {
+        // The whole route out of being locked, end to end: the same install call, the
+        // backend's own refusal, and StoreViewModel turning that into `openBilling`.
+        // Nothing client-side decides entitlement, which is what keeps this fix from
+        // weakening the gate it is working around.
+        val vm = lockedViewModel()
+        val billing = mutableListOf<String>()
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+        val collector = backgroundCollect(vm) { billing += it }
+
+        compose.onNodeWithText(string(R.string.action_upgrade)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("POST /v1/store/apps/notes/install"), requested)
+        assertEquals(listOf("notes"), billing)
+        collector.cancel()
     }
 
     @Test

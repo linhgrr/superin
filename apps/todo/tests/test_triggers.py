@@ -70,7 +70,7 @@ async def test_overlapping_scans_send_data_at_most_once(todo_app):
     assert push.calls == [
         (
             "u1",
-            {"type": "todo_due", "todo_id": str(task.id), "title": "Buy milk"},
+            {"type": "todo_due", "app_id": "todo", "todo_id": str(task.id), "title": "Buy milk"},
         )
     ]
     assert await NotifiedEvent.find(NotifiedEvent.user_id == "u1").count() == 1
@@ -145,7 +145,7 @@ async def test_event_is_claimed_before_best_effort_send(todo_app):
     assert (
         await NotifiedEvent.find_one(
             NotifiedEvent.user_id == "u1",
-            NotifiedEvent.event_key == f"todo-due:{task.id}",
+            NotifiedEvent.event_key == f"todo:todo-due:{task.id}",
         )
         is not None
     )

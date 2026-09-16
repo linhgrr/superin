@@ -77,7 +77,7 @@ async def test_losing_the_cold_start_insert_race_is_not_a_refusal(core_db, monke
         calls += 1
         if calls == 1:
             keys = {k: query[k] for k in ("user_id", "bucket", "window_key")}
-            await real.insert_one({**keys, "used": 1})
+            await real.insert_one({**keys, "used": 1, "expires_at": update["$setOnInsert"]["expires_at"]})
             raise DuplicateKeyError("E11000 simulated insert race")
         return await real.find_one_and_update(query, update, **kwargs)
 

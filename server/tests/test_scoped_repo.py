@@ -1,6 +1,7 @@
 import pytest
 from beanie import Document
 
+from server.errors import AppError
 from server.sdk import AppContext
 
 
@@ -68,3 +69,32 @@ async def test_count_is_scoped(things):
     await AppContext(user_id="alice").repo(Thing).insert(label="a")
     await AppContext(user_id="bob").repo(Thing).insert(label="b")
     assert await AppContext(user_id="alice").repo(Thing).count() == 1
+
+
+async def test_update_is_atomic_scoped_and_never_upserts(things):
+    mine = await AppContext(user_id="alice").repo(Thing).insert(label="old")
+    repo = AppContext(user_id="alice").repo(Thing)
+
+    updated = await repo.update(str(mine.id), {"label": "new"})
+
+    assert updated is not None and updated.label == "new"
+    assert await AppContext(user_id="bob").repo(Thing).update(str(mine.id), {"label": "stolen"}) is None
+    assert await repo.update("000000000000000000000000", {"label": "created"}) is None
+    assert await Thing.find_all().count() == 1
+
+
+async def test_insert_rolls_back_if_account_deletion_crosses_the_write(things, monkeypatch):
+    calls = 0
+
+    async def deletion_fence(_user_id):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise AppError("invalid_token", status_code=401)
+
+    monkeypatch.setattr("server.account_state.ensure_account_active", deletion_fence)
+
+    with pytest.raises(AppError):
+        await AppContext(user_id="alice").repo(Thing).insert(label="too late")
+
+    assert await Thing.find_all().count() == 0

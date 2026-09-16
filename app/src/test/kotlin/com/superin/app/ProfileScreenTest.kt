@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,10 +40,9 @@ import com.superin.platform.sdk.R as SdkR
  * tappable twice, and a failure must both say so and leave the screen in a state the
  * user can act from -- including trying again.
  *
- * Six of the seven drive [ProfileScreen], because the delete flow and the sign-out button
- * are the screen's own -- and driving them there means no test but one has to stand an
- * Activity up or touch the process-wide locale. The locale test drives [ProfileRoute],
- * which is what performs that write.
+ * The tests drive [ProfileRoute] with a small real [ProfileViewModel]. That keeps the
+ * request lifetime and rendered state in the same test without constructing the app graph;
+ * only the locale case additionally stands up an AppCompat activity for the platform global.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -52,22 +53,20 @@ import com.superin.platform.sdk.R as SdkR
 @Config(application = android.app.Application::class)
 class ProfileScreenTest {
 
-    // The dispatcher-taking overload, matching StoreScreenTest. This screen has
-    // no ViewModel, so Dispatchers.setMain is unnecessary; using the same rule
-    // signature keeps one idiom in the module.
+    // The dispatcher-taking overload supplies ProfileViewModel's viewModelScope with the
+    // test scheduler, so delete completion and error rendering stay deterministic.
     @get:Rule val compose = createComposeRule(StandardTestDispatcher())
 
     // The language pair is fixture noise everywhere except the locale test, which drives
     // the Route instead -- so it is named once here rather than at six call sites. Same
     // idiom as ChatScreenTest.render and AppsScreenTest.show.
     private fun show(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Unit = {}) {
+        val vm = ProfileViewModel(onDeleteAccount)
         compose.setContent {
             SuperinTheme {
-                ProfileScreen(
-                    selectedLanguage = "",
-                    onSelectLanguage = {},
+                ProfileRoute(
+                    vm = vm,
                     onSignOut = onSignOut,
-                    onDeleteAccount = onDeleteAccount,
                 )
             }
         }
@@ -100,7 +99,8 @@ class ProfileScreenTest {
         // from the Screen's LanguageRow, and dropping `setApplicationLocales` from the
         // Route, each leave 7 tests with this one failing -- so both halves are pinned, and
         // no second test is needed to cover the Route's own link.
-        compose.setContent { SuperinTheme { ProfileRoute(onSignOut = {}, onDeleteAccount = {}) } }
+        val vm = ProfileViewModel {}
+        compose.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
 
         compose.onNodeWithText(string(R.string.settings_language_vi)).performClick()
         assertEquals("vi", AppCompatDelegate.getApplicationLocales().toLanguageTags())
@@ -164,6 +164,65 @@ class ProfileScreenTest {
         // dismissed out from under a request whose outcome the user still needs.
         compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertIsNotEnabled()
         compose.onNodeWithText(string(R.string.action_cancel)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an in-flight delete survives recreation with its dialog and spinner`() {
+        // The request lives in the ViewModel precisely so a rotation cannot cancel it --
+        // but the dialog that reports it was remembered in the composition, so a recreated
+        // screen came back with the modal gone, no spinner and every control live, while
+        // the DELETE was still out. `StateRestorationTester` is the recreation: it throws
+        // the composition away and rebuilds it from saved state, which is what a
+        // configuration change does to everything held in `remember`.
+        val vm = ProfileViewModel { awaitCancellation() }
+        val restoration = recreatable(vm)
+
+        openDialog()
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).performClick()
+        compose.waitForIdle()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        // Still modal, still reporting, and still not tappable twice -- the same three
+        // properties the un-rotated in-flight test pins, now across a recreation.
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm))
+            .assertExists()
+            .assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.action_cancel)).assertIsNotEnabled()
+        assertTrue(vm.state.value.deleting)
+    }
+
+    @Test
+    fun `a dialog opened but not confirmed also survives recreation`() {
+        // The other half, and what `rememberSaveable` is for: nothing is in flight yet, so
+        // `deleting` cannot put this dialog back. A rotation here dropped a modal the user
+        // had deliberately opened, which is a smaller bug than the one above and the same
+        // one -- and the guard that keeps that test from passing on `deleting` alone.
+        val vm = ProfileViewModel { awaitCancellation() }
+        val restoration = recreatable(vm)
+
+        openDialog()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        assertFalse(vm.state.value.deleting)
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertExists()
+    }
+
+    /** [show], but through a tester that can throw the composition away and rebuild it. */
+    private fun recreatable(vm: ProfileViewModel): StateRestorationTester {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
+        return restoration
+    }
+
+    private fun openDialog() {
+        compose.onNodeWithText(string(R.string.settings_delete_account))
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.superin.platform.sdk
 
 import androidx.compose.runtime.Composable
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,13 @@ private class FakeEntry(override val appId: String) : AppEntry {
 }
 
 class AppRegistryTest {
+    @Test
+    fun `app id is parsed only from a plugin route`() {
+        assertEquals("todo", AppRegistry.appIdOfRoute(AppRegistry.routeOf("todo", mapOf("id" to "1"))))
+        assertNull(AppRegistry.appIdOfRoute("store"))
+        assertNull(AppRegistry.appIdOfRoute("apps/todo/extra"))
+    }
+
     @Test
     fun `route is namespaced under the app id`() {
         assertEquals("apps/todo", AppRegistry.routeOf("todo"))

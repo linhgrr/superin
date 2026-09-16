@@ -50,21 +50,22 @@ async def set_pref(
 ) -> Response:
     if app_id not in _trigger_app_ids(request):
         raise AppError("unknown_app", status_code=404)
-    pref = await NotificationPref.find_one(
-        NotificationPref.user_id == ctx.user_id,
-        NotificationPref.app_id == app_id,
-    )
+    repo = ctx.repo(NotificationPref)
+    pref = await repo.find_one(NotificationPref.app_id == app_id)
     if pref is None:
         try:
-            await NotificationPref(user_id=ctx.user_id, app_id=app_id, enabled=body.enabled).insert()
+            await repo.insert(app_id=app_id, enabled=body.enabled)
             return Response(status_code=204)
         except DuplicateKeyError:
             # Lost the insert race to a concurrent PUT of the same (user, app); fall through to update.
-            pref = await NotificationPref.find_one(
-                NotificationPref.user_id == ctx.user_id,
-                NotificationPref.app_id == app_id,
-            )
-    pref.enabled = body.enabled
-    pref.updated_at = utc_now()
-    await pref.save()
+            pref = await repo.find_one(NotificationPref.app_id == app_id)
+    if (
+        pref is None
+        or await repo.update(
+            str(pref.id),
+            {"enabled": body.enabled, "updated_at": utc_now()},
+        )
+        is None
+    ):
+        raise AppError("unknown_app", status_code=404)
     return Response(status_code=204)

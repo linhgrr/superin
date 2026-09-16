@@ -54,28 +54,23 @@ async def create_task(body: TodoTaskCreate, ctx: AppContext = Ctx) -> TodoTaskOu
     return to_out(task)
 
 
-async def _owned_or_404(task_id: str, ctx: AppContext) -> TodoTask:
-    task = await ctx.repo(TodoTask).get(task_id)
-    if task is None:
-        raise AppError("todo_task_not_found", status_code=404)
-    return task
-
-
 @router.patch("/tasks/{task_id}", response_model=TodoTaskOut)
 async def update_task(task_id: str, body: TodoTaskUpdate, ctx: AppContext = Ctx) -> TodoTaskOut:
-    task = await _owned_or_404(task_id, ctx)
+    fields = {}
     if "title" in body.model_fields_set and body.title is not None:
-        task.title = body.title
+        fields["title"] = body.title
     if "done" in body.model_fields_set and body.done is not None:
-        task.done = body.done
+        fields["done"] = body.done
     if "due_at" in body.model_fields_set:
-        task.due_at = body.due_at
-    await task.save()
+        fields["due_at"] = body.due_at
+    task = await ctx.repo(TodoTask).update(task_id, fields) if fields else await ctx.repo(TodoTask).get(task_id)
+    if task is None:
+        raise AppError("todo_task_not_found", status_code=404)
     return to_out(task)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
 async def delete_task(task_id: str, ctx: AppContext = Ctx) -> Response:
-    task = await _owned_or_404(task_id, ctx)
-    await task.delete()
+    if not await ctx.repo(TodoTask).delete(task_id):
+        raise AppError("todo_task_not_found", status_code=404)
     return Response(status_code=204)

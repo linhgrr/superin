@@ -21,6 +21,7 @@
     <string name="store_filter_installed">Installed (%1$d)</string>
     <string name="store_badge_premium">Premium</string>
     <string name="action_open">Open</string>
+    <string name="action_upgrade">Upgrade</string>
     <string name="apps_empty">No apps yet — open the Store to install one</string>
     <string name="chat_input_placeholder">Message the assistant…</string>
     <string name="chat_thinking">Thinking…</string>
@@ -75,6 +76,4 @@
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>
     <string name="push_notification_fallback_title">Superin</string>
-    <string name="push_todo_due_title">Task due soon</string>
-    <string name="push_todo_due_body">“%1$s” is due soon</string>
 </resources>

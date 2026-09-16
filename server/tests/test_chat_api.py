@@ -198,9 +198,41 @@ async def test_messages_are_returned_without_internal_fields(clean_db):
         conversation_id = sse_events(mine.text)[-1]["conversation_id"]
         resp = await c.get(f"/v1/conversations/{conversation_id}/messages", headers=headers)
     assert resp.status_code == 200
-    messages = resp.json()
+    messages = resp.json()["items"]
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert all("user_id" not in m for m in messages)
+
+
+async def test_messages_are_bounded_and_cursor_pages_walk_oldest_to_newest(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        first_turn = await c.post("/v1/chat", json={"message": "one"}, headers=headers)
+        conversation_id = sse_events(first_turn.text)[-1]["conversation_id"]
+        await c.post(
+            "/v1/chat",
+            json={"message": "two", "conversation_id": conversation_id},
+            headers=headers,
+        )
+        latest = (
+            await c.get(
+                f"/v1/conversations/{conversation_id}/messages",
+                params={"limit": 2},
+                headers=headers,
+            )
+        ).json()
+        older = (
+            await c.get(
+                f"/v1/conversations/{conversation_id}/messages",
+                params={"limit": 2, "cursor": latest["next_cursor"]},
+                headers=headers,
+            )
+        ).json()
+
+    assert [message["role"] for message in latest["items"]] == ["user", "assistant"]
+    assert [message["role"] for message in older["items"]] == ["user", "assistant"]
+    assert latest["next_cursor"] is not None
+    assert older["next_cursor"] is None
+    assert {message["id"] for message in latest["items"]}.isdisjoint(message["id"] for message in older["items"])
 
 
 # --- What must be decided before the stream opens --------------------------

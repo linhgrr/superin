@@ -2,3 +2,4 @@ id = "todo"
 name = "Todo"
 icon = "✅"
 premium = false
+collections = ["todo.tasks"]

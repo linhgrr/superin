@@ -11,9 +11,30 @@ from datetime import timedelta
 
 from pymongo import ReturnDocument
 
+from server.account_state import ensure_account_active, ensure_account_exists
 from server.errors import AppError
-from server.models import RefreshToken, _utcnow
+from server.models import RefreshToken, RefreshTokenFamily, _utcnow
 from server.sdk.datetime_utils import as_utc
+
+
+async def _ensure_issuable(user_id: str) -> None:
+    """Both halves of the deletion fence: no tombstone, and the identity still exists."""
+    await ensure_account_active(user_id)
+    await ensure_account_exists(user_id)
+
+
+async def _discard(token: RefreshToken, family_id: str | None) -> None:
+    """Take back the rows one failed issuance wrote, and nothing else.
+
+    `family_id` only when this call minted it: a rotation is handed the family its
+    chain already had, and removing that would delete the other tokens' revocation
+    state. Deleted rather than marked revoked -- the raw token never left this
+    function, so there is no reuse to detect later, and a revoked row that no one can
+    present is a row the deletion sweep has already walked past.
+    """
+    await token.delete()
+    if family_id is not None:
+        await RefreshTokenFamily.find(RefreshTokenFamily.family_id == family_id).delete()
 
 
 def _hash(raw: str) -> str:
@@ -23,17 +44,63 @@ def _hash(raw: str) -> str:
 
 
 async def issue_refresh_token(user_id: str, ttl_seconds: int, family_id: str | None = None) -> str:
+    # Account deletion is a lifecycle fence, not merely a collection sweep. In
+    # particular, a refresh already rotating while deletion starts must not be
+    # able to recreate a usable session after the token collection was drained.
+    await _ensure_issuable(user_id)
+    expires_at = _utcnow() + timedelta(seconds=ttl_seconds)
+    created_family = family_id is None
+    if created_family:
+        family_id = secrets.token_urlsafe(16)
+        await RefreshTokenFamily(
+            user_id=user_id,
+            family_id=family_id,
+            expires_at=expires_at,
+        ).insert()
+    else:
+        family = await RefreshTokenFamily.find_one(
+            RefreshTokenFamily.family_id == family_id,
+            RefreshTokenFamily.revoked == False,  # noqa: E712
+        )
+        if family is None:
+            raise AppError("invalid_token", status_code=401)
+        if as_utc(family.expires_at) < expires_at:
+            await RefreshTokenFamily.find(RefreshTokenFamily.family_id == family_id).update(
+                {"$max": {"expires_at": expires_at}}
+            )
     raw = secrets.token_urlsafe(32)
-    await RefreshToken(
+    token = await RefreshToken(
         user_id=user_id,
-        family_id=family_id or secrets.token_urlsafe(16),
+        family_id=family_id,
         token_hash=_hash(raw),
-        expires_at=_utcnow() + timedelta(seconds=ttl_seconds),
+        expires_at=expires_at,
     ).insert()
+    # Close the insert-after-revoke race: a family revoked between the first
+    # check and this insert must never yield a usable token.
+    active = await RefreshTokenFamily.find_one(
+        RefreshTokenFamily.family_id == family_id,
+        RefreshTokenFamily.revoked == False,  # noqa: E712
+    )
+    if active is None:
+        await _discard(token, family_id if created_family else None)
+        raise AppError("invalid_token", status_code=401)
+    # Close the same race against deletion. The fence at the top of this function only
+    # held until the first await after it: a deletion that started since has already
+    # swept both collections, so the rows written above would outlive the account and
+    # hand it a working session -- and one that survives the tombstone's own expiry.
+    # Re-read the fence and take back exactly what this call created, never the family
+    # a rotation was handed (that one belongs to the chain already there, and the
+    # sweep owns it).
+    try:
+        await _ensure_issuable(user_id)
+    except AppError:
+        await _discard(token, family_id if created_family else None)
+        raise
     return raw
 
 
 async def revoke_family(family_id: str) -> None:
+    await RefreshTokenFamily.find(RefreshTokenFamily.family_id == family_id).update({"$set": {"revoked": True}})
     await RefreshToken.find(RefreshToken.family_id == family_id).update({"$set": {"revoked": True}})
 
 

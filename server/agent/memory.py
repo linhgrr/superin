@@ -16,6 +16,8 @@ logger = get_logger(__name__)
 
 # Keep strong references until detached writes finish; asyncio's loop only keeps weak ones.
 _memory_tasks: set[asyncio.Task[None]] = set()
+_memory_tasks_by_user: dict[str, set[asyncio.Task[None]]] = {}
+_memory_locks_by_user: dict[str, asyncio.Lock] = {}
 
 # Cost and prompt-injection bounds for model-generated profile text.
 _REPLY_MAX_CHARS = 500
@@ -48,6 +50,8 @@ class FactMemory:
     def __init__(self, model: Model, settings: Settings) -> None:
         self._model = model
         self._max_facts = settings.memory_max_facts
+        self._max_pending_tasks = settings.memory_max_pending_tasks
+        self._max_pending_tasks_per_user = settings.memory_max_pending_tasks_per_user
 
     async def recall(self, ctx: AppContext, message: str) -> list[str]:
         memory = await ctx.repo(UserMemory).find_one()
@@ -56,16 +60,43 @@ class FactMemory:
     async def remember(self, ctx: AppContext, user_message: str, reply: str) -> None:
         """Schedule a merge and return before the extra model call runs."""
         try:
+            existing_user_tasks = _memory_tasks_by_user.get(ctx.user_id, set())
+            if len(existing_user_tasks) >= self._max_pending_tasks_per_user:
+                logger.warning(
+                    "memory_user_task_capacity_reached",
+                    user_id=ctx.user_id,
+                    pending_count=len(existing_user_tasks),
+                )
+                return
+            if len(_memory_tasks) >= self._max_pending_tasks:
+                logger.warning("memory_task_capacity_reached", pending_count=len(_memory_tasks))
+                return
             task = asyncio.create_task(self._remember_safely(ctx, user_message, reply))
             _memory_tasks.add(task)
-            task.add_done_callback(_memory_tasks.discard)
+            user_tasks = _memory_tasks_by_user.setdefault(ctx.user_id, set())
+            user_tasks.add(task)
+
+            def finished(done: asyncio.Task[None]) -> None:
+                _memory_tasks.discard(done)
+                tasks = _memory_tasks_by_user.get(ctx.user_id)
+                if tasks is not None:
+                    tasks.discard(done)
+                    if not tasks:
+                        _memory_tasks_by_user.pop(ctx.user_id, None)
+                        _memory_locks_by_user.pop(ctx.user_id, None)
+
+            task.add_done_callback(finished)
         except Exception:
             # Scheduling is part of the best-effort boundary too.
             logger.exception("memory_task_schedule_failed")
 
     async def _remember_safely(self, ctx: AppContext, user_message: str, reply: str) -> None:
         try:
-            await self.merge(ctx, user_message, reply)
+            # A merge is read-model-write. Serialize per user so two devices cannot
+            # both read the same profile and let the last result erase the other turn.
+            lock = _memory_locks_by_user.setdefault(ctx.user_id, asyncio.Lock())
+            async with lock:
+                await self.merge(ctx, user_message, reply)
         except Exception:
             logger.exception("memory_merge_failed")
 
@@ -94,14 +125,10 @@ class FactMemory:
             )
             return
 
-        # ponytail: overlapping per-user merges can lose one turn at today's rare-overlap ceiling.
-        # Upgrade with Beanie use_revision=True, catch RevisionIdWasChanged, and re-merge once.
         if memory is None:
             await repo.insert(facts=merged, updated_at=utc_now())
         else:
-            memory.facts = merged
-            memory.updated_at = utc_now()
-            await memory.save()
+            await repo.update(str(memory.id), {"facts": merged, "updated_at": utc_now()})
 
         before, after = set(current), set(merged)
         logger.info(
@@ -154,3 +181,13 @@ async def drain_memory_tasks(timeout_seconds: float = _SHUTDOWN_DRAIN_SECONDS) -
         await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout_seconds)
     except TimeoutError:
         logger.warning("memory_shutdown_drain_timed_out", pending_count=len(_memory_tasks))
+
+
+async def drain_user_memory_tasks(user_id: str, timeout_seconds: float = _SHUTDOWN_DRAIN_SECONDS) -> None:
+    tasks = set(_memory_tasks_by_user.get(user_id, ()))
+    if not tasks:
+        return
+    try:
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout_seconds)
+    except TimeoutError:
+        logger.warning("memory_account_drain_timed_out", user_id=user_id, pending_count=len(tasks))

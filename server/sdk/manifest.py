@@ -1,7 +1,7 @@
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AppManifest(BaseModel):
@@ -27,6 +27,9 @@ class AppManifest(BaseModel):
     # screen), never trusted without that check. Lives here rather than in the
     # DB because apps are file-declared plugins.
     premium: bool = False
+    # Persistent collections owned by the plugin. This inventory remains
+    # readable even when the plugin code is disabled or cannot be imported.
+    collections: list[str] = Field(default_factory=list)
 
 
 def load_manifest(app_dir: Path) -> AppManifest:

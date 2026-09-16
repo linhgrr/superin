@@ -23,6 +23,13 @@ object AppRegistry {
     /** The single place a plugin's navigation route is named. */
     fun routeOf(appId: String): String = "apps/$appId"
 
+    /** App id carried by one of this registry's routes, ignoring opaque params. */
+    fun appIdOfRoute(route: String): String? {
+        val path = route.substringBefore('?')
+        if (!path.startsWith("apps/")) return null
+        return path.removePrefix("apps/").takeIf { it.isNotBlank() && '/' !in it }
+    }
+
     /**
      * [routeOf] plus the card's parameters, or exactly [routeOf] when there are
      * none -- so a route with no parameters is byte-identical to what it was

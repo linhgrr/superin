@@ -6,6 +6,13 @@ import androidx.compose.runtime.Composable
 
 class PlatformContext(val http: PlatformHttp)
 
+data class AppNotification(
+    @StringRes val titleRes: Int,
+    @StringRes val bodyRes: Int,
+    val bodyArgs: List<String> = emptyList(),
+    val params: Map<String, String> = emptyMap(),
+)
+
 /**
  * A plugin's UI entry point.
  *
@@ -69,6 +76,9 @@ interface AppEntry {
      */
     @get:StringRes
     val descriptionRes: Int
+
+    /** Resolves this plugin's machine-readable push payload into local resources and route params. */
+    fun notification(data: Map<String, String>): AppNotification? = null
 
     /**
      * @param platform the process-wide services a plugin may use.

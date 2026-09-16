@@ -28,7 +28,7 @@ import org.junit.Test
 private const val LIST_BODY_NOT_INSTALLED =
     """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":false}]"""
 private const val LIST_BODY_INSTALLED =
-    """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":true}]"""
+    """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":true,"entitled":true}]"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreViewModelTest {
@@ -643,6 +643,26 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `a locked install stays in the catalogue but out of entitledAppIds`() = runTest(dispatcher) {
+        // The two readers of this ViewModel need opposite answers about the same row: the
+        // Apps tab must keep listing it (it owns Uninstall) and `routeForCard` must stop
+        // routing to it (the server would refuse the call). Splitting `installed` from
+        // `entitled` is what lets one value serve both, and this pins that both still get
+        // the answer they need from it.
+        val body = """
+            [{"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { respond(body, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = storeViewModel(http)
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), vm.entitledAppIds.value)
+        assertEquals(listOf("notes"), (vm.state.value as ScreenState.Data).value.installed().map { it.id })
+    }
+
+    @Test
     fun `signing out leaves nothing of the account behind`() = runTest(dispatcher) {
         // This ViewModel is Activity-scoped, so it outlives the shell a sign-out tears
         // down: whatever survives here is what the NEXT account sees on first launch --
@@ -823,7 +843,14 @@ class StoreViewModelTest {
         val loaded = ScreenState.Data(
             StoreContent(
                 listOf(
-                    StoreAppOut(id = "todo", name = "Todo", icon = "x", premium = false, installed = true),
+                    StoreAppOut(
+                        id = "todo",
+                        name = "Todo",
+                        icon = "x",
+                        premium = false,
+                        installed = true,
+                        entitled = true,
+                    ),
                     StoreAppOut(id = "notes", name = "Notes", icon = "y", premium = false, installed = false),
                 ),
             ),

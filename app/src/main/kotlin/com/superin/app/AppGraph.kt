@@ -74,7 +74,7 @@ class AppGraph(
     val authService = AuthService(
         http = http,
         tokenStore = tokenStore,
-        onSignedIn = pushRegistrar::registerCurrentToken,
+        onSignedIn = pushRegistrar::registerCurrentTokenNow,
         beforeLogout = pushRegistrar::unregisterCurrentToken,
     )
 

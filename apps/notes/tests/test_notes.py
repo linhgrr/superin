@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 from datetime import timedelta
@@ -75,6 +76,20 @@ async def test_patch_bumps_updated_at_even_when_nothing_changed(notes_client):
     touched = (await notes_client.patch(f"{NOTES}/{note['id']}", json={})).json()
     assert touched["updated_at"] > note["updated_at"]
     assert touched["created_at"] == note["created_at"]
+
+
+async def test_concurrent_partial_updates_preserve_disjoint_fields(notes_client):
+    note = await _create(notes_client, title="Old", body="Old body")
+
+    title, body = await asyncio.gather(
+        notes_client.patch(f"{NOTES}/{note['id']}", json={"title": "New"}),
+        notes_client.patch(f"{NOTES}/{note['id']}", json={"body": "New body"}),
+    )
+
+    assert title.status_code == body.status_code == 200
+    stored = next(item for item in (await notes_client.get(NOTES)).json()["items"] if item["id"] == note["id"])
+    assert stored["title"] == "New"
+    assert stored["body"] == "New body"
 
 
 async def test_an_edit_moves_the_note_back_to_the_top(notes_client):

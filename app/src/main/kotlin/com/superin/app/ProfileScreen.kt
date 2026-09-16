@@ -26,10 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,13 +40,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
-import com.superin.platform.sdk.UserMessage
-import com.superin.platform.sdk.toUserMessage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 /**
  * `tag` is empty for "follow the system language" — an empty LocaleListCompat
@@ -74,26 +72,25 @@ private val LANGUAGES = listOf(
  * `AppCompatActivity` up first, and why a `@Preview`, which has no Activity at all, could
  * only ever have rendered the "System" row checked.
  *
- * The delete flow deliberately stays in the screen; see [ProfileScreen] for why, and
- * [DeleteAccountDialog] for the ceiling that decision accepts.
- *
- * @param onDeleteAccount see [ProfileScreen] -- passed straight through.
+ * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
  */
 @Composable
-fun ProfileRoute(onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit, onUpgrade: () -> Unit = {}) {
+fun ProfileRoute(vm: ProfileViewModel, onSignOut: () -> Unit, onUpgrade: () -> Unit = {}) {
     // Read once on entry: setApplicationLocales recreates the activity, so
     // this composable is rebuilt with the new value anyway.
     var selected by remember {
         mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
     ProfileScreen(
+        state = vm.state.collectAsStateWithLifecycle().value,
         selectedLanguage = selected,
         onSelectLanguage = { tag ->
             selected = tag
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
         },
         onSignOut = onSignOut,
-        onDeleteAccount = onDeleteAccount,
+        onDeleteAccount = vm::deleteAccount,
+        onClearDeleteError = vm::clearDeleteError,
         onUpgrade = onUpgrade,
     )
 }
@@ -102,25 +99,24 @@ fun ProfileRoute(onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit, onU
  * @param selectedLanguage the tag in force, "" for "follow the system language" -- see
  *   [LanguageOption]. A parameter rather than a read of `AppCompatDelegate`, which is what
  *   makes this screen previewable at all; [ProfileRoute] owns both halves of that global.
- * @param onDeleteAccount suspending, unlike the fire-and-forget [onSignOut], because it
- *   is the one action here whose failure the user has to see: `AuthService.deleteAccount`
- *   deliberately does not swallow one, so somebody has to catch it and the only place
- *   that can do anything with it is the screen that shows the message. The shell still
- *   owns the graph — it hands over the call, not a scope.
+ * Account deletion arrives as state and callbacks, so this screen starts no integration work.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
+    state: ProfileUiState,
     selectedLanguage: String,
     onSelectLanguage: (tag: String) -> Unit,
     onSignOut: () -> Unit = {},
-    onDeleteAccount: suspend () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
+    onClearDeleteError: () -> Unit = {},
     onUpgrade: () -> Unit = {},
 ) {
-    var confirming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-    var deleteError by remember { mutableStateOf<UserMessage?>(null) }
-    val scope = rememberCoroutineScope()
+    // Saveable, because a rotation must not close a dialog the user deliberately opened.
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.deleteError) {
+        if (state.deleteError != null) confirming = false
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text(stringResource(R.string.profile_title)) })
@@ -243,8 +239,8 @@ fun ProfileScreen(
             // A live region because the modal has just closed and this row is the only
             // report of the outcome the user was waiting on -- without it TalkBack says
             // nothing whatever about a delete that failed.
-            AnimatedVisibility(visible = deleteError != null) {
-                val message = deleteError
+            AnimatedVisibility(visible = state.deleteError != null) {
+                val message = state.deleteError
                 if (message != null) {
                     SuperinInlineError(message)
                 }
@@ -252,28 +248,18 @@ fun ProfileScreen(
         }
     }
 
-    if (confirming) {
+    // `|| state.deleting` and not `confirming` alone: the request outlives this composition
+    // (it belongs to [ProfileViewModel]) and it is the ViewModel's flag that says so, so
+    // an Activity recreated mid-DELETE has to be told to put the modal back. Without it
+    // the screen comes back with the dialog gone, no spinner, and every control live --
+    // including a delete button that starts nothing, because `deleting` is still true --
+    // while the request the user is waiting on is still out.
+    if (confirming || state.deleting) {
         DeleteAccountDialog(
-            deleting = deleting,
+            deleting = state.deleting,
             onConfirm = {
-                deleting = true
-                // Clear the previous attempt in the same frame that starts this one, so a
-                // stale failure never sits under a fresh spinner (StoreViewModel.mutate).
-                deleteError = null
-                scope.launch {
-                    try {
-                        onDeleteAccount()
-                        // Success needs no state reset: deleteAccount cleared the token
-                        // store, so MainActivity has already swapped this whole shell for
-                        // the sign-in screen.
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        deleteError = e.toUserMessage()
-                        deleting = false
-                        confirming = false
-                    }
-                }
+                onClearDeleteError()
+                onDeleteAccount()
             },
             onDismiss = { confirming = false },
         )
@@ -292,9 +278,7 @@ fun ProfileScreen(
  *   dispose the screen and cancel the DELETE mid-flight, which is the one outcome with
  *   no honest message.
  *
- * ponytail: a rotation still disposes it and cancels the request, and the retry then meets
- * a 401 on an already-deleted account. Lifting the call into a ViewModel is the fix if that
- * shows up in the wild; it is not worth a ViewModel, a factory and a state class today.
+ * The request lives in ProfileViewModel, so recreating this dialog cannot cancel it.
  */
 @Composable
 private fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -367,7 +351,7 @@ private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = fa
 @Composable
 private fun ProfileScreenPreview(darkTheme: Boolean, selectedLanguage: String = "") {
     SuperinTheme(darkTheme = darkTheme) {
-        ProfileScreen(selectedLanguage = selectedLanguage, onSelectLanguage = {})
+        ProfileScreen(state = ProfileUiState(), selectedLanguage = selectedLanguage, onSelectLanguage = {})
     }
 }
 

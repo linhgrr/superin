@@ -14,11 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
 /**
@@ -41,7 +41,7 @@ fun SignInRoute(viewModel: AuthViewModel) {
 @Composable
 fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
+        Modifier.fillMaxSize().padding(Spacing.screenMargin),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -52,12 +52,12 @@ fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
         Button(
             onClick = onSignIn,
             enabled = state !is SignInUiState.Loading,
-            modifier = Modifier.padding(top = 16.dp),
+            modifier = Modifier.padding(top = Spacing.base),
         ) {
             Text(stringResource(R.string.sign_in_google_button))
         }
         if (state is SignInUiState.Loading) {
-            CircularProgressIndicator(Modifier.padding(top = 16.dp))
+            CircularProgressIndicator(Modifier.padding(top = Spacing.base))
         }
         // `is`, then a member read on the same smart-cast binding -- the `state as
         // SignInUiState.Error` this replaces was only needed while `state` was a
@@ -66,7 +66,7 @@ fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
             Text(
                 stringResource(R.string.sign_in_error, state.message.resolve()),
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(top = Spacing.base),
             )
         }
     }

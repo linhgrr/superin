@@ -53,6 +53,23 @@ def auth_headers(user_id: str = "u1") -> dict:
     return {"Authorization": f"Bearer {issue_access_token(user_id, JWT_SECRET, 900)}"}
 
 
+async def make_user(**fields) -> str:
+    """Insert a real `User` row and return its id.
+
+    Issuing a session now requires the identity to exist (`server/auth/refresh.py`),
+    because the `User` row is the only statement about a deleted account that outlives
+    the short-lived deletion tombstone. A synthetic `"user-1"` therefore no longer
+    stands in for a signed-in user in any test that issues or rotates a refresh token.
+    """
+    import secrets
+
+    from server.models import User
+
+    fields.setdefault("google_sub", f"sub-{secrets.token_hex(8)}")
+    user = await User(**fields).insert()
+    return str(user.id)
+
+
 @pytest.fixture
 async def clean_db():
     settings = make_settings()

@@ -4,7 +4,7 @@ import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ChatRequest
 import com.superin.platform.sdk.generated.ConversationPage
-import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.MessagePage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.accept
@@ -49,7 +49,7 @@ interface ChatApi {
 
     suspend fun conversations(cursor: String? = null, limit: Int? = null): ConversationPage
 
-    suspend fun messages(conversationId: String): List<MessageOut>
+    suspend fun messages(conversationId: String, cursor: String? = null, limit: Int? = null): MessagePage
 }
 
 class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
@@ -127,6 +127,9 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
             limit?.let { parameter("limit", it) }
         }.body()
 
-    override suspend fun messages(conversationId: String): List<MessageOut> =
-        client.get("/v1/conversations/$conversationId/messages").body()
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage =
+        client.get("/v1/conversations/$conversationId/messages") {
+            cursor?.let { parameter("cursor", it) }
+            limit?.let { parameter("limit", it) }
+        }.body()
 }

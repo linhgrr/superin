@@ -20,6 +20,7 @@
     <string name="store_filter_installed">Đã cài (%1$d)</string>
     <string name="store_badge_premium">Nâng cao</string>
     <string name="action_open">Mở</string>
+    <string name="action_upgrade">Nâng cấp</string>
     <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
     <string name="chat_input_placeholder">Nhắn tin cho SUPERIN…</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
@@ -70,6 +71,4 @@
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>
-    <string name="push_todo_due_title">Nhiệm vụ sắp đến hạn</string>
-    <string name="push_todo_due_body">“%1$s” sắp đến hạn</string>
 </resources>

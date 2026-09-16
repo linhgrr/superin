@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
+import java.util.UUID
 
 /**
  * One tool call inside a turn, as the transcript shows it.
@@ -110,13 +111,15 @@ fun elapsedTotalMs(steps: List<ToolStep>): Long? = steps.mapNotNull { it.elapsed
  *
  * What the annotation buys is the stronger promise: structural rather than instance
  * equality, so a rebuilt-but-equal bubble also skips. Every mutation in this file
- * replaces the list (`+`, `mapIndexed { ... m.copy(...) }`) instead of mutating one
+ * replaces the list (`+`, `map { ... m.copy(...) }`) instead of mutating one
  * in place, so the contract is actually kept, not just asserted.
  */
 @Immutable
 data class ChatMessage(
     val text: String,
     val fromUser: Boolean,
+    val id: String? = null,
+    val displayKey: String = id ?: UUID.randomUUID().toString(),
     val cards: List<ChatCard> = emptyList(),
     val steps: List<ToolStep> = emptyList(),
     /**
@@ -260,6 +263,9 @@ data class ChatUiState(
      * disable themselves — in the same snapshot as the sheet those actions open.
      */
     val history: ScreenState<ChatHistoryContent>? = null,
+    /** Cursor for older messages in the active transcript. */
+    val messageCursor: String? = null,
+    val loadingOlderMessages: Boolean = false,
 )
 
 class ChatViewModel(
@@ -272,6 +278,7 @@ class ChatViewModel(
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var conversationId: String? = null
+    private var conversationGeneration = 0
 
     fun send(text: String) {
         // One turn at a time: a second stream would interleave its deltas
@@ -297,13 +304,18 @@ class ChatViewModel(
             // The reply is appended as one message whose text grows, so the
             // UI shows a single bubble filling in rather than one per token.
             // ponytail: every text/card event rebuilds the whole message list via
-            // mapIndexed, so a long conversation costs O(n^2) over the session.
+            // map, so a long conversation costs O(n^2) over the session.
             // Left as-is: the backend emits one full model response per `text`
             // event, not per token (see `_stream` in server/agent/loop.py), so a
             // turn does a handful of rebuilds, not hundreds -- not worth an
             // id-keyed map (or holding the streaming reply outside the list)
             // unless a real conversation length makes it show up.
-            var replyIndex = -1
+            // The bubble's own [ChatMessage.displayKey], not its index. `loadOlderMessages`
+            // prepends a whole page to the same list, so every index after it shifts --
+            // and the next `text` event of a turn already in flight would then rewrite
+            // somebody else's message. An identity the list cannot renumber is the fix;
+            // it also survives any other prepend the transcript grows later.
+            var replyKey: String? = null
             // Belongs to the turn, not the ViewModel: one start time per tool
             // name, keyed by name because tool_finished carries no call id.
             val startedAt = mutableMapOf<String, Long>()
@@ -315,25 +327,26 @@ class ChatViewModel(
                     // should fail this build, not silently drop the case.
                     when (event.type) {
                         ChatEvent.Type.text -> {
-                            replyIndex = ensureReplyBubble(replyIndex)
+                            val key = ensureReplyBubble(replyKey).also { replyKey = it }
                             // Blank line between chunks, not bare concatenation --
                             // see joinReplyChunk for why the backend makes that the
                             // right join.
-                            updateReply(replyIndex) { m ->
+                            updateReply(key) { m ->
                                 m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
                             }
                         }
                         ChatEvent.Type.card -> {
                             val card = event.card ?: return@collect
-                            replyIndex = ensureReplyBubble(replyIndex)
-                            updateReply(replyIndex) { m -> m.copy(cards = m.cards + card) }
+                            updateReply(ensureReplyBubble(replyKey).also { replyKey = it }) { m ->
+                                m.copy(cards = m.cards + card)
+                            }
                         }
                         ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
                         ChatEvent.Type.error ->
                             _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
                         ChatEvent.Type.tool_started -> {
                             val tool = event.tool ?: return@collect
-                            replyIndex = ensureReplyBubble(replyIndex)
+                            val key = ensureReplyBubble(replyKey).also { replyKey = it }
                             // ponytail: one start time per tool name, so two
                             // overlapping calls to the SAME tool would collide.
                             // The agent loop calls tools one at a time
@@ -341,13 +354,13 @@ class ChatViewModel(
                             // overlap; make this a per-call id if it ever runs
                             // them in parallel.
                             startedAt[tool] = now()
-                            updateReply(replyIndex) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
+                            updateReply(key) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
                         }
                         ChatEvent.Type.tool_finished -> {
                             val tool = event.tool ?: return@collect
-                            if (replyIndex < 0) return@collect
+                            val key = replyKey ?: return@collect
                             val elapsed = startedAt.remove(tool)?.let { now() - it }
-                            updateReply(replyIndex) { m ->
+                            updateReply(key) { m ->
                                 m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false, elapsed))
                             }
                         }
@@ -368,15 +381,15 @@ class ChatViewModel(
                     _state.update { it.copy(error = e.toUserMessage()) }
                 }
             } finally {
-                val unresolvedIn = replyIndex
+                val unresolvedIn = replyKey
                 _state.update { current ->
                     current.copy(
                         streaming = false,
-                        messages = if (unresolvedIn < 0) {
+                        messages = if (unresolvedIn == null) {
                             current.messages
                         } else {
-                            current.messages.mapIndexed { i, m ->
-                                if (i == unresolvedIn) m.copy(steps = failUnresolvedSteps(m.steps)) else m
+                            current.messages.map { m ->
+                                if (m.displayKey == unresolvedIn) m.copy(steps = failUnresolvedSteps(m.steps)) else m
                             }
                         },
                     )
@@ -457,28 +470,80 @@ class ChatViewModel(
      * there is one answer to "which conversation is this" rather than two that can drift.
      */
     fun loadConversation(id: String) {
+        val generation = ++conversationGeneration
+        _state.update { it.copy(loadingOlderMessages = false) }
         viewModelScope.launch {
             try {
-                val loaded = api.messages(id).map { message ->
+                val page = api.messages(id)
+                val loaded = page.items.map { message ->
                     ChatMessage(
                         text = message.content,
                         // Only "user" is the user's side. The server's role vocabulary is
                         // wider than this screen's two sides, and anything that is not the
                         // user speaking is something the assistant put in the transcript.
                         fromUser = message.role == "user",
+                        id = message.id,
                         // The server's own stamp, never the client clock -- see ChatMessage.at.
                         at = serverTimeMillis(message.createdAt),
                     )
                 }
+                if (conversationGeneration != generation) return@launch
                 conversationId = id
-                _state.update { it.copy(messages = loaded, error = null, history = null) }
+                _state.update {
+                    it.copy(
+                        messages = loaded,
+                        error = null,
+                        history = null,
+                        messageCursor = page.nextCursor,
+                        loadingOlderMessages = false,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // The transcript on screen is left exactly as it was. A conversation
                 // deleted from another device answers 404 here, which is a normal
                 // outcome, not a reason to blank what the user is reading.
-                showHistoryError(e)
+                if (conversationGeneration == generation) showHistoryError(e)
+            }
+        }
+    }
+
+    /** Prepends one older page while preserving messages already received live. */
+    fun loadOlderMessages() {
+        val id = conversationId ?: return
+        val cursor = _state.value.messageCursor ?: return
+        if (_state.value.loadingOlderMessages) return
+        val generation = conversationGeneration
+        _state.update { it.copy(loadingOlderMessages = true) }
+        viewModelScope.launch {
+            try {
+                val page = api.messages(id, cursor = cursor)
+                val fetched = page.items.map { message ->
+                    ChatMessage(
+                        text = message.content,
+                        fromUser = message.role == "user",
+                        id = message.id,
+                        at = serverTimeMillis(message.createdAt),
+                    )
+                }
+                // A conversation switch while this request was in flight must
+                // not prepend one transcript into another.
+                if (conversationId != id || conversationGeneration != generation) return@launch
+                _state.update { state ->
+                    val known = state.messages.mapNotNullTo(mutableSetOf()) { it.id }
+                    state.copy(
+                        messages = fetched.filterNot { it.id in known } + state.messages,
+                        messageCursor = page.nextCursor,
+                        loadingOlderMessages = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (conversationId == id && conversationGeneration == generation) {
+                    _state.update { it.copy(error = e.toUserMessage(), loadingOlderMessages = false) }
+                }
             }
         }
     }
@@ -492,8 +557,11 @@ class ChatViewModel(
      */
     fun newConversation() {
         if (conversationId == null && _state.value.messages.isEmpty()) return
+        conversationGeneration++
         conversationId = null
-        _state.update { it.copy(messages = emptyList(), error = null) }
+        _state.update {
+            it.copy(messages = emptyList(), error = null, messageCursor = null, loadingOlderMessages = false)
+        }
     }
 
     /**
@@ -534,6 +602,7 @@ class ChatViewModel(
      */
     fun signOut() {
         viewModelScope.coroutineContext.cancelChildren()
+        conversationGeneration++
         conversationId = null
         _state.value = ChatUiState()
     }
@@ -559,23 +628,32 @@ class ChatViewModel(
     }
 
     /**
-     * Index of the bubble this turn's reply grows in, appending it on first use.
+     * [ChatMessage.displayKey] of the bubble this turn's reply grows in, appending it on
+     * first use.
      *
-     * Returns the index rather than mutating a field: the caller's `replyIndex` is a
-     * local in the collector, and `text` and `card` events both need the same
-     * append-once behaviour. -1 means "not created yet".
+     * Returns the key rather than mutating a field: the caller's `replyKey` is a local in
+     * the collector, and `text`, `card` and `tool_started` all need the same append-once
+     * behaviour. Null means "not created yet".
      */
-    private fun ensureReplyBubble(replyIndex: Int): Int {
-        if (replyIndex >= 0) return replyIndex
-        _state.update { it.copy(messages = it.messages + ChatMessage("", fromUser = false, at = now())) }
-        return _state.value.messages.lastIndex
+    private fun ensureReplyBubble(replyKey: String?): String {
+        if (replyKey != null) return replyKey
+        val bubble = ChatMessage("", fromUser = false, at = now())
+        _state.update { it.copy(messages = it.messages + bubble) }
+        return bubble.displayKey
     }
 
-    private fun updateReply(replyIndex: Int, transform: (ChatMessage) -> ChatMessage) {
+    /**
+     * Rewrites the one bubble [replyKey] names, wherever the list has moved it to.
+     *
+     * A no-op when nothing matches, which is the right answer for every way the bubble
+     * can legitimately be gone by the time a late event arrives: [signOut] and
+     * [newConversation] both replace the transcript, and [loadConversation] does too.
+     */
+    private fun updateReply(replyKey: String, transform: (ChatMessage) -> ChatMessage) {
         _state.update { current ->
             current.copy(
-                messages = current.messages.mapIndexed { i, m ->
-                    if (i == replyIndex) transform(m) else m
+                messages = current.messages.map { m ->
+                    if (m.displayKey == replyKey) transform(m) else m
                 },
             )
         }

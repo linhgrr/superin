@@ -47,20 +47,18 @@ async def todo_update(
     done: bool | None = None,
     due_at: UtcMillis | None = None,
 ) -> dict:
-    task = await ctx.repo(TodoTask).get(task_id)
-    if task is None:
-        # A task belonging to another user must be indistinguishable from a
-        # task that does not exist at all — same as the REST layer's 404.
-        raise LookupError(f"no such task: {task_id}")
+    fields = {}
     if title is not None:
-        task.title = title
+        fields["title"] = title
     if done is not None:
-        task.done = done
+        fields["done"] = done
     # Tool v1 has no explicit-null sentinel: None means unchanged. Deadline
     # clearing remains available through REST and the UI.
     if due_at is not None:
-        task.due_at = due_at
-    await task.save()
+        fields["due_at"] = due_at
+    task = await ctx.repo(TodoTask).update(task_id, fields) if fields else await ctx.repo(TodoTask).get(task_id)
+    if task is None:
+        raise LookupError(f"no such task: {task_id}")
     return to_out(task).model_dump(mode="json")
 
 

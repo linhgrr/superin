@@ -74,6 +74,8 @@ class AppsScreenTest {
 
     private var deleted: String? = null
 
+    private var posted: String? = null
+
     private val opened = mutableListOf<String>()
 
     private var notificationUpdate: Pair<String, Boolean>? = null
@@ -89,8 +91,8 @@ class AppsScreenTest {
     // discovered independently (server/loader.py vs settings.gradle.kts).
     private fun viewModel(): StoreViewModel {
         val apps = """
-            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true},
-             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":true}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":true,"entitled":true}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Delete) deleted = request.url.encodedPath
@@ -102,7 +104,11 @@ class AppsScreenTest {
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
     // The shell-owned entry has real shell/SDK resources, so the row exercises resource
     // resolution without coupling this suite to whichever plugins the build bundles.
-    private fun show(vm: StoreViewModel, prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""") {
+    private fun show(
+        vm: StoreViewModel,
+        prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""",
+        bundled: Map<String, com.superin.platform.sdk.AppEntry> = mapOf("todo" to TestAppEntry("todo")),
+    ) {
         val notifications = notificationsViewModel(
             platformHttp(dispatcher) { request ->
                 if (request.method == HttpMethod.Put) {
@@ -119,7 +125,7 @@ class AppsScreenTest {
                 AppsRoute(
                     vm,
                     notifications,
-                    bundled = mapOf("todo" to TestAppEntry("todo")),
+                    bundled = bundled,
                     onOpenApp = { opened += it },
                     onBrowseStore = {},
                 )
@@ -132,6 +138,67 @@ class AppsScreenTest {
     private fun openOptions(appName: String) {
         compose.onNodeWithContentDescription(string(R.string.cd_app_options, appName)).performClick()
         compose.waitForIdle()
+    }
+
+    // Installed, premium, entitlement expired -- the `UserApp` row is still there and the
+    // server says it may not be used. The one state that used to disappear from this tab
+    // entirely, which is also the only tab that can uninstall it.
+    private fun lockedViewModel(): StoreViewModel {
+        val apps = """
+            [{"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Delete -> {
+                    deleted = request.url.encodedPath
+                    respond("", HttpStatusCode.NoContent)
+                }
+                HttpMethod.Post -> {
+                    posted = request.url.encodedPath
+                    respond(
+                        """{"error":{"code":"premium_required"}}""",
+                        HttpStatusCode.Forbidden,
+                        JSON_HEADERS,
+                    )
+                }
+                else -> respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        return storeViewModel(http)
+    }
+
+    @Test
+    fun `a lapsed premium install is still listed and still uninstallable`() {
+        // Before: the list was filtered to installed AND entitled, so the day a
+        // subscription lapsed the row vanished from the one screen that owns Uninstall --
+        // and the Store offered only Install, which the backend refuses. The app became
+        // unmanageable without being gone.
+        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+
+        compose.onNodeWithText("Notes").assertIsDisplayed()
+        openOptions("Notes")
+        compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("/v1/store/apps/notes/install", deleted)
+    }
+
+    @Test
+    fun `a lapsed premium install cannot be opened and offers the upgrade instead`() {
+        // The routing half. `entitled` is the server's answer and this only agrees with
+        // it -- the Open affordance is dropped rather than disabled, and the row says what
+        // to do instead. Bundled deliberately, so the missing button is about entitlement
+        // and not about the build having no code for the app.
+        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+
+        compose.onAllNodesWithText(string(R.string.apps_action_open)).assertCountEquals(0)
+        compose.onNodeWithText(string(R.string.action_upgrade)).performClick()
+        compose.waitForIdle()
+
+        // The same call Install makes, so the backend stays the only authority on
+        // entitlement; its `premium_required` is what the shell turns into billing.
+        assertEquals("/v1/store/apps/notes/install", posted)
+        assertEquals(emptyList<String>(), opened)
     }
 
     @Test
@@ -195,7 +262,7 @@ class AppsScreenTest {
         // The flag StoreViewModel.refresh() sets has to reach the screen, or the gesture
         // gives no feedback and the user pulls again on top of the load already running.
         val apps = """
-            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true}]
         """.trimIndent()
         var loadCount = 0
         val refreshHangs = CompletableDeferred<Unit>()
@@ -220,7 +287,7 @@ class AppsScreenTest {
         // rest of the session. Asserted here, at the screen, and not only on the
         // transition function -- that is what makes it a regression net.
         val apps = """
-            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true}]
         """.trimIndent()
         var loadCount = 0
         val http = platformHttp(dispatcher) {
@@ -276,7 +343,7 @@ class AppsScreenTest {
         // the Screen passed a retry lambda down; only clicking it proves the lambda the
         // Route passed in reaches the ViewModel. Two links, two tests.
         val apps = """
-            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true}]
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true}]
         """.trimIndent()
         var loadCount = 0
         val http = platformHttp(dispatcher) {

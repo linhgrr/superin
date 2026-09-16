@@ -9,6 +9,7 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.CancellationException
@@ -41,6 +42,10 @@ private class FakeChatApi(
     // matching StoreScreenTest's installNeverAnswers idiom, not a scheduler
     // artefact of declining to advance.
     private val hang: CompletableDeferred<Unit>? = null,
+    // Emitted after `hang` completes, so a test can hold a turn open, do something to the
+    // transcript underneath it, and then let the rest of the stream arrive. Empty keeps
+    // `hang`'s original "never completed" shape for every test that only needs to pause.
+    private val tail: List<ChatEvent> = emptyList(),
     // One entry per conversations() call, in order: the history sheet's paging is
     // by cursor, so a page's identity is "the answer to the Nth request", not a
     // page number the client could compute.
@@ -50,6 +55,8 @@ private class FakeChatApi(
     private val conversationsFail: Throwable? = null,
     private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
     private val messagesFail: Throwable? = null,
+    private val pendingMessages: Map<String, CompletableDeferred<MessagePage>> = emptyMap(),
+    private val messagePages: Map<Pair<String, String?>, MessagePage> = emptyMap(),
 ) : ChatApi {
     var lastConversationId: String? = null
         private set
@@ -57,6 +64,7 @@ private class FakeChatApi(
         private set
     var cursors = mutableListOf<String?>()
         private set
+    val messageCursors = mutableListOf<String?>()
 
     private var page = 0
 
@@ -66,6 +74,7 @@ private class FakeChatApi(
         fail?.let { throw it }
         script.forEach { emit(it) }
         hang?.await()
+        tail.forEach { emit(it) }
     }
 
     override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage {
@@ -74,9 +83,11 @@ private class FakeChatApi(
         return pages[page++]
     }
 
-    override suspend fun messages(conversationId: String): List<MessageOut> {
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage {
+        pendingMessages[conversationId]?.let { return it.await() }
         messagesFail?.let { throw it }
-        return transcripts.getValue(conversationId)
+        messageCursors += cursor
+        return messagePages[conversationId to cursor] ?: MessagePage(transcripts.getValue(conversationId))
     }
 }
 
@@ -331,7 +342,7 @@ class ChatViewModelTest {
             override suspend fun conversations(cursor: String?, limit: Int?) =
                 throw NotImplementedError("not exercised by ChatViewModel")
 
-            override suspend fun messages(conversationId: String) =
+            override suspend fun messages(conversationId: String, cursor: String?, limit: Int?) =
                 throw NotImplementedError("not exercised by ChatViewModel")
         }
         val vm = ChatViewModel(api)
@@ -472,6 +483,130 @@ class ChatViewModelTest {
             listOf(1767579300000L, 1767606000000L, 1767606060000L),
             vm.state.value.messages.map { it.at },
         )
+    }
+
+    @Test
+    fun `older transcript pages prepend without replacing the latest page`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            messagePages = mapOf(
+                ("c1" to null) to MessagePage(
+                    items = listOf(
+                        message("m3", "user", "three", "2026-01-05T03:00:00+00:00"),
+                        message("m4", "assistant", "four", "2026-01-05T04:00:00+00:00"),
+                    ),
+                    nextCursor = "older",
+                ),
+                ("c1" to "older") to MessagePage(
+                    items = listOf(
+                        message("m1", "user", "one", "2026-01-05T01:00:00+00:00"),
+                        message("m2", "assistant", "two", "2026-01-05T02:00:00+00:00"),
+                    ),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+        vm.loadOlderMessages()
+        advanceUntilIdle()
+
+        assertEquals(listOf("one", "two", "three", "four"), vm.state.value.messages.map { it.text })
+        assertEquals(listOf(null, "older"), api.messageCursors)
+        assertNull(vm.state.value.messageCursor)
+    }
+
+    @Test
+    fun `an older page arriving mid-turn leaves history alone and keeps the reply in its own bubble`() =
+        runTest(dispatcher) {
+            // The two halves of the transcript move independently: `loadOlderMessages`
+            // prepends a whole page to `messages`, while a turn already streaming keeps
+            // writing into the bubble it created. Name that bubble by position and the
+            // prepend renumbers it -- every later `text`, `card` and `tool_finished` event
+            // of the turn then rewrites one of the messages that were just prepended.
+            val resume = CompletableDeferred<Unit>()
+            val api = FakeChatApi(
+                script = listOf(text("Đang tìm..."), ChatEvent(ChatEvent.Type.tool_started, tool = "todo.list")),
+                hang = resume,
+                tail = listOf(
+                    ChatEvent(ChatEvent.Type.tool_finished, tool = "todo.list", ok = true),
+                    text("Xong."),
+                    done("m9", "c1"),
+                ),
+                messagePages = mapOf(
+                    ("c1" to null) to MessagePage(
+                        items = listOf(
+                            message("m3", "user", "three", "2026-01-05T03:00:00+00:00"),
+                            message("m4", "assistant", "four", "2026-01-05T04:00:00+00:00"),
+                        ),
+                        nextCursor = "older",
+                    ),
+                    ("c1" to "older") to MessagePage(
+                        items = listOf(
+                            message("m1", "user", "one", "2026-01-05T01:00:00+00:00"),
+                            message("m2", "assistant", "two", "2026-01-05T02:00:00+00:00"),
+                        ),
+                    ),
+                ),
+            )
+            val vm = ChatViewModel(api)
+            vm.loadConversation("c1")
+            advanceUntilIdle()
+
+            vm.send("còn gì nữa")
+            advanceUntilIdle() // the reply bubble and its running tool step now exist
+
+            vm.loadOlderMessages()
+            advanceUntilIdle() // two more messages in front of it; every index has moved
+
+            resume.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("one", "two", "three", "four", "còn gì nữa", joinReplyChunk("Đang tìm...", "Xong.")),
+                vm.state.value.messages.map { it.text },
+            )
+            // The prepended page is untouched, and the turn's own bubble carries the whole
+            // turn -- both halves, because writing into the wrong bubble breaks both.
+            assertTrue(vm.state.value.messages.take(4).all { it.steps.isEmpty() })
+            val step = vm.state.value.messages.last().steps.single()
+            assertEquals("todo.list", step.tool)
+            assertEquals(true, step.ok)
+            assertFalse(vm.state.value.streaming)
+        }
+
+    @Test
+    fun `a failed stale conversation load cannot report over the newer transcript`() = runTest(dispatcher) {
+        val oldAnswer = CompletableDeferred<MessagePage>()
+        val newAnswer = CompletableDeferred<MessagePage>()
+        val vm = ChatViewModel(
+            FakeChatApi(
+                pages = listOf(ConversationPage(items = listOf(conversation("new")))),
+                pendingMessages = mapOf("old" to oldAnswer, "new" to newAnswer),
+            ),
+        )
+        vm.loadConversation("old")
+        vm.loadConversation("new")
+        newAnswer.complete(
+            MessagePage(
+                items = listOf(message("m-new", "assistant", "new transcript", "2026-01-05T02:15:00Z")),
+            ),
+        )
+        advanceUntilIdle()
+
+        // A sheet opened since, which is where a stale failure would actually land:
+        // showHistoryError writes into `history`, never into `state.error`, so asserting
+        // on the latter asserted nothing about this guard at all.
+        vm.openHistory()
+        advanceUntilIdle()
+
+        oldAnswer.completeExceptionally(ApiException(ApiError("conversation_not_found"), 404))
+        advanceUntilIdle()
+
+        assertEquals(listOf("new transcript"), vm.state.value.messages.map { it.text })
+        val sheet = vm.state.value.history as ScreenState.Data
+        assertNull(sheet.error)
+        assertNull(vm.state.value.error)
     }
 
     @Test

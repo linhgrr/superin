@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -65,6 +67,8 @@ class BillingViewModel(
      * without keeping the last emission ourselves.
      */
     private var lastPurchases: List<Purchase> = emptyList()
+    private val verificationJobs = mutableSetOf<Job>()
+    private var accountActive = true
 
     init {
         viewModelScope.launch {
@@ -74,8 +78,9 @@ class BillingViewModel(
         }
         viewModelScope.launch {
             billing.purchases.collect { purchases ->
+                if (!accountActive) return@collect
                 lastPurchases = purchases
-                verifyUnacknowledged(purchases)
+                launchVerification(purchases)
             }
         }
     }
@@ -87,7 +92,34 @@ class BillingViewModel(
 
     /** Re-posts every purchase still unacknowledged as of the last snapshot seen. */
     fun reconcile() {
-        viewModelScope.launch { verifyUnacknowledged(lastPurchases) }
+        if (!accountActive) return
+        launchVerification(lastPurchases)
+    }
+
+    fun signIn() {
+        accountActive = true
+    }
+
+    /** Cancels account-bound verification while leaving Play collectors reusable. */
+    fun signOut() {
+        accountActive = false
+        verificationJobs.toList().forEach(Job::cancel)
+        verificationJobs.clear()
+        lastPurchases = emptyList()
+        _uiState.update { it.copy(inFlight = false, error = null) }
+    }
+
+    private fun launchVerification(purchases: List<Purchase>) {
+        lateinit var job: Job
+        job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                verifyUnacknowledged(purchases)
+            } finally {
+                verificationJobs.remove(job)
+            }
+        }
+        verificationJobs.add(job)
+        job.start()
     }
 
     // Loops over every unacknowledged purchase in one emission and writes `error`/`inFlight`

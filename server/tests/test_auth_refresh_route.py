@@ -3,7 +3,7 @@ from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app
-from server.tests.conftest import FIXTURE_APPS, TEST_DB
+from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_user
 
 
 def _app():
@@ -16,7 +16,7 @@ def _app():
 async def test_refresh_issues_new_pair_and_old_refresh_dies(core_db):
     from server.auth.refresh import issue_refresh_token
 
-    raw = await issue_refresh_token("user-1", ttl_seconds=3600)
+    raw = await issue_refresh_token(await make_user(), ttl_seconds=3600)
     async with LifespanManager(_app()) as m:
         t = ASGITransport(app=m.app)
         async with AsyncClient(transport=t, base_url="http://t") as c:

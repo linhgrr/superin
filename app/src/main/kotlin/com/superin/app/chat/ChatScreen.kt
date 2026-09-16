@@ -38,6 +38,7 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -92,6 +93,7 @@ fun ChatRoute(
         onCloseHistory = vm::closeHistory,
         onSelectConversation = vm::loadConversation,
         onLoadMoreHistory = vm::loadMoreHistory,
+        onLoadOlderMessages = vm::loadOlderMessages,
         onNewConversation = vm::newConversation,
     )
 }
@@ -113,6 +115,7 @@ fun ChatScreen(
     onCloseHistory: () -> Unit,
     onSelectConversation: (conversationId: String) -> Unit,
     onLoadMoreHistory: () -> Unit,
+    onLoadOlderMessages: () -> Unit,
     onNewConversation: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -134,7 +137,7 @@ fun ChatScreen(
     }
 
     // Keep the newest bubble in view as the reply streams in.
-    LaunchedEffect(visible.size, state.streaming) {
+    LaunchedEffect(visible.lastOrNull(), state.streaming) {
         if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
     }
 
@@ -171,8 +174,13 @@ fun ChatScreen(
                 contentPadding = PaddingValues(Spacing.base),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
+                if (state.messageCursor != null) {
+                    item { SuperinLoadMoreRow(onLoadOlderMessages) }
+                }
                 item { DateDivider(visible.first().at) }
-                items(visible) { message -> ChatBubble(message, entitledAppIds, bundled, apps, onOpen) }
+                items(visible, key = { it.displayKey }) { message ->
+                    ChatBubble(message, entitledAppIds, bundled, apps, onOpen)
+                }
                 if (state.streaming) {
                     item { TypingIndicator() }
                 }
@@ -541,6 +549,7 @@ private fun ChatScreenPreview(state: ChatUiState) {
                 onCloseHistory = {},
                 onSelectConversation = {},
                 onLoadMoreHistory = {},
+                onLoadOlderMessages = {},
                 onNewConversation = {},
             )
         }

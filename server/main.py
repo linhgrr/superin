@@ -15,7 +15,7 @@ from server.db import db_lifespan
 from server.devices_routes import router as devices_router
 from server.entitlements import installed_context
 from server.errors import ErrorEnvelope, register_exception_handlers
-from server.loader import discover_apps
+from server.loader import discover_app_collections, discover_apps
 from server.logging_config import configure_logging, get_logger
 from server.middleware import RequestContextMiddleware
 from server.notifications_routes import router as notifications_router
@@ -95,7 +95,9 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
             allow_headers=["*"],
         )
 
-    registry = discover_apps(apps_dir or REPO_APPS_DIR, app.state.settings.disabled_apps)
+    resolved_apps_dir = apps_dir or REPO_APPS_DIR
+    app.state.app_collections = discover_app_collections(resolved_apps_dir)
+    registry = discover_apps(resolved_apps_dir, app.state.settings.disabled_apps)
     app.state.registry = registry
     app.state.extra_documents = registry.all_documents() + AGENT_DOCUMENTS
 

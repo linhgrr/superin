@@ -7,6 +7,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.TokenSnapshot
 import com.superin.platform.sdk.TokenStore
 import com.superin.platform.sdk.generated.TokenPair
 import java.security.KeyStore
@@ -41,6 +42,7 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
     private val memory: InMemoryTokenStore,
 ) : TokenStore by memory {
 
+    @Synchronized
     override fun save(tokens: TokenPair) {
         memory.save(tokens)
         write {
@@ -49,9 +51,31 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
         }
     }
 
+    @Synchronized
     override fun clear() {
         memory.clear()
         write { clear() }
+    }
+
+    @Synchronized
+    override fun compareAndSet(expected: TokenSnapshot, update: TokenPair?): Boolean {
+        if (!memory.compareAndSet(expected, update)) return false
+        if (update == null) {
+            write { clear() }
+        } else {
+            write {
+                putString(KEY_ACCESS, update.accessToken)
+                putString(KEY_REFRESH, update.refreshToken)
+            }
+        }
+        return true
+    }
+
+    @Synchronized
+    override fun clearSession(expected: TokenSnapshot): Boolean {
+        if (!memory.clearSession(expected)) return false
+        write { clear() }
+        return true
     }
 
     private inline fun write(edits: SharedPreferences.Editor.() -> Unit) {

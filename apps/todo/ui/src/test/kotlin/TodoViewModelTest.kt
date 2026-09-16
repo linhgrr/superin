@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
@@ -139,6 +140,43 @@ class TodoViewModelTest {
 
         val titles = data(vm).value.tasks.map { it.title }
         assertTrue("lost a loaded page: $titles", titles.containsAll(listOf("a", "b")))
+    }
+
+    @Test
+    fun `a stale refresh cannot overwrite a mutation that finishes first`() = runTest(dispatcher) {
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var listCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Get -> {
+                    listCalls++
+                    if (listCalls == 2) releaseRefresh.await()
+                    respond(
+                        """{"items":[{"id":"1","title":"old","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+                HttpMethod.Post -> respond(
+                    """{"id":"2","title":"new","done":false,"due_at":null,"created_at":"later"}""",
+                    HttpStatusCode.Created,
+                    JSON_HEADERS,
+                )
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        runCurrent()
+        vm.add("new")
+        runCurrent()
+        releaseRefresh.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("new", "old"), data(vm).value.tasks.map { it.title })
     }
 
     @Test

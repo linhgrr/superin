@@ -1,13 +1,13 @@
 from contextlib import suppress
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
-from server.entitlements import require_app_entitlement
+from server.entitlements import require_app_entitlement, resolve_entitlement
 from server.errors import AppError
 from server.models import UserApp
-from server.sdk import AppContext, get_app_context
+from server.sdk import AppContext, get_app_context, utc_now
 
 router = APIRouter(prefix="/v1/store")
 
@@ -27,6 +27,10 @@ class StoreAppOut(BaseModel):
     icon: str
     premium: bool
     installed: bool
+    entitled: bool = Field(
+        default=False,
+        description="Whether this installed app is currently usable by the caller",
+    )
 
 
 def _registry(request: Request):
@@ -37,6 +41,9 @@ def _registry(request: Request):
 async def catalog(request: Request, ctx: AppContext = Depends(get_app_context)) -> list[StoreAppOut]:
     registry = _registry(request)
     installed = {ua.app_id for ua in await UserApp.find(UserApp.user_id == ctx.user_id).to_list()}
+    premium_active = True
+    if any(app.manifest.premium and app.manifest.id in installed for app in registry.apps.values()):
+        premium_active = (await resolve_entitlement(ctx.user_id)).premium_active(utc_now())
     return [
         StoreAppOut(
             id=a.manifest.id,
@@ -44,6 +51,7 @@ async def catalog(request: Request, ctx: AppContext = Depends(get_app_context)) 
             icon=a.manifest.icon,
             premium=a.manifest.premium,
             installed=a.manifest.id in installed,
+            entitled=a.manifest.id in installed and (not a.manifest.premium or premium_active),
         )
         for a in registry.apps.values()
     ]

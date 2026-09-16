@@ -14,10 +14,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.superin.app.MainActivity
 import com.superin.app.R
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import java.util.concurrent.atomic.AtomicInteger
 
-class NotificationPresenter(private val context: Context) {
+class NotificationPresenter(private val context: Context, entries: List<AppEntry> = AppRegistry.load()) {
+    private val entriesById = entries.associateBy { it.appId }
     private data class Content(
         val title: String,
         val body: String?,
@@ -80,20 +82,23 @@ class NotificationPresenter(private val context: Context) {
         PackageManager.PERMISSION_GRANTED
 
     private fun resolve(data: Map<String, String>): Content = when (data["type"]) {
-        "todo_due" -> Content(
-            title = context.getString(R.string.push_todo_due_title),
-            body = context.getString(R.string.push_todo_due_body, data["title"].orEmpty()),
-            // The todo plugin scrolls to + highlights this id via its `taskId` route param.
-            deepLinkRoute = data["todo_id"]?.let { AppRegistry.routeOf("todo", mapOf("taskId" to it)) },
-        )
         "agent_message" -> Content(
             title = data["title"].orEmpty().ifBlank { fallbackTitle() },
             body = data["body"], // already localized by the agent; shown verbatim
             deepLinkRoute = "chat", // the composed path always opens Chat
             bigText = true,
         )
-        // Unknown/absent type: still ping so nothing is silently lost, but no body and no deep link.
-        else -> Content(title = fallbackTitle(), body = null, deepLinkRoute = null)
+        else -> resolvePlugin(data) ?: Content(title = fallbackTitle(), body = null, deepLinkRoute = null)
+    }
+
+    private fun resolvePlugin(data: Map<String, String>): Content? {
+        val appId = data["app_id"] ?: return null
+        val notification = entriesById[appId]?.notification(data) ?: return null
+        return Content(
+            title = context.getString(notification.titleRes),
+            body = context.getString(notification.bodyRes, *notification.bodyArgs.toTypedArray()),
+            deepLinkRoute = AppRegistry.routeOf(appId, notification.params),
+        )
     }
 
     private fun fallbackTitle(): String = context.getString(R.string.push_notification_fallback_title)

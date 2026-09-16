@@ -14,7 +14,7 @@ import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
-import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.TokenPair
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -38,7 +38,7 @@ import org.robolectric.annotation.Config
 
 /** The catalogue the Store renders. Installed, so its card offers *Open*. */
 private const val CATALOGUE = """
-    [{"id":"todo","name":"Viec can lam","description":"d","icon":"x","premium":false,"installed":true}]
+    [{"id":"todo","name":"Viec can lam","description":"d","icon":"x","premium":false,"installed":true,"entitled":true}]
 """
 
 /**
@@ -62,7 +62,7 @@ private class OneReplyChatApi : ChatApi {
     override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage =
         throw NotImplementedError("history is not part of this test")
 
-    override suspend fun messages(conversationId: String): List<MessageOut> =
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage =
         throw NotImplementedError("history is not part of this test")
 }
 
@@ -118,6 +118,7 @@ class ShellNavigationTest {
         api = graph.billingApi,
         onEntitlementChanged = { storeViewModel.refresh() },
     )
+    private val profileViewModel = ProfileViewModel {}
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
@@ -136,6 +137,7 @@ class ShellNavigationTest {
                     storeViewModel,
                     billingViewModel,
                     notificationsViewModel,
+                    profileViewModel,
                     entries = listOf(TestAppEntry("todo")),
                     deepLinkRoute = deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,

@@ -274,7 +274,7 @@ private fun StoreAppCard(
             when {
                 // Nothing to install into, and nothing to open.
                 descriptionRes == null -> Unit
-                app.installed ->
+                app.installed && app.entitled == true ->
                     FilledTonalButton(
                         onClick = { onOpenApp(app.id) },
                         enabled = !busy,
@@ -286,6 +286,25 @@ private fun StoreAppCard(
                             contentDescription = null,
                         )
                         Text(stringResource(R.string.action_open), Modifier.padding(start = Spacing.sm))
+                    }
+                // Installed but locked -- a premium subscription that lapsed under a row
+                // the user already owns. The call is the same one `Install` makes, and
+                // has to be: the server is the authority, and it answers either by
+                // unlocking the row or with `premium_required`, which `mutate` turns into
+                // the billing screen. Only the label changes, because "Install" on
+                // something already installed described neither the state nor the outcome.
+                app.installed ->
+                    Button(
+                        onClick = onInstall,
+                        enabled = !busy,
+                        shape = PillShape,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                            contentDescription = null,
+                        )
+                        Text(stringResource(R.string.action_upgrade), Modifier.padding(start = Spacing.sm))
                     }
                 else ->
                     Button(
@@ -327,10 +346,14 @@ internal object PreviewAppEntry : AppEntry {
     override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
 }
 
-/** Two bundled apps and one this build has no code for -- every shape a Store row takes. */
+/**
+ * Two bundled apps, one premium install whose entitlement has lapsed, and one this build
+ * has no code for -- every shape a Store row takes.
+ */
 private val PREVIEW_APPS = listOf(
     StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = false),
-    StoreAppOut(id = "notes", name = "Notes", icon = "", premium = true, installed = true),
+    StoreAppOut(id = "notes", name = "Notes", icon = "", premium = true, installed = true, entitled = true),
+    StoreAppOut(id = "diary", name = "Diary", icon = "", premium = true, installed = true, entitled = false),
     StoreAppOut(id = "wallet", name = "Wallet", icon = "👛", premium = false, installed = false),
 )
 
@@ -360,7 +383,7 @@ private fun StoreScreenPreview(darkTheme: Boolean, error: UserMessage? = null, p
     SuperinTheme(darkTheme = darkTheme) {
         StoreScreen(
             state = ScreenState.Data(StoreContent(PREVIEW_APPS, pending), error = error),
-            bundled = mapOf("todo" to PreviewAppEntry, "notes" to PreviewAppEntry),
+            bundled = mapOf("todo" to PreviewAppEntry, "notes" to PreviewAppEntry, "diary" to PreviewAppEntry),
             onRefresh = {},
             onInstall = {},
             onOpenApp = {},

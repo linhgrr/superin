@@ -9,6 +9,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -37,37 +38,42 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     // kdoc -- so reload()/loadMore() can carry it forward without a state write of their
     // own; only the Boolean it implies goes out in the payload.
     private var cursor: String? = null
+    private var listGeneration = 0
+    private var mutationRevision = 0
+    private var refreshJob: Job? = null
 
     // Named launchGuarded rather than `run` so it doesn't shadow Kotlin's stdlib `run` scope
     // function inside this class. `onSuccess` runs only after `block()` succeeds, so a caller
     // (e.g. TodoScreen clearing its text input) can rely on it never firing for a failed
     // operation.
-    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-                onSuccess()
-            } catch (e: CancellationException) {
-                // Rethrow before the Exception catch below: CancellationException IS an
-                // Exception, and Kotlin takes the first matching clause, so reversing this
-                // order would silently swallow cancellation and break structured concurrency.
-                throw e
-            } catch (e: Exception) {
-                // failing(), not a bare ScreenState.Error: a failure over a standing list --
-                // a failed mutation, or a refresh that finds nothing wrong with what's
-                // already on screen -- must not blank it. Only a failure with nothing yet
-                // loaded (state is still Loading) becomes Error, which is exactly the
-                // transition failing() encodes.
-                _state.update { it.failing(e.toUserMessage(messages)) }
-            }
+    private inline fun launchGuarded(
+        crossinline onSuccess: () -> Unit = {},
+        crossinline block: suspend () -> Unit,
+    ): Job = viewModelScope.launch {
+        try {
+            block()
+            onSuccess()
+        } catch (e: CancellationException) {
+            // Rethrow before the Exception catch below: CancellationException IS an
+            // Exception, and Kotlin takes the first matching clause, so reversing this
+            // order would silently swallow cancellation and break structured concurrency.
+            throw e
+        } catch (e: Exception) {
+            // failing(), not a bare ScreenState.Error: a failure over a standing list --
+            // a failed mutation, or a refresh that finds nothing wrong with what's
+            // already on screen -- must not blank it. Only a failure with nothing yet
+            // loaded (state is still Loading) becomes Error, which is exactly the
+            // transition failing() encodes.
+            _state.update { it.failing(e.toUserMessage(messages)) }
         }
     }
 
     /** Replaces the list with the first page. Serves [refresh] alone -- a mutation applies
      *  what it already knows locally instead (see [add], [toggle], [remove]), rather than
      *  paying for a request whose answer would drop every page loaded after it. */
-    private suspend fun reload() {
+    private suspend fun reload(expectedRevision: Int, generation: Int) {
         val page = api.list(cursor = null)
+        if (mutationRevision != expectedRevision || listGeneration != generation) return
         cursor = page.nextCursor
         _state.value = ScreenState.Data(TodoContent(page.items, page.nextCursor != null))
     }
@@ -80,14 +86,24 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
      *  gate and a mutation can again land on a screen with nothing to update -- silently,
      *  since this function's no-op branch has no error to surface. */
     private fun update(transform: (TodoContent) -> TodoContent) {
-        _state.update { state -> if (state is ScreenState.Data) state.copy(value = transform(state.value)) else state }
+        mutationRevision++
+        _state.update { state ->
+            if (state is ScreenState.Data) {
+                state.copy(value = transform(state.value), refreshing = false)
+            } else {
+                state
+            }
+        }
     }
 
-    fun refresh() = launchGuarded {
+    fun refresh() {
+        refreshJob?.cancel()
+        val expectedRevision = mutationRevision
+        val generation = ++listGeneration
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
-        reload()
+        refreshJob = launchGuarded { reload(expectedRevision, generation) }
     }
 
     /**
@@ -116,6 +132,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
 
     fun loadMore() {
         val requestCursor = cursor ?: return
+        val requestGeneration = listGeneration
         launchGuarded {
             val page = api.list(cursor = requestCursor)
             // A refresh landed while this page was in flight and reset the cursor chain,
@@ -123,7 +140,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
             // Dropping it is not a lost page: the refreshed first page is what the user
             // is looking at, and appending page three to it would leave page two missing
             // for the session.
-            if (cursor != requestCursor) return@launchGuarded
+            if (cursor != requestCursor || listGeneration != requestGeneration) return@launchGuarded
             // Read fresh, after the await, not captured before launchGuarded started: a
             // mutation racing this load-more must not be clobbered by a stale snapshot.
             val current = (_state.value as? ScreenState.Data)?.value?.tasks.orEmpty()

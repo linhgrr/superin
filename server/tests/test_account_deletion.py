@@ -16,11 +16,13 @@ from asgi_lifespan import LifespanManager
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
+from server import account
 from server.account import _CORE_OWNED, delete_user_data
 from server.agent.models import Conversation, Message
 from server.main import create_app
 from server.models import (
     CORE_DOCUMENTS,
+    AccountDeletion,
     Device,
     Entitlement,
     NotificationPref,
@@ -60,7 +62,13 @@ async def _populate(client, user_id: str) -> None:
     conversation = await Conversation(user_id=user_id, title=None).insert()
     await Message(user_id=user_id, conversation_id=str(conversation.id), role="user", content="hi").insert()
     await Entitlement(user_id=user_id, premium_until=utc_now() + timedelta(days=30)).insert()
-    await RateCounter(user_id=user_id, bucket="ai_chat", window_key="w", used=3).insert()
+    await RateCounter(
+        user_id=user_id,
+        bucket="ai_chat",
+        window_key="w",
+        used=3,
+        expires_at=utc_now() + timedelta(hours=1),
+    ).insert()
     await UserMemory(user_id=user_id, facts=["prefers concise replies"], updated_at=utc_now()).insert()
     await Device(user_id=user_id, fcm_token=f"token-{user_id}").insert()
     await NotificationPref(user_id=user_id, app_id="demo", enabled=False).insert()
@@ -147,6 +155,76 @@ async def test_a_second_deletion_is_not_an_error(client):
     assert (first.status_code, second.status_code) == (204, 204)
 
 
+async def test_a_deletion_that_failed_part_way_can_be_retried(client):
+    """The recovery path, through the real endpoint.
+
+    The first call writes the tombstone, then fails inside the sweep. Everything that
+    check normally guards is now refused for this user -- which is the point -- but the
+    deletion itself has to remain reachable, or the account sits half-deleted with no
+    way to finish until the tombstone expires on its own.
+    """
+    user = str(PydanticObjectId())
+    await User(id=PydanticObjectId(user), google_sub=f"sub-{user}").insert()
+    await _populate(client, user)
+
+    failing = [True]
+    original = Entitlement.find
+
+    def explode_once(*args, **kwargs):
+        if failing[0]:
+            failing[0] = False
+            raise RuntimeError("the collection was briefly unreachable")
+        return original(*args, **kwargs)
+
+    Entitlement.find = explode_once
+    try:
+        with pytest.raises(RuntimeError):
+            await client.delete("/v1/account", headers=auth_headers(user))
+    finally:
+        Entitlement.find = original
+
+    # The tombstone stands, so ordinary access stays closed even though rows survive.
+    assert await AccountDeletion.find_one(AccountDeletion.user_id == user) is not None
+    assert (await client.get("/v1/store/apps", headers=auth_headers(user))).status_code == 401
+    assert await User.get(PydanticObjectId(user)) is not None
+
+    # ...and the owner can still finish what they started.
+    assert (await client.delete("/v1/account", headers=auth_headers(user))).status_code == 204
+    assert await _demo_thing().find(_demo_thing().user_id == user).count() == 0
+    assert await Entitlement.find(Entitlement.user_id == user).count() == 0
+    assert await User.get(PydanticObjectId(user)) is None
+
+
+async def test_a_row_written_during_the_sweep_does_not_survive_it(client, monkeypatch):
+    """A request already past the tombstone check can still write while the sweep runs.
+
+    `POST /v1/store/apps/{id}/install` is the shape of it: the fence is read once when
+    the request is authorised and the `UserApp` row lands afterwards, so a sweep of one
+    pass leaves that row behind, owned by an id nobody can authenticate as. Driven here
+    by writing from inside the sweep, which is that interleaving exactly and repeats.
+    """
+    user = str(PydanticObjectId())
+    await User(id=PydanticObjectId(user), google_sub=f"sub-{user}").insert()
+    await _populate(client, user)
+
+    original = account.delete_declared_plugin_data
+    wrote = []
+
+    async def write_during_the_sweep(user_id, database, collection_names):
+        removed = await original(user_id, database, collection_names)
+        if not wrote:
+            wrote.append(True)
+            await UserApp(user_id=user_id, app_id="demo").insert()
+        return removed
+
+    monkeypatch.setattr(account, "delete_declared_plugin_data", write_during_the_sweep)
+
+    assert (await client.delete("/v1/account", headers=auth_headers(user))).status_code == 204
+
+    assert wrote, "the write never happened, so this asserts nothing"
+    assert await UserApp.find(UserApp.user_id == user).count() == 0
+
+
 async def test_the_user_row_goes_last(client):
     # Not cosmetic. Delete the User first and a failure part-way leaves rows owned
     # by an id nobody can sign in as, so nothing can ever reach them again; delete
@@ -192,12 +270,12 @@ def test_every_user_owned_collection_is_reached():
     with and will fail for the next one regardless of which list it arrives in.
 
     `User` is absent from `owned` because it keys on its own `id`, not a
-    `user_id`, and `delete_user_data` handles it separately -- and last, on
-    purpose.
+    `user_id`; the endpoint handles it separately after both the registered and
+    manifest-declared collection inventories have been drained.
     """
     app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
     registered = [*CORE_DOCUMENTS, *app.state.extra_documents]
-    owned = {d for d in registered if "user_id" in d.model_fields}
+    owned = {d for d in registered if "user_id" in d.model_fields and d is not AccountDeletion}
     reached = {*_CORE_OWNED, *app.state.extra_documents}
 
     missed = sorted(d.__name__ for d in owned - reached)

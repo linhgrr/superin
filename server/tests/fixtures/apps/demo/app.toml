@@ -2,3 +2,4 @@ id = "demo"
 name = "Demo"
 icon = "🧪"
 premium = false
+collections = ["demo.things"]

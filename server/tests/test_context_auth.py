@@ -21,7 +21,13 @@ def _app():
     return app
 
 
-async def test_valid_bearer_authenticates():
+async def test_valid_bearer_authenticates(monkeypatch):
+    async def active(_user_id: str) -> None:
+        return None
+
+    # This is the token/dependency unit test's persistence seam. Lifecycle-fence
+    # integration is covered by the account deletion and scoped-repo suites.
+    monkeypatch.setattr("server.account_state.ensure_account_active", active)
     tok = issue_access_token("user-9", SECRET, 900)
     t = ASGITransport(app=_app())
     async with AsyncClient(transport=t, base_url="http://t") as c:

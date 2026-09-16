@@ -105,6 +105,9 @@ class MainActivity : AppCompatActivity() {
                 val notificationsViewModel: NotificationsViewModel = viewModel {
                     NotificationsViewModel(graph.notificationApi)
                 }
+                val profileViewModel: ProfileViewModel = viewModel {
+                    ProfileViewModel(graph.authService::deleteAccount)
+                }
                 // Shell-level, like the two above: the reconciliation observer in Shell and
                 // BillingRoute both need to share the one instance, and a Route-scoped VM
                 // would die every time BillingRoute leaves the back stack -- taking the
@@ -117,10 +120,14 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 LaunchedEffect(signedIn) {
-                    if (!signedIn) {
+                    if (signedIn) {
+                        billingViewModel.signIn()
+                    } else {
                         chatViewModel.signOut()
                         storeViewModel.signOut()
                         notificationsViewModel.signOut()
+                        profileViewModel.signOut()
+                        billingViewModel.signOut()
                     }
                 }
                 if (signedIn) {
@@ -131,6 +138,7 @@ class MainActivity : AppCompatActivity() {
                         storeViewModel,
                         billingViewModel,
                         notificationsViewModel,
+                        profileViewModel,
                         entries,
                         deepLinkRoute = deepLinkRoute.value,
                         onDeepLinkHandled = { deepLinkRoute.value = null },
@@ -201,11 +209,13 @@ internal fun Shell(
     storeViewModel: StoreViewModel,
     billingViewModel: BillingViewModel,
     notificationsViewModel: NotificationsViewModel,
+    profileViewModel: ProfileViewModel,
     entries: List<AppEntry>,
     deepLinkRoute: String?,
     onDeepLinkHandled: () -> Unit,
 ) {
     val navController = rememberNavController()
+    val shellScope = rememberCoroutineScope()
     // appId -> that plugin's whole AppEntry, for every app on this build's classpath.
     // One value rather than a bundled-id set plus a lookup table per field: the keys are
     // "what this build bundles" (routeForCard, routeForApp) and the entry carries every
@@ -337,12 +347,9 @@ internal fun Shell(
                     )
                 }
                 composable("profile") {
-                    val scope = rememberCoroutineScope()
                     ProfileRoute(
-                        onSignOut = { scope.launch { graph.authService.logout() } },
-                        // No scope here: deleteAccount's outcome is a message the screen
-                        // renders, so the screen owns the call's lifetime. The graph stays.
-                        onDeleteAccount = graph.authService::deleteAccount,
+                        vm = profileViewModel,
+                        onSignOut = { shellScope.launch { graph.authService.logout() } },
                         onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                     )
                 }
@@ -370,8 +377,17 @@ internal fun Shell(
         }
     }
 
-    LaunchedEffect(deepLinkRoute) {
+    LaunchedEffect(deepLinkRoute, entitledAppIds) {
         val route = deepLinkRoute ?: return@LaunchedEffect
+        val pluginId = AppRegistry.appIdOfRoute(route)
+        if (pluginId != null) {
+            val entitled = entitledAppIds ?: return@LaunchedEffect
+            if (pluginId !in entitled || pluginId !in bundled) {
+                navController.openTab("store")
+                onDeepLinkHandled()
+                return@LaunchedEffect
+            }
+        }
         // A malformed or stale route must not crash the shell.
         runCatching { navController.navigate(route) { launchSingleTop = true } }
         onDeepLinkHandled()

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from beanie import Document
 from pydantic import Field
@@ -58,11 +58,13 @@ class RateCounter(Document):
     bucket: str
     window_key: str
     used: int = 0
+    expires_at: datetime
 
     class Settings:
         name = "rate_counters"
         indexes = [
             IndexModel([("user_id", 1), ("bucket", 1), ("window_key", 1)], unique=True),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
         ]
 
 
@@ -80,6 +82,38 @@ class RefreshToken(Document):
         indexes = [
             IndexModel([("token_hash", 1)], unique=True),
             IndexModel([("family_id", 1)]),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
+        ]
+
+
+class RefreshTokenFamily(Document):
+    """Durable revocation state independent of individual token rows."""
+
+    user_id: str
+    family_id: str
+    revoked: bool = False
+    expires_at: datetime
+
+    class Settings:
+        name = "refresh_token_families"
+        indexes = [
+            IndexModel([("family_id", 1)], unique=True),
+            IndexModel([("user_id", 1)]),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
+        ]
+
+
+class AccountDeletion(Document):
+    """Short-lived tombstone that rejects access tokens issued before deletion."""
+
+    user_id: str
+    expires_at: datetime
+
+    class Settings:
+        name = "account_deletions"
+        indexes = [
+            IndexModel([("user_id", 1)], unique=True),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
         ]
 
 
@@ -150,10 +184,14 @@ class NotifiedEvent(Document):
     user_id: str
     event_key: str
     created_at: UtcMillis = Field(default_factory=utc_now)
+    expires_at: datetime = Field(default_factory=lambda: _utcnow() + timedelta(days=365))
 
     class Settings:
         name = "notified_events"
-        indexes = [IndexModel([("user_id", 1), ("event_key", 1)], unique=True)]
+        indexes = [
+            IndexModel([("user_id", 1), ("event_key", 1)], unique=True),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
+        ]
 
 
 CORE_DOCUMENTS = [
@@ -161,6 +199,8 @@ CORE_DOCUMENTS = [
     UserApp,
     RateCounter,
     RefreshToken,
+    RefreshTokenFamily,
+    AccountDeletion,
     Entitlement,
     UserMemory,
     Device,

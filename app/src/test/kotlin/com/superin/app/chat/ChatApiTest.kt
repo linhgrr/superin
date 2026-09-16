@@ -236,10 +236,10 @@ class ChatApiTest {
     }
 
     @Test
-    fun `messages decodes the list for a conversation`() = runTest {
+    fun `messages decodes a bounded page for a conversation`() = runTest {
         var seenPath: String? = null
         val api = chatApi(
-            body = """[{"id":"m1","role":"user","content":"hi","created_at":"t1"}]""",
+            body = """{"items":[{"id":"m1","role":"user","content":"hi","created_at":"t1"}],"next_cursor":"older"}""",
             headers = JSON_HEADERS,
             onRequest = { request -> seenPath = request.url.encodedPath },
         )
@@ -247,7 +247,8 @@ class ChatApiTest {
         val messages = api.messages("c1")
 
         assertEquals("/v1/conversations/c1/messages", seenPath)
-        assertEquals("m1", messages.single().id)
-        assertTrue(messages.single().toolCalls.isNullOrEmpty())
+        assertEquals("m1", messages.items.single().id)
+        assertEquals("older", messages.nextCursor)
+        assertTrue(messages.items.single().toolCalls.isNullOrEmpty())
     }
 }

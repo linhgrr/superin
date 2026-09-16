@@ -112,13 +112,21 @@ def _load_app(app_dir: Path) -> LoadedApp:
     if manifest.id != app_dir.name:
         raise ValueError(f"app id {manifest.id!r} != directory name {app_dir.name!r}")
     module = _import_service(manifest.id, app_dir / "service")
-    return LoadedApp(
+    loaded = LoadedApp(
         manifest=manifest,
         router=getattr(module, "router", None),
         tools=_tools(manifest.id, module),
         documents=_documents(manifest.id, module),
         triggers=_triggers(manifest.id, module),
     )
+    actual_collections = {document.Settings.name for document in loaded.documents}
+    declared_collections = set(manifest.collections)
+    if actual_collections != declared_collections:
+        raise TypeError(
+            f"{manifest.id}: app.toml collections must match DOCUMENTS; "
+            f"declared={sorted(declared_collections)!r}, actual={sorted(actual_collections)!r}"
+        )
+    return loaded
 
 
 def discover_apps(apps_dir: Path, disabled: Iterable[str] = ()) -> AppRegistry:
@@ -158,3 +166,19 @@ def discover_apps(apps_dir: Path, disabled: Iterable[str] = ()) -> AppRegistry:
     if disabled:
         logger.warning("disabled_apps_not_found", app_ids=sorted(disabled))
     return registry
+
+
+def discover_app_collections(apps_dir: Path) -> set[str]:
+    """Read the data-erasure inventory without importing plugin code."""
+    collections: set[str] = set()
+    if not apps_dir.is_dir():
+        return collections
+    for app_dir in sorted(apps_dir.iterdir()):
+        if not (app_dir / "app.toml").is_file():
+            continue
+        manifest = load_manifest(app_dir)
+        for name in manifest.collections:
+            if not name.startswith(f"{manifest.id}."):
+                raise ValueError(f"{manifest.id}: collection {name!r} must start with '{manifest.id}.'")
+            collections.add(name)
+    return collections

@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from datetime import UTC, datetime
 
@@ -25,6 +26,29 @@ async def test_todo_crud(todo_client):
     assert updated.json()["due_at"] == due_at
 
     assert (await todo_client.delete(f"/v1/apps/todo/tasks/{task_id}")).status_code == 204
+
+
+async def test_concurrent_partial_updates_preserve_disjoint_fields(todo_client):
+    created = (await todo_client.post("/v1/apps/todo/tasks", json={"title": "Old"})).json()
+
+    title, done = await asyncio.gather(
+        todo_client.patch(f"/v1/apps/todo/tasks/{created['id']}", json={"title": "New"}),
+        todo_client.patch(f"/v1/apps/todo/tasks/{created['id']}", json={"done": True}),
+    )
+
+    assert title.status_code == done.status_code == 200
+    stored = (await todo_client.get("/v1/apps/todo/tasks")).json()["items"][0]
+    assert stored["title"] == "New"
+    assert stored["done"] is True
+
+
+async def test_patch_racing_delete_never_resurrects_a_task(todo_client):
+    created = (await todo_client.post("/v1/apps/todo/tasks", json={"title": "Gone"})).json()
+    path = f"/v1/apps/todo/tasks/{created['id']}"
+
+    await asyncio.gather(todo_client.patch(path, json={"done": True}), todo_client.delete(path))
+
+    assert (await todo_client.patch(path, json={"title": "Back"})).status_code == 404
     assert (await todo_client.get("/v1/apps/todo/tasks")).json() == {
         "items": [],
         "next_cursor": None,

@@ -4,6 +4,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from server.agent.models import AGENT_DOCUMENTS, Conversation, Message, ToolCallRecord
 from server.config import Settings
+from server.models import AccountDeletion
 from server.sdk import AppContext
 from server.tests.conftest import TEST_DB
 
@@ -11,7 +12,7 @@ from server.tests.conftest import TEST_DB
 @pytest.fixture
 async def agent_db(clean_db):
     client = AsyncIOMotorClient(Settings().mongodb_uri)
-    await init_beanie(database=client[TEST_DB], document_models=AGENT_DOCUMENTS)
+    await init_beanie(database=client[TEST_DB], document_models=[AccountDeletion, *AGENT_DOCUMENTS])
     yield
     client.close()
 

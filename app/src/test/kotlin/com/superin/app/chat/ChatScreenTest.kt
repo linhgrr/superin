@@ -24,6 +24,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -79,9 +80,9 @@ private class ScriptedChatApi(
     override suspend fun conversations(cursor: String?, limit: Int?) =
         page ?: throw NotImplementedError("no history scripted")
 
-    override suspend fun messages(conversationId: String): List<MessageOut> {
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage {
         messagesFail?.let { throw it }
-        return transcripts.getValue(conversationId)
+        return MessagePage(transcripts.getValue(conversationId))
     }
 }
 

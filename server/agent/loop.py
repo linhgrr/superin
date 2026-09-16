@@ -258,10 +258,11 @@ async def run_turn(
             content=reply,
             tool_calls=tool_records,
         )
-        conversation.updated_at = utc_now()
+        fields = {"updated_at": utc_now()}
         if conversation.title is None:
-            conversation.title = request.message[:60]
-        await conversation.save()
+            fields["title"] = request.message[:60]
+        if await ctx.repo(Conversation).update(conversation_id, fields) is None:
+            raise RuntimeError("conversation disappeared before persistence completed")
     except Exception:
         # A write failing here must not escape as a raw exception (finding
         # 1) — the client is already mid-stream. `error_code` above (if any)

@@ -19,6 +19,7 @@ from server.agent.models import AGENT_DOCUMENTS, Conversation, Message
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
+from server.models import AccountDeletion
 from server.sdk import AppContext, tool
 from server.tests.conftest import TEST_DB, capture_system_prompt
 
@@ -48,7 +49,7 @@ async def todo_slow(ctx: AppContext, title: str) -> dict:
 @pytest.fixture
 async def agent_db(clean_db):
     client = AsyncIOMotorClient(Settings().mongodb_uri)
-    await init_beanie(database=client[TEST_DB], document_models=AGENT_DOCUMENTS)
+    await init_beanie(database=client[TEST_DB], document_models=[AccountDeletion, *AGENT_DOCUMENTS])
     yield
     client.close()
 

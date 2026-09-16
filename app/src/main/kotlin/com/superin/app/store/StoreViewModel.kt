@@ -33,11 +33,29 @@ import kotlinx.coroutines.launch
  */
 data class StoreContent(val apps: List<StoreAppOut>, val pending: Set<String> = emptySet())
 
-/** The installed subset of a catalogue. */
+/**
+ * Every app this user has installed, locked ones included.
+ *
+ * The *management* set, and deliberately wider than [entitled]: a premium subscription
+ * that lapses leaves the `UserApp` row exactly where it was, and an app that vanishes
+ * from the one tab that can uninstall it is an app the user cannot get rid of. The Store
+ * meanwhile offers the only other button there is -- Install -- which the backend answers
+ * with `premium_required`, so the two tabs together made a lapsed install unmanageable.
+ */
 fun StoreContent.installed(): List<StoreAppOut> = apps.filter { it.installed }
 
 /**
- * The apps this user has installed (per-user `UserApp` entitlement), or null when that
+ * The subset of [installed] the user may actually open right now.
+ *
+ * Entitlement is the server's answer and re-read on every plugin request
+ * (`server/entitlements.py`); this is the client agreeing with it about what is
+ * launchable, never about what exists. Keeping the two apart is what lets a locked
+ * install stay listed and uninstallable without becoming tappable.
+ */
+fun StoreContent.entitled(): List<StoreAppOut> = installed().filter { it.entitled == true }
+
+/**
+ * The apps this user has installed and is currently entitled to use, or null when that
  * is not known yet.
  *
  * [ScreenState.Loading] and [ScreenState.Error] both yield null, never `emptyList()` --
@@ -46,22 +64,20 @@ fun StoreContent.installed(): List<StoreAppOut> = apps.filter { it.installed }
  * a request is merely slow or fails (see routeForCard's entitledAppIds, which relies on
  * this distinction).
  *
- * One predicate, [StoreContent.installed], with two entry points: this function for a
- * caller holding a [ScreenState] (routing, `entitledAppIds`), and [StoreContent.installed]
+ * One predicate, [StoreContent.entitled], with two entry points: this function for a
+ * caller holding a [ScreenState] (routing, `entitledAppIds`), and [StoreContent.entitled]
  * directly for a caller already holding the payload (a `ScreenContent` slot never sees
- * anything else). Both route through the one filter rather than each re-writing
- * `apps.filter { it.installed }`.
+ * anything else). Both route through the one filter rather than each re-writing it.
  */
-fun installedApps(state: ScreenState<StoreContent>): List<StoreAppOut>? =
-    (state as? ScreenState.Data)?.value?.installed()
+fun entitledApps(state: ScreenState<StoreContent>): List<StoreAppOut>? = (state as? ScreenState.Data)?.value?.entitled()
 
 /**
  * The whole catalogue, or none of it while the first load is in flight or has failed.
  *
- * Empty and not null, deliberately the opposite of [installedApps] one function up: the
+ * Empty and not null, deliberately the opposite of [entitledApps] one function up: the
  * only reader is the Chat tab, which looks a card's app up by id for a name and an icon,
  * and "no answer yet" and "no such row" are the same answer to that question. The
- * distinction [installedApps] protects is about *entitlement*, where treating an unanswered
+ * distinction [entitledApps] protects is about *entitlement*, where treating an unanswered
  * request as "installed nothing" would deny the user a plugin they own.
  *
  * Here rather than as a match in `Shell`: which rows exist is a fact about the catalogue,
@@ -83,7 +99,9 @@ val ScreenState<StoreContent>.apps: List<StoreAppOut>
  */
 private fun ScreenState<StoreContent>.withInstalled(appId: String, installed: Boolean): ScreenState<StoreContent> =
     if (this is ScreenState.Data) {
-        val apps = value.apps.map { if (it.id == appId) it.copy(installed = installed) else it }
+        val apps = value.apps.map {
+            if (it.id == appId) it.copy(installed = installed, entitled = installed) else it
+        }
         copy(value = value.copy(apps = apps))
     } else {
         this
@@ -161,7 +179,7 @@ class StoreViewModel(
      * Derived here rather than in the composable that consumes it: it is the input to
      * `routeForCard`, so it is business logic, and a `MainActivity` that computes it
      * inline puts a routing decision inside a UI file that a screen redesign is free to
-     * rewrite. Null propagates deliberately -- see [installedApps] for why "not known
+     * rewrite. Null propagates deliberately -- see [entitledApps] for why "not known
      * yet" and "nothing installed" must not collapse into the same value.
      *
      * Mapped off the same holder as [state], so it re-runs when only `pending` moved --
@@ -171,7 +189,9 @@ class StoreViewModel(
      * release and nothing to pay for keeping it hot.
      */
     val entitledAppIds: StateFlow<Set<String>?> = store
-        .map { snapshot -> installedApps(snapshot.screen)?.mapTo(mutableSetOf()) { it.id } }
+        .map { snapshot ->
+            entitledApps(snapshot.screen)?.mapTo(mutableSetOf()) { it.id }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
@@ -372,7 +392,7 @@ class StoreViewModel(
      * connection that is slowest when it matters.
      *
      * Back to [ScreenState.Loading], not to an empty list: the next account's
-     * entitlement is *unknown*, and `installedApps` reads Loading as null rather than
+     * entitlement is *unknown*, and `entitledApps` reads Loading as null rather than
      * "nothing installed", which is the distinction `routeForCard` depends on. `Shell`'s
      * own `refresh()` fills it in on the next sign-in.
      *

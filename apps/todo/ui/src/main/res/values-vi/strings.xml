@@ -22,4 +22,6 @@
     <string name="todo_action_cancel">Hủy</string>
     <string name="todo_store_description">Quản lý công việc: thêm, hoàn thành, xóa task.</string>
     <string name="todo_task_not_found">Task này không còn nữa.</string>
+    <string name="todo_push_due_title">Nhiệm vụ sắp đến hạn</string>
+    <string name="todo_push_due_body">“%1$s” sắp đến hạn</string>
 </resources>

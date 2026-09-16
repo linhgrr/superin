@@ -43,6 +43,10 @@ class ConversationPage(Page[ConversationOut]):
     """Declared so codegen emits a Kotlin page type for conversations."""
 
 
+class MessagePage(Page[MessageOut]):
+    """A bounded, cursor-paginated slice of one conversation's transcript."""
+
+
 async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
     """The mini-apps this user has installed AND is currently entitled to.
 
@@ -186,17 +190,33 @@ async def list_conversations(
     return ConversationPage(items=[to_conversation_out(c) for c in rows], next_cursor=next_cursor)
 
 
-@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+@router.get("/conversations/{conversation_id}/messages", response_model=MessagePage)
 async def list_messages(
     conversation_id: str,
     ctx: AppContext = Depends(get_app_context),
-) -> list[MessageOut]:
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    cursor: str | None = Query(default=None),
+) -> MessagePage:
     conversation = await ctx.repo(Conversation).get(conversation_id)
     if conversation is None:
         # Another user's id and a nonexistent id are the same answer, so an
         # id cannot be probed for existence.
         raise AppError("conversation_not_found", status_code=404)
-    messages = (
-        await ctx.repo(Message).find(Message.conversation_id == conversation_id).sort("created_at", "_id").to_list()
-    )
-    return [to_message_out(m) for m in messages]
+    clauses: list[object] = [Message.conversation_id == conversation_id]
+    if cursor:
+        at, doc_id = decode_cursor(cursor)
+        clauses.append(
+            {
+                "$or": [
+                    {"created_at": {"$lt": at}},
+                    {"created_at": at, "_id": {"$lt": PydanticObjectId(doc_id)}},
+                ]
+            }
+        )
+    # Read newest-first so the initial request stays bounded even for a very
+    # long transcript, then return each page in display order for the client.
+    rows = await ctx.repo(Message).find(*clauses).sort("-created_at", "-_id").limit(limit + 1).to_list()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if has_more and rows else None
+    return MessagePage(items=[to_message_out(message) for message in reversed(rows)], next_cursor=next_cursor)

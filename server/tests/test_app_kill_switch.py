@@ -9,6 +9,7 @@ worth putting in the loader rather than after it.
 
 import pytest
 from asgi_lifespan import LifespanManager
+from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
@@ -78,6 +79,20 @@ async def test_disabling_survives_a_user_who_already_installed_the_app(clean_db)
             assert (await c.get("/v1/apps/demo/echo", headers=headers)).status_code == 404
             catalogue = (await c.get("/v1/store/apps", headers=headers)).json()
             assert "demo" not in [a["id"] for a in catalogue]
+
+
+async def test_account_deletion_reaches_a_disabled_plugins_declared_collections(clean_db):
+    user_id = str(PydanticObjectId())
+    app = create_app(settings=_settings(["demo"]), apps_dir=FIXTURE_APPS)
+    async with LifespanManager(app) as manager:
+        collection = app.state.mongo_client[app.state.settings.mongo_db]["demo.things"]
+        await collection.insert_one({"user_id": user_id, "label": "private"})
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            response = await c.delete("/v1/account", headers=auth_headers(user_id))
+
+        assert response.status_code == 204
+        assert await collection.count_documents({"user_id": user_id}) == 0
 
 
 def test_a_plugin_that_cannot_even_be_imported_can_still_be_disabled(tmp_path):

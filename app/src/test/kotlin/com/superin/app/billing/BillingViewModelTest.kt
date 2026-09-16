@@ -7,6 +7,7 @@ import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.UserMessage
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -128,6 +130,50 @@ class BillingViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue("verify's IOException must surface as an error, not vanish", vm.uiState.value.error != null)
+    }
+
+    @Test
+    fun `sign out cancels verification owned by the previous account`() = runTest(dispatcher) {
+        val release = CompletableDeferred<Unit>()
+        var entitlementChanges = 0
+        val http = platformHttp(dispatcher) {
+            release.await()
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http)) { entitlementChanges++ }
+
+        billing.emitPurchase(Purchase(token = "old-account", productId = "premium_monthly", acknowledged = false))
+        runCurrent()
+        vm.signOut()
+        release.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, entitlementChanges)
+        assertFalse(vm.uiState.value.inFlight)
+        assertNull(vm.uiState.value.error)
+    }
+
+    @Test
+    fun `purchase emissions while signed out cannot be claimed by another app account`() = runTest(dispatcher) {
+        var verificationCalls = 0
+        val http = platformHttp(dispatcher) {
+            verificationCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+        runCurrent()
+
+        vm.signOut()
+        billing.emitPurchase(Purchase(token = "signed-out", productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, verificationCalls)
+
+        vm.signIn()
+        billing.emitPurchase(Purchase(token = "signed-in", productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, verificationCalls)
     }
 
     @Test

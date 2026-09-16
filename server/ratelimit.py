@@ -11,6 +11,7 @@ all observe `limit - 1` and all proceed.
 """
 
 import time
+from datetime import UTC, datetime, timedelta
 
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
@@ -22,18 +23,23 @@ from server.models import RateCounter
 logger = get_logger(__name__)
 
 
-def _window_key(window_seconds: int) -> str:
-    return f"{window_seconds}:{int(time.time()) // window_seconds}"
+def _window(window_seconds: int) -> tuple[str, datetime]:
+    window = int(time.time()) // window_seconds
+    # Keep the completed window briefly for audit/debugging, then let Mongo's
+    # TTL monitor remove it without a cleanup job.
+    expires_at = datetime.fromtimestamp((window + 1) * window_seconds, UTC) + timedelta(hours=1)
+    return f"{window_seconds}:{window}", expires_at
 
 
 async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: int) -> int | None:
+    window_key, expires_at = _window(window_seconds)
     query = {
         "user_id": user_id,
         "bucket": bucket,
-        "window_key": _window_key(window_seconds),
+        "window_key": window_key,
         "used": {"$lt": limit},
     }
-    inc = {"$inc": {"used": 1}}
+    inc = {"$inc": {"used": 1}, "$setOnInsert": {"expires_at": expires_at}}
     collection = RateCounter.get_motor_collection()
     try:
         updated = await collection.find_one_and_update(query, inc, upsert=True, return_document=ReturnDocument.AFTER)

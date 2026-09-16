@@ -13,6 +13,7 @@ from typing import Generic, TypeVar
 from beanie import Document, PydanticObjectId
 from bson.errors import InvalidId
 from fastapi import Header, Request
+from pymongo import ReturnDocument
 
 from server.auth.tokens import verify_access_token
 from server.errors import AppError
@@ -52,9 +53,50 @@ class ScopedRepo(Generic[TDoc]):
         return await self.find_one(self._model.id == oid)
 
     async def insert(self, **fields) -> TDoc:
+        from server.account_state import ensure_account_active
+
+        await ensure_account_active(self._user_id)
         doc = self._model(user_id=self._user_id, **fields)
         await doc.insert()
+        try:
+            await ensure_account_active(self._user_id)
+        except AppError:
+            await self._model.get_motor_collection().delete_one({"_id": doc.id, "user_id": self._user_id})
+            raise
         return doc
+
+    async def update(self, doc_id: str, fields: dict) -> TDoc | None:
+        """Atomically update only these fields, scoped to the caller, without upsert."""
+        from server.account_state import ensure_account_active
+
+        try:
+            oid = PydanticObjectId(doc_id)
+        except (InvalidId, ValueError):
+            return None
+        await ensure_account_active(self._user_id)
+        raw = await self._model.get_motor_collection().find_one_and_update(
+            {"_id": oid, "user_id": self._user_id},
+            {"$set": fields},
+            return_document=ReturnDocument.AFTER,
+        )
+        if raw is not None:
+            try:
+                await ensure_account_active(self._user_id)
+            except AppError:
+                await self._model.get_motor_collection().delete_one({"_id": oid, "user_id": self._user_id})
+                raise
+        return self._model.model_validate(raw) if raw is not None else None
+
+    async def delete(self, doc_id: str) -> bool:
+        from server.account_state import ensure_account_active
+
+        try:
+            oid = PydanticObjectId(doc_id)
+        except (InvalidId, ValueError):
+            return False
+        await ensure_account_active(self._user_id)
+        result = await self._model.get_motor_collection().delete_one({"_id": oid, "user_id": self._user_id})
+        return result.deleted_count == 1
 
     async def count(self, *clauses) -> int:
         return await self.find(*clauses).count()
@@ -68,9 +110,25 @@ class AppContext:
         return ScopedRepo(model, self.user_id)
 
 
-async def get_app_context(request: Request, authorization: str = Header(default="")) -> AppContext:
+def bearer_user_id(request: Request, authorization: str) -> str:
+    """The caller's id from a verified access token, with no lifecycle fence applied.
+
+    Split out for one caller: `server/account.py`'s DELETE endpoint, which is the only
+    route that must still answer its owner *while* the deletion tombstone stands. A
+    deletion that fails part-way would otherwise be unretryable -- the tombstone it
+    already wrote turns the retry away -- and the account would sit half-deleted until
+    the tombstone expired. Every other route goes through [get_app_context], which adds
+    the fence, so nothing here widens what a pending deletion may write.
+    """
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise AppError("missing_token", status_code=401)
-    user_id = verify_access_token(token, request.app.state.settings.jwt_secret)
+    return verify_access_token(token, request.app.state.settings.jwt_secret)
+
+
+async def get_app_context(request: Request, authorization: str = Header(default="")) -> AppContext:
+    from server.account_state import ensure_account_active
+
+    user_id = bearer_user_id(request, authorization)
+    await ensure_account_active(user_id)
     return AppContext(user_id=user_id)

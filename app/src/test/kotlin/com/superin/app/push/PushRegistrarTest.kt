@@ -1,5 +1,6 @@
 package com.superin.app.push
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -67,6 +68,20 @@ class PushRegistrarTest {
 
         assertEquals(listOf("current-token"), api.unregisterAttempts)
         assertTrue(api.unregistered.isEmpty())
+    }
+
+    @Test
+    fun `logout unregistration never swallows cancellation`() = runTest(dispatcher) {
+        val registrar = PushRegistrar(FakeDeviceApi(), this) { throw CancellationException("stop") }
+
+        var cancelled = false
+        try {
+            registrar.unregisterCurrentToken()
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+
+        assertTrue(cancelled)
     }
 }
 

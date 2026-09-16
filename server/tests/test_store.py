@@ -12,6 +12,7 @@ async def test_catalog_lists_demo(demo_client):
         "icon": "🧪",
         "premium": False,
         "installed": False,
+        "entitled": False,
     }
 
 

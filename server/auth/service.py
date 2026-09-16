@@ -6,6 +6,7 @@ one another account already holds, the old email is kept and no merge
 happens -- merging two real accounts is not something a sign-in may decide."""
 
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from server.auth.google import verify_google_id_token
 from server.auth.refresh import issue_refresh_token
@@ -36,7 +37,13 @@ async def _upsert_google_user(sub: str, email: str) -> User:
 
 
 async def sign_in_with_google(id_token: str, settings, device_id: str | None, _verifier=None) -> TokenPair:
-    claims = verify_google_id_token(id_token, settings.google_client_id, _verifier=_verifier)
+    claims = await run_in_threadpool(
+        verify_google_id_token,
+        id_token,
+        settings.google_client_id,
+        _verifier=_verifier,
+        timeout_seconds=settings.google_verify_timeout_seconds,
+    )
     user = await _upsert_google_user(claims.sub, claims.email)
     if device_id:
         from server.auth.claim import claim_device_data

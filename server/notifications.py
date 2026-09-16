@@ -1,5 +1,6 @@
 """Persistence and quota helpers for proactive notification delivery."""
 
+from beanie.operators import In
 from pymongo.errors import DuplicateKeyError
 
 from server import ratelimit
@@ -16,10 +17,16 @@ async def proactive_enabled(user_id: str, app_id: str) -> bool:
     return True if pref is None else pref.enabled
 
 
-async def already_notified(user_id: str, key: str) -> bool:
+async def already_notified(user_id: str, *keys: str) -> bool:
+    """True when any of `keys` has already been claimed for this user.
+
+    Variadic because one event can be known under more than one key: scans before
+    event keys were scoped by app wrote the bare `TriggerEvent.key`, and such a row
+    still means "this user has already been told". One query, not one per spelling.
+    """
     event = await NotifiedEvent.find_one(
         NotifiedEvent.user_id == user_id,
-        NotifiedEvent.event_key == key,
+        In(NotifiedEvent.event_key, list(keys)),
     )
     return event is not None
 

@@ -14,6 +14,7 @@ import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.request.HttpSendPipeline
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -21,6 +22,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,6 +55,27 @@ internal val ENTITLEMENT_CODES = setOf("app_not_installed", "premium_required")
  * route that can return one of these codes re-open the bug this closes.
  */
 private const val PLUGIN_ROUTE_PREFIX = "/v1/apps/"
+
+/**
+ * The signed-in session a request was created under, stamped on its first send.
+ *
+ * Ktor's `Auth` plugin answers a 401 by refreshing and re-sending, and it attaches
+ * whatever token the store holds *at that moment*. "That moment" can belong to a
+ * different account: sign out and back in while a mutation is in flight and the retry
+ * applies that mutation to the new user. Binding the session to the request is what
+ * makes the retry able to notice.
+ *
+ * Copied onto the retry for free -- `HttpRequestBuilder.takeFrom` copies attributes,
+ * which is how `Auth` builds the second attempt -- so the stamp is the *original*
+ * session, not a re-read of the current one.
+ */
+private val RequestSessionKey = AttributeKey<Long>("SuperinRequestSession")
+
+/**
+ * Stands in for "no session at all" so an unauthenticated request still binds to
+ * something. Distinct from every real id: [InMemoryTokenStore] counts up from 0.
+ */
+private const val NO_SESSION = -1L
 
 /**
  * Runs [decode] (which reads and parses the error body), falling back to [UNKNOWN_ERROR_CODE]
@@ -129,8 +152,34 @@ class PlatformHttp(
     val client: HttpClient = HttpClient(engine) {
         expectSuccess = true
         install(ContentNegotiation) { json(PlatformJson) }
+        // Refuses to put one account's request on the wire under another account's
+        // bearer. In the send pipeline and nowhere else, because that is the one thing
+        // `HttpSend`'s DefaultSender runs for *every* attempt -- the refresh callback
+        // below is a weaker place to check on its own, since Ktor skips it entirely
+        // when a second 401 arrives while a refresh is already running and reuses that
+        // refresh's tokens (`AuthTokenHolder.setToken`). A guard that lives only in the
+        // callback therefore misses exactly the concurrent case.
+        //
+        // First send stamps, later sends compare: a retry that finds the store on a
+        // different session fails here instead of being sent. `invalid_token`/401 is
+        // the truthful code -- the session that made this request is gone -- and it
+        // maps to "session expired", which is what happened. Nothing is written to the
+        // store, so the account that just signed in keeps its session.
+        install("SessionBinding") {
+            sendPipeline.intercept(HttpSendPipeline.State) {
+                val current = tokenStore.snapshot()?.sessionId ?: NO_SESSION
+                when (context.attributes.getOrNull(RequestSessionKey)) {
+                    null -> context.attributes.put(RequestSessionKey, current)
+                    current -> Unit
+                    else -> throw ApiException(ApiError(code = "invalid_token"), 401)
+                }
+            }
+        }
         install(Auth) {
             bearer {
+                // TokenStore is the session authority. Avoid a second cache whose lifetime
+                // can cross logout and a subsequent sign-in in the same process.
+                cacheTokens = false
                 loadTokens {
                     tokenStore.load()?.let { BearerTokens(it.accessToken, it.refreshToken) }
                 }
@@ -138,8 +187,15 @@ class PlatformHttp(
                 // waiting for a 401 challenge on the first request only wastes a round trip.
                 sendWithoutRequest { true }
                 refreshTokens {
-                    val current = tokenStore.load()?.refreshToken
-                        ?: return@refreshTokens null
+                    val snapshot = tokenStore.snapshot() ?: return@refreshTokens null
+                    // The failing request belongs to an account that is no longer
+                    // signed in. SessionBinding above would refuse to send the retry
+                    // anyway; refusing here too is what stops this call from spending
+                    // -- and rotating away -- the *new* account's refresh token to
+                    // build a retry that can never go out.
+                    val boundSession = response.call.request.attributes.getOrNull(RequestSessionKey)
+                    if (boundSession != null && boundSession != snapshot.sessionId) return@refreshTokens null
+                    val current = snapshot.tokens.refreshToken
                     // `client` here is the plugin's non-authenticating client; markAsRefresh…
                     // stops this call from itself triggering another refresh. expectSuccess is
                     // disabled for it so a 401 (reuse/expired) returns a response to inspect
@@ -152,10 +208,15 @@ class PlatformHttp(
                     }
                     if (resp.status.isSuccess()) {
                         val pair = resp.body<TokenPair>()
-                        tokenStore.save(pair)
-                        BearerTokens(pair.accessToken, pair.refreshToken)
+                        if (tokenStore.compareAndSet(snapshot, pair)) {
+                            BearerTokens(pair.accessToken, pair.refreshToken)
+                        } else {
+                            null
+                        }
                     } else {
-                        tokenStore.clear()
+                        // A temporary backend failure does not invalidate the session. Only
+                        // an authoritative 401 may clear the exact pair that attempted refresh.
+                        if (resp.status.value == 401) tokenStore.compareAndSet(snapshot, null)
                         null
                     }
                 }

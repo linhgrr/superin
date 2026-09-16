@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -153,3 +155,33 @@ async def test_remember_never_raises_when_background_merge_fails(core_db, monkey
     assert len(fake.calls) == 1
     assert logger.exceptions == ["memory_merge_failed"]
     assert await UserMemory.find(UserMemory.user_id == "u1").count() == 0
+
+
+async def test_pending_memory_work_is_bounded_per_user(core_db, monkeypatch):
+    logger = RecordingLogger()
+    monkeypatch.setattr(memory_module, "logger", logger)
+    memory = FactMemory(
+        CannedModel([]).model,
+        make_settings(memory_enabled=True, memory_max_pending_tasks_per_user=1),
+    )
+    release = asyncio.Event()
+    started = asyncio.Event()
+    calls = 0
+
+    async def slow_merge(*_args):
+        nonlocal calls
+        calls += 1
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(memory, "merge", slow_merge)
+    await memory.remember(AppContext(user_id="u1"), "one", "reply")
+    await started.wait()
+    await memory.remember(AppContext(user_id="u1"), "two", "reply")
+    await memory.remember(AppContext(user_id="u2"), "other user", "reply")
+    await asyncio.sleep(0)
+
+    assert calls == 2
+    assert logger.warnings == [("memory_user_task_capacity_reached", {"user_id": "u1", "pending_count": 1})]
+    release.set()
+    await drain_memory_tasks()

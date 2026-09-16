@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 class AuthService(
     private val http: PlatformHttp,
     private val tokenStore: TokenStore,
-    private val onSignedIn: () -> Unit,
+    private val onSignedIn: suspend () -> Unit,
     private val beforeLogout: suspend () -> Unit,
 ) {
 
@@ -27,7 +27,13 @@ class AuthService(
             setBody(GoogleSignInIn(idToken = idToken))
         }.body()
         tokenStore.save(pair)
-        runCatching { onSignedIn() }
+        try {
+            onSignedIn()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Push registration is opportunistic and retried on app start.
+        }
     }
 
     // Sign-out ends the local session regardless of the server outcome: an expired/reused
@@ -35,6 +41,7 @@ class AuthService(
     // CancellationException is rethrown (not swallowed) so structured concurrency still
     // works — same concern as decodeApiErrorOrUnknown in PlatformHttp.kt.
     suspend fun logout() {
+        val session = tokenStore.snapshot()
         try {
             beforeLogout()
         } catch (e: CancellationException) {
@@ -43,7 +50,7 @@ class AuthService(
             // Device unregistration is best-effort; continue with the ordinary logout.
         }
         try {
-            tokenStore.load()?.refreshToken?.let { refresh ->
+            session?.tokens?.refreshToken?.let { refresh ->
                 http.client.post("/v1/auth/logout") { setBody(RefreshIn(refreshToken = refresh)) }
             }
         } catch (e: CancellationException) {
@@ -51,7 +58,7 @@ class AuthService(
         } catch (e: Exception) {
             // server-side logout failure: fall through to clearing the local session anyway
         } finally {
-            tokenStore.clear()
+            session?.let(tokenStore::clearSession)
         }
     }
 
@@ -65,7 +72,8 @@ class AuthService(
      * caller shows the error; the session only ends once the server has confirmed.
      */
     suspend fun deleteAccount() {
+        val session = tokenStore.snapshot()
         http.client.delete("/v1/account")
-        tokenStore.clear()
+        session?.let(tokenStore::clearSession)
     }
 }

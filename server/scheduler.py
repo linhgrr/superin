@@ -23,12 +23,12 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
     model = app.state.model
     # Gate before partition: no model or kill-switch off → every event is templated.
     compose_available = model is not None and settings.notify_compose_enabled
-    installed = {row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list()}
+    entitled = {loaded.manifest.id for loaded in await entitled_apps(app.state.registry, user_id)}
     ctx = AppContext(user_id=user_id)
-    composed: list[TriggerEvent] = []
+    composed: list[tuple[str, TriggerEvent]] = []
 
     for app_id, loaded in trigger_apps.items():
-        if app_id not in installed:
+        if app_id not in entitled:
             continue
         try:
             if not await proactive_enabled(user_id, app_id):
@@ -51,16 +51,17 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
 
             for event in events:
                 if compose_available and event.compose:
-                    composed.append(event)
+                    composed.append((app_id, event))
                     continue
                 try:
-                    if await already_notified(user_id, event.key):
+                    event_key = _event_key(app_id, event)
+                    if await already_notified(user_id, *_dedup_keys(app_id, event)):
                         continue
                     if not await consume_notification_quota(user_id, settings):
                         return
-                    if not await mark_notified(user_id, event.key):
+                    if not await mark_notified(user_id, event_key):
                         continue
-                    await app.state.push.send_data_to_user(user_id, _templated_payload(event))
+                    await app.state.push.send_data_to_user(user_id, _templated_payload(app_id, event))
                 except Exception:
                     logger.exception(
                         "scheduler_event_failed",
@@ -73,32 +74,69 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
         await _compose_and_send(app, user_id, ctx, composed)
 
 
-def _templated_payload(event: TriggerEvent) -> dict:
+def _event_key(app_id: str, event: TriggerEvent) -> str:
+    return f"{app_id}:{event.key}"
+
+
+def _dedup_keys(app_id: str, event: TriggerEvent) -> tuple[str, str]:
+    """Every spelling this event may already be claimed under, newest first.
+
+    Scoping the key by app was a fix -- two plugins could otherwise claim each other's
+    events -- but rows written before it carry the bare `TriggerEvent.key`, and one of
+    those still means "this user has already been told". Read both and a deployment
+    that upgrades mid-day does not replay every overdue task once; read only the new
+    spelling and it does.
+
+    Read-only: [_event_key] is the only thing ever written, and `NotifiedEvent` carries
+    an `expires_at`, so the old rows retire themselves and this stops mattering without
+    anyone having to remember to remove it. What it does inherit for that window is the
+    collision it was fixing -- two apps that chose the same `event.key` still share a
+    legacy row -- which is no worse than the behaviour those rows were written under.
+    """
+    return _event_key(app_id, event), event.key
+
+
+def _templated_payload(app_id: str, event: TriggerEvent) -> dict:
     data = {str(k): str(v) for k, v in event.params.items()}
     data["type"] = str(event.type)
+    data["app_id"] = app_id
     return data
 
 
-async def _compose_and_send(app, user_id: str, ctx, events: list[TriggerEvent]) -> None:
+async def _compose_and_send(app, user_id: str, ctx, events: list[tuple[str, TriggerEvent]]) -> None:
     settings = app.state.settings
     try:
-        survivors = [e for e in events if not await already_notified(user_id, e.key)]
+        survivors = [
+            (app_id, event)
+            for app_id, event in events
+            if not await already_notified(user_id, *_dedup_keys(app_id, event))
+        ]
         if not survivors:
             return
         if not await consume_notification_quota(user_id, settings):
             return  # defer; survivors stay unmarked and retry a later scan
         # Claim before composing: the LLM only ever runs on events this scan owns.
-        claimed = [e for e in survivors if await mark_notified(user_id, e.key)]
+        claimed = [
+            (app_id, event) for app_id, event in survivors if await mark_notified(user_id, _event_key(app_id, event))
+        ]
         if not claimed:
             return  # all lost to an overlapping scan (quota unit spent; rare, accepted)
         apps = await entitled_apps(app.state.registry, user_id)
         locale, timezone = await _user_locale_tz(user_id)
         # Ponytail: this remains serial per user until notification volume justifies
         # bounded parallel composition with a semaphore.
-        draft = await compose_notification(ctx, claimed, apps, app.state.model, settings, locale, timezone)
+        draft = await compose_notification(
+            ctx,
+            [event for _app_id, event in claimed],
+            apps,
+            app.state.model,
+            settings,
+            locale,
+            timezone,
+        )
         if draft is None:
-            for event in claimed:  # already marked; templated fallback reuses the quota unit
-                await app.state.push.send_data_to_user(user_id, _templated_payload(event))
+            for app_id, event in claimed:  # already marked; templated fallback reuses the quota unit
+                await app.state.push.send_data_to_user(user_id, _templated_payload(app_id, event))
             return
         await app.state.push.send_data_to_user(
             user_id,
@@ -114,15 +152,37 @@ async def scan_once(app) -> None:
         trigger_apps = {app_id: loaded for app_id, loaded in app.state.registry.apps.items() if loaded.triggers}
         if not trigger_apps:
             return
-        user_ids = await UserApp.distinct(
-            "user_id",
-            {"app_id": {"$in": list(trigger_apps)}},
-        )
-        for user_id in user_ids:
-            try:
-                await _scan_user(app, user_id, trigger_apps)
-            except Exception:
-                logger.exception("scheduler_user_scan_failed", user_id=user_id)
+        concurrency = app.state.settings.scheduler_max_concurrency
+        after_user_id: str | None = None
+        while True:
+            match: dict = {"app_id": {"$in": list(trigger_apps)}}
+            if after_user_id is not None:
+                match["user_id"] = {"$gt": after_user_id}
+            rows = (
+                await UserApp.get_motor_collection()
+                .aggregate(
+                    [
+                        {"$match": match},
+                        {"$group": {"_id": "$user_id"}},
+                        {"$sort": {"_id": 1}},
+                        {"$limit": concurrency},
+                    ]
+                )
+                .to_list(length=concurrency)
+            )
+            if not rows:
+                break
+            batch = [row["_id"] for row in rows]
+
+            async def scan_user(user_id: str) -> None:
+                try:
+                    async with asyncio.timeout(app.state.settings.scheduler_user_timeout_seconds):
+                        await _scan_user(app, user_id, trigger_apps)
+                except Exception:
+                    logger.exception("scheduler_user_scan_failed", user_id=user_id)
+
+            await asyncio.gather(*(scan_user(user_id) for user_id in batch))
+            after_user_id = batch[-1]
     except Exception:
         logger.exception("scheduler_scan_failed")
 
@@ -148,9 +208,10 @@ def start_scheduler(app) -> asyncio.Task | None:
         app.state.scheduler_task = None
         return None
 
-    # Ponytail: this is an O(users x apps) full scan in one process. A second
-    # instance scans too, but NotifiedEvent's unique claim keeps delivery
-    # at-most-once; move to per-user or event-driven scheduling if volume grows.
+    # Ponytail: work is bounded and users are streamed in small batches, but this is
+    # still an O(users x apps) polling scan. A second instance scans too, while
+    # NotifiedEvent's unique claim keeps delivery at-most-once; move to sharded or
+    # event-driven scheduling when the user/app product makes polling too expensive.
     task = asyncio.create_task(_scheduler_loop(app), name="proactive-notification-scheduler")
     app.state.scheduler_task = task
     return task

@@ -2,3 +2,4 @@ id = "notes"
 name = "Notes"
 icon = "📝"
 premium = true
+collections = ["notes.notes"]

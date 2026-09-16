@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     # Durable per-user fact memory. Global kill switch plus the prompt/storage cap.
     memory_enabled: bool = True
     memory_max_facts: int = 50
+    memory_max_pending_tasks: int = Field(default=100, ge=1, le=10_000)
+    memory_max_pending_tasks_per_user: int = Field(default=2, ge=1, le=100)
 
     # One cheap model for every user — premium buys more messages, not a
     # better model. Provider-prefixed so switching provider is a config
@@ -177,6 +179,7 @@ class Settings(BaseSettings):
     jwt_access_ttl_seconds: int = 900  # 15 minutes
     jwt_refresh_ttl_seconds: int = 30 * 24 * 3600
     google_client_id: str = ""
+    google_verify_timeout_seconds: float = Field(default=10, gt=0, le=60)
 
     # AI-message quota per calendar-ish month, by entitlement tier.
     quota_free_monthly: int = 100
@@ -193,6 +196,8 @@ class Settings(BaseSettings):
     fcm_enabled: bool = False
     fcm_credentials_path: str = ""
     scheduler_interval_seconds: int = 900
+    scheduler_max_concurrency: int = Field(default=8, ge=1, le=100)
+    scheduler_user_timeout_seconds: float = Field(default=60, gt=0, le=300)
 
     # Agent-composed notifications (SP6.5). The composer reuses the chat model and
     # the user's read-only tools to write one push, bounded three ways below.

@@ -47,11 +47,13 @@ class PushNotificationTest {
         val todoId = "42"
         val taskTitle = "Buy milk"
 
-        show(mapOf("type" to "todo_due", "todo_id" to todoId, "title" to taskTitle))
+        val data = mapOf("app_id" to "todo", "type" to "todo_due", "todo_id" to todoId, "title" to taskTitle)
+        show(data)
 
         val notification = notification()
-        assertEquals(context.getString(R.string.push_todo_due_title), notification.title())
-        assertEquals(context.getString(R.string.push_todo_due_body, taskTitle), notification.body())
+        val pluginNotification = AppRegistry.load().single { it.appId == "todo" }.notification(data)!!
+        assertEquals(context.getString(pluginNotification.titleRes), notification.title())
+        assertEquals(context.getString(pluginNotification.bodyRes, taskTitle), notification.body())
         assertEquals(
             AppRegistry.routeOf("todo", mapOf("taskId" to todoId)),
             shadowOf(notification.contentIntent).savedIntent

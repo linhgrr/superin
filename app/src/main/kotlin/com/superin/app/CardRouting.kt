@@ -8,8 +8,8 @@ import com.superin.platform.sdk.ui.ScreenState
 /**
  * The destination a card opens, or null when the card must not be tappable.
  *
- * [entitledAppIds] is the user's actual per-app entitlement (the `UserApp` set --
- * this product's own definition of "installed"), or null when that is not known yet
+ * [entitledAppIds] is the user's currently usable subset of the installed `UserApp`
+ * rows (so a lapsed premium install is excluded), or null when that is not known yet
  * (the Store list is still loading, or the request failed). [bundledAppIds] is what
  * merely ships in this build (every `AppEntry` on the classpath, per
  * AppRegistry.load()) -- every plugin's code is always bundled regardless of
@@ -59,7 +59,7 @@ fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Se
  * none to show yet.
  *
  * Null rather than the app id: an id is a developer-facing string, and showing
- * one is worse than showing nothing. Same reason `installedApps` returns null
+ * one is worse than showing nothing. Same reason `entitledApps` returns null
  * rather than an empty list — "not known yet" is not "nothing".
  *
  * Null is not the end of the story for the caller. The catalogue is preferred
@@ -91,9 +91,13 @@ fun appTitleForRoute(route: String?, state: ScreenState<StoreContent>): String? 
  * server's registry and this build's bundled set are discovered independently
  * (`server/loader.py` vs `settings.gradle.kts`).
  *
- * No entitlement parameter: the Apps list is already the entitled set (`installedApps`
- * filters on the server's `installed` flag), so re-checking here would be a second,
- * drifting copy of that rule.
+ * No entitlement parameter, deliberately: this answers the *structural* question only --
+ * is there a destination registered for this app in this build -- and entitlement is the
+ * product rule layered on top of it by each caller. [routeForCard] states that layering
+ * explicitly, and `AppsScreen` does the same, because its list is the whole installed set
+ * now (a lapsed premium install has to stay uninstallable) rather than the usable subset
+ * it used to be. Folding entitlement in here would give both callers a combined answer
+ * that cannot say *why* a row is not openable, which is exactly what they render.
  */
 fun routeForApp(appId: String, bundledAppIds: Set<String>): String? =
     if (appId in bundledAppIds) AppRegistry.routeOf(appId) else null

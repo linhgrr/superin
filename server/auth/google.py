@@ -22,22 +22,30 @@ class GoogleClaims(BaseModel):
 _CLOCK_SKEW_SECONDS = 10
 
 
-def _default_verifier(token, request, audience):
+def _default_verifier(token, request, audience, timeout_seconds: float):
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token
 
+    transport = request or google_requests.Request()
+
+    def bounded_request(**kwargs):
+        return transport(timeout=timeout_seconds, **kwargs)
+
     return id_token.verify_oauth2_token(
         token,
-        request or google_requests.Request(),
+        bounded_request,
         audience,
         clock_skew_in_seconds=_CLOCK_SKEW_SECONDS,
     )
 
 
-def verify_google_id_token(token: str, client_id: str, _verifier=None) -> GoogleClaims:
-    verify = _verifier or _default_verifier
+def verify_google_id_token(token: str, client_id: str, _verifier=None, timeout_seconds: float = 10) -> GoogleClaims:
     try:
-        payload = verify(token, None, client_id)
+        payload = (
+            _verifier(token, None, client_id)
+            if _verifier is not None
+            else _default_verifier(token, None, client_id, timeout_seconds)
+        )
     except Exception as exc:
         # google-auth raises ValueError for every check failure (bad
         # signature, wrong aud, expired). One opaque code out.

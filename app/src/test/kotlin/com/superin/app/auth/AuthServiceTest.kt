@@ -11,6 +11,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,6 +112,43 @@ class AuthServiceTest {
 
         assertFalse(store.isSignedIn.value)
         assertEquals(null, store.load())
+    }
+
+    @Test
+    fun `logout cannot clear an account switched in flight`() = runBlocking {
+        val old = TokenPair("old", "old-r")
+        val newer = TokenPair("new", "new-r")
+        val store = InMemoryTokenStore(old)
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine {
+                store.save(newer)
+                respond("", HttpStatusCode.NoContent)
+            },
+        )
+
+        authService(http, store).logout()
+
+        assertEquals(newer, store.load())
+    }
+
+    @Test
+    fun `logout clears its session when that sessions token rotates in flight`() = runBlocking {
+        val store = InMemoryTokenStore(TokenPair("old", "old-r"))
+        val session = checkNotNull(store.snapshot())
+        val http = PlatformHttp(
+            baseUrl = "http://localhost",
+            tokenStore = store,
+            engine = MockEngine {
+                assertTrue(store.compareAndSet(session, TokenPair("rotated", "rotated-r")))
+                respond("", HttpStatusCode.NoContent)
+            },
+        )
+
+        authService(http, store).logout()
+
+        assertNull(store.load())
     }
 
     @Test

@@ -93,6 +93,7 @@ _APP_TOML = """id = "__APP_ID__"
 name = __NAME_TOML__
 icon = "__ICON__"
 premium = __PREMIUM__
+collections = ["__APP_ID__.items"]
 """
 
 _SERVICE_INIT = """from .api import router

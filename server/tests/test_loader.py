@@ -205,3 +205,20 @@ def test_an_unknown_manifest_key_is_rejected(tmp_path):
     with pytest.raises(RuntimeError) as excinfo:
         discover_apps(tmp_path)
     assert "extra_forbidden" in str(excinfo.value.__cause__)
+
+
+def test_manifest_collection_inventory_must_match_plugin_documents(tmp_path):
+    src = (
+        "from beanie import Document\n"
+        "class Thing(Document):\n"
+        "    user_id: str\n"
+        "    class Settings:\n"
+        "        name = 'x.things'\n"
+        "DOCUMENTS = [Thing]\n"
+    )
+    _write_app(tmp_path / "x", "x", service=src, manifest_extra='collections = ["x.typo"]\n')
+
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+
+    assert "collections must match DOCUMENTS" in str(excinfo.value.__cause__)

@@ -95,32 +95,27 @@ async def create_note(body: NoteCreate, ctx: AppContext = Ctx) -> NoteOut:
     return to_out(note)
 
 
-async def _owned_or_404(note_id: str, ctx: AppContext) -> Note:
-    note = await ctx.repo(Note).get(note_id)
-    if note is None:
-        raise AppError("notes_note_not_found", status_code=404)
-    return note
-
-
 @router.patch("/notes/{note_id}", response_model=NoteOut)
 async def update_note(note_id: str, body: NoteUpdate, ctx: AppContext = Ctx) -> NoteOut:
-    note = await _owned_or_404(note_id, ctx)
+    fields = {}
     if body.title is not None:
-        note.title = body.title
+        fields["title"] = body.title
     if body.body is not None:
-        note.body = body.body
+        fields["body"] = body.body
     if body.tags is not None:
-        note.tags = body.tags
+        fields["tags"] = body.tags
     # Bumped on every accepted PATCH, which is what puts the note back at the top of a
     # list ordered by it. Not conditional on anything having actually changed: "the user
     # touched this note" is the fact the ordering is about.
-    note.updated_at = utc_now()
-    await note.save()
+    fields["updated_at"] = utc_now()
+    note = await ctx.repo(Note).update(note_id, fields)
+    if note is None:
+        raise AppError("notes_note_not_found", status_code=404)
     return to_out(note)
 
 
 @router.delete("/notes/{note_id}", status_code=204)
 async def delete_note(note_id: str, ctx: AppContext = Ctx) -> Response:
-    note = await _owned_or_404(note_id, ctx)
-    await note.delete()
+    if not await ctx.repo(Note).delete(note_id):
+        raise AppError("notes_note_not_found", status_code=404)
     return Response(status_code=204)
