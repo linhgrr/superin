@@ -1,9 +1,11 @@
 package com.superin.app
 
+import android.content.Context
 import com.google.firebase.messaging.FirebaseMessaging
 import com.superin.app.auth.AuthService
 import com.superin.app.billing.BillingApi
 import com.superin.app.billing.BillingClient
+import com.superin.app.billing.PlayBillingClient
 import com.superin.app.billing.StubBillingClient
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatApiImpl
@@ -29,7 +31,7 @@ import kotlinx.coroutines.tasks.await
  * statements inside `onCreate`, which is exactly the arrangement where a
  * later edit reads one before it is assigned and fails at runtime.
  *
- * The three Android-shaped dependencies are parameters rather than built here
+ * The four Android-shaped dependencies are parameters rather than built here
  * from an `Application`, so the promise this class has always made — "one
  * object to build with fakes" — is one a test can actually take up, and
  * `ShellNavigationTest` does.
@@ -62,6 +64,13 @@ class AppGraph(
      * promise about a failure mode that does not exist.
      */
     val deviceId: String,
+    /**
+     * Only reason this graph needs a [Context] at all: [PlayBillingClient] hands it
+     * straight to Play's `BillingClient.newBuilder`. Not a `val` -- nothing else here
+     * or downstream reads it back, so keeping it constructor-only is the same "narrow
+     * on purpose" call as [platformContext].
+     */
+    context: Context,
 ) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -88,10 +97,17 @@ class AppGraph(
     val billingApi = BillingApi(http)
 
     /**
-     * `{ null }`: nothing this graph holds decodes a user id off the access/refresh
-     * token pair -- [TokenStore] never carries one -- and standing up a JWT decoder
-     * just to feed this seam would be speculative. The stub ignores the value
-     * regardless (see [StubBillingClient]); what matters now is that the seam exists.
+     * [BuildConfig.DEBUG] is the same release/debug switch [SuperinApp] already reads
+     * to pick `SERVER_BASE_URL` -- there is no flavor or injected flag in this app, so
+     * it is the one selection mechanism to mirror. Debug keeps the stub (no Play
+     * Console listing reachable from an emulator); release gets the real
+     * [PlayBillingClient], reading the signed-in user's id fresh off [TokenStore] on
+     * every purchase attempt rather than capturing it once at graph-construction time,
+     * since sign-in can happen after this graph is built.
      */
-    val billingClient: BillingClient = StubBillingClient(obfuscatedAccountId = { null })
+    val billingClient: BillingClient = if (BuildConfig.DEBUG) {
+        StubBillingClient()
+    } else {
+        PlayBillingClient(context, userId = { tokenStore.load()?.userId })
+    }
 }

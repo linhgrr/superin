@@ -20,6 +20,7 @@ class SuperinApp : Application() {
             tokenStore = tokenStore,
             http = PlatformHttp(BuildConfig.SERVER_BASE_URL, tokenStore),
             deviceId = PrefsDeviceIdStore(this).getOrCreate(),
+            context = this,
         )
         NotificationPresenter(this).ensureChannel()
         if (tokenStore.isSignedIn.value) graph.pushRegistrar.registerCurrentToken()

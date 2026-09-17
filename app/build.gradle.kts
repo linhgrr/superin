@@ -76,7 +76,7 @@ android {
             buildConfigField("String", "SERVER_BASE_URL", "\"$debugBaseUrl\"")
         }
         release {
-            buildConfigField("String", "SERVER_BASE_URL", "\"https://api.superin.app\"")
+            buildConfigField("String", "SERVER_BASE_URL", "\"https://superin-api.rinkuzu.app\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
