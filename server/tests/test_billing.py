@@ -34,15 +34,24 @@ async def _client(*, stub: bool):
             yield c
 
 
+async def test_stub_verifier_shape():
+    v = StubPlayVerifier()
+    sub = await v.verify("tok")
+    assert sub.product_id == "premium_monthly"
+    assert sub.state == "SUBSCRIPTION_STATE_ACTIVE"
+    assert sub.acknowledged is False
+    await v.acknowledge("premium_monthly", "tok")  # takes product_id now
+
+
 async def test_the_stub_verifier_returns_an_active_month():
     sub = await StubPlayVerifier().verify("tok")
     assert isinstance(sub, VerifiedSubscription)
-    assert sub.state == "ACTIVE"
+    assert sub.state == "SUBSCRIPTION_STATE_ACTIVE"
     assert sub.expiry_time > _utcnow() + timedelta(days=29)
 
 
 async def test_the_stub_acknowledge_is_a_no_op():
-    await StubPlayVerifier().acknowledge("tok")  # must not raise
+    await StubPlayVerifier().acknowledge("premium_monthly", "tok")  # must not raise
 
 
 async def test_apply_purchase_grants_premium(core_db):
@@ -67,9 +76,10 @@ async def test_apply_purchase_uses_the_verifier_expiry_time(core_db):
                 expiry_time=self.expiry,
                 linked_purchase_token=None,
                 obfuscated_account_id=None,
+                acknowledged=False,
             )
 
-        async def acknowledge(self, purchase_token: str) -> None:
+        async def acknowledge(self, product_id: str, purchase_token: str) -> None:
             return None
 
     verifier = DistinctExpiry()
@@ -89,9 +99,10 @@ async def test_apply_purchase_acknowledges_the_purchase(core_db):
                 expiry_time=_utcnow() + timedelta(days=30),
                 linked_purchase_token=None,
                 obfuscated_account_id=None,
+                acknowledged=False,
             )
 
-        async def acknowledge(self, purchase_token: str) -> None:
+        async def acknowledge(self, product_id: str, purchase_token: str) -> None:
             self.acknowledged.append(purchase_token)
 
     verifier = RecordingAcknowledge()
@@ -104,7 +115,7 @@ async def test_failed_verification_grants_nothing(core_db):
         async def verify(self, purchase_token: str) -> VerifiedSubscription:
             raise AppError("purchase_verification_failed", status_code=402)
 
-        async def acknowledge(self, purchase_token: str) -> None:
+        async def acknowledge(self, product_id: str, purchase_token: str) -> None:
             return None
 
     with pytest.raises(AppError):

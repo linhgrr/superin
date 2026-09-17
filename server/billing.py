@@ -25,24 +25,26 @@ class VerifiedSubscription:
     expiry_time: datetime
     linked_purchase_token: str | None
     obfuscated_account_id: str | None
+    acknowledged: bool  # Google's acknowledgementState, verbatim
 
 
 class PlayVerifier(Protocol):
     async def verify(self, purchase_token: str) -> VerifiedSubscription: ...
-    async def acknowledge(self, purchase_token: str) -> None: ...
+    async def acknowledge(self, product_id: str, purchase_token: str) -> None: ...
 
 
 class StubPlayVerifier:
     async def verify(self, purchase_token: str) -> VerifiedSubscription:
         return VerifiedSubscription(
             product_id="premium_monthly",
-            state="ACTIVE",
+            state="SUBSCRIPTION_STATE_ACTIVE",
             expiry_time=_utcnow() + timedelta(days=30),
             linked_purchase_token=None,
             obfuscated_account_id=None,
+            acknowledged=False,
         )
 
-    async def acknowledge(self, purchase_token: str) -> None:
+    async def acknowledge(self, product_id: str, purchase_token: str) -> None:
         return None
 
 
@@ -71,5 +73,5 @@ async def apply_purchase(user_id: str, purchase_token: str, verifier: PlayVerifi
     except AppError:
         await collection.delete_many({"user_id": user_id})
         raise
-    await verifier.acknowledge(purchase_token)
+    await verifier.acknowledge(sub.product_id, purchase_token)
     return Entitlement.model_validate(raw)
