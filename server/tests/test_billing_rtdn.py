@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from server.billing import VerifiedSubscription
 from server.billing_routes import get_play_verifier
 from server.config import Settings
+from server.errors import AppError
 from server.main import create_app
 from server.models import Entitlement, _utcnow
 from server.sdk import as_utc
@@ -59,6 +60,24 @@ class FakeVerifier:
 
     async def acknowledge(self, product_id: str, purchase_token: str) -> None:
         self.acked.append((product_id, purchase_token))
+
+
+class RaisingVerifier:
+    """A verifier whose `verify()` always raises a configured AppError --
+    for exercising apply_purchase's re-verify failure paths (402 terminal,
+    503 transient) on a KNOWN token, which skips owner resolution's own
+    `verify()` call and only calls `verify()` from inside `apply_purchase`."""
+
+    def __init__(self, error: AppError) -> None:
+        self.error = error
+        self.verify_calls: list[str] = []
+
+    async def verify(self, purchase_token: str) -> VerifiedSubscription:
+        self.verify_calls.append(purchase_token)
+        raise self.error
+
+    async def acknowledge(self, product_id: str, purchase_token: str) -> None:
+        return None
 
 
 def _push_envelope(notification: dict) -> dict:
@@ -179,3 +198,43 @@ async def test_rtdn_returns_503_when_billing_not_configured(monkeypatch):
                 "/v1/billing/rtdn", json=_push_envelope(notification), headers={"Authorization": "Bearer x"}
             )
     assert r.status_code == 503
+
+
+async def test_rtdn_known_token_expired_on_reverify_lapses_entitlement_and_acks(monkeypatch):
+    # A KNOWN token (already bound to an Entitlement) short-circuits owner
+    # resolution before any verify() call (path a) -- so it's apply_purchase's
+    # own re-verify, inside the handler, that raises 402 here. That must not
+    # leak out as the response (SUBSCRIPTION_EXPIRED/REVOKED are routine), and
+    # the stale FUTURE premium_until must not survive it.
+    verifier = RaisingVerifier(AppError("purchase_verification_failed", status_code=402))
+    async with _rtdn_client(_rtdn_settings(), verifier, monkeypatch) as c:
+        user_id = await make_user()
+        future = (_utcnow() + timedelta(days=10)).replace(microsecond=0)
+        await Entitlement(user_id=user_id, purchase_token="tok-expired", premium_until=future).insert()
+        notification = {
+            "packageName": PACKAGE_NAME,
+            "subscriptionNotification": {"notificationType": 13, "purchaseToken": "tok-expired"},
+        }
+        r = await c.post("/v1/billing/rtdn", json=_push_envelope(notification), headers={"Authorization": "Bearer x"})
+        assert r.status_code == 200
+        ent = await Entitlement.find_one(Entitlement.user_id == user_id)
+        assert ent is not None
+        assert not ent.premium_active(_utcnow())
+        assert as_utc(ent.premium_until) <= _utcnow()
+
+
+async def test_rtdn_known_token_transient_failure_returns_503_and_leaves_entitlement(monkeypatch):
+    verifier = RaisingVerifier(AppError("service_unavailable", status_code=503))
+    async with _rtdn_client(_rtdn_settings(), verifier, monkeypatch) as c:
+        user_id = await make_user()
+        future = (_utcnow() + timedelta(days=10)).replace(microsecond=0)
+        await Entitlement(user_id=user_id, purchase_token="tok-transient", premium_until=future).insert()
+        notification = {
+            "packageName": PACKAGE_NAME,
+            "subscriptionNotification": {"notificationType": 4, "purchaseToken": "tok-transient"},
+        }
+        r = await c.post("/v1/billing/rtdn", json=_push_envelope(notification), headers={"Authorization": "Bearer x"})
+        assert r.status_code == 503
+        ent = await Entitlement.find_one(Entitlement.user_id == user_id)
+        assert ent is not None
+        assert as_utc(ent.premium_until) == future  # untouched -- nothing lapsed on a transient failure
