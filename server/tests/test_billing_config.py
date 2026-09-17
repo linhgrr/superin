@@ -17,4 +17,4 @@ def test_stub_and_real_together_is_refused():
 
 
 def test_stub_only_ok():
-    assert_billing_config(Settings(billing_stub_enabled=True)) is None
+    assert assert_billing_config(Settings(billing_stub_enabled=True)) is None

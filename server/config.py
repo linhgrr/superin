@@ -190,6 +190,10 @@ class Settings(BaseSettings):
     # entitlement without calling the real Google Play Developer API. MUST be
     # false in any real deployment (the default enforces that).
     billing_stub_enabled: bool = False
+    # None until an operator points this at a real Play service-account key file --
+    # unset is what keeps a fresh deployment on the stub path above rather than
+    # failing to verify every purchase (see assert_billing_config below, which
+    # refuses to boot if both are set at once).
     google_play_package_name: str = "com.superin.app"
     google_play_service_account_file: str | None = None
     premium_product_id: str = "premium_monthly"
