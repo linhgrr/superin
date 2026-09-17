@@ -11,17 +11,27 @@ import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import com.android.billingclient.api.BillingClient as GoogleBillingClient
 import com.android.billingclient.api.Purchase as GooglePurchase
 
 private const val TAG = "PlayBillingClient"
 private const val PRODUCT_ID = "premium_monthly"
+private const val RECONNECT_BASE_DELAY_MS = 1_000L
+
+// ponytail: fixed 15-minute ceiling, no jitter -- revisit with jitter across devices if
+// synchronized reconnect storms ever show up; not an observed problem at this app's scale.
+private const val RECONNECT_MAX_DELAY_MS = 15 * 60 * 1_000L
 
 /**
  * The real [BillingClient] -- a thin wrapper around Play's own `BillingClient`, aliased to
@@ -48,25 +58,45 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     @Volatile
     private var latestProductDetails: ProductDetails? = null
 
+    /** Same lifetime as this class, matching `AppGraph.appScope`'s pattern for a non-ViewModel
+     * owner of app-lifetime background work -- here, the delayed reconnect below. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Consecutive disconnects since the last successful connection; feeds [nextReconnectDelayMs]
+     * and resets to 0 once `onBillingSetupFinished` reports OK again. */
+    @Volatile
+    private var reconnectAttempt = 0
+
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         handlePurchaseUpdate(billingResult.responseCode, purchases)
     }
 
-    private val stateListener = object : BillingClientStateListener {
+    // Explicit type: onBillingServiceDisconnected below refers back to `stateListener` by name
+    // (to hand it to a delayed startConnection), which Kotlin cannot type-infer through without
+    // this annotation breaking the self-reference cycle.
+    private val stateListener: BillingClientStateListener = object : BillingClientStateListener {
         override fun onBillingSetupFinished(billingResult: BillingResult) {
             if (billingResult.responseCode != GoogleBillingClient.BillingResponseCode.OK) {
                 _products.value = emptyList()
                 return
             }
+            reconnectAttempt = 0
             queryProducts()
             queryExistingPurchases()
         }
 
-        // No backoff: a disconnect immediately retries. Play's own connection is already the
-        // thing keeping this alive across the app's lifetime, and a tight reconnect loop only
-        // matters if Play itself is down for good, which no client-side backoff fixes anyway.
+        // Exponential backoff (see nextReconnectDelayMs) rather than an immediate retry: Play
+        // Store flapping or being down for a stretch would otherwise busy-loop
+        // disconnect -> reconnect -> disconnect as fast as the calls return, burning battery for
+        // no gain. Scheduled off `scope` rather than run inline -- this callback fires on Play's
+        // own thread and must not be blocked by `delay`.
         override fun onBillingServiceDisconnected() {
-            playClient.startConnection(this)
+            val delayMs = nextReconnectDelayMs(reconnectAttempt)
+            reconnectAttempt++
+            scope.launch {
+                delay(delayMs)
+                playClient.startConnection(stateListener)
+            }
         }
     }
 
@@ -159,6 +189,18 @@ private fun ProductDetails.toBillingProduct(): BillingProduct {
 
 private fun GooglePurchase.toDomainPurchase(): Purchase =
     Purchase(token = purchaseToken, productId = products.firstOrNull().orEmpty(), acknowledged = isAcknowledged)
+
+/**
+ * The other pure part of [PlayBillingClient]: how long to wait before the next reconnect
+ * attempt, given how many consecutive disconnects have happened since the last successful
+ * connection. Doubles from [RECONNECT_BASE_DELAY_MS] each attempt, capped at
+ * [RECONNECT_MAX_DELAY_MS]. [attempt] is clamped to keep the shift in range -- this app will
+ * never see 2^20 consecutive disconnects, but the function stays well-defined if it somehow did.
+ */
+fun nextReconnectDelayMs(attempt: Int): Long {
+    val exponent = attempt.coerceIn(0, 20)
+    return (RECONNECT_BASE_DELAY_MS shl exponent).coerceAtMost(RECONNECT_MAX_DELAY_MS)
+}
 
 /**
  * The pure part of [PlayBillingClient]: Play's own response vocabulary, mapped to
