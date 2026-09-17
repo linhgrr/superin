@@ -21,6 +21,9 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 
 from server.account_state import mark_account_deleting
 from server.agent.memory import drain_user_memory_tasks
+from server.billing import PlayVerifier
+from server.billing_routes import get_play_verifier
+from server.config import Settings
 from server.logging_config import get_logger
 from server.models import (
     Device,
@@ -90,6 +93,26 @@ async def delete_user_data(user_id: str, documents: Iterable[type[Document]]) ->
     return removed
 
 
+async def _cancel_subscription_if_any(user_id: str, verifier: PlayVerifier | None, settings: Settings) -> None:
+    """Best-effort: cancel any live Play subscription before the Entitlement
+    row is swept below, so a deleted account does not keep billing the buyer.
+
+    Never allowed to block or fail deletion -- no verifier configured (stub/
+    unconfigured deployment) or no purchase_token on file both skip silently,
+    and any error the verifier itself doesn't already swallow is caught here
+    too, since a test double or a future verifier is not guaranteed to.
+    """
+    if verifier is None:
+        return
+    entitlement = await Entitlement.find_one(Entitlement.user_id == user_id)
+    if entitlement is None or not entitlement.purchase_token:
+        return
+    try:
+        await verifier.cancel(settings.premium_product_id, entitlement.purchase_token)
+    except Exception:
+        logger.exception("play_cancel_on_deletion_failed", user_id=user_id)
+
+
 async def delete_declared_plugin_data(user_id: str, database, collection_names: Iterable[str]) -> dict[str, int]:
     removed: dict[str, int] = {}
     for name in sorted(set(collection_names)):
@@ -116,7 +139,11 @@ async def get_deleting_context(request: Request, authorization: str = Header(def
 
 
 @router.delete("", status_code=204)
-async def delete_account(request: Request, ctx: AppContext = Depends(get_deleting_context)) -> Response:
+async def delete_account(
+    request: Request,
+    ctx: AppContext = Depends(get_deleting_context),
+    verifier: PlayVerifier | None = Depends(get_play_verifier),
+) -> Response:
     """Delete the caller's account and everything it owns. Idempotent and retryable.
 
     Only ever the caller's own id, taken from the verified token -- there is no
@@ -130,6 +157,7 @@ async def delete_account(request: Request, ctx: AppContext = Depends(get_deletin
     """
     await mark_account_deleting(ctx.user_id, request.app.state.settings.jwt_access_ttl_seconds)
     await drain_user_memory_tasks(ctx.user_id)
+    await _cancel_subscription_if_any(ctx.user_id, verifier, request.app.state.settings)
     database = request.app.state.mongo_client[request.app.state.settings.mongo_db]
     removed: dict[str, int] = {}
     # Swept more than once. The tombstone above turns away every *new* authenticated

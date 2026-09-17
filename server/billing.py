@@ -41,6 +41,7 @@ class VerifiedSubscription:
 class PlayVerifier(Protocol):
     async def verify(self, purchase_token: str) -> VerifiedSubscription: ...
     async def acknowledge(self, product_id: str, purchase_token: str) -> None: ...
+    async def cancel(self, product_id: str, purchase_token: str) -> None: ...
 
 
 class StubPlayVerifier:
@@ -55,6 +56,9 @@ class StubPlayVerifier:
         )
 
     async def acknowledge(self, product_id: str, purchase_token: str) -> None:
+        return None
+
+    async def cancel(self, product_id: str, purchase_token: str) -> None:
         return None
 
 
@@ -202,6 +206,17 @@ class GooglePlayVerifier:
                 )
         except Exception:
             logger.exception("play_acknowledge_failed")
+
+    async def cancel(self, product_id: str, purchase_token: str) -> None:
+        # Best-effort, same as acknowledge above: this runs during account
+        # deletion, which must succeed whether or not Play is reachable.
+        url = self._url(f"purchases/subscriptions/{product_id}/tokens/{purchase_token}:cancel")
+        try:
+            response = await self._http.post(url, headers=await self._bearer_header())
+            if response.status_code >= 400:
+                logger.error("play_cancel_failed", status_code=response.status_code, reason=_error_reason(response))
+        except Exception:
+            logger.exception("play_cancel_failed")
 
 
 async def apply_purchase(
