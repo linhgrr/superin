@@ -113,6 +113,7 @@ class BillingViewModel(
         verificationJobs.toList().forEach(Job::cancel)
         verificationJobs.clear()
         lastPurchases = emptyList()
+        terminalTokens.clear()
         _uiState.update { it.copy(inFlight = false, error = null) }
     }
 

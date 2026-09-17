@@ -153,12 +153,14 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
         val accountId = userId()
         if (accountId == null) {
             Log.w(TAG, "refusing launchPurchase for ${product.id}: no signed-in userId to bind it to")
+            _outcomes.tryEmit(PurchaseOutcome.Failed(GoogleBillingClient.BillingResponseCode.ERROR))
             return
         }
         val details = latestProductDetails
         val offerToken = details?.subscriptionOfferDetails?.firstOrNull()?.offerToken
         if (details == null || offerToken == null) {
             Log.w(TAG, "refusing launchPurchase for ${product.id}: no offer available yet")
+            _outcomes.tryEmit(PurchaseOutcome.Failed(GoogleBillingClient.BillingResponseCode.ERROR))
             return
         }
         val flowParams = BillingFlowParams.newBuilder()

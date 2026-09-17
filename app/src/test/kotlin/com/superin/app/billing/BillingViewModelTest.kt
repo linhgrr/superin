@@ -260,4 +260,29 @@ class BillingViewModelTest {
             assertEquals("status=${status.first}", 1, verifyCalls)
         }
     }
+
+    @Test
+    fun `sign out clears terminal tokens so a later account can re-post the same token`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) {
+            verifyCalls++
+            respond(CLAIMED_BODY, HttpStatusCode.Conflict, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+        val token = "terminal-then-signed-out"
+
+        billing.emitPurchase(Purchase(token = token, productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, verifyCalls)
+
+        vm.signOut()
+        vm.signIn()
+        billing.emitPurchase(Purchase(token = token, productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Same token verifies a second time: signOut cleared terminalTokens rather than
+        // letting it outlive the account it was populated for.
+        assertEquals(2, verifyCalls)
+    }
 }
