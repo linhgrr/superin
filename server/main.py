@@ -13,6 +13,7 @@ from server.agent.models import AGENT_DOCUMENTS
 from server.auth import routes as auth_routes
 from server.billing import GooglePlayVerifier, StubPlayVerifier
 from server.billing_routes import router as billing_router
+from server.billing_rtdn import router as billing_rtdn_router
 from server.config import Settings, assert_billing_config, unknown_dotenv_keys
 from server.db import db_lifespan
 from server.devices_routes import router as devices_router
@@ -142,6 +143,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(auth_routes.router)
     app.include_router(account.router)
     app.include_router(billing_router)
+    app.include_router(billing_rtdn_router)
     app.include_router(devices_router)
     app.include_router(notifications_router)
     # Install + live entitlement are checked here, on the mount, for every route
