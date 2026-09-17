@@ -1,12 +1,13 @@
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
+import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
-from server.billing import StubPlayVerifier, VerifiedSubscription, apply_purchase
+from server.billing import GooglePlayVerifier, StubPlayVerifier, VerifiedSubscription, apply_purchase
 from server.config import Settings
 from server.entitlements import resolve_entitlement
 from server.errors import AppError
@@ -53,6 +54,62 @@ async def test_the_stub_verifier_returns_an_active_month():
 
 async def test_the_stub_acknowledge_is_a_no_op():
     await StubPlayVerifier().acknowledge("premium_monthly", "tok")  # must not raise
+
+
+_GOOD_SUBSCRIPTION_BODY = {
+    "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+    "acknowledgementState": "ACKNOWLEDGEMENT_STATE_PENDING",
+    "linkedPurchaseToken": None,
+    "externalAccountIdentifiers": {"obfuscatedExternalAccountId": "u1"},
+    "lineItems": [{"productId": "premium_monthly", "expiryTime": "2026-10-11T00:00:00Z"}],
+}
+
+
+def _play_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("/tokens/good"):
+        return httpx.Response(200, json=_GOOD_SUBSCRIPTION_BODY)
+    if request.url.path.endswith("/tokens/gone"):
+        return httpx.Response(404, json={})
+    return httpx.Response(403, json={"error": {"message": "PERMISSION_DENIED"}})
+
+
+async def test_google_verifier_maps_and_errors(settings):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_play_handler)) as client:
+        v = GooglePlayVerifier(settings=settings, http=client, token_provider=lambda: "fake")
+        sub = await v.verify("good")
+        assert sub.product_id == "premium_monthly" and sub.acknowledged is False
+
+        with pytest.raises(AppError) as e1:
+            await v.verify("gone")
+        assert e1.value.status_code == 402
+
+        with pytest.raises(AppError) as e2:
+            await v.verify("denied")
+        assert e2.value.status_code == 503  # 403 -> retryable, not mass-refund
+
+
+async def test_google_verifier_raises_402_when_no_line_item_has_an_expiry(settings):
+    # A PENDING purchase can arrive with no lineItems[].expiryTime at all --
+    # without one to grant, this must refuse rather than leave expiry_time None.
+    body = {"subscriptionState": "SUBSCRIPTION_STATE_PENDING", "lineItems": [{"productId": "premium_monthly"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        v = GooglePlayVerifier(settings=settings, http=client, token_provider=lambda: "fake")
+        with pytest.raises(AppError) as excinfo:
+            await v.verify("pending")
+    assert excinfo.value.status_code == 402
+
+
+async def test_google_verifier_acknowledge_error_is_logged_not_raised(settings):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": {"message": "boom"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        v = GooglePlayVerifier(settings=settings, http=client, token_provider=lambda: "fake")
+        await v.acknowledge("premium_monthly", "tok")  # must not raise
 
 
 class FakeVerifier:
