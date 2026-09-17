@@ -3,6 +3,8 @@ package com.superin.app.billing
 import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.app.R
+import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
@@ -62,13 +64,22 @@ class BillingViewModel(
     val purchased: SharedFlow<Unit> = _purchased.asSharedFlow()
 
     /**
-     * What [reconcile] re-posts from. `billing.purchases` is a plain `Flow` -- Play delivers
+     * What [reconcile] re-posts from. `billing.outcomes` is a plain `Flow` -- Play delivers
      * purchases as a stream, not a queryable snapshot -- so there is nothing to re-read
      * without keeping the last emission ourselves.
      */
     private var lastPurchases: List<Purchase> = emptyList()
     private val verificationJobs = mutableSetOf<Job>()
     private var accountActive = true
+
+    /**
+     * Tokens verify has already answered with a 403 (`purchase_account_mismatch`) or 409
+     * (`purchase_already_claimed`) -- both terminal for that token, unlike a 402/503 the
+     * reconcile-on-resume loop should keep retrying. Without this, every reopen of the
+     * paywall while an unacknowledgeable or already-claimed purchase still sits in
+     * `lastPurchases` would repaint the same error.
+     */
+    private val terminalTokens = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -77,11 +88,7 @@ class BillingViewModel(
             }
         }
         viewModelScope.launch {
-            billing.purchases.collect { purchases ->
-                if (!accountActive) return@collect
-                lastPurchases = purchases
-                launchVerification(purchases)
-            }
+            billing.outcomes.collect { outcome -> handleOutcome(outcome) }
         }
     }
 
@@ -109,6 +116,27 @@ class BillingViewModel(
         _uiState.update { it.copy(inFlight = false, error = null) }
     }
 
+    /**
+     * Only [PurchaseOutcome.Success] verifies against the server; the other three are
+     * resolved entirely client-side -- Play never delivered a purchase for the backend to
+     * check.
+     */
+    private fun handleOutcome(outcome: PurchaseOutcome) {
+        when (outcome) {
+            is PurchaseOutcome.Success -> {
+                if (!accountActive) return
+                lastPurchases = outcome.purchases
+                launchVerification(outcome.purchases)
+            }
+            // Silent: the user backing out of Play's sheet is not an error.
+            PurchaseOutcome.Canceled -> _uiState.update { it.copy(inFlight = false) }
+            PurchaseOutcome.AlreadyOwned ->
+                _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_already_owned)) }
+            is PurchaseOutcome.Failed ->
+                _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_purchase_failed)) }
+        }
+    }
+
     private fun launchVerification(purchases: List<Purchase>) {
         lateinit var job: Job
         job = viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -128,7 +156,7 @@ class BillingViewModel(
     // practice (see StubBillingClient/the real Play wrapper it stands in for), so there is
     // nothing today that aggregates across a batch.
     private suspend fun verifyUnacknowledged(purchases: List<Purchase>) {
-        for (purchase in purchases.filterNot { it.acknowledged }) {
+        for (purchase in purchases.filterNot { it.acknowledged || it.token in terminalTokens }) {
             try {
                 api.verify(purchase.token)
                 _uiState.update { it.copy(inFlight = false, error = null) }
@@ -138,6 +166,15 @@ class BillingViewModel(
                 // Rethrown before the Exception arm below, mirroring AuthService.logout --
                 // structured concurrency needs cancellation to keep propagating.
                 throw e
+            } catch (e: ApiException) {
+                // 403 (purchase_account_mismatch) and 409 (purchase_already_claimed) are
+                // terminal for this token: no retry will ever succeed, so re-posting it on
+                // every reconcile-on-resume would only repaint the same error. 402/503 stay
+                // out of this set -- those are exactly what the reconcile loop is for.
+                if (e.httpStatus == 403 || e.httpStatus == 409) {
+                    terminalTokens += purchase.token
+                }
+                _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
             } catch (e: Exception) {
                 // Generic Exception, not just ApiException: PlatformHttp wraps only a non-2xx
                 // HTTP response as ApiException -- a dropped connection, timeout, or malformed

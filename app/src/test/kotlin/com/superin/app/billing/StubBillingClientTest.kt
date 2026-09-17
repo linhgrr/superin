@@ -35,13 +35,15 @@ class StubBillingClientTest {
     }
 
     @Test
-    fun `launchPurchase emits a purchase onto the flow`() = runTest {
+    fun `launchPurchase emits a Success outcome onto the flow`() = runTest {
         val client = StubBillingClient()
-        val seen = mutableListOf<List<Purchase>>()
-        val job = launch { client.purchases.toList(seen) }
+        val seen = mutableListOf<PurchaseOutcome>()
+        val job = launch { client.outcomes.toList(seen) }
         client.launchPurchase(activity, client.products.value.first())
         advanceUntilIdle()
-        assertTrue(seen.last().any { !it.acknowledged })
+        val outcome = seen.last()
+        assertTrue(outcome is PurchaseOutcome.Success)
+        assertTrue((outcome as PurchaseOutcome.Success).purchases.any { !it.acknowledged })
         job.cancel()
     }
 }
