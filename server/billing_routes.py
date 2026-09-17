@@ -27,5 +27,10 @@ async def verify_purchase(
     if not request.app.state.settings.billing_stub_enabled:
         # No real verifier wired yet; refuse rather than grant blindly.
         raise AppError("billing_disabled", status_code=503)
-    ent = await apply_purchase(ctx.user_id, body.purchase_token, StubPlayVerifier())
+    ent = await apply_purchase(
+        user_id=ctx.user_id,
+        purchase_token=body.purchase_token,
+        verifier=StubPlayVerifier(),
+        settings=request.app.state.settings,
+    )
     return EntitlementOut(premium_active=ent.premium_active(utc_now()), premium_until=ent.premium_until)
