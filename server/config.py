@@ -190,6 +190,11 @@ class Settings(BaseSettings):
     # entitlement without calling the real Google Play Developer API. MUST be
     # false in any real deployment (the default enforces that).
     billing_stub_enabled: bool = False
+    google_play_package_name: str = "com.superin.app"
+    google_play_service_account_file: str | None = None
+    premium_product_id: str = "premium_monthly"
+    billing_rtdn_audience: str | None = None
+    billing_rtdn_service_account_email: str | None = None
 
     # Best-effort push delivery is opt-in. A missing path behaves like the
     # disabled state, and startup falls back to a no-op if credentials fail.
@@ -207,6 +212,14 @@ class Settings(BaseSettings):
     notify_compose_max_rounds: int = 3
     notify_compose_max_tool_calls: int = 4  # read-tool calls per composer run
     notify_compose_timeout_seconds: float = 25  # hard wall (the composer is serial)
+
+
+def assert_billing_config(settings: "Settings") -> None:
+    if settings.billing_stub_enabled and settings.google_play_service_account_file:
+        raise RuntimeError(
+            "billing_stub_enabled and google_play_service_account_file are mutually "
+            "exclusive: the stub would grant free premium in prod"
+        )
 
 
 def unknown_dotenv_keys() -> list[str]:
