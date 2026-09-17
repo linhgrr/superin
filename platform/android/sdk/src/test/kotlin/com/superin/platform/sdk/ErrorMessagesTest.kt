@@ -42,6 +42,8 @@ class ErrorMessagesTest {
             "conflict" to R.string.superin_error_conflict,
             "billing_disabled" to R.string.superin_error_billing_unavailable,
             "purchase_already_claimed" to R.string.superin_error_purchase_claimed,
+            "purchase_verification_failed" to R.string.superin_error_purchase_verification_failed,
+            "purchase_account_mismatch" to R.string.superin_error_purchase_account_mismatch,
             "internal_error" to R.string.superin_error_server_down,
             "not_ready" to R.string.superin_error_server_down,
             "service_unavailable" to R.string.superin_error_server_down,

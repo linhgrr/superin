@@ -26,13 +26,13 @@ class StubBillingClient(private val obfuscatedAccountId: () -> String? = { null 
     override val products = _products.asStateFlow()
 
     // replay = 1: a subscriber that arrives after launchPurchase already emitted still
-    // sees the latest purchase set, matching how a real purchase state survives past the
+    // sees the latest outcome, matching how a real purchase state survives past the
     // moment it happened.
-    private val _purchases = MutableSharedFlow<List<Purchase>>(replay = 1)
-    override val purchases = _purchases.asSharedFlow()
+    private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
+    override val outcomes = _outcomes.asSharedFlow()
 
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
         val purchase = Purchase(token = UUID.randomUUID().toString(), productId = product.id, acknowledged = false)
-        _purchases.tryEmit(listOf(purchase))
+        _outcomes.tryEmit(PurchaseOutcome.Success(listOf(purchase)))
     }
 }

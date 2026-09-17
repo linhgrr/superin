@@ -48,6 +48,11 @@ def make_settings(**overrides) -> Settings:
     return Settings(**values)
 
 
+@pytest.fixture
+def settings() -> Settings:
+    return make_settings()
+
+
 def auth_headers(user_id: str = "u1") -> dict:
     """Authorization header for `user_id`, signed with make_settings()'s secret."""
     return {"Authorization": f"Bearer {issue_access_token(user_id, JWT_SECRET, 900)}"}

@@ -76,7 +76,7 @@ android {
             buildConfigField("String", "SERVER_BASE_URL", "\"$debugBaseUrl\"")
         }
         release {
-            buildConfigField("String", "SERVER_BASE_URL", "\"https://api.superin.app\"")
+            buildConfigField("String", "SERVER_BASE_URL", "\"https://superin-api.rinkuzu.app\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -131,6 +131,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.billing)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

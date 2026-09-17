@@ -137,6 +137,18 @@ class EncryptedTokenStoreTest {
         assertEquals(emptyMap<String, Any>(), prefs.all)
     }
 
+    @Test
+    fun `save mirrors userId into the store too`() {
+        // Same rationale as the pair-only test above: the billing client binds a
+        // purchase to userId, so it must survive a restart the same way the tokens do.
+        val prefs = prefs("persisted-user")
+        val store = EncryptedTokenStore(prefs, InMemoryTokenStore())
+
+        store.save(TokenPair(accessToken = "a", refreshToken = "r", userId = "u-1"))
+
+        assertEquals(setOf("a", "r", "u-1"), prefs.all.values.toSet())
+    }
+
     /** A plain, working SharedPreferences -- one file per test, so order cannot matter. */
     private fun prefs(name: String): SharedPreferences =
         context().getSharedPreferences(name, android.content.Context.MODE_PRIVATE)

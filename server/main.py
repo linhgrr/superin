@@ -1,6 +1,8 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_ai.models import infer_model
@@ -9,8 +11,10 @@ from server import account, debug, health, store
 from server.agent import api as agent_api
 from server.agent.models import AGENT_DOCUMENTS
 from server.auth import routes as auth_routes
+from server.billing import GooglePlayVerifier, StubPlayVerifier
 from server.billing_routes import router as billing_router
-from server.config import Settings, unknown_dotenv_keys
+from server.billing_rtdn import router as billing_rtdn_router
+from server.config import Settings, assert_billing_config, unknown_dotenv_keys
 from server.db import db_lifespan
 from server.devices_routes import router as devices_router
 from server.entitlements import installed_context
@@ -26,11 +30,40 @@ logger = get_logger(__name__)
 REPO_APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Wraps `db_lifespan`: fail-fast on contradictory billing config, then
+    select `app.state.play_verifier` for the app's whole lifetime.
+
+    No shared httpx client exists elsewhere in `app.state` yet, so the
+    Google path gets its own here and closes it on shutdown -- the stub and
+    disabled paths need no client at all.
+    """
+    settings: Settings = app.state.settings
+    assert_billing_config(settings)
+
+    http_client: httpx.AsyncClient | None = None
+    if settings.billing_stub_enabled:
+        app.state.play_verifier = StubPlayVerifier()
+    elif settings.google_play_service_account_file:
+        http_client = httpx.AsyncClient()
+        app.state.play_verifier = GooglePlayVerifier.from_service_account_file(settings, http_client)
+    else:
+        app.state.play_verifier = None
+
+    try:
+        async with db_lifespan(app):
+            yield
+    finally:
+        if http_client is not None:
+            await http_client.aclose()
+
+
 def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="Superin",
         version="0.1.0",
-        lifespan=db_lifespan,
+        lifespan=_lifespan,
         responses={
             "4XX": {"model": ErrorEnvelope, "description": "Coded client error"},
             "5XX": {"model": ErrorEnvelope, "description": "Coded server error"},
@@ -110,6 +143,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.include_router(auth_routes.router)
     app.include_router(account.router)
     app.include_router(billing_router)
+    app.include_router(billing_rtdn_router)
     app.include_router(devices_router)
     app.include_router(notifications_router)
     # Install + live entitlement are checked here, on the mount, for every route

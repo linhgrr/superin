@@ -48,6 +48,7 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
         write {
             putString(KEY_ACCESS, tokens.accessToken)
             putString(KEY_REFRESH, tokens.refreshToken)
+            putString(KEY_USER_ID, tokens.userId)
         }
     }
 
@@ -66,6 +67,7 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
             write {
                 putString(KEY_ACCESS, update.accessToken)
                 putString(KEY_REFRESH, update.refreshToken)
+                putString(KEY_USER_ID, update.userId)
             }
         }
         return true
@@ -95,6 +97,7 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
         private const val PREFS = "superin_auth"
         private const val KEY_ACCESS = "access_token"
         private const val KEY_REFRESH = "refresh_token"
+        private const val KEY_USER_ID = "user_id"
 
         /**
          * Opens the store, and never throws.
@@ -171,7 +174,8 @@ class EncryptedTokenStore @VisibleForTesting internal constructor(
         private fun read(prefs: SharedPreferences): TokenPair? = try {
             val access = prefs.getString(KEY_ACCESS, null)
             val refresh = prefs.getString(KEY_REFRESH, null)
-            if (access == null || refresh == null) null else TokenPair(access, refresh)
+            val userId = prefs.getString(KEY_USER_ID, null)
+            if (access == null || refresh == null) null else TokenPair(access, refresh, userId)
         } catch (e: Exception) {
             // Logged rather than dropped: a store that opens but will not decrypt its own
             // values is the one failure here with no symptom other than a sign-in prompt.

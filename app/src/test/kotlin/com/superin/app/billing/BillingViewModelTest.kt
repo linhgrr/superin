@@ -37,29 +37,44 @@ private val PREMIUM_PRODUCT =
 
 private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
 private const val CLAIMED_BODY = """{"error":{"code":"purchase_already_claimed"}}"""
+private const val MISMATCH_BODY = """{"error":{"code":"purchase_account_mismatch"}}"""
 
 private val CLAIMED_MESSAGE = UserMessage(com.superin.platform.sdk.R.string.superin_error_purchase_claimed)
+private val ALREADY_OWNED_MESSAGE = UserMessage(com.superin.app.R.string.billing_already_owned)
 
 /**
  * A hand-rolled [BillingClient], modelled on [StubBillingClient] and its own test: a
  * `MutableStateFlow` for [products] (seeded empty when [available] is false, so
  * `BillingUiState.available` -- derived off the product list, not a flag of its own -- reads
- * false too) and a replay-1 `MutableSharedFlow` for [purchases], the shape a subscriber that
+ * false too) and a replay-1 `MutableSharedFlow` for [outcomes], the shape a subscriber that
  * arrives after a purchase already happened still needs to see it.
+ *
+ * @param launchOutcome what [launchPurchase] emits, overridable per test so a `subscribe`
+ *   call can drive [PurchaseOutcome.Canceled] or [PurchaseOutcome.AlreadyOwned] instead of
+ *   the default single unacknowledged purchase.
  */
-private class FakeBillingClient(available: Boolean = true) : BillingClient {
+private class FakeBillingClient(
+    available: Boolean = true,
+    private val launchOutcome: (BillingProduct) -> PurchaseOutcome = { product ->
+        PurchaseOutcome.Success(listOf(Purchase(token = "tok", productId = product.id, acknowledged = false)))
+    },
+) : BillingClient {
     private val _products = MutableStateFlow(if (available) listOf(PREMIUM_PRODUCT) else emptyList())
     override val products = _products.asStateFlow()
 
-    private val _purchases = MutableSharedFlow<List<Purchase>>(replay = 1)
-    override val purchases = _purchases.asSharedFlow()
+    private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
+    override val outcomes = _outcomes.asSharedFlow()
 
     fun emitPurchase(purchase: Purchase) {
-        _purchases.tryEmit(listOf(purchase))
+        _outcomes.tryEmit(PurchaseOutcome.Success(listOf(purchase)))
+    }
+
+    fun emitOutcome(outcome: PurchaseOutcome) {
+        _outcomes.tryEmit(outcome)
     }
 
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
-        emitPurchase(Purchase(token = "tok", productId = product.id, acknowledged = false))
+        _outcomes.tryEmit(launchOutcome(product))
     }
 }
 
@@ -193,5 +208,81 @@ class BillingViewModelTest {
         val defaultClientVm = BillingViewModel(FakeBillingClient(), BillingApi(okHttp()), onEntitlementChanged = {})
         dispatcher.scheduler.advanceUntilIdle()
         assertTrue(defaultClientVm.uiState.value.available)
+    }
+
+    @Test
+    fun `a canceled outcome clears in-flight without posting a verify`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) {
+            verifyCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.Canceled })
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, verifyCalls)
+        assertFalse(vm.uiState.value.inFlight)
+        assertNull(vm.uiState.value.error)
+    }
+
+    @Test
+    fun `an already-owned outcome clears in-flight with its own message`() = runTest(dispatcher) {
+        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.AlreadyOwned })
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.inFlight)
+        assertEquals(ALREADY_OWNED_MESSAGE, vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a token that gets 403 or 409 from verify is not re-posted on a later emission`() = runTest(dispatcher) {
+        for (status in listOf(HttpStatusCode.Forbidden to MISMATCH_BODY, HttpStatusCode.Conflict to CLAIMED_BODY)) {
+            var verifyCalls = 0
+            val http = platformHttp(dispatcher) {
+                verifyCalls++
+                respond(status.second, status.first, JSON_HEADERS)
+            }
+            val billing = FakeBillingClient()
+            val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+            val token = "terminal-${status.first.value}"
+
+            billing.emitPurchase(Purchase(token = token, productId = "premium_monthly", acknowledged = false))
+            dispatcher.scheduler.advanceUntilIdle()
+            billing.emitPurchase(Purchase(token = token, productId = "premium_monthly", acknowledged = false))
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals("status=${status.first}", 1, verifyCalls)
+        }
+    }
+
+    @Test
+    fun `sign out clears terminal tokens so a later account can re-post the same token`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) {
+            verifyCalls++
+            respond(CLAIMED_BODY, HttpStatusCode.Conflict, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+        val token = "terminal-then-signed-out"
+
+        billing.emitPurchase(Purchase(token = token, productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, verifyCalls)
+
+        vm.signOut()
+        vm.signIn()
+        billing.emitPurchase(Purchase(token = token, productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Same token verifies a second time: signOut cleared terminalTokens rather than
+        // letting it outlive the account it was populated for.
+        assertEquals(2, verifyCalls)
     }
 }

@@ -103,6 +103,9 @@ class ShellNavigationTest {
             }
         },
         deviceId = "test-device",
+        // Never reaches PlayBillingClient: BuildConfig.DEBUG is true for a unit test,
+        // so AppGraph picks the stub and never dereferences this Context.
+        context = RuntimeEnvironment.getApplication(),
     )
 
     private val chatViewModel = ChatViewModel(OneReplyChatApi())

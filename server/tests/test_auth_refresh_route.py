@@ -16,12 +16,14 @@ def _app():
 async def test_refresh_issues_new_pair_and_old_refresh_dies(core_db):
     from server.auth.refresh import issue_refresh_token
 
-    raw = await issue_refresh_token(await make_user(), ttl_seconds=3600)
+    user_id = await make_user()
+    raw = await issue_refresh_token(user_id, ttl_seconds=3600)
     async with LifespanManager(_app()) as m:
         t = ASGITransport(app=m.app)
         async with AsyncClient(transport=t, base_url="http://t") as c:
             r = await c.post("/v1/auth/refresh", json={"refresh_token": raw})
             assert r.status_code == 200
+            assert r.json()["user_id"] == user_id
             new = r.json()["refresh_token"]
             # Reusing the old raw now trips reuse detection:
             again = await c.post("/v1/auth/refresh", json={"refresh_token": raw})

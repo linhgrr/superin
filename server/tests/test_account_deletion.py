@@ -19,6 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from server import account
 from server.account import _CORE_OWNED, delete_user_data
 from server.agent.models import Conversation, Message
+from server.billing_routes import get_play_verifier
 from server.main import create_app
 from server.models import (
     CORE_DOCUMENTS,
@@ -280,3 +281,82 @@ def test_every_user_owned_collection_is_reached():
 
     missed = sorted(d.__name__ for d in owned - reached)
     assert not missed, f"account deletion never touches: {missed}"
+
+
+class _RecordingVerifier:
+    """A fake PlayVerifier whose `cancel` records its calls (and, on demand,
+    raises) -- `verify`/`acknowledge` are unused by the deletion path."""
+
+    def __init__(self, raise_on_cancel: bool = False) -> None:
+        self._raise_on_cancel = raise_on_cancel
+        self.calls: list[tuple[str, str]] = []
+
+    async def verify(self, purchase_token: str):
+        raise NotImplementedError
+
+    async def acknowledge(self, product_id: str, purchase_token: str) -> None:
+        return None
+
+    async def cancel(self, product_id: str, purchase_token: str) -> None:
+        self.calls.append((product_id, purchase_token))
+        if self._raise_on_cancel:
+            raise RuntimeError("Play is unreachable")
+
+
+async def test_deletion_cancels_active_subscription(clean_db):
+    user = str(PydanticObjectId())
+    verifier = _RecordingVerifier()
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    app.dependency_overrides[get_play_verifier] = lambda: verifier
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            await User(id=PydanticObjectId(user), google_sub=f"sub-{user}").insert()
+            await Entitlement(
+                user_id=user, purchase_token="tok-xyz", premium_until=utc_now() + timedelta(days=30)
+            ).insert()
+
+            resp = await c.delete("/v1/account", headers=auth_headers(user))
+
+            assert resp.status_code == 204
+            assert verifier.calls == [(make_settings().premium_product_id, "tok-xyz")]
+            assert await Entitlement.find(Entitlement.user_id == user).count() == 0
+            assert await User.get(PydanticObjectId(user)) is None
+
+
+async def test_deletion_succeeds_even_when_cancel_raises(clean_db):
+    # Best-effort: a verifier that fails to cancel must not break deletion.
+    user = str(PydanticObjectId())
+    verifier = _RecordingVerifier(raise_on_cancel=True)
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    app.dependency_overrides[get_play_verifier] = lambda: verifier
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            await User(id=PydanticObjectId(user), google_sub=f"sub-{user}").insert()
+            await Entitlement(
+                user_id=user, purchase_token="tok-xyz", premium_until=utc_now() + timedelta(days=30)
+            ).insert()
+
+            resp = await c.delete("/v1/account", headers=auth_headers(user))
+
+            assert resp.status_code == 204
+            assert verifier.calls == [(make_settings().premium_product_id, "tok-xyz")]
+            assert await User.get(PydanticObjectId(user)) is None
+
+
+async def test_deletion_skips_cancel_when_there_is_no_purchase_token(clean_db):
+    user = str(PydanticObjectId())
+    verifier = _RecordingVerifier()
+    app = create_app(settings=make_settings(), apps_dir=FIXTURE_APPS)
+    app.dependency_overrides[get_play_verifier] = lambda: verifier
+    async with LifespanManager(app) as manager:
+        transport = ASGITransport(app=manager.app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            await User(id=PydanticObjectId(user), google_sub=f"sub-{user}").insert()
+            await Entitlement(user_id=user, premium_until=utc_now() + timedelta(days=30)).insert()
+
+            resp = await c.delete("/v1/account", headers=auth_headers(user))
+
+            assert resp.status_code == 204
+            assert verifier.calls == []

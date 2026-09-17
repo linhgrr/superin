@@ -1,18 +1,21 @@
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
+import httpx
 import pytest
 from asgi_lifespan import LifespanManager
+from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
-from server.billing import StubPlayVerifier, VerifiedSubscription, apply_purchase
+from server.billing import GooglePlayVerifier, StubPlayVerifier, VerifiedSubscription, apply_purchase
+from server.billing_routes import get_play_verifier
 from server.config import Settings
 from server.entitlements import resolve_entitlement
 from server.errors import AppError
 from server.main import create_app
-from server.models import _utcnow
+from server.models import User, _utcnow
 from server.sdk import as_utc
-from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers
+from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers, make_settings
 
 
 def _app(billing_stub_enabled: bool):
@@ -34,82 +37,200 @@ async def _client(*, stub: bool):
             yield c
 
 
+async def test_stub_verifier_shape():
+    v = StubPlayVerifier()
+    sub = await v.verify("tok")
+    assert sub.product_id == "premium_monthly"
+    assert sub.state == "SUBSCRIPTION_STATE_ACTIVE"
+    assert sub.acknowledged is False
+    await v.acknowledge("premium_monthly", "tok")  # takes product_id now
+
+
 async def test_the_stub_verifier_returns_an_active_month():
     sub = await StubPlayVerifier().verify("tok")
     assert isinstance(sub, VerifiedSubscription)
-    assert sub.state == "ACTIVE"
+    assert sub.state == "SUBSCRIPTION_STATE_ACTIVE"
     assert sub.expiry_time > _utcnow() + timedelta(days=29)
 
 
 async def test_the_stub_acknowledge_is_a_no_op():
-    await StubPlayVerifier().acknowledge("tok")  # must not raise
+    await StubPlayVerifier().acknowledge("premium_monthly", "tok")  # must not raise
 
 
-async def test_apply_purchase_grants_premium(core_db):
-    ent = await apply_purchase("u1", "token-abc", StubPlayVerifier())
+_GOOD_SUBSCRIPTION_BODY = {
+    "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+    "acknowledgementState": "ACKNOWLEDGEMENT_STATE_PENDING",
+    "linkedPurchaseToken": None,
+    "externalAccountIdentifiers": {"obfuscatedExternalAccountId": "u1"},
+    "lineItems": [{"productId": "premium_monthly", "expiryTime": "2026-10-11T00:00:00Z"}],
+}
+
+
+def _play_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("/tokens/good"):
+        return httpx.Response(200, json=_GOOD_SUBSCRIPTION_BODY)
+    if request.url.path.endswith("/tokens/gone"):
+        return httpx.Response(404, json={})
+    return httpx.Response(403, json={"error": {"message": "PERMISSION_DENIED"}})
+
+
+async def test_google_verifier_maps_and_errors(settings):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_play_handler)) as client:
+        v = GooglePlayVerifier(settings=settings, http=client, token_provider=lambda: "fake")
+        sub = await v.verify("good")
+        assert sub.product_id == "premium_monthly" and sub.acknowledged is False
+
+        with pytest.raises(AppError) as e1:
+            await v.verify("gone")
+        assert e1.value.status_code == 402
+
+        with pytest.raises(AppError) as e2:
+            await v.verify("denied")
+        assert e2.value.status_code == 503  # 403 -> retryable, not mass-refund
+
+
+async def test_google_verifier_raises_402_when_no_line_item_has_an_expiry(settings):
+    # A PENDING purchase can arrive with no lineItems[].expiryTime at all --
+    # without one to grant, this must refuse rather than leave expiry_time None.
+    body = {"subscriptionState": "SUBSCRIPTION_STATE_PENDING", "lineItems": [{"productId": "premium_monthly"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        v = GooglePlayVerifier(settings=settings, http=client, token_provider=lambda: "fake")
+        with pytest.raises(AppError) as excinfo:
+            await v.verify("pending")
+    assert excinfo.value.status_code == 402
+
+
+async def test_google_verifier_acknowledge_error_is_logged_not_raised(settings):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": {"message": "boom"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        v = GooglePlayVerifier(settings=settings, http=client, token_provider=lambda: "fake")
+        await v.acknowledge("premium_monthly", "tok")  # must not raise
+
+
+class FakeVerifier:
+    def __init__(self, sub: VerifiedSubscription) -> None:
+        self.sub = sub
+        self.acked: list[tuple[str, str]] = []
+
+    async def verify(self, purchase_token: str) -> VerifiedSubscription:
+        return self.sub
+
+    async def acknowledge(self, product_id: str, purchase_token: str) -> None:
+        self.acked.append((product_id, purchase_token))
+
+
+def _sub(**overrides) -> VerifiedSubscription:
+    defaults = dict(
+        product_id="premium_monthly",
+        state="SUBSCRIPTION_STATE_ACTIVE",
+        expiry_time=_utcnow() + timedelta(days=30),
+        linked_purchase_token=None,
+        obfuscated_account_id=None,
+        acknowledged=False,
+    )
+    defaults.update(overrides)
+    return VerifiedSubscription(**defaults)
+
+
+async def test_apply_purchase_grants_premium(core_db, settings):
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=StubPlayVerifier(), settings=settings)
     assert ent.premium_active(_utcnow()) is True
     assert ent.purchase_token == "token-abc"
     again = await resolve_entitlement("u1")
     assert again.premium_active(_utcnow()) is True  # persisted
 
 
-async def test_apply_purchase_uses_the_verifier_expiry_time(core_db):
-    class DistinctExpiry:
-        # microsecond=0 just keeps the value round for eyeballing a failure; it isn't
-        # masking a Mongo round-trip here, `ent` below is the same in-memory object
-        # apply_purchase returned, never re-fetched, so no BSON precision trap applies.
-        expiry = (_utcnow() + timedelta(days=7)).replace(microsecond=0)  # deliberately not the stub's +30d
-
-        async def verify(self, purchase_token: str) -> VerifiedSubscription:
-            return VerifiedSubscription(
-                product_id="premium_monthly",
-                state="ACTIVE",
-                expiry_time=self.expiry,
-                linked_purchase_token=None,
-                obfuscated_account_id=None,
-            )
-
-        async def acknowledge(self, purchase_token: str) -> None:
-            return None
-
-    verifier = DistinctExpiry()
-    ent = await apply_purchase("u1", "token-abc", verifier)
-    assert as_utc(ent.premium_until) == verifier.expiry
+async def test_apply_purchase_uses_the_verifier_expiry_time(core_db, settings):
+    # microsecond=0 just keeps the value round for eyeballing a failure; it isn't
+    # masking a Mongo round-trip here, `ent` below is the same in-memory object
+    # apply_purchase returned, never re-fetched, so no BSON precision trap applies.
+    expiry = (_utcnow() + timedelta(days=7)).replace(microsecond=0)  # deliberately not the stub's +30d
+    verifier = FakeVerifier(_sub(expiry_time=expiry))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert as_utc(ent.premium_until) == expiry
 
 
-async def test_apply_purchase_acknowledges_the_purchase(core_db):
-    class RecordingAcknowledge:
-        def __init__(self) -> None:
-            self.acknowledged: list[str] = []
-
-        async def verify(self, purchase_token: str) -> VerifiedSubscription:
-            return VerifiedSubscription(
-                product_id="premium_monthly",
-                state="ACTIVE",
-                expiry_time=_utcnow() + timedelta(days=30),
-                linked_purchase_token=None,
-                obfuscated_account_id=None,
-            )
-
-        async def acknowledge(self, purchase_token: str) -> None:
-            self.acknowledged.append(purchase_token)
-
-    verifier = RecordingAcknowledge()
-    await apply_purchase("u1", "token-abc", verifier)
-    assert verifier.acknowledged == ["token-abc"]
+async def test_apply_purchase_acknowledges_an_unacknowledged_purchase(core_db, settings):
+    verifier = FakeVerifier(_sub(acknowledged=False))
+    await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert verifier.acked == [("premium_monthly", "token-abc")]
 
 
-async def test_failed_verification_grants_nothing(core_db):
+async def test_apply_purchase_does_not_reacknowledge_an_already_acknowledged_purchase(core_db, settings):
+    verifier = FakeVerifier(_sub(acknowledged=True))
+    await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert verifier.acked == []
+
+
+async def test_failed_verification_grants_nothing(core_db, settings):
     class RejectAll:
         async def verify(self, purchase_token: str) -> VerifiedSubscription:
             raise AppError("purchase_verification_failed", status_code=402)
 
-        async def acknowledge(self, purchase_token: str) -> None:
+        async def acknowledge(self, product_id: str, purchase_token: str) -> None:
             return None
 
     with pytest.raises(AppError):
-        await apply_purchase("u1", "bad", RejectAll())
+        await apply_purchase(user_id="u1", purchase_token="bad", verifier=RejectAll(), settings=settings)
     assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+
+
+async def test_wrong_product_is_refused_before_any_write(core_db, settings):
+    verifier = FakeVerifier(_sub(product_id="other_product"))
+    with pytest.raises(AppError) as excinfo:
+        await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert excinfo.value.code == "purchase_verification_failed"
+    assert excinfo.value.status_code == 402
+    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+
+
+async def test_expired_token_is_refused_before_any_write(core_db, settings):
+    verifier = FakeVerifier(_sub(expiry_time=_utcnow() - timedelta(days=1)))
+    with pytest.raises(AppError) as excinfo:
+        await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert excinfo.value.code == "purchase_verification_failed"
+    assert excinfo.value.status_code == 402
+    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+
+
+async def test_owner_match_grants_premium_to_that_owner(core_db, settings):
+    verifier = FakeVerifier(_sub(obfuscated_account_id="u1"))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert ent.premium_active(_utcnow()) is True
+
+
+async def test_obfuscated_mismatch_with_a_live_owner_is_refused(core_db, settings):
+    other = await User(google_sub="g2").insert()
+    verifier = FakeVerifier(_sub(obfuscated_account_id=str(other.id)))
+    with pytest.raises(AppError) as excinfo:
+        await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert excinfo.value.code == "purchase_account_mismatch"
+    assert excinfo.value.status_code == 403
+    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement(str(other.id))).premium_active(_utcnow()) is False
+
+
+async def test_obfuscated_mismatch_with_a_deleted_owner_grants_the_caller(core_db, settings):
+    deleted_owner_id = str(PydanticObjectId())  # never inserted -> User.get(...) is None
+    verifier = FakeVerifier(_sub(obfuscated_account_id=deleted_owner_id))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert ent.premium_active(_utcnow()) is True
+
+
+async def test_malformed_obfuscated_account_id_grants_the_caller_instead_of_500(core_db, settings):
+    # Google echoes back whatever the client passed to setObfuscatedAccountId --
+    # client-controlled input at a money trust boundary. A non-ObjectId value must
+    # collapse to "no such owner" (same as a deleted owner), never an uncaught
+    # bson.errors.InvalidId -> 500.
+    verifier = FakeVerifier(_sub(obfuscated_account_id="not-an-objectid"))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert ent.premium_active(_utcnow()) is True
 
 
 async def test_verify_route_grants_premium_when_stub_enabled(clean_db):
@@ -137,6 +258,33 @@ async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
         a = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
         b = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
     assert a.status_code == 200 and b.status_code == 200
+
+
+async def test_verify_uses_the_dependency_override_not_app_state_directly(clean_db):
+    # The controller ruling: a fake verifier is injected via
+    # app.dependency_overrides[get_play_verifier], never by monkeypatching
+    # app.state.play_verifier. billing_stub_enabled stays False here to prove
+    # the override -- not the stub -- is what makes this grant.
+    app = create_app(settings=make_settings())
+    fake = FakeVerifier(_sub())
+    app.dependency_overrides[get_play_verifier] = lambda: fake
+    async with LifespanManager(app) as m:
+        t = ASGITransport(app=m.app)
+        async with AsyncClient(transport=t, base_url="http://test", headers=auth_headers("u1")) as c:
+            r = await c.post("/v1/billing/verify", json={"purchase_token": "tok"})
+    assert r.status_code == 200
+    assert r.json()["premium_active"] is True
+
+
+async def test_boot_refuses_contradictory_billing_config(clean_db):
+    # billing_stub_enabled and a configured SA file together would grant free
+    # premium in prod -- assert_billing_config must refuse to boot before any
+    # verifier (real or stub) is even selected, so no real SA file is loaded.
+    settings = make_settings(billing_stub_enabled=True, google_play_service_account_file="unused.json")
+    app = create_app(settings=settings)
+    with pytest.raises(RuntimeError):
+        async with LifespanManager(app):
+            pass
 
 
 async def test_a_second_user_cannot_claim_another_users_token(clean_db):
