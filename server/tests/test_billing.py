@@ -165,6 +165,16 @@ async def test_obfuscated_mismatch_with_a_deleted_owner_grants_the_caller(core_d
     assert ent.premium_active(_utcnow()) is True
 
 
+async def test_malformed_obfuscated_account_id_grants_the_caller_instead_of_500(core_db, settings):
+    # Google echoes back whatever the client passed to setObfuscatedAccountId --
+    # client-controlled input at a money trust boundary. A non-ObjectId value must
+    # collapse to "no such owner" (same as a deleted owner), never an uncaught
+    # bson.errors.InvalidId -> 500.
+    verifier = FakeVerifier(_sub(obfuscated_account_id="not-an-objectid"))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert ent.premium_active(_utcnow()) is True
+
+
 async def test_verify_route_grants_premium_when_stub_enabled(clean_db):
     async with LifespanManager(_app(True)) as m:
         t = ASGITransport(app=m.app)

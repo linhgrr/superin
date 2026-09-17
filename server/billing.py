@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from beanie import PydanticObjectId
+from bson.errors import InvalidId
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -76,11 +77,20 @@ async def apply_purchase(
 
     owner = user_id
     other = sub.obfuscated_account_id
-    if other and other != user_id and await User.get(PydanticObjectId(other)) is not None:
+    try:
+        other_oid = PydanticObjectId(other) if other else None
+    except (InvalidId, ValueError, TypeError):
+        # `other` is Google's echo of whatever the client passed to
+        # setObfuscatedAccountId -- client-controlled input, not a value this
+        # service ever validated. A malformed id can't own anything either,
+        # so it collapses to the same "no such owner" answer as a deleted
+        # user rather than a 500 (mirrors ensure_account_exists).
+        other_oid = None
+    if other and other != user_id and other_oid is not None and await User.get(other_oid) is not None:
         raise AppError("purchase_account_mismatch", status_code=403)
-    # other set, != user_id, and its owner is gone: treat the token as unbound,
-    # fall through to the first-poster upsert below rather than refuse a
-    # legitimate buyer.
+    # other set, != user_id, and its owner is gone or the id was malformed:
+    # treat the token as unbound, fall through to the first-poster upsert
+    # below rather than refuse a legitimate buyer.
 
     await ensure_account_active(owner)
     collection = Entitlement.get_motor_collection()
