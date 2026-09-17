@@ -18,6 +18,7 @@ async def test_first_sign_in_creates_user_and_issues_tokens(core_db):
     assert verify_access_token(pair.access_token, "s3cr3t")
     u = await User.find_one(User.google_sub == "g-1")
     assert u is not None and u.email_normalized == "a@b.com"
+    assert pair.user_id == str(u.id)
 
 
 async def test_returning_user_is_matched_by_sub_not_email(core_db):

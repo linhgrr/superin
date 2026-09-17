@@ -25,6 +25,13 @@ class InMemoryTokenStoreTest {
     }
 
     @Test
+    fun `save then load round-trips userId`() {
+        val store = InMemoryTokenStore()
+        store.save(TokenPair(accessToken = "a", refreshToken = "r", userId = "u-1"))
+        assertEquals("u-1", store.load()?.userId)
+    }
+
+    @Test
     fun `clear empties the store and flips isSignedIn back`() {
         val store = InMemoryTokenStore(TokenPair(accessToken = "a", refreshToken = "r"))
         assertTrue(store.isSignedIn.value)

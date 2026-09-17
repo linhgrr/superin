@@ -17,6 +17,10 @@ from server.models import User, _utcnow
 class TokenPair(BaseModel):
     access_token: str
     refresh_token: str
+    # Optional so existing test doubles that build a bare TokenPair(access, refresh)
+    # keep compiling on the Kotlin side once codegen adds this field; the two
+    # production issuance sites below always fill it.
+    user_id: str | None = None
 
 
 async def _upsert_google_user(sub: str, email: str) -> User:
@@ -51,7 +55,7 @@ async def sign_in_with_google(id_token: str, settings, device_id: str | None, _v
         await claim_device_data(device_id, str(user.id))
     access = issue_access_token(str(user.id), settings.jwt_secret, settings.jwt_access_ttl_seconds)
     refresh = await issue_refresh_token(str(user.id), settings.jwt_refresh_ttl_seconds)
-    return TokenPair(access_token=access, refresh_token=refresh)
+    return TokenPair(access_token=access, refresh_token=refresh, user_id=str(user.id))
 
 
 async def refresh_tokens(raw_refresh: str, settings) -> TokenPair:
@@ -59,4 +63,4 @@ async def refresh_tokens(raw_refresh: str, settings) -> TokenPair:
 
     user_id, new_raw = await rotate_refresh_token(raw_refresh)
     access = issue_access_token(user_id, settings.jwt_secret, settings.jwt_access_ttl_seconds)
-    return TokenPair(access_token=access, refresh_token=new_raw)
+    return TokenPair(access_token=access, refresh_token=new_raw, user_id=user_id)

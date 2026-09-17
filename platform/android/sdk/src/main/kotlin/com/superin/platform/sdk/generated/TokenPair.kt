@@ -26,6 +26,7 @@ import kotlinx.serialization.Contextual
  *
  * @param accessToken 
  * @param refreshToken 
+ * @param userId 
  */
 @Serializable
 
@@ -35,7 +36,10 @@ data class TokenPair (
     val accessToken: kotlin.String,
 
     @SerialName(value = "refresh_token")
-    val refreshToken: kotlin.String
+    val refreshToken: kotlin.String,
+
+    @SerialName(value = "user_id")
+    val userId: kotlin.String? = null
 
 ) {
 
