@@ -4,7 +4,7 @@ separate concern from signing in."""
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from server.billing import StubPlayVerifier, apply_purchase
+from server.billing import PlayVerifier, apply_purchase
 from server.errors import AppError
 from server.sdk import AppContext, UtcMillis, get_app_context, utc_now
 
@@ -20,17 +20,28 @@ class EntitlementOut(BaseModel):
     premium_until: UtcMillis | None
 
 
+def get_play_verifier(request: Request) -> PlayVerifier | None:
+    """A tiny Depends over `app.state.play_verifier` (selected at startup by
+    `create_app`'s lifespan) so tests inject a fake verifier via
+    `app.dependency_overrides` instead of monkeypatching `app.state`."""
+    return request.app.state.play_verifier
+
+
 @router.post("/verify", response_model=EntitlementOut)
 async def verify_purchase(
-    body: VerifyIn, request: Request, ctx: AppContext = Depends(get_app_context)
+    body: VerifyIn,
+    request: Request,
+    ctx: AppContext = Depends(get_app_context),
+    verifier: PlayVerifier | None = Depends(get_play_verifier),
 ) -> EntitlementOut:
-    if not request.app.state.settings.billing_stub_enabled:
-        # No real verifier wired yet; refuse rather than grant blindly.
+    if verifier is None:
+        # No real verifier wired at startup (see create_app's lifespan);
+        # refuse rather than grant blindly.
         raise AppError("billing_disabled", status_code=503)
     ent = await apply_purchase(
         user_id=ctx.user_id,
         purchase_token=body.purchase_token,
-        verifier=StubPlayVerifier(),
+        verifier=verifier,
         settings=request.app.state.settings,
     )
     return EntitlementOut(premium_active=ent.premium_active(utc_now()), premium_until=ent.premium_until)

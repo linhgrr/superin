@@ -8,13 +8,14 @@ from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
 from server.billing import GooglePlayVerifier, StubPlayVerifier, VerifiedSubscription, apply_purchase
+from server.billing_routes import get_play_verifier
 from server.config import Settings
 from server.entitlements import resolve_entitlement
 from server.errors import AppError
 from server.main import create_app
 from server.models import User, _utcnow
 from server.sdk import as_utc
-from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers
+from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers, make_settings
 
 
 def _app(billing_stub_enabled: bool):
@@ -257,6 +258,33 @@ async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
         a = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
         b = await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
     assert a.status_code == 200 and b.status_code == 200
+
+
+async def test_verify_uses_the_dependency_override_not_app_state_directly(clean_db):
+    # The controller ruling: a fake verifier is injected via
+    # app.dependency_overrides[get_play_verifier], never by monkeypatching
+    # app.state.play_verifier. billing_stub_enabled stays False here to prove
+    # the override -- not the stub -- is what makes this grant.
+    app = create_app(settings=make_settings())
+    fake = FakeVerifier(_sub())
+    app.dependency_overrides[get_play_verifier] = lambda: fake
+    async with LifespanManager(app) as m:
+        t = ASGITransport(app=m.app)
+        async with AsyncClient(transport=t, base_url="http://test", headers=auth_headers("u1")) as c:
+            r = await c.post("/v1/billing/verify", json={"purchase_token": "tok"})
+    assert r.status_code == 200
+    assert r.json()["premium_active"] is True
+
+
+async def test_boot_refuses_contradictory_billing_config(clean_db):
+    # billing_stub_enabled and a configured SA file together would grant free
+    # premium in prod -- assert_billing_config must refuse to boot before any
+    # verifier (real or stub) is even selected, so no real SA file is loaded.
+    settings = make_settings(billing_stub_enabled=True, google_play_service_account_file="unused.json")
+    app = create_app(settings=settings)
+    with pytest.raises(RuntimeError):
+        async with LifespanManager(app):
+            pass
 
 
 async def test_a_second_user_cannot_claim_another_users_token(clean_db):
