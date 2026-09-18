@@ -42,6 +42,9 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.json)
     implementation(libs.ktor.client.auth)
+    // The @Preview annotation for the SDK's own composable previews (SuperinSkeleton),
+    // matching what superin.plugin-ui gives every plugin ui module.
+    implementation(libs.compose.ui.tooling.preview)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.ktor.client.mock)

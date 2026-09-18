@@ -21,6 +21,7 @@
     <string name="superin_error_parse">Could not read the server\'s response.</string>
     <string name="superin_error_network">Connection error.</string>
     <string name="superin_cd_back">Back</string>
+    <string name="superin_cd_loading">Loading</string>
 
     <!-- Screen chrome. Here rather than in each module because the shell and every
          plugin render the same three sentences, and a plugin that had to declare its
