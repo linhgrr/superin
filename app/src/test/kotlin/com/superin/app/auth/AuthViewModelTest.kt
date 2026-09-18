@@ -61,7 +61,7 @@ class AuthViewModelTest {
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
             provider = object : GoogleIdTokenProvider {
-                override suspend fun getIdToken() = "tok"
+                override suspend fun getCredential() = GoogleCredential("tok", "Ada", "ada@example.com")
             },
             authService = authService(store),
             deviceId = "dev-1",
@@ -73,11 +73,45 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun `successful sign-in persists the display name and email, not the token`() = runTest(dispatcher) {
+        val store = InMemoryTokenStore()
+        var saved: UserIdentity? = null
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getCredential() = GoogleCredential("tok", "Ada Lovelace", "ada@example.com")
+            },
+            authService = authService(store),
+            deviceId = "dev-1",
+            saveIdentity = { saved = it },
+        )
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+        assertEquals(UserIdentity("Ada Lovelace", "ada@example.com"), saved)
+    }
+
+    @Test
+    fun `a failed sign-in persists no identity`() = runTest(dispatcher) {
+        val store = InMemoryTokenStore()
+        var saved: UserIdentity? = null
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getCredential(): GoogleCredential = throw RuntimeException("boom")
+            },
+            authService = authService(store),
+            deviceId = null,
+            saveIdentity = { saved = it },
+        )
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+        assertEquals(null, saved)
+    }
+
+    @Test
     fun `provider failure surfaces an error state`() = runTest(dispatcher) {
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
             provider = object : GoogleIdTokenProvider {
-                override suspend fun getIdToken(): String = throw RuntimeException("boom")
+                override suspend fun getCredential(): GoogleCredential = throw RuntimeException("boom")
             },
             authService = authService(store),
             deviceId = null,
@@ -94,7 +128,7 @@ class AuthViewModelTest {
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
             provider = object : GoogleIdTokenProvider {
-                override suspend fun getIdToken(): String = throw CancellationException("cancelled")
+                override suspend fun getCredential(): GoogleCredential = throw CancellationException("cancelled")
             },
             authService = authService(store),
             deviceId = null,
@@ -114,7 +148,7 @@ class AuthViewModelTest {
         val store = InMemoryTokenStore()
         val vm = AuthViewModel(
             provider = object : GoogleIdTokenProvider {
-                override suspend fun getIdToken(): String = throw NoCredentialException("no accounts")
+                override suspend fun getCredential(): GoogleCredential = throw NoCredentialException("no accounts")
             },
             authService = authService(store),
             deviceId = null,

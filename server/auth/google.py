@@ -28,8 +28,13 @@ def _default_verifier(token, request, audience, timeout_seconds: float):
 
     transport = request or google_requests.Request()
 
-    def bounded_request(**kwargs):
-        return transport(timeout=timeout_seconds, **kwargs)
+    def bounded_request(*args, **kwargs):
+        # google-auth calls this with the certs URL positionally and passes no
+        # timeout of its own; force our bound in. The kwargs-only signature this
+        # replaced raised TypeError on that positional arg, so every real
+        # sign-in 401'd -- a path the injected-verifier tests never exercise.
+        kwargs["timeout"] = timeout_seconds
+        return transport(*args, **kwargs)
 
     return id_token.verify_oauth2_token(
         token,

@@ -50,6 +50,9 @@
     <string name="chat_history_empty">No conversations yet</string>
     <string name="chat_empty_title">Ask a question, or ask for something to be done</string>
     <string name="chat_empty_body">The assistant works through the mini-apps you have installed — add more in the Store.</string>
+    <string name="chat_starter_remind">Remind me to buy milk this afternoon</string>
+    <string name="chat_starter_task">Add a task: call the client</string>
+    <string name="chat_starter_draft">Draft a thank-you email for a client</string>
     <string name="cd_send">Send message</string>
     <string name="cd_copy_reply">Copy reply</string>
     <string name="cd_new_conversation">New conversation</string>
@@ -60,6 +63,9 @@
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
     <string name="sign_in_no_google_account">No Google account on this device. Add one, then sign in again.</string>
+    <string name="sign_in_tagline">Your everyday AI assistant</string>
+    <string name="sign_in_feature_answers">Instant answers &amp; drafting</string>
+    <string name="sign_in_feature_apps">A growing library of mini-apps</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="profile_title">Profile</string>
     <string name="profile_signed_in">Signed in</string>
@@ -74,6 +80,9 @@
     <string name="billing_unavailable">Purchases aren\'t available right now.</string>
     <string name="billing_already_owned">You already own this subscription.</string>
     <string name="billing_purchase_failed">The purchase didn\'t go through. Please try again.</string>
+    <string name="billing_success_title">Premium activated 🎉</string>
+    <string name="billing_success_body">You\'ve unlocked all premium mini-apps.</string>
+    <string name="billing_success_cta">Get started</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>

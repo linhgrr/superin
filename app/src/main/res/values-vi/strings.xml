@@ -48,6 +48,9 @@
     <string name="chat_history_empty">Chưa có hội thoại nào</string>
     <string name="chat_empty_title">Hỏi một câu, hoặc nhờ trợ lý làm giúp một việc</string>
     <string name="chat_empty_body">Trợ lý làm việc qua các mini-app bạn đã cài — thêm app mới ở Cửa hàng.</string>
+    <string name="chat_starter_remind">Nhắc tôi mua sữa chiều nay</string>
+    <string name="chat_starter_task">Thêm việc: gọi cho khách hàng</string>
+    <string name="chat_starter_draft">Soạn giúp tôi email cảm ơn khách</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
     <string name="cd_new_conversation">Tạo hội thoại mới</string>
@@ -56,6 +59,9 @@
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
     <string name="sign_in_no_google_account">Máy chưa có tài khoản Google nào. Thêm một tài khoản rồi đăng nhập lại.</string>
+    <string name="sign_in_tagline">Trợ lý AI cho việc thường ngày</string>
+    <string name="sign_in_feature_answers">Hỏi đáp &amp; soạn thảo tức thì</string>
+    <string name="sign_in_feature_apps">Kho mini-app mở rộng</string>
     <string name="settings_sign_out">Đăng xuất</string>
     <string name="profile_title">Hồ sơ</string>
     <string name="profile_signed_in">Đã đăng nhập</string>
@@ -70,6 +76,9 @@
     <string name="billing_unavailable">Hiện chưa thể mua gói.</string>
     <string name="billing_already_owned">Bạn đã sở hữu gói đăng ký này.</string>
     <string name="billing_purchase_failed">Giao dịch mua không thành công. Vui lòng thử lại.</string>
+    <string name="billing_success_title">Đã kích hoạt Nâng cao 🎉</string>
+    <string name="billing_success_body">Bạn đã mở khóa toàn bộ mini-app cao cấp.</string>
+    <string name="billing_success_cta">Bắt đầu dùng</string>
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>

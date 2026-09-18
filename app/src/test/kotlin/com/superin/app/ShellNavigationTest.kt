@@ -121,7 +121,7 @@ class ShellNavigationTest {
         api = graph.billingApi,
         onEntitlementChanged = { storeViewModel.refresh() },
     )
-    private val profileViewModel = ProfileViewModel {}
+    private val profileViewModel = ProfileViewModel(deleteAccountRequest = {})
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 

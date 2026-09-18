@@ -1,8 +1,40 @@
 package com.superin.platform.sdk.ui
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 
 /**
  * Draws the two states a screen cannot draw better than the platform can, and hands
@@ -34,8 +66,108 @@ fun <T> ScreenContent(
     content: @Composable (T, UserMessage?) -> Unit,
 ) {
     when (state) {
-        is ScreenState.Loading -> SuperinLoading(modifier)
+        // A skeleton over a spinner: the list screens all load into the same card
+        // shape, so a placeholder of that shape reads as "this is filling in" and
+        // does not jump the layout when data arrives. SuperinLoading stays for the
+        // non-list callers that reach for it directly.
+        is ScreenState.Loading -> SuperinSkeleton(modifier)
         is ScreenState.Error -> SuperinErrorRetry(state.message, onRetry, modifier)
         is ScreenState.Data -> content(state.value, state.error)
+    }
+}
+
+/**
+ * The list-loading placeholder: ~4 cards in the Store/Apps/history row shape, each with a
+ * shimmer sweeping across it, so the wait reads as "a list is loading here".
+ *
+ * @param animate off renders the still frame -- for previews, tests, and a system with
+ *   "remove animations" on, which is the default. [ValueAnimator.areAnimatorsEnabled] is
+ *   the same signal the platform's own animators honour, available since the module's
+ *   `minSdk 26`.
+ *
+ * A11y: a `CircularProgressIndicator` announces a loading state, and a skeleton must not
+ * drop that. `clearAndSetSemantics` collapses the decorative bars into one node carrying
+ * an indeterminate progress role plus a "Loading" description, so TalkBack announces the
+ * wait once rather than walking every placeholder.
+ */
+@Composable
+fun SuperinSkeleton(modifier: Modifier = Modifier, animate: Boolean = ValueAnimator.areAnimatorsEnabled()) {
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.surfaceBright
+    val brush = if (animate) {
+        val transition = rememberInfiniteTransition(label = "skeleton")
+        val sweep by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = SKELETON_SWEEP,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 1200, easing = LinearEasing)),
+            label = "skeletonSweep",
+        )
+        Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(sweep - SKELETON_SWEEP / 2f, 0f),
+            end = Offset(sweep, 0f),
+        )
+    } else {
+        SolidColor(base)
+    }
+
+    val loadingLabel = stringResource(R.string.superin_cd_loading)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm)
+            .clearAndSetSemantics {
+                contentDescription = loadingLabel
+                progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+            },
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        // Button only on the first couple, matching a real Store list where the top rows
+        // carry an Install/Open action.
+        repeat(SKELETON_CARDS) { index -> SkeletonCard(brush, showButton = index < 2) }
+    }
+}
+
+/** One placeholder row in the shape of a Store/Apps card: tile, two text lines, an action. */
+@Composable
+private fun SkeletonCard(brush: Brush, showButton: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().padding(Spacing.base),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).background(brush, MaterialTheme.shapes.large))
+            Column(
+                Modifier.weight(1f).padding(start = Spacing.base),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Box(Modifier.fillMaxWidth(0.55f).height(14.dp).background(brush, MaterialTheme.shapes.small))
+                Box(Modifier.fillMaxWidth(0.8f).height(12.dp).background(brush, MaterialTheme.shapes.small))
+            }
+        }
+        if (showButton) {
+            Box(Modifier.align(Alignment.End).fillMaxWidth(0.4f).height(32.dp).background(brush, PillShape))
+        }
+    }
+}
+
+private const val SKELETON_CARDS = 4
+
+/** Gradient travel in px; half of it is the highlight band's width. */
+private const val SKELETON_SWEEP = 1200f
+
+@Preview(name = "Skeleton, light", showBackground = true, widthDp = 360)
+@Composable
+private fun SuperinSkeletonPreviewLight() = SuperinSkeletonPreview(darkTheme = false)
+
+@Preview(name = "Skeleton, dark", showBackground = true, widthDp = 360)
+@Composable
+private fun SuperinSkeletonPreviewDark() = SuperinSkeletonPreview(darkTheme = true)
+
+@Composable
+private fun SuperinSkeletonPreview(darkTheme: Boolean) {
+    SuperinTheme(darkTheme = darkTheme) {
+        // animate off so the still frame is deterministic.
+        SuperinSkeleton(Modifier.padding(Spacing.screenMargin), animate = false)
     }
 }

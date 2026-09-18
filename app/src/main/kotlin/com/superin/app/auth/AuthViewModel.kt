@@ -23,6 +23,9 @@ class AuthViewModel(
     private val provider: GoogleIdTokenProvider,
     private val authService: AuthService,
     private val deviceId: String?,
+    // Persists the display name and email for the Profile screen. Defaulted to a no-op so
+    // the sign-in tests, which do not exercise identity, construct the VM with three args.
+    private val saveIdentity: (UserIdentity) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<SignInUiState>(SignInUiState.Idle)
     val state: StateFlow<SignInUiState> = _state.asStateFlow()
@@ -31,8 +34,11 @@ class AuthViewModel(
         viewModelScope.launch {
             _state.value = SignInUiState.Loading
             try {
-                val idToken = provider.getIdToken()
-                authService.signInWithGoogle(idToken, deviceId)
+                val credential = provider.getCredential()
+                authService.signInWithGoogle(credential.idToken, deviceId)
+                // Only after the server accepted the token: a failed sign-in must not
+                // leave an identity on disk. The id token itself is never persisted.
+                saveIdentity(UserIdentity(credential.displayName, credential.email))
                 // On success the token store's isSignedIn flips true, which the
                 // app root observes to leave the sign-in screen.
                 _state.value = SignInUiState.Idle

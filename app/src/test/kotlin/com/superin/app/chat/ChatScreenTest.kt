@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -191,6 +193,26 @@ class ChatScreenTest {
         render(ChatViewModel(ScriptedChatApi()))
         compose.waitForIdle()
 
+        compose.onNodeWithText(string(R.string.chat_empty_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a starter prompt fills the composer, and does not send`() {
+        // The whole point of the starter chips: a tap prefills the draft so the user can
+        // edit and send it themselves -- it never puts the words on the wire on its own.
+        render(ChatViewModel(ScriptedChatApi()))
+        compose.waitForIdle()
+
+        val prompt = string(R.string.chat_starter_remind)
+        // Before the tap the chip is the only node carrying this text.
+        compose.onNodeWithText(prompt).performClick()
+        compose.waitForIdle()
+
+        // The composer's editable field now carries it too -- the field is the one node
+        // with a set-text action, so this cannot match the chip that also shows the text.
+        compose.onNode(hasSetTextAction() and hasText(prompt)).assertIsDisplayed()
+        // Prefill, not send: the empty state (hence the chip) is still on screen, which it
+        // would not be if a turn had started.
         compose.onNodeWithText(string(R.string.chat_empty_title)).assertIsDisplayed()
     }
 

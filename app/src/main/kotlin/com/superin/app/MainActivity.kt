@@ -40,6 +40,7 @@ import androidx.navigation.compose.rememberNavController
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.SignInRoute
+import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingRoute
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
@@ -86,6 +87,11 @@ class MainActivity : AppCompatActivity() {
         setContent {
             SuperinTheme {
                 val signedIn by graph.tokenStore.isSignedIn.collectAsStateWithLifecycle()
+                // The signed-in user's name and email, for the Profile screen. Built here
+                // beside the credential provider below rather than in AppGraph -- both are
+                // the Activity's Android-context auth wiring, and it keeps this out of the
+                // graph a JVM navigation test constructs.
+                val identityStore = remember { UserIdentityStore(applicationContext) }
                 // These are Activity-scoped: chat is hoisted out of the NavHost (see Shell
                 // for why the destination can no longer own it), while store and notification
                 // preferences must outlive tab switches. What a signed-out account left in
@@ -106,7 +112,7 @@ class MainActivity : AppCompatActivity() {
                     NotificationsViewModel(graph.notificationApi)
                 }
                 val profileViewModel: ProfileViewModel = viewModel {
-                    ProfileViewModel(graph.authService::deleteAccount)
+                    ProfileViewModel(graph.authService::deleteAccount, identityStore::load)
                 }
                 // Shell-level, like the two above: the reconciliation observer in Shell and
                 // BillingRoute both need to share the one instance, and a Route-scoped VM
@@ -128,6 +134,10 @@ class MainActivity : AppCompatActivity() {
                         notificationsViewModel.signOut()
                         profileViewModel.signOut()
                         billingViewModel.signOut()
+                        // The one place every session end routes through -- logout, account
+                        // deletion, or a failed token refresh -- so the last user's name and
+                        // email are cleared here too, not at the sign-out button.
+                        identityStore.clear()
                     }
                 }
                 if (signedIn) {
@@ -152,6 +162,7 @@ class MainActivity : AppCompatActivity() {
                             ),
                             authService = graph.authService,
                             deviceId = graph.deviceId,
+                            saveIdentity = identityStore::save,
                         )
                     }
                     SignInRoute(authViewModel)

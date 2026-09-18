@@ -6,22 +6,44 @@ import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
-/** Yields a Google ID token. Behind an interface so [AuthViewModel] is testable
+/**
+ * One Google sign-in credential: the id token the backend verifies, plus the display
+ * name and email the sheet already returned alongside it.
+ *
+ * [idToken] is the secret the server checks; [displayName]/[email] are what the Profile
+ * screen shows. They travel together only as far as [AuthViewModel] — the token is never
+ * persisted here, only the name and email are (see [UserIdentityStore]). Both display
+ * fields are nullable because the account may withhold either.
+ */
+data class GoogleCredential(
+    val idToken: String,
+    val displayName: String?,
+    val email: String?,
+)
+
+/** Yields a Google sign-in credential. Behind an interface so [AuthViewModel] is testable
  *  without the Android Credential Manager. */
 interface GoogleIdTokenProvider {
-    suspend fun getIdToken(): String
+    suspend fun getCredential(): GoogleCredential
 }
 
 /** Real implementation. Not unit-tested — Credential Manager is Android framework. */
 class CredentialManagerGoogleIdTokenProvider(private val context: Context, private val serverClientId: String) :
     GoogleIdTokenProvider {
-    override suspend fun getIdToken(): String {
+    override suspend fun getCredential(): GoogleCredential {
         val option = GetGoogleIdOption.Builder()
             .setServerClientId(serverClientId)
             .setFilterByAuthorizedAccounts(false)
             .build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val result = CredentialManager.create(context).getCredential(context, request)
-        return GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+        val credential = GoogleIdTokenCredential.createFrom(result.credential.data)
+        // `id` is the account email in a Google ID token credential; `displayName` is the
+        // full name. Either may be absent, so both stay nullable.
+        return GoogleCredential(
+            idToken = credential.idToken,
+            displayName = credential.displayName,
+            email = credential.id,
+        )
     }
 }

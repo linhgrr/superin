@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.superin.app.AppGlyph
 import com.superin.app.R
+import com.superin.app.appAccentOf
 import com.superin.app.appIconOf
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
@@ -207,15 +208,16 @@ private fun ChatCardItem(
                 // Always a tile now, where an unknown app used to get none: appIconOf
                 // ends in a generic mini-app symbol, which claims nothing the screen does
                 // not know and still reads as a card rather than as a rendering fault.
+                val accent = appAccentOf(card.appId)
                 Box(
                     Modifier
                         .size(48.dp)
-                        .background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
+                        .background(accent.container, MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center,
                 ) {
                     AppGlyph(
                         appIconOf(card.appId, bundled, app?.icon),
-                        tint = MaterialTheme.colorScheme.onPrimaryFixed,
+                        tint = accent.onContainer,
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }

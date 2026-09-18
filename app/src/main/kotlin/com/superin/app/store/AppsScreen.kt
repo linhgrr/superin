@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.AppGlyph
 import com.superin.app.AppIcon
 import com.superin.app.R
+import com.superin.app.appAccentOf
 import com.superin.app.appIconOf
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
@@ -302,15 +303,16 @@ private fun InstalledAppCard(
     ) {
         Column(Modifier.padding(Spacing.base)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val accent = appAccentOf(app.id)
                 Box(
                     Modifier.size(
                         48.dp,
-                    ).background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large),
+                    ).background(accent.container, MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center,
                 ) {
                     AppGlyph(
                         icon,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = accent.onContainer,
                         style = MaterialTheme.typography.headlineSmall,
                     )
                 }

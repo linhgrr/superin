@@ -2,6 +2,8 @@ package com.superin.app
 
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
@@ -81,6 +85,9 @@ fun ProfileRoute(vm: ProfileViewModel, onSignOut: () -> Unit, onUpgrade: () -> U
     var selected by remember {
         mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
+    // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
+    // identity on each entry -- same idiom as AppsRoute's refreshIfUnloaded.
+    LaunchedEffect(Unit) { vm.refreshIdentity() }
     ProfileScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         selectedLanguage = selected,
@@ -141,17 +148,48 @@ fun ProfileScreen(
                     Modifier.padding(Spacing.base),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
-                        contentDescription = null,
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        stringResource(R.string.profile_signed_in),
-                        Modifier.padding(start = Spacing.base),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    val name = state.displayName?.takeIf { it.isNotBlank() }
+                    val email = state.email?.takeIf { it.isNotBlank() }
+                    if (name != null || email != null) {
+                        // Decorative next to the visible name below, so cleared from
+                        // semantics -- the initials would otherwise be read out before it.
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clearAndSetSemantics {}
+                                .background(MaterialTheme.colorScheme.primaryFixed, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                initialsOf(name, email),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryFixed,
+                            )
+                        }
+                        Column(Modifier.padding(start = Spacing.base)) {
+                            Text(name ?: email!!, style = MaterialTheme.typography.titleMedium)
+                            // Only when it adds something the name line does not already say.
+                            if (email != null && email != name) {
+                                Text(
+                                    email,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
+                            contentDescription = null,
+                            modifier = Modifier.size(56.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            stringResource(R.string.profile_signed_in),
+                            Modifier.padding(start = Spacing.base),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
                 }
             }
 
@@ -331,6 +369,20 @@ private fun LanguageRow(option: LanguageOption, selected: String, onSelect: () -
     }
 }
 
+/**
+ * Avatar initials: the first letter of up to the first two words of [name], uppercased;
+ * the email's first letter when the name is blank. Pure presentation of dynamic data, so
+ * no string resource. Callers pass the already blank-filtered name/email.
+ */
+private fun initialsOf(name: String?, email: String?): String {
+    val words = name?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
+    return if (words.isNotEmpty()) {
+        words.take(2).joinToString("") { it.first().uppercase() }
+    } else {
+        email?.firstOrNull()?.uppercase().orEmpty()
+    }
+}
+
 @Preview(name = "Profile, light", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 private fun ProfileScreenPreviewLight() = ProfileScreenPreview(darkTheme = false)
@@ -348,10 +400,19 @@ private fun ProfileScreenPreviewDark() = ProfileScreenPreview(darkTheme = true)
 @Composable
 private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = false, selectedLanguage = "vi")
 
+/** The fallback: a session with no persisted identity yet -- the generic icon + "signed in". */
+@Preview(name = "Profile, no identity", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun ProfileScreenPreview(darkTheme: Boolean, selectedLanguage: String = "") {
+private fun ProfileScreenPreviewNoIdentity() = ProfileScreenPreview(darkTheme = false, state = ProfileUiState())
+
+@Composable
+private fun ProfileScreenPreview(
+    darkTheme: Boolean,
+    selectedLanguage: String = "",
+    state: ProfileUiState = ProfileUiState(displayName = "Ada Lovelace", email = "ada@example.com"),
+) {
     SuperinTheme(darkTheme = darkTheme) {
-        ProfileScreen(state = ProfileUiState(), selectedLanguage = selectedLanguage, onSelectLanguage = {})
+        ProfileScreen(state = state, selectedLanguage = selectedLanguage, onSelectLanguage = {})
     }
 }
 
