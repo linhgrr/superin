@@ -58,47 +58,47 @@ fun SignInRoute(viewModel: AuthViewModel) {
 
 @Composable
 fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(Spacing.screenMargin)) {
-        // Brand + value, vertically centred in the space the button leaves.
+    // Brand + value + action centred as one group: the button rides a fixed gap
+    // under the value props rather than being pinned to the bottom edge, so it
+    // sits higher with balanced space above and below.
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().padding(Spacing.screenMargin),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BrandMark()
+        Text(
+            stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = Spacing.base),
+        )
+        Text(
+            stringResource(R.string.sign_in_tagline),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.xs),
+        )
         Column(
-            Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.fillMaxWidth().padding(top = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            BrandMark()
-            Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = Spacing.base),
+            // Two rows, not the mockup's three: the third ("Reminders at the right
+            // time") wanted a bell, and the SDK ships no bell/clock/notification icon.
+            // The spec's own fallback -- two rows over a new asset -- applies.
+            FeatureRow(
+                icon = com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome,
+                label = R.string.sign_in_feature_answers,
             )
-            Text(
-                stringResource(R.string.sign_in_tagline),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = Spacing.xs),
+            FeatureRow(
+                icon = com.superin.platform.sdk.R.drawable.superin_ic_extension,
+                label = R.string.sign_in_feature_apps,
             )
-            Column(
-                Modifier.fillMaxWidth().padding(top = Spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                // Two rows, not the mockup's three: the third ("Reminders at the right
-                // time") wanted a bell, and the SDK ships no bell/clock/notification icon.
-                // The spec's own fallback -- two rows over a new asset -- applies.
-                FeatureRow(
-                    icon = com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome,
-                    label = R.string.sign_in_feature_answers,
-                )
-                FeatureRow(
-                    icon = com.superin.platform.sdk.R.drawable.superin_ic_extension,
-                    label = R.string.sign_in_feature_apps,
-                )
-            }
         }
 
-        // Action, in the thumb zone.
-        Column(Modifier.fillMaxWidth()) {
+        // Action, a moderate gap below the value props.
+        Column(Modifier.fillMaxWidth().padding(top = Spacing.xxl)) {
             AnimatedVisibility(visible = state is SignInUiState.Error) {
                 // Read on the smart-cast binding, not a cast: `AnimatedVisibility` keeps a
                 // just-cleared error mounted through its exit animation, so re-check inside.
