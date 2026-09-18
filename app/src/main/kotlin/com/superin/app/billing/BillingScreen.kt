@@ -1,8 +1,14 @@
 package com.superin.app.billing
 
+import android.animation.ValueAnimator
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,8 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,10 +33,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,12 +74,98 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
     // never is -- the guard at the call site keeps the pure Screen from having to know it.
     val activity = LocalActivity.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.purchased.collect { onPurchased() } }
-    BillingScreen(
-        uiState = uiState,
-        onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
-        onClose = onClose,
+    // Show the success "peak" before returning, rather than popping the instant a purchase
+    // verifies (Peak-End: the emotional high was passing by invisibly). rememberSaveable so a
+    // rotation on the success screen does not drop it -- the one-shot `purchased` event never
+    // re-fires on the re-subscribe a config change causes, so a plain remember could not
+    // restore it. The primary way out is the success CTA, which runs the original `onPurchased`.
+    var purchased by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { viewModel.purchased.collect { purchased = true } }
+    if (purchased) {
+        BillingSuccess(onContinue = onPurchased)
+    } else {
+        BillingScreen(
+            uiState = uiState,
+            onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
+            onClose = onClose,
+        )
+    }
+}
+
+/**
+ * The purchase "peak": shown once a purchase verifies, before [onContinue] returns the user.
+ *
+ * No plan/price summary, deliberately: the VM's `purchased` event and [BillingUiState] carry
+ * no record of *which* product was bought, and a "Premium · $4.99" line invented here would be
+ * a claim the app cannot stand behind (data-honesty). The confirmation is the state, not a
+ * receipt.
+ *
+ * @param reduceMotion when true, the check renders already at rest -- honouring the system's
+ *   "Remove animations" accessibility setting ([ValueAnimator.areAnimatorsEnabled], the
+ *   platform's own definition of animations-off). Overridable so previews and tests render the
+ *   final frame rather than catching the animation mid-flight.
+ */
+@Composable
+internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !ValueAnimator.areAnimatorsEnabled()) {
+    // Back leaves the same way the CTA does, so the success screen never traps the user.
+    BackHandler(onBack = onContinue)
+
+    // The check scales + fades in on appear. With reduce-motion on, `visible` starts true so
+    // animateFloatAsState's initial value is already 1f and nothing animates.
+    var visible by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { visible = true }
+    val reveal by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 320),
+        label = "billingSuccessReveal",
     )
+
+    Column(
+        Modifier.fillMaxSize().padding(Spacing.screenMargin),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .scale(reveal)
+                    .alpha(reveal)
+                    .background(MaterialTheme.colorScheme.tertiaryFixed, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+            Text(
+                stringResource(R.string.billing_success_title),
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = Spacing.lg),
+            )
+            Text(
+                stringResource(R.string.billing_success_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = Spacing.sm),
+            )
+        }
+        Button(
+            onClick = onContinue,
+            shape = PillShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) {
+            Text(stringResource(R.string.billing_success_cta))
+        }
+    }
 }
 
 /**
@@ -190,5 +291,21 @@ private fun BillingScreenPreview(
             onSubscribe = {},
             onClose = {},
         )
+    }
+}
+
+@Preview(name = "Billing success, light", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingSuccessPreviewLight() = BillingSuccessPreview(darkTheme = false)
+
+@Preview(name = "Billing success, dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingSuccessPreviewDark() = BillingSuccessPreview(darkTheme = true)
+
+@Composable
+private fun BillingSuccessPreview(darkTheme: Boolean) {
+    // reduceMotion = true so the preview shows the check at rest, not a mid-animation frame.
+    SuperinTheme(darkTheme = darkTheme) {
+        BillingSuccess(onContinue = {}, reduceMotion = true)
     }
 }

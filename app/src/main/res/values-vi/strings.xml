@@ -74,6 +74,9 @@
     <string name="billing_title">Nâng cấp Premium</string>
     <string name="billing_subscribe">Đăng ký</string>
     <string name="billing_unavailable">Hiện chưa thể mua gói.</string>
+    <string name="billing_success_title">Đã kích hoạt Nâng cao 🎉</string>
+    <string name="billing_success_body">Bạn đã mở khóa toàn bộ mini-app cao cấp.</string>
+    <string name="billing_success_cta">Bắt đầu dùng</string>
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>

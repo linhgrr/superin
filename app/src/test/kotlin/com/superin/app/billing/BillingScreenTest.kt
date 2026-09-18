@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,5 +78,22 @@ class BillingScreenTest {
 
         compose.onNodeWithText(string(com.superin.app.R.string.billing_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the success screen shows its message and the CTA continues`() {
+        // The new post-purchase contract: the success "peak" renders, and its CTA -- not an
+        // immediate pop on the verify event -- is what returns the user. reduceMotion = true
+        // renders the check at rest, so the click lands on a settled frame.
+        var continued = false
+        compose.setContent {
+            SuperinTheme {
+                BillingSuccess(onContinue = { continued = true }, reduceMotion = true)
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_success_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_success_cta)).performClick()
+        assertTrue(continued)
     }
 }

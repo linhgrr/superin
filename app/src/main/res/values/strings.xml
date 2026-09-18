@@ -78,6 +78,9 @@
     <string name="billing_title">Go Premium</string>
     <string name="billing_subscribe">Subscribe</string>
     <string name="billing_unavailable">Purchases aren\'t available right now.</string>
+    <string name="billing_success_title">Premium activated 🎉</string>
+    <string name="billing_success_body">You\'ve unlocked all premium mini-apps.</string>
+    <string name="billing_success_cta">Get started</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>
