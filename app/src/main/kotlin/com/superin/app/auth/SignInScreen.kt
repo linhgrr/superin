@@ -68,6 +68,7 @@ fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
             Text(
                 stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = Spacing.base),
             )
             Text(
