@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.superin.app.auth.UserIdentity
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -83,6 +84,20 @@ class ProfileScreenTest {
     }
 
     @Test
+    fun `the account card shows the signed-in name and email`() {
+        // The identity path, driven through the Route so refreshIdentity() reads it into
+        // state on entry the same way it does in production.
+        val vm = ProfileViewModel(
+            deleteAccountRequest = {},
+            loadIdentity = { UserIdentity("Ada Lovelace", "ada@example.com") },
+        )
+        compose.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
+
+        compose.onNodeWithText("Ada Lovelace").assertExists()
+        compose.onNodeWithText("ada@example.com").assertExists()
+    }
+
+    @Test
     fun `selecting a language row applies that locale`() {
         // AppCompatDelegate only routes get/setApplicationLocales through the real
         // (Robolectric-shadowed) LocaleManager once some AppCompatDelegate is
@@ -99,7 +114,7 @@ class ProfileScreenTest {
         // from the Screen's LanguageRow, and dropping `setApplicationLocales` from the
         // Route, each leave 7 tests with this one failing -- so both halves are pinned, and
         // no second test is needed to cover the Route's own link.
-        val vm = ProfileViewModel {}
+        val vm = ProfileViewModel(deleteAccountRequest = {})
         compose.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
 
         compose.onNodeWithText(string(R.string.settings_language_vi)).performClick()
@@ -174,7 +189,7 @@ class ProfileScreenTest {
         // the DELETE was still out. `StateRestorationTester` is the recreation: it throws
         // the composition away and rebuilds it from saved state, which is what a
         // configuration change does to everything held in `remember`.
-        val vm = ProfileViewModel { awaitCancellation() }
+        val vm = ProfileViewModel(deleteAccountRequest = { awaitCancellation() })
         val restoration = recreatable(vm)
 
         openDialog()
@@ -199,7 +214,7 @@ class ProfileScreenTest {
         // `deleting` cannot put this dialog back. A rotation here dropped a modal the user
         // had deliberately opened, which is a smaller bug than the one above and the same
         // one -- and the guard that keeps that test from passing on `deleting` alone.
-        val vm = ProfileViewModel { awaitCancellation() }
+        val vm = ProfileViewModel(deleteAccountRequest = { awaitCancellation() })
         val restoration = recreatable(vm)
 
         openDialog()
