@@ -60,6 +60,9 @@
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
     <string name="sign_in_no_google_account">No Google account on this device. Add one, then sign in again.</string>
+    <string name="sign_in_tagline">Your everyday AI assistant</string>
+    <string name="sign_in_feature_answers">Instant answers &amp; drafting</string>
+    <string name="sign_in_feature_apps">A growing library of mini-apps</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="profile_title">Profile</string>
     <string name="profile_signed_in">Signed in</string>

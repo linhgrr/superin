@@ -56,6 +56,9 @@
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
     <string name="sign_in_no_google_account">Máy chưa có tài khoản Google nào. Thêm một tài khoản rồi đăng nhập lại.</string>
+    <string name="sign_in_tagline">Trợ lý AI cho việc thường ngày</string>
+    <string name="sign_in_feature_answers">Hỏi đáp &amp; soạn thảo tức thì</string>
+    <string name="sign_in_feature_apps">Kho mini-app mở rộng</string>
     <string name="settings_sign_out">Đăng xuất</string>
     <string name="profile_title">Hồ sơ</string>
     <string name="profile_signed_in">Đã đăng nhập</string>
