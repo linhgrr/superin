@@ -166,7 +166,9 @@ fun ChatScreen(
         if (visible.isEmpty()) {
             // A turn always puts the user's own bubble in `visible` first, so this is
             // never the screen a streaming reply arrives on.
-            ChatEmptyState(Modifier.weight(1f))
+            // Only into an empty field: a starter chip must not discard text the user has
+            // already typed (the empty state can be on screen with a non-blank draft).
+            ChatEmptyState(onPrefill = { if (draft.isBlank()) draft = it }, modifier = Modifier.weight(1f))
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -313,18 +315,25 @@ private fun TopBarAction(@DrawableRes icon: Int, @StringRes description: Int, en
  * screen here has an empty state (`apps_empty`, `chat_history_empty`,
  * `todo_empty`), and the one screen that opens on nothing had none.
  *
- * Two lines and no suggestion chips. §9 dropped the design's chips because no
- * event backs them, and a chip that fabricates a prompt puts words in the user's
- * mouth as well as the assistant's. The second line points at the Store in prose
- * rather than with a button: the Store is a tab one tap away in the bar below, and
- * a button here would need a tab-switch callback threaded through this screen for
- * a journey the bar already makes.
+ * The three starter chips are static examples, not AI-generated: a tap prefills the
+ * composer's draft (`onPrefill`) with the prompt and stops -- the user edits and
+ * sends it themselves. That is the whole distinction from §9's dropped chips, which
+ * were generated *after* a reply and so put words in the assistant's mouth; a fixed
+ * example the user chooses to send puts words in no one's, and nothing behind it
+ * needs a backend event. Prefill only, no focus grab: tapping fills the field, the
+ * keyboard stays for the user's own tap -- the send button is what turns a filled
+ * draft into a turn, exactly as a typed one.
+ *
+ * The second line still points at the Store in prose rather than with a button: the
+ * Store is a tab one tap away in the bar below, and a button here would need a
+ * tab-switch callback threaded through this screen for a journey the bar already makes.
  *
  * Restyled after AppsScreen's empty state rather than invented: icon, `bodyLarge`
- * line, quieter `bodyMedium` line, all centred.
+ * line, quieter `bodyMedium` line, all centred; the chips stack below in one column
+ * so a sentence-length label reads on its own line at 360dp.
  */
 @Composable
-private fun ChatEmptyState(modifier: Modifier = Modifier) {
+private fun ChatEmptyState(onPrefill: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth().padding(Spacing.screenMargin),
         verticalArrangement = Arrangement.Center,
@@ -348,7 +357,47 @@ private fun ChatEmptyState(modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = Spacing.sm),
         )
+        Column(
+            Modifier.padding(top = Spacing.base),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            StarterChip(
+                R.string.chat_starter_remind,
+                com.superin.platform.sdk.R.drawable.superin_ic_check_circle,
+                onPrefill,
+            )
+            StarterChip(R.string.chat_starter_task, com.superin.platform.sdk.R.drawable.superin_ic_add_task, onPrefill)
+            StarterChip(
+                R.string.chat_starter_draft,
+                com.superin.platform.sdk.R.drawable.superin_ic_add_comment,
+                onPrefill,
+            )
+        }
     }
+}
+
+/**
+ * One static starter prompt. The chip's accessible name is its label, so the leading
+ * icon is decorative (`contentDescription = null`); `minimumInteractiveComponentSize`
+ * gives the 32dp chip a 48dp touch target without stretching it, the same treatment
+ * the top-bar actions and StoreScreen's filter chips get.
+ */
+@Composable
+private fun StarterChip(@StringRes prompt: Int, @DrawableRes icon: Int, onPrefill: (String) -> Unit) {
+    val text = stringResource(prompt)
+    SuggestionChip(
+        onClick = { onPrefill(text) },
+        label = { Text(text) },
+        icon = {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+            )
+        },
+        shape = PillShape,
+        modifier = Modifier.minimumInteractiveComponentSize(),
+    )
 }
 
 /** The "Hôm nay, 14:32" strip above the first bubble. See [relativeTimeOf] for the format. */

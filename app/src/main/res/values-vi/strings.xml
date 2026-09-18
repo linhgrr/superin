@@ -48,6 +48,9 @@
     <string name="chat_history_empty">Chưa có hội thoại nào</string>
     <string name="chat_empty_title">Hỏi một câu, hoặc nhờ trợ lý làm giúp một việc</string>
     <string name="chat_empty_body">Trợ lý làm việc qua các mini-app bạn đã cài — thêm app mới ở Cửa hàng.</string>
+    <string name="chat_starter_remind">Nhắc tôi mua sữa chiều nay</string>
+    <string name="chat_starter_task">Thêm việc: gọi cho khách hàng</string>
+    <string name="chat_starter_draft">Soạn giúp tôi email cảm ơn khách</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
     <string name="cd_new_conversation">Tạo hội thoại mới</string>
