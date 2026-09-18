@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.AppGlyph
 import com.superin.app.AppIcon
 import com.superin.app.R
+import com.superin.app.appAccentOf
 import com.superin.app.appIconOf
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
@@ -238,13 +239,14 @@ private fun StoreAppCard(
             Modifier.padding(Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val accent = appAccentOf(app.id)
             Box(
-                Modifier.size(52.dp).background(MaterialTheme.colorScheme.primaryFixed, MaterialTheme.shapes.large),
+                Modifier.size(52.dp).background(accent.container, MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center,
             ) {
                 AppGlyph(
                     icon,
-                    tint = MaterialTheme.colorScheme.onPrimaryFixed,
+                    tint = accent.onContainer,
                     style = MaterialTheme.typography.headlineSmall,
                 )
             }
