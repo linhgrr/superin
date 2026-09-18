@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,7 +58,7 @@ fun SignInRoute(viewModel: AuthViewModel) {
 
 @Composable
 fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(Spacing.screenMargin)) {
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(Spacing.screenMargin)) {
         // Brand + value, vertically centred in the space the button leaves.
         Column(
             Modifier.weight(1f).fillMaxWidth(),
