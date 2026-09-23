@@ -33,6 +33,7 @@ from server.models import (
     RateCounter,
     RefreshToken,
     RefreshTokenFamily,
+    ScheduledJob,
     User,
     UserApp,
     UserMemory,
@@ -62,6 +63,7 @@ _CORE_OWNED: list[type[Document]] = [
     Device,
     NotificationPref,
     NotifiedEvent,
+    ScheduledJob,
 ]
 
 

@@ -8,6 +8,7 @@ sending a header, only by holding a validly-signed access token.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Generic, TypeVar
 
 from beanie import Document, PydanticObjectId
@@ -17,6 +18,7 @@ from pymongo import ReturnDocument
 
 from server.auth.tokens import verify_access_token
 from server.errors import AppError
+from server.sdk.schedules import Repeat, Schedule
 
 TDoc = TypeVar("TDoc", bound=Document)
 
@@ -105,9 +107,59 @@ class ScopedRepo(Generic[TDoc]):
 @dataclass
 class AppContext:
     user_id: str
+    # The plugin this context acts for. Bound by the platform, never by the plugin:
+    # dispatch() sets it per tool from the tool's `<app_id>.` prefix, and
+    # installed_context() sets it for every route of a plugin's router.
+    app_id: str | None = None
+    # The chat request's IANA zone (already validated), when this ctx serves a chat turn.
+    timezone: str | None = None
 
     def repo(self, model: type[TDoc]) -> ScopedRepo[TDoc]:
         return ScopedRepo(model, self.user_id)
+
+    def _plugin_id(self) -> str:
+        if self.app_id is None:
+            raise RuntimeError("schedule calls need a plugin identity; the platform binds AppContext.app_id")
+        return self.app_id
+
+    async def schedule(
+        self,
+        key: str,
+        *,
+        type: str,
+        params: dict[str, str],
+        at: datetime | None = None,
+        repeat: Repeat | None = None,
+        deliver_late: bool = False,
+    ) -> Schedule:
+        """Create or replace (by `key`) this user's push at `at`, or on `repeat`.
+
+        At fire time the platform sends `{**params, "type": type, "app_id": <this app>}`
+        as a high-priority data push. With `deliver_late=False`, a fire that is more than
+        the grace window late is skipped.
+        """
+        from server import schedules as store  # server.models imports this module
+
+        return await store.upsert(
+            self.user_id,
+            self._plugin_id(),
+            key,
+            type=type,
+            params=params,
+            at=at,
+            repeat=repeat,
+            deliver_late=deliver_late,
+        )
+
+    async def unschedule(self, key: str) -> bool:
+        from server import schedules as store
+
+        return await store.delete(self.user_id, self._plugin_id(), key)
+
+    async def schedules(self) -> list[Schedule]:
+        from server import schedules as store
+
+        return await store.list_for(self.user_id, self._plugin_id())
 
 
 def bearer_user_id(request: Request, authorization: str) -> str:

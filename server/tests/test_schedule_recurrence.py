@@ -103,6 +103,7 @@ def test_ho_chi_minh_daily():
         {"every": "month", "month_day": 32},
         {"every": "day", "time": "7:00"},
         {"every": "day", "time": "24:00"},
+        {"every": "day", "time": "07:00\n"},
         {"every": "day", "tz": "Mars/Olympus"},
         {"every": "day", "interval": 0},
         {"every": "day", "interval": 100},

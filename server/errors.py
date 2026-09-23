@@ -75,6 +75,7 @@ PLATFORM_ERROR_CODES: frozenset[str] = frozenset(
         "purchase_verification_failed",
         "quota_exceeded",
         "rate_limited",
+        "schedule_limit_reached",
         "service_unavailable",
         "token_reuse_detected",
         "unauthorized",

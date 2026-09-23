@@ -33,7 +33,7 @@ class Repeat(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "Repeat":
-        if not _HHMM.match(self.time):
+        if not _HHMM.fullmatch(self.time):
             raise ValueError("time must be HH:MM (24h)")
         if known_timezone_or_none(self.tz) is None:
             raise ValueError("tz is not a timezone this server knows")

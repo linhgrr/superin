@@ -18,6 +18,7 @@
     <string name="superin_error_invalid_cursor">The list changed — please reload.</string>
     <string name="superin_error_invalid_input">Invalid input.</string>
     <string name="superin_error_conflict">This was already changed elsewhere — please reload.</string>
+    <string name="superin_error_schedule_limit">You have too many reminders scheduled. Delete a few and try again.</string>
     <string name="superin_error_server_down">The server is having trouble.</string>
     <string name="superin_error_server">Server error (%1$d).</string>
     <string name="superin_error_parse">Could not read the server\'s response.</string>
