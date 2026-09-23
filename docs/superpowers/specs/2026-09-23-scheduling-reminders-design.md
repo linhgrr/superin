@@ -1,8 +1,8 @@
 # Platform Scheduling + Reminders App + Todo Due-Time Push — Design
 
-**Status:** Draft v1 (2026-09-23). The product decisions below were settled with the
-owner in chat. The owner delegated the review gate to a Fable review (see
-"Review" at the end).
+**Status:** Reviewed (Fable, 2026-09-23): **SHIP-WITH-FIXES**, with every finding folded
+in (see "Review" at the end). The product decisions were settled with the owner in chat,
+and the owner delegated the spec-review gate to Fable.
 
 **Goal:** Let any mini-app schedule a push for a known future time, once or on a
 recurrence in the user's own timezone. Ship two consumers with it:
@@ -48,7 +48,8 @@ recurrence in the user's own timezone. Ship two consumers with it:
 8. **Late fires are skipped, not deferred.** A fire more than `schedule_grace_seconds`
    (default 1800) late is dropped and the schedule advances. This is Quartz's
    `MISFIRE_INSTRUCTION_DO_NOTHING` and APScheduler's `coalesce` + `misfire_grace_time`. A
-   shower reminder at 22:00 is noise.
+   shower reminder at 22:00 is noise. A schedule can opt out with `deliver_late=True`;
+   Todo does, because a deadline is still worth announcing after an outage.
 9. **At-most-once.** The claim is an atomic conditional advance or delete *before* the
    push. A crash between claim and push loses that one fire. This is accepted, and matches
    what `NotifiedEvent` promises today.
@@ -110,7 +111,8 @@ class AppContext:
     timezone: str | None = None    # the chat request's IANA zone, when there is one
 
     async def schedule(self, key: str, *, type: str, params: dict[str, str],
-                       at: datetime | None = None, repeat: Repeat | None = None) -> Schedule
+                       at: datetime | None = None, repeat: Repeat | None = None,
+                       deliver_late: bool = False) -> Schedule
     async def unschedule(self, key: str) -> bool
     async def schedules(self) -> list[Schedule]   # this (user, app)'s, sorted by next_fire_at
 ```
@@ -125,6 +127,13 @@ Semantics:
 - **Upsert by `key`.** A call with an existing `(user_id, app_id, key)` replaces
   `type`/`params`/`at`/`repeat` and recomputes `next_fire_at`. The row id is stable across
   upserts, and a new row is inserted otherwise.
+- **`deliver_late`.** Stored on the row. `False` (the default, and what Reminders uses)
+  means a fire more than the grace window late is skipped (decision 8). `True` means it
+  is delivered however late. Todo uses `True`, because a deadline is still true after an
+  outage, whereas a shower reminder is not (Fable review, §Review R7).
+- **Imports.** `server/sdk/context.py` is imported by `server/sdk/__init__.py` before
+  `server.models` exists, so the three methods import `server.schedules` function-locally,
+  the way `ScopedRepo.insert` already defers `server.account_state`.
 - **`next_fire_at`.** For `at`, it is `at`; `at <= utc_now()` raises
   `AppError("validation_error", 422)`. For `repeat`, it is `next_fire(repeat,
   after=utc_now())`.
@@ -178,7 +187,15 @@ class ScheduledJob(Document):
 - `month` with `d <= 28` → `rrule(MONTHLY, interval, dtstart, bymonthday=d)`.
 - `month` with `d > 28` → `rrule(MONTHLY, interval, dtstart, bymonthday=tuple(range(28, d + 1)), bysetpos=-1)`,
   which picks the last existing day ≤ d, so 31 → the last day of every month.
-- `rule.after(after.astimezone(zone))` → `.astimezone(UTC)`, at millisecond precision.
+- `nxt = rule.after(after.astimezone(zone))`, then **`while nxt.astimezone(UTC) <= after:
+  nxt = rule.after(nxt)`**, then `.astimezone(UTC)` at millisecond precision.
+  - The loop is load-bearing. `ZoneInfo` caches instances, so `rrule` compares two aware
+    datetimes that share one tzinfo **by wall clock, not by instant**.
+  - In the DST fall-back hour, `after = 2026-11-01 06:30Z` (01:30 EST) would otherwise
+    return 05:45Z (01:45 EDT), which is *earlier* than `after`. The claim would then
+    `$set` the same `next_fire_at` and re-fire every tick (Fable review R1).
+  - A nonexistent local time (02:30 on spring-forward day) resolves to 03:30 local without
+    raising, and fires once.
 - An `rrule` that yields nothing (not reachable with valid input) raises `ValueError`.
 - **Never `prev + 24h`.** The wall clock is preserved across DST, which a real-zone test
   pins.
@@ -191,10 +208,15 @@ under the same `fcm_enabled` condition and cancelled the same way.
 ```
 every settings.schedule_tick_seconds (default 60):
   loop:
-    due = ScheduledJob.find(next_fire_at <= now).sort(next_fire_at).limit(settings.schedule_batch)  # 100
-    for job in due: await _fire(app, job, now)   # each wrapped: one failure never stops the rest
-    if len(due) < batch: break
+    due = ScheduledJob.find(next_fire_at <= now).sort(next_fire_at).limit(SCHEDULE_BATCH)  # constant 100
+    claimed = sum([await _fire(app, job, now) for job in due])   # each wrapped: one failure never stops the rest
+    if len(due) < SCHEDULE_BATCH or claimed == 0: break
 ```
+
+`_fire` returns whether it won the claim. The `claimed == 0` exit is load-bearing. A page
+whose every row fails before or at the claim (a Mongo blip, or a row whose `next_fire`
+raises) stays due at the head of the sort. Without the exit, the loop re-queries it with no
+pause, hammering a recovering DB (Fable review R2).
 
 `_fire(app, job, now)`:
 1. `seen = job.next_fire_at`. `nxt = next_fire(repeat, after=max(now, seen))` for a
@@ -205,13 +227,23 @@ every settings.schedule_tick_seconds (default 60):
    - repeat: `find_one_and_update({_id, next_fire_at: seen}, {$set: {next_fire_at: nxt}})`.
    If there is no match, another instance or a concurrent user edit won, so return. An edit
    changes `next_fire_at`, so a stale claim cannot fire an edited schedule.
-3. **Late:** `now - seen > schedule_grace_seconds` → log `schedule_fire_skipped_late`,
-   return.
+   Both calls return the **pre-image** (the Mongo default), and every later step reads
+   `type`/`params`/`app_id` **from that returned document, never from the `job` loaded by
+   the batch `find`**. This covers an edit that keeps the same fire time but changes the
+   text between the find and the claim: without it, the old text would be pushed (Fable
+   review R4).
+3. **Late:** `now - seen > schedule_grace_seconds` and not `deliver_late` → log
+   `schedule_fire_skipped_late`, return.
 4. **Deliverable?** The app must be in `app.state.registry.apps`, the user must be installed
    ∩ entitled (`entitled_apps`), and `proactive_enabled(user_id, app_id)` must hold.
    Otherwise log `schedule_fire_skipped` with a `reason` and return. The schedule has
    already advanced, so an uninstalled app's reminders stay silent without growing a
    backlog, and they resume on reinstall.
+   - Uninstall deliberately does **not** delete the rows. Plugin data survives uninstall
+     everywhere else in the platform, and Todo's schedules are derived from tasks that
+     survive it. Deleting them would leave a reinstalled Todo with tasks but no due pushes.
+   - The cost is one conditional write per occurrence per dormant row, which is accepted
+     (Fable review R8 flagged it).
 5. `await app.state.push.send_data_to_user(user_id, {**params, "type": type, "app_id":
    app_id}, high_priority=True)`. `type`/`app_id` win over a same-named param.
 
@@ -220,8 +252,10 @@ adds `"android": {"priority": "high"}` to the v1 message when true. `NoopPush` a
 test fake take the keyword.
 
 New settings (`server/config.py`), each with an env override like its neighbours:
-`schedule_tick_seconds: int = 60`, `schedule_batch: int = Field(100, ge=1, le=1000)`,
-`schedule_grace_seconds: int = 1800`.
+`schedule_tick_seconds: int = 60` and `schedule_grace_seconds: int = 1800`.
+`SCHEDULE_BATCH = 100` is a module constant: nobody tunes it.
+
+The `ScheduledJob` row also carries `deliver_late: bool = False` (§1).
 
 ## 4. Binding `app_id` and `timezone` into `ctx`
 
@@ -236,9 +270,10 @@ New settings (`server/config.py`), each with an env override like its neighbours
 - **Chat timezone:** `server/agent/api.py`'s `chat` passes `replace(ctx,
   timezone=body.timezone)` into `run_turn`. `body.timezone` is already validated to a
   known zone or `None`.
-- **Trigger scanner:** `_scan_user` builds `AppContext(user_id, app_id=app_id)` per app,
-  instead of one shared context. This is a one-line correctness improvement, now that ctx
-  carries identity.
+- **Trigger scanner:** `_scan_user` calls each trigger with
+  `replace(ctx, app_id=app_id)`. It **keeps** the one shared `ctx` for
+  `_compose_and_send`, because the composer's toolset spans several apps and `dispatch`
+  binds each tool's app itself.
 
 ## 5. Notification preferences list
 
@@ -254,12 +289,33 @@ Todo has none and Reminders never had any, so both toggles would vanish. The fix
 - `apps/todo/app.toml` and `apps/reminders/app.toml` set `notifications = true`.
 - The per-app toggle gates **both** mechanisms: the scanner already checks
   `proactive_enabled`, and the dispatcher checks it in step 4.
+- `server/tests/test_notifications_routes.py` breaks under this change, in two ways:
+  - It fakes registry entries as `SimpleNamespace(triggers=[...])`, which has no manifest.
+  - It asserts on the real `todo`/`notes` apps, against the rule that `server/tests` stays
+    green with every plugin deleted.
+
+  It moves onto `FIXTURE_APPS`: `demo` with `notifications = true`, and `minimal`
+  without it (Fable review R3).
 
 ## 6. Reminders mini-app (`apps/reminders`)
 
 Stamped with `uv run python tools/new_app.py --app-id reminders --name Reminders --icon ⏰`,
 then shaped as below. `app.toml`: `premium = false`, `notifications = true`,
 `collections = []`, and the service exports no `DOCUMENTS`.
+
+The stamp writes placeholders that must be **deleted**, or the codegen drift gate reports
+a `RemindersItemOut` nobody wrote:
+- the stamped `models.py` Item / Page / `DOCUMENTS`;
+- the `/items` route;
+- the hand-written placeholder DTOs in `<Id>Api.kt`;
+- the stamped tests.
+
+Then run `uv run python tools/codegen/generate.py` and point the Kotlin code at the
+generated types. Codegen assigns a type to the module that *defines* it, so `Repeat`
+(defined in `server/sdk/schedules.py`) is generated into **`platform-sdk`'s**
+`com.superin.platform.sdk.generated` package, and `rewrite_file` adds the cross-package
+import to the plugin's generated `ReminderIn`/`ReminderOut`. `platform-sdk`'s `generated/`
+directory therefore changes in this work, and that is expected.
 
 ### Service
 
@@ -280,7 +336,7 @@ REST (mounted at `/v1/apps/reminders`, gated by install at mount):
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `/reminders` | `{"items": [ReminderOut…]}` sorted by `next_fire_at`; ≤ 200, so unpaginated |
+| GET | `/reminders` | `ReminderList{items: list[ReminderOut]}`, sorted by `next_fire_at`; ≤ 200, so unpaginated. It is a named model so codegen emits it |
 | POST | `/reminders` | 201 `ReminderOut` |
 | PUT | `/reminders/{id}` | 200 `ReminderOut`; 404 `reminders_not_found` if the key is not this user's |
 | DELETE | `/reminders/{id}` | 204; 404 `reminders_not_found` |
@@ -313,7 +369,13 @@ async def reminders_list(ctx) -> list[dict]
 async def reminders_delete(ctx, reminder_id: str) -> dict
 ```
 
-- `tz = ctx.timezone or "UTC"`.
+- `tz = ctx.timezone`. When it is `None`, `reminders.add` returns
+  `{"error": "timezone_unknown"}` and writes nothing.
+  - It is `None` only when the server's tzdata lacks the zone the phone reported: the client
+    always sends one (`ChatApi.kt`).
+  - Falling back to UTC there would silently make "remind me at 7" fire at 07:00 UTC
+    (Fable review R5).
+  - `next_fire_local` carries the zone name, so the model can state it.
 - One-shot: `at = datetime.combine(date, time, ZoneInfo(tz))`. `date` is required, and a
   time `<= now` returns `{"error": "time_in_past"}`.
 - Semantic failures are **returned as data**, so the model can correct itself (`dispatch`
@@ -369,7 +431,9 @@ async def reminders_delete(ctx, reminder_id: str) -> dict
   - When `task.done`, or `due_at is None`, or `due_at <= utc_now()`, it calls
     `ctx.unschedule(f"due:{task.id}")`.
   - Otherwise it calls `ctx.schedule(f"due:{task.id}", type="todo_due",
-    params={"todo_id": str(task.id), "title": task.title}, at=task.due_at)`.
+    params={"todo_id": str(task.id), "title": task.title}, at=task.due_at,
+    deliver_late=True)`. A deadline that passes during an outage is still announced when
+    the server returns.
   - It is **best-effort**: any exception, including `schedule_limit_reached`, is caught
     and logged with stdlib `logging`, and **never fails the task write**.
 - It is called after every successful write: REST create / update, the `todo.add` /
@@ -385,9 +449,14 @@ async def reminders_delete(ctx, reminder_id: str) -> dict
   - claim-before-send.
 
   Those tests move to `server/tests/test_trigger_scan.py` over the `demo` fixture app
-  (`server/tests/fixtures/apps/demo`), which gains a `TRIGGERS` export (e.g. "every
-  thing whose `flag` is set") and `notifications = true`. The trigger-shape test for
-  todo is deleted along with the trigger.
+  (`server/tests/fixtures/apps/demo`). The fixture gains:
+  - `flagged: bool = False` on `DemoThing`;
+  - a `TRIGGERS = [demo_flagged]` export that returns one `TriggerEvent(key=f"demo:{id}",
+    type="demo_flagged", params={"label": label})` per flagged thing;
+  - `notifications = true` in its `app.toml`;
+  - a `GET /whoami` route returning `{"app_id": ctx.app_id}`, used by the §4 binding test.
+
+  The trigger-shape test for todo is deleted along with the trigger.
 - Android: the `todo_due` type is unchanged (same `todo_id`/`title` params, same deep
   link), so older clients keep working. The strings change from "due soon" to "due now":
   `todo_push_due_title` = "Task due" / "Đến hạn", and `todo_push_due_body` = "“%1$s” is due
@@ -402,7 +471,8 @@ async def reminders_delete(ctx, reminder_id: str) -> dict
 | Over cap | `AppError("schedule_limit_reached", 409)`; Todo swallows and logs it |
 | Dispatcher: a job raises | Logged `schedule_fire_failed`; the other jobs continue; the loop never dies (guard like `_scheduler_loop`) |
 | Dispatcher: push fails | Already claimed, so lost (at-most-once, decision 9) |
-| Unknown tz stored somehow | `next_fire` raises → logged; the job is skipped by `_fire`'s guard and the row stays due. It is re-logged every tick, a loud signal, not silent loss |
+| Unknown tz stored somehow | `next_fire` raises → logged; the job is skipped by `_fire`'s guard and the row stays due. It is re-logged every tick, a loud signal, not silent loss. The `claimed == 0` exit keeps such rows from spinning the loop |
+| Chat turn with no usable timezone | `reminders.add` returns `timezone_unknown` and writes nothing |
 
 ## 9. Testing
 
@@ -416,11 +486,15 @@ Server (pytest, real Mongo; **no monkeypatched `ZoneInfo`**, per the tzdata trap
   - monthly 15 every 3 months;
   - a `start` in the future;
   - strictly-after behaviour;
-  - `Asia/Ho_Chi_Minh`.
+  - `Asia/Ho_Chi_Minh`;
+  - **DST fall-back**: `America/New_York`, a 01:45 daily repeat, `after=2026-11-01T06:30Z`
+    → the result is `> after` in UTC;
+  - **nonexistent local time**: a 02:30 daily repeat across 2026-03-08 → one fire, no
+    raise.
 - `Repeat` validation: weekdays/month_day misuse, a bad time, an unknown tz, and the
   defaults.
 - `ctx.schedule`:
-  - upsert by key keeps a stable id;
+  - upsert by key updates in place (one row, new params, new `next_fire_at`);
   - scoping (another user's or another app's key is invisible);
   - the cap on insert, but not on upsert;
   - past `at` → 422;
@@ -438,17 +512,21 @@ Server (pytest, real Mongo; **no monkeypatched `ZoneInfo`**, per the tzdata trap
   - a late fire is skipped and advanced;
   - uninstalled, pref-disabled and unknown apps are skipped;
   - two concurrent `_fire` calls on one job → one push;
+  - an edit between find and claim pushes the **new** params (pre-image);
+  - `deliver_late=True` → a fire hours late is still delivered;
+  - **spin guard**: when every claim in a full batch raises, the tick issues a bounded
+    number of `find`s and returns;
   - the push carries `high_priority=True` and the `{type, app_id, ...params}` payload;
   - `fcm_enabled=False` → not started;
   - lifespan start/stop.
 - Push: `high_priority` adds `android.priority=high`, and the default omits it.
-- Prefs: they list apps with `notifications = true`, and the loader rejects TRIGGERS
-  without the flag.
+- Prefs (`test_notifications_routes.py`, moved onto `FIXTURE_APPS`): they list installed
+  apps with `notifications = true`, and the loader rejects TRIGGERS without the flag.
 - Erasure: account deletion removes `scheduled_jobs` rows.
 - Reminders (`apps/reminders/tests`):
   - REST CRUD, 404 `reminders_not_found`, and a 422 past `at`;
-  - tools add one-shot and repeat, with the `time_in_past` / `invalid_schedule` / cap
-    error dicts;
+  - tools add one-shot and repeat, with the `time_in_past` / `invalid_schedule` /
+    `timezone_unknown` / cap error dicts;
   - list; delete;
   - an end-to-end dispatcher fire → a `type=reminder` payload with `text`.
 - Todo:
@@ -466,8 +544,11 @@ Android (Robolectric/JUnit):
 - the Todo push strings;
 - `AppEntryConformanceTest` still passes.
 
-Gates: the four AGENTS commands, plus `:apps-reminders-ui:testDebugUnitTest` (CI already
-runs `testDebugUnitTest` for every module) and the codegen drift check.
+Gates:
+- the four AGENTS commands;
+- `:apps-reminders-ui:testDebugUnitTest`, which also gets **added to the AGENTS.md gate
+  line** (CI already runs `testDebugUnitTest` for every module);
+- the codegen drift check.
 
 ## 10. Follow-ups (named, not built)
 
@@ -480,4 +561,25 @@ runs `testDebugUnitTest` for every module) and the codegen drift check.
 
 ## Review
 
-(Fable review findings and their dispositions are recorded here.)
+**Fable, 2026-09-23: SHIP-WITH-FIXES.**
+
+Verified against the code:
+- router-level deps are solved first, and `get_app_context` is cached per request, so the
+  §4 REST binding holds (FastAPI 0.141.1);
+- FCM v1 `android.priority` accepts lowercase `"high"`;
+- the monthly `bysetpos` trick gives 31 → Feb 28 / Feb 29 / Mar 31;
+- spring-forward keeps 07:00 wall-clock;
+- `python-dateutil` is absent from `uv.lock`;
+- Beanie creates the indexes at init, so no migration is needed.
+
+| # | Finding | Disposition |
+|---|---|---|
+| R1 | `rrule.after` is wall-clock in the fall-back hour → returns ≤ `after` → re-fire loop | **Fixed** §2 (strictly-after guard loop) + test |
+| R2 | Dispatcher page loop spins when a full batch fails before the claim | **Fixed** §3 (`claimed == 0` exit) + test |
+| R3 | `test_notifications_routes.py` breaks and depends on real plugins | **Fixed** §5 (moved onto `FIXTURE_APPS`) |
+| R4 | Stale params pushed after a same-time edit | **Fixed** §3 step 2 (payload from the claim pre-image) + test |
+| R5 | `ctx.timezone or "UTC"` is a silent wrong time | **Fixed** §6 (`timezone_unknown`) |
+| R6 | Missing tests (fall-back, nonexistent time, spin guard, prefs move) | **Fixed** §9 |
+| R7 | Flag: skip-late loses Todo deadlines across an outage | **Adopted**: `deliver_late` flag, Todo passes `True` (§1, §7) |
+| R8 | Flag: uninstalled apps' rows advance forever; reinstall resurrects them | **Kept as designed**. Plugin data survives uninstall everywhere, and Todo's derived schedules must too. The cost is one write per occurrence per dormant row (§3 step 4) |
+| Nits | Function-local imports; codegen puts `Repeat` in `platform-sdk`; `ReminderList` named model; stamp deletions; demo fixture `flagged` + `/whoami`; `schedule_batch` → constant; drop the stable-id test; AGENTS gate line; keep the shared compose ctx | **All folded in** |
