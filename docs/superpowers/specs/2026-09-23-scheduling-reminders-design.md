@@ -222,16 +222,22 @@ pause, hammering a recovering DB (Fable review R2).
 1. `seen = job.next_fire_at`. `nxt = next_fire(repeat, after=max(now, seen))` for a
    repeat, and `None` for a one-shot. Using `max` coalesces every occurrence missed during
    downtime into one.
-2. **Claim**, atomically on the raw collection:
-   - one-shot: `find_one_and_delete({_id, next_fire_at: seen})`;
-   - repeat: `find_one_and_update({_id, next_fire_at: seen}, {$set: {next_fire_at: nxt}})`.
-   If there is no match, another instance or a concurrent user edit won, so return. An edit
-   changes `next_fire_at`, so a stale claim cannot fire an edited schedule.
-   Both calls return the **pre-image** (the Mongo default), and every later step reads
-   `type`/`params`/`app_id` **from that returned document, never from the `job` loaded by
-   the batch `find`**. This covers an edit that keeps the same fire time but changes the
-   text between the find and the claim: without it, the old text would be pushed (Fable
-   review R4).
+2. **Claim**, atomically on the raw collection, with the guard
+   `{_id, next_fire_at: seen, updated_at: job.updated_at}`:
+   - one-shot: `find_one_and_delete(guard)`;
+   - repeat: `find_one_and_update(guard, {$set: {next_fire_at: nxt}})`.
+
+   If there is no match, another instance or a concurrent user edit won, so return. Every
+   upsert bumps `updated_at`, so **any** edit between the batch `find` and the claim makes
+   the claim miss. That includes an edit that keeps the same fire time but changes the text,
+   and one that changes the rule.
+   - If the edited row is still due, the next page or tick picks it up with fresh data.
+   - Otherwise it waits for its new time.
+
+   This is why the payload may be read from `job`: the guard proves the row was unchanged.
+   Without the `updated_at` term, a same-time text edit would push the old text (Fable
+   review R4). Reading the pre-image fixes only the text; this guard also covers a changed
+   rule.
 3. **Late:** `now - seen > schedule_grace_seconds` and not `deliver_late` → log
    `schedule_fire_skipped_late`, return.
 4. **Deliverable?** The app must be in `app.state.registry.apps`, the user must be installed
@@ -512,7 +518,8 @@ Server (pytest, real Mongo; **no monkeypatched `ZoneInfo`**, per the tzdata trap
   - a late fire is skipped and advanced;
   - uninstalled, pref-disabled and unknown apps are skipped;
   - two concurrent `_fire` calls on one job → one push;
-  - an edit between find and claim pushes the **new** params (pre-image);
+  - an edit between find and claim makes the stale claim miss, and the next pass pushes the
+    **new** params;
   - `deliver_late=True` → a fire hours late is still delivered;
   - **spin guard**: when every claim in a full batch raises, the tick issues a bounded
     number of `find`s and returns;
@@ -577,7 +584,7 @@ Verified against the code:
 | R1 | `rrule.after` is wall-clock in the fall-back hour → returns ≤ `after` → re-fire loop | **Fixed** §2 (strictly-after guard loop) + test |
 | R2 | Dispatcher page loop spins when a full batch fails before the claim | **Fixed** §3 (`claimed == 0` exit) + test |
 | R3 | `test_notifications_routes.py` breaks and depends on real plugins | **Fixed** §5 (moved onto `FIXTURE_APPS`) |
-| R4 | Stale params pushed after a same-time edit | **Fixed** §3 step 2 (payload from the claim pre-image) + test |
+| R4 | Stale params pushed after a same-time edit | **Fixed** §3 step 2: `updated_at` in the claim guard, so any edit makes a stale claim miss. This covers rule edits too, which reading the pre-image would not + test |
 | R5 | `ctx.timezone or "UTC"` is a silent wrong time | **Fixed** §6 (`timezone_unknown`) |
 | R6 | Missing tests (fall-back, nonexistent time, spin guard, prefs move) | **Fixed** §9 |
 | R7 | Flag: skip-late loses Todo deadlines across an outage | **Adopted**: `deliver_late` flag, Todo passes `True` (§1, §7) |
