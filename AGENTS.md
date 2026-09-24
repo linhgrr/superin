@@ -88,7 +88,7 @@ same file.
   uv run pytest -v
   uv run python tools/lint/check_isolation.py
   uv run python tools/lint/check_composable_strings.py
-  ./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest
+  ./gradlew :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest :apps-reminders-ui:testDebugUnitTest
   ```
 - `:app`'s `androidTest` source set (a handful of emulator-only gesture tests) is a
   local-only gate: `./gradlew :app:connectedDebugAndroidTest`, run against a booted
