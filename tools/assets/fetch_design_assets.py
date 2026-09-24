@@ -55,6 +55,7 @@ ICONS = [
 # because that path -- module included -- is the point.
 PLUGIN_ICONS = {
     "apps/todo/ui/src/main/res/drawable/todo_ic_app.xml": "task_alt",
+    "apps/reminders/ui/src/main/res/drawable/reminders_ic_app.xml": "alarm",
 }
 
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL

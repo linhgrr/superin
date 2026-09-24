@@ -119,6 +119,8 @@ def _load_app(app_dir: Path) -> LoadedApp:
         documents=_documents(manifest.id, module),
         triggers=_triggers(manifest.id, module),
     )
+    if loaded.triggers and not manifest.notifications:
+        raise TypeError(f"{manifest.id}: exports TRIGGERS, so app.toml must set notifications = true")
     actual_collections = {document.Settings.name for document in loaded.documents}
     declared_collections = set(manifest.collections)
     if actual_collections != declared_collections:

@@ -68,6 +68,10 @@ def installed_context(app_id: str):
         app = request.app.state.registry.apps.get(app_id)
         if app is not None:
             await require_app_entitlement(app.manifest, ctx.user_id)
+        # Bind the plugin identity onto the per-request AppContext. FastAPI solves this
+        # router-level dependency first and caches get_app_context per request, so the
+        # route's own `Depends(get_app_context)` receives this same, now-bound, object.
+        ctx.app_id = app_id
         return ctx
 
     return dep

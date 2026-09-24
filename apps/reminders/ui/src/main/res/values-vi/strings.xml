@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminders_title">Nhắc nhở</string>
+    <string name="reminders_empty">Chưa có lời nhắc nào. Bấm + hoặc nói với trợ lý: “7h mỗi sáng nhắc tôi …”</string>
+    <string name="reminders_not_found">Lời nhắc này không còn nữa.</string>
+    <string name="reminders_store_description">Nhắc bạn đúng giờ, một lần hoặc lặp lại.</string>
+    <string name="reminders_push_title">Nhắc nhở</string>
+    <string name="reminders_push_body">%1$s</string>
+    <string name="reminders_once">Một lần · %1$s</string>
+    <string name="reminders_every_day">Hàng ngày lúc %1$s</string>
+    <string name="reminders_every_n_days">Mỗi %1$d ngày lúc %2$s</string>
+    <string name="reminders_every_week">Hàng tuần vào %1$s lúc %2$s</string>
+    <string name="reminders_every_n_weeks">Mỗi %1$d tuần vào %2$s lúc %3$s</string>
+    <string name="reminders_every_month">Ngày %1$d hàng tháng lúc %2$s</string>
+    <string name="reminders_every_n_months">Ngày %2$d, mỗi %1$d tháng lúc %3$s</string>
+    <string name="reminders_next">Tiếp theo: %1$s</string>
+    <string name="reminders_add">Thêm lời nhắc</string>
+    <string name="reminders_edit">Sửa lời nhắc</string>
+    <string name="reminders_delete">Xoá lời nhắc</string>
+    <string name="reminders_save">Lưu</string>
+    <string name="reminders_cancel">Huỷ</string>
+    <string name="reminders_field_text">Nhắc tôi…</string>
+    <string name="reminders_repeat_once">Một lần</string>
+    <string name="reminders_repeat_day">Hàng ngày</string>
+    <string name="reminders_repeat_week">Hàng tuần</string>
+    <string name="reminders_repeat_month">Hàng tháng</string>
+    <string name="reminders_interval_days">Mỗi %1$d ngày</string>
+    <string name="reminders_interval_weeks">Mỗi %1$d tuần</string>
+    <string name="reminders_interval_months">Mỗi %1$d tháng</string>
+    <string name="reminders_field_month_day">Ngày trong tháng</string>
+    <string name="reminders_field_date">Ngày</string>
+    <string name="reminders_field_start">Bắt đầu từ</string>
+    <string name="reminders_field_time">Giờ</string>
+    <string name="reminders_error_past">Thời điểm này đã qua.</string>
+    <string name="reminders_error_weekdays">Hãy chọn ít nhất một ngày.</string>
+    <string name="reminders_error_text">Nhập từ 1 đến 200 ký tự.</string>
+    <string name="reminders_increase">Tăng</string>
+    <string name="reminders_decrease">Giảm</string>
+</resources>

@@ -287,6 +287,7 @@ Agent không chỉ reactive — nó chủ động quét và ping user:
 
 - **Trigger từ plugin:** contract plugin thêm export optional `TRIGGERS` — app con khai báo điều kiện đáng chú ý (vd `todo`: task đến hạn trong 24h; `expense`: chi tiêu tháng vượt ngưỡng). Trigger là hàm Python thuần trả về sự kiện, chạy trong context user như tool.
 - **Scheduler backend:** job định kỳ quét trigger của các app user đã install; có sự kiện → cho agent compose thông báo ngắn (dùng chính agent loop + tool hiện có) → đẩy **FCM push**.
+- **Push theo giờ (không theo điều kiện):** `AppContext.schedule` — plugin tự đặt `at`/`repeat`, dispatcher bắn thẳng data push đã templated, không qua agent compose (spec 2026-09-23).
 - **Client:** app Android đăng ký FCM token qua `POST /v1/notifications/token`; tap noti → deep-link vào chat hoặc app con.
 - User bật/tắt proactive per app con. Quota noti riêng, tách khỏi quota chat.
 - Kiến trúc plugin không đổi — chỉ thêm export optional, app con cũ không khai `TRIGGERS` vẫn chạy nguyên.

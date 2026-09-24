@@ -30,6 +30,10 @@ class AppManifest(BaseModel):
     # Persistent collections owned by the plugin. This inventory remains
     # readable even when the plugin code is disabled or cannot be imported.
     collections: list[str] = Field(default_factory=list)
+    # This app may send proactive pushes -- through TRIGGERS or AppContext.schedule --
+    # so it gets a per-app toggle in /v1/notifications/prefs. The loader refuses an app
+    # that exports TRIGGERS without it, so the prefs list cannot silently miss one.
+    notifications: bool = False
 
 
 def load_manifest(app_dir: Path) -> AppManifest:

@@ -1,0 +1,143 @@
+import sys
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from server import schedules
+from server.models import ScheduledJob
+from server.schedules import fire_due
+from server.sdk import AppContext, utc_now
+from server.tests.conftest import auth_headers
+
+BASE = "/v1/apps/reminders/reminders"
+TZ = "Asia/Ho_Chi_Minh"
+
+
+def _tools():
+    return sys.modules["superin_apps.reminders.service.tools"]
+
+
+def _ctx(timezone: str | None = TZ) -> AppContext:
+    return AppContext(user_id="r1", app_id="reminders", timezone=timezone)
+
+
+def _daily_body(text="Đi tắm"):
+    return {"text": text, "repeat": {"every": "day", "time": "07:00", "start": "2026-01-01", "tz": TZ}}
+
+
+async def test_create_list_update_delete_a_repeating_reminder(reminders_client):
+    created = await reminders_client.post(BASE, json=_daily_body())
+    assert created.status_code == 201
+    reminder = created.json()
+    assert reminder["text"] == "Đi tắm"
+    assert reminder["repeat"]["every"] == "day"
+    assert reminder["at"] is None
+
+    listed = (await reminders_client.get(BASE)).json()
+    assert [item["id"] for item in listed["items"]] == [reminder["id"]]
+
+    updated = await reminders_client.put(f"{BASE}/{reminder['id']}", json=_daily_body("Tắm nước ấm"))
+    assert updated.status_code == 200
+    assert updated.json()["text"] == "Tắm nước ấm"
+    assert await ScheduledJob.find(ScheduledJob.app_id == "reminders").count() == 1
+
+    assert (await reminders_client.delete(f"{BASE}/{reminder['id']}")).status_code == 204
+    assert (await reminders_client.get(BASE)).json() == {"items": []}
+
+
+async def test_a_one_shot_fires_at_its_time(reminders_client):
+    at = (utc_now() + timedelta(hours=2)).isoformat()
+    created = await reminders_client.post(BASE, json={"text": "Gọi mẹ", "at": at})
+    assert created.status_code == 201
+    assert created.json()["next_fire_at"] == created.json()["at"]
+
+
+async def test_bad_bodies_are_validation_errors(reminders_client):
+    past = (utc_now() - timedelta(minutes=1)).isoformat()
+    for body in (
+        {"text": "x", "at": past},
+        {"text": "x"},
+        {**_daily_body(), "at": (utc_now() + timedelta(hours=1)).isoformat()},
+        {"text": "", "at": (utc_now() + timedelta(hours=1)).isoformat()},
+        {"text": "x", "repeat": {"every": "day", "time": "07:00", "start": "1999-12-31", "tz": TZ}},
+    ):
+        response = await reminders_client.post(BASE, json=body)
+        assert response.status_code == 422, body
+        assert response.json()["error"]["code"] == "validation_error"
+
+
+async def test_unknown_or_foreign_reminders_are_not_found(reminders_client, reminders_app):
+    mine = (await reminders_client.post(BASE, json=_daily_body())).json()
+    for method, path in (("put", f"{BASE}/nope"), ("delete", f"{BASE}/nope")):
+        kwargs = {"json": _daily_body()} if method == "put" else {}
+        response = await getattr(reminders_client, method)(path, **kwargs)
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "reminders_not_found"
+
+    other = {"Authorization": auth_headers("r2")["Authorization"]}
+    await reminders_client.post("/v1/store/apps/reminders/install", headers=other)
+    assert (await reminders_client.get(BASE, headers=other)).json() == {"items": []}
+    assert (await reminders_client.delete(f"{BASE}/{mine['id']}", headers=other)).status_code == 404
+
+
+async def test_the_tool_adds_a_daily_reminder_in_the_users_timezone(reminders_app):
+    result = await _tools().reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
+
+    assert result["text"] == "Đi tắm"
+    assert result["timezone"] == TZ
+    assert result["next_fire_local"].endswith("07:00+07:00")
+    assert result["display"] == {"app_id": "reminders", "title": "Đi tắm", "params": {}}
+    row = await ScheduledJob.find_one(ScheduledJob.key == result["id"])
+    assert (row.type, row.params, row.deliver_late) == ("reminder", {"text": "Đi tắm"}, False)
+
+
+async def test_the_tool_adds_a_one_shot(reminders_app):
+    tomorrow = (datetime.now(ZoneInfo(TZ)) + timedelta(days=1)).date()
+
+    result = await _tools().reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", date=tomorrow)
+
+    assert result["repeat"] is None
+    assert result["next_fire_local"] == f"{tomorrow.isoformat()}T09:00+07:00"
+
+
+async def test_the_tool_returns_errors_as_data(reminders_app, monkeypatch):
+    tools = _tools()
+    yesterday = date.today() - timedelta(days=1)
+    assert await tools.reminders_add(_ctx(), text="x", time="09:00", date=yesterday) == {"error": "time_in_past"}
+    assert (await tools.reminders_add(_ctx(), text="x", time="09:00"))["error"] == "invalid_schedule"
+    bad_mix = await tools.reminders_add(_ctx(), text="x", time="09:00", every="day", weekdays=[1])
+    assert bad_mix["error"] == "invalid_schedule"
+    assert (await tools.reminders_add(_ctx(), text="x", time="9h", every="day"))["error"] == "invalid_schedule"
+    assert await tools.reminders_add(_ctx(None), text="x", time="09:00", every="day") == {"error": "timezone_unknown"}
+    monkeypatch.setattr(schedules, "SCHEDULE_MAX_PER_APP", 0)
+    capped = await tools.reminders_add(_ctx(), text="x", time="09:00", every="day")
+    assert capped == {"error": "schedule_limit_reached"}
+    assert await ScheduledJob.find_all().count() == 0
+
+
+async def test_the_tool_lists_and_deletes(reminders_app):
+    tools = _tools()
+    added = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
+
+    listed = await tools.reminders_list(_ctx())
+    assert [item["id"] for item in listed] == [added["id"]]
+    assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == {"deleted": added["id"]}
+    assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == {"error": "not_found"}
+
+
+async def test_a_due_reminder_is_pushed_with_its_text(reminders_client, reminders_app):
+    class FakePush:
+        def __init__(self) -> None:
+            self.calls: list = []
+
+        async def send_data_to_user(self, user_id, data, *, high_priority=False):
+            self.calls.append((user_id, data, high_priority))
+
+    reminders_app.state.push = FakePush()
+    at = (utc_now() + timedelta(minutes=1)).isoformat()
+    await reminders_client.post(BASE, json={"text": "Uống thuốc", "at": at})
+
+    await fire_due(reminders_app, now=utc_now() + timedelta(minutes=2))
+
+    assert reminders_app.state.push.calls == [
+        ("r1", {"text": "Uống thuốc", "type": "reminder", "app_id": "reminders"}, True)
+    ]

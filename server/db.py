@@ -9,6 +9,7 @@ from server.agent.memory import drain_memory_tasks
 from server.config import Settings
 from server.models import CORE_DOCUMENTS
 from server.scheduler import start_scheduler
+from server.schedules import start_schedule_dispatcher
 
 
 @asynccontextmanager
@@ -30,13 +31,13 @@ async def db_lifespan(app: FastAPI):
         client.close()
         raise
     app.state.mongo_client = client
-    scheduler_task = start_scheduler(app)
+    tasks = [task for task in (start_scheduler(app), start_schedule_dispatcher(app)) if task is not None]
     try:
         yield
     finally:
-        if scheduler_task is not None:
-            scheduler_task.cancel()
+        for task in tasks:
+            task.cancel()
             with suppress(asyncio.CancelledError):
-                await scheduler_task
+                await task
         await drain_memory_tasks()
         client.close()

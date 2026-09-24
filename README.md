@@ -319,16 +319,21 @@ qua Ktor `MockEngine`.
 `resourcePrefix`, vừa là prefix collection Mongo, nên `package com.superin.apps.object`
 là compile error ở rất xa chỗ gây ra nó. Script cũng từ chối ghi đè một `apps/<id>/` đã có.
 
-Ba thứ `service/__init__.py` export là toàn bộ bề mặt phía backend, và cả ba đều tuỳ chọn
+Bốn thứ `service/__init__.py` export là toàn bộ bề mặt phía backend, và cả bốn đều tuỳ chọn
 (loader lấy bằng `getattr`): `router` — một `fastapi.APIRouter` được mount tự động tại
 `/v1/apps/<id>`, và platform gate **mọi** route của nó theo install + entitlement ngay ở
 tầng mount (`server/main.py`), nên route chỉ cần `Depends(get_app_context)` để lấy
 `user_id` — không tự check được, và cũng không bỏ qua được; `TOOLS` — list hàm đã
 `@tool`, tự lộ cho chat AI khi user đã cài app (xem "Thêm một tool cho plugin" ở trên);
-`DOCUMENTS` — list Beanie `Document`, đăng ký cùng Beanie ở lifespan. `app.toml` chỉ có
-`id`, `name`, `icon`, `premium` — **không có `description`**: mô tả là một câu, câu có
-ngôn ngữ, và backend không biết locale của người gọi, nên nó là string resource của plugin
-đọc qua `AppEntry.descriptionRes`. `name` thì ở lại: tên sản phẩm không phải prose.
+`DOCUMENTS` — list Beanie `Document`, đăng ký cùng Beanie ở lifespan; `TRIGGERS` — list hàm
+quét điều kiện đáng chú ý cho proactive push (mục 9 spec nền tảng), và bắt app khai
+`notifications = true` trong `app.toml` — loader fail boot nếu thiếu (xem "Hẹn giờ push từ
+plugin" bên dưới, cờ này cũng mở toggle push riêng của app trong settings). `app.toml` chỉ
+có `id`, `name`, `icon`, `premium`, `notifications`, `collections` (tên các collection Mongo
+của app, phải khớp `DOCUMENTS` — loader fail boot nếu lệch) — **không có `description`**: mô
+tả là một câu, câu có ngôn ngữ, và backend không biết locale của người gọi, nên nó là string
+resource của plugin đọc qua `AppEntry.descriptionRes`. `name` thì ở lại: tên sản phẩm
+không phải prose.
 
 **Generator không quyết định thay bạn** model, tool và screen của plugin. Một endpoint,
 một tool, một list là để mọi chỗ *đấu dây* đã đúng sẵn một lần — chỗ để thay, không phải
@@ -411,6 +416,50 @@ uv run python tools/lint/check_composable_strings.py
 uv run python tools/codegen/generate.py && git add -A && git diff --cached --exit-code
 ./gradlew ktlintCheck :app:assembleDebug testDebugUnitTest lintDebug
 ```
+
+### Hẹn giờ push từ plugin (`ctx.schedule`)
+
+Đẩy thông báo tại một thời điểm biết trước — khác `TRIGGERS`, vốn cho "khi điều kiện X trở
+thành đúng" (quét mỗi 15 phút). `ctx.schedule` là "vào đúng giờ này":
+
+```python
+await ctx.schedule(key, type=DUE_TYPE, params={"title": task.title}, at=due_at)
+# hoặc lặp lại:
+await ctx.schedule(key, type=REMINDER_TYPE, params={"text": text}, repeat=Repeat(
+    every="week", weekdays=[0, 2], time="09:00", start=today, tz=ctx.timezone,
+))
+```
+
+`Repeat`/`Schedule` export từ `server.sdk` (`server/sdk/schedules.py`). Đúng một trong `at`
+(datetime tương lai có tz, one-shot — hàng tự xoá sau khi bắn) hoặc `repeat` (lặp theo giờ
+tường ở `tz`, qua `dateutil.rrule`: `every`/`interval`/`weekdays`/`month_day`/`time`/`start`).
+Thiếu cả hai, cho cả hai, hoặc `at` đã ở quá khứ đều raise `AppError("validation_error")` từ
+`ctx.schedule`; một `Repeat(...)` sai field raise `ValidationError` của pydantic ngay lúc
+dựng, trước cả khi gọi `ctx.schedule`. `apps/reminders/service/tools.py` tự check `at` trước
+để trả sớm `time_in_past`, và bắt `ValidationError` đó để trả `invalid_schedule` cho tool —
+hai mã lỗi này là quy ước tầng tool, không phải thứ `ctx.schedule` tự raise. Gọi lại cùng
+`key` (cùng user + app) là **upsert**, thay hàng cũ chứ không tạo thêm. Giữ `params` nhỏ:
+FCM từ chối data payload quá 4 KB, và khi đó lượt bắn mất hẳn chứ không báo lỗi lại cho app.
+
+- Tại giờ bắn, dispatcher (`server/schedules.py`, tick 60s) gửi FCM data push
+  `{**params, "type": type, "app_id": app_id}` (`type`/`app_id` đè key cùng tên trong
+  `params` nếu trùng) — Android `AppEntry.notification()` của plugin tự render từ đó qua
+  string resource, backend không gửi prose. Giao at-most-once; các lượt lặp bị lỡ (server
+  down) gộp lại thành một lần bắn.
+- `deliver_late=True` vẫn giao dù đã trễ hơn grace window mặc định (`schedule_grace_seconds`,
+  1800s) — Todo dùng cờ này cho deadline. Cũng bỏ bắn nếu app chưa install/chưa entitled,
+  hoặc user đã tắt notification của app đó; schedule không tính vào quota proactive hàng
+  ngày.
+- Trần `200` schedule mỗi user mỗi app (`AppError("schedule_limit_reached")`).
+- App phải đặt `notifications = true` trong `app.toml` (cờ này cũng mở toggle push riêng
+  của app trong settings). `ctx.schedule` tự nó **không** ép luật này lúc ghi — chỉ loader
+  chặn khi app có `TRIGGERS` mà thiếu cờ; một app chỉ dùng `ctx.schedule` (không có
+  `TRIGGERS`) vẫn upsert được dù quên đặt cờ. Nhưng dispatcher tự gate ở giờ bắn: thiếu cờ
+  này thì `_undeliverable` trả `notifications_not_declared` và lượt bắn bị bỏ (consumed,
+  không phải lỗi) — đây là một gate, không còn là hợp đồng tác giả plugin phải tự giữ.
+  `await ctx.unschedule(key)` xoá; `await ctx.schedules()` liệt kê. Ví dụ:
+  `apps/todo/service/schedule.py` (one-shot, `deliver_late=True`),
+  `apps/reminders/service/tools.py` và `api.py` (repeat).
 
 ## Cấu trúc thư mục (tóm tắt)
 

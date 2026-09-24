@@ -2,4 +2,5 @@ id = "demo"
 name = "Demo"
 icon = "🧪"
 premium = false
+notifications = true
 collections = ["demo.things"]

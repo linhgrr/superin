@@ -178,3 +178,15 @@ def test_push_initialization_failure_falls_back_to_noop(monkeypatch):
     )
 
     assert isinstance(app.state.push, NoopPush)
+
+
+async def test_high_priority_data_push_asks_android_for_high_priority(core_db):
+    await Device(user_id="user-a", fcm_token="tok").insert()
+    session = FakeSession({})
+
+    await FcmPush("test-project", session).send_data_to_user("user-a", {"type": "reminder"}, high_priority=True)
+    await FcmPush("test-project", session).send_data_to_user("user-a", {"type": "todo_due"})
+
+    first, second = (payload["message"] for _url, payload in session.calls)
+    assert first["android"] == {"priority": "high"}
+    assert "android" not in second

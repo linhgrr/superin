@@ -194,6 +194,35 @@ class NotifiedEvent(Document):
         ]
 
 
+class ScheduledJob(Document):
+    """One pending push at a known time (server/schedules.py).
+
+    Platform-owned. A plugin reaches it only through `AppContext.schedule`, which binds
+    `app_id` itself, so one plugin can never read or cancel another's rows.
+    """
+
+    user_id: str
+    app_id: str
+    key: str
+    type: str
+    params: dict[str, str] = Field(default_factory=dict)
+    at: UtcMillis | None = None
+    # Repeat.model_dump(mode="json"); kept as a dict so a Repeat field added later
+    # never breaks reading older rows.
+    repeat: dict | None = None
+    deliver_late: bool = False
+    next_fire_at: UtcMillis
+    created_at: UtcMillis = Field(default_factory=utc_now)
+    updated_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "scheduled_jobs"
+        indexes = [
+            IndexModel([("user_id", 1), ("app_id", 1), ("key", 1)], unique=True),
+            IndexModel([("next_fire_at", 1)]),
+        ]
+
+
 CORE_DOCUMENTS = [
     User,
     UserApp,
@@ -206,4 +235,5 @@ CORE_DOCUMENTS = [
     Device,
     NotificationPref,
     NotifiedEvent,
+    ScheduledJob,
 ]

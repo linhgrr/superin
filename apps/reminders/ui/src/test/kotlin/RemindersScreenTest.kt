@@ -1,0 +1,281 @@
+package com.superin.apps.reminders
+
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.superin.apps.reminders.generated.ReminderIn
+import com.superin.apps.reminders.generated.ReminderOut
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.Repeat
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.ZoneId
+import com.superin.platform.sdk.R as SdkR
+
+private const val EMPTY_PAGE = "{\"items\":[],\"next_cursor\":null}"
+
+private fun dailyReminder(id: String, text: String) = ReminderOut(
+    id = id,
+    text = text,
+    at = null,
+    repeat = Repeat(every = Repeat.Every.day, time = "07:00", start = "2026-09-01", tz = "Asia/Ho_Chi_Minh"),
+    nextFireAt = "2026-09-25T00:00:00Z",
+)
+
+// A different next-fire instant from the daily reminder above, so their "Next: …" rows are
+// two distinct strings -- an identical pair would make onNodeWithText ambiguous between them.
+private fun onceReminder(id: String, text: String) = ReminderOut(
+    id = id,
+    text = text,
+    at = "2026-09-26T00:00:00Z",
+    repeat = null,
+    nextFireAt = "2026-09-26T00:00:00Z",
+)
+
+/**
+ * The real screen from a state literal, matching NotesScreenUnderTest: no ViewModel and no
+ * transport, since [RemindersScreen] is a pure function of the state handed to it.
+ */
+@Composable
+private fun RemindersScreenUnderTest(
+    items: List<ReminderOut>,
+    error: UserMessage? = null,
+    onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
+    onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDelete: (String) -> Unit = {},
+) {
+    SuperinTheme {
+        RemindersScreen(
+            state = ScreenState.Data(RemindersContent(items), error = error),
+            onRefresh = {},
+            onCreate = onCreate,
+            onUpdate = onUpdate,
+            onDelete = onDelete,
+        )
+    }
+}
+
+/**
+ * The one row of the platform's behaviour table that a plugin cannot get right by
+ * accident: a first load still in flight must read as a spinner, never as an empty
+ * list. A screen that starts from an empty payload and asks `if (items.isEmpty())`
+ * tells a user with data that they have none for as long as the request takes, and
+ * for good if it fails -- which is why the platform draws Loading and Error itself
+ * and runs this screen's slot only for Data.
+ *
+ * Plugin discovery is deliberately not tested here: :app's AppEntryConformanceTest
+ * covers every bundled plugin at once, and a per-plugin copy is the duplication it
+ * replaced.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// Plain Application: this test needs Resources and nothing the real app builds in
+// onCreate(), so a failure there would otherwise surface as a broken screen test.
+@Config(application = android.app.Application::class)
+class RemindersScreenTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val compose = createComposeRule(dispatcher)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    // Resolved rather than hard-coded: values-vi/ translates these, and the label a
+    // hermetic test asserts on must not depend on the JVM's default locale.
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun string(@StringRes id: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(id, *args)
+
+    @Test
+    fun `a first load in flight is a spinner, not an empty list`() {
+        val hang = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            // Never answers while the assertions below run.
+            hang.await()
+            respond(EMPTY_PAGE, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = RemindersViewModel(RemindersApi(http))
+        // The Route: this test is about the wiring from a real ViewModel to the screen,
+        // which is exactly what the Route owns. RemindersScreen itself needs no ViewModel,
+        // and is covered from state literals by its previews.
+        compose.setContent { SuperinTheme { RemindersRoute(vm) } }
+
+        // Asserts the spinner rendered, not merely that the empty line did not: a
+        // blank screen would pass the second assertion on its own.
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText(string(R.string.reminders_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an empty list shows the empty-state message`() {
+        compose.setContent { RemindersScreenUnderTest(emptyList()) }
+
+        compose.onNodeWithText(string(R.string.reminders_empty)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `each reminder shows its text, its summary and its next fire time`() {
+        val daily = dailyReminder("id-1", "Stretch")
+        val once = onceReminder("id-2", "Pay rent")
+        compose.setContent { RemindersScreenUnderTest(listOf(daily, once)) }
+
+        // Resolved through the same functions the screen calls, not re-derived here: this
+        // test is about the wiring from ReminderOut to the row, not a second copy of
+        // ReminderSummary's formatting rules.
+        val resources = RuntimeEnvironment.getApplication().resources
+        val zone = ZoneId.systemDefault()
+        val locale = resources.configuration.locales[0]
+
+        compose.onNodeWithText("Stretch").assertIsDisplayed()
+        compose.onNodeWithText("Pay rent").assertIsDisplayed()
+        compose.onNodeWithText(daily.summary(resources, zone, locale)).assertIsDisplayed()
+        compose.onNodeWithText(once.summary(resources, zone, locale)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_next, daily.nextFireText(zone, locale))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `deleting a row calls onDelete with that reminder's id`() {
+        var deletedId: String? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch"), onceReminder("id-2", "Pay rent")),
+                onDelete = { deletedId = it },
+            )
+        }
+
+        // Every row's delete button carries the same resource -- the brief pins a plain
+        // "Delete reminder", not one carrying the row's own text -- so row order is what
+        // picks row 1's button out of the set.
+        compose.onAllNodesWithContentDescription(string(R.string.reminders_delete))[0].performClick()
+
+        assertEquals("id-1", deletedId)
+    }
+
+    @Test
+    fun `the FAB opens the editor for a new reminder`() {
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"))) }
+
+        compose.onNodeWithText(string(R.string.reminders_field_text)).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_add)).performClick()
+
+        compose.onNodeWithText(string(R.string.reminders_field_text)).assertExists()
+    }
+
+    @Test
+    fun `saving a new reminder from the editor calls onCreate with the typed text`() {
+        var created: ReminderIn? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                onCreate = { input, onSuccess ->
+                    created = input
+                    onSuccess()
+                },
+            )
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_add)).performClick()
+        compose.onNodeWithText(string(R.string.reminders_field_text)).performTextInput("Take pills")
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        assertEquals("Take pills", created?.text)
+    }
+
+    @Test
+    fun `a failed mutation over standing content still shows the list`() {
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = UserMessage(R.string.reminders_not_found),
+            )
+        }
+
+        compose.onNodeWithText("Stretch").assertIsDisplayed()
+        compose.onNodeWithText(
+            string(SdkR.string.superin_error_prefix, string(R.string.reminders_not_found)),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a row opens the editor, and Save calls onUpdate with that reminder's id`() {
+        var updatedId: String? = null
+        var updatedInput: ReminderIn? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                onUpdate = { id, input, onSuccess ->
+                    updatedId = id
+                    updatedInput = input
+                    onSuccess()
+                },
+            )
+        }
+
+        // The whole card opens the editor, same as NoteCard/TodoTaskRow -- the row's own
+        // title text is inside the clickable region, per RemindersItemRow.
+        compose.onNodeWithText("Stretch").performClick()
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        assertEquals("id-1", updatedId)
+        assertEquals("Stretch", updatedInput?.text)
+    }
+
+    @Test
+    fun `a save that never succeeds shows the standing error inside the editor, not before`() {
+        val message = string(R.string.reminders_not_found)
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = UserMessage(R.string.reminders_not_found),
+                // Never calls onSuccess -- exactly what a failed update looks like from the
+                // Screen's side, since RemindersViewModel.update only clears `target` there.
+                onUpdate = { _, _, _ -> },
+            )
+        }
+        // The screen's own row, from a failure before the editor was even opened.
+        compose.onNodeWithText(message, substring = true).assertIsDisplayed()
+
+        compose.onNodeWithText("Stretch").performClick()
+        // Nothing attempted in this editor yet, so it carries no message of its own --
+        // only the screen's row underneath, still the one before the sheet opened.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        // Now the editor's own copy too: the sheet hides the screen's row behind the scrim,
+        // so a save that fails would otherwise report nothing at all.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
+    }
+}

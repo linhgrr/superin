@@ -9,6 +9,7 @@ class DemoEchoOut(BaseModel):
 class DemoThing(Document):
     user_id: str
     label: str
+    flagged: bool = False
 
     class Settings:
         name = "demo.things"

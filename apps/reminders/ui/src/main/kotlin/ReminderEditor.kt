@@ -1,0 +1,445 @@
+package com.superin.apps.reminders
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
+
+// The backend 422s outside these bounds (apps/reminders/service/models.py); disabling the
+// stepper's own − / + at them is the controller's call for Task 8, so a user hits a clamped
+// control rather than a round trip that answers validation_error.
+private const val MIN_INTERVAL = 1
+private const val MAX_INTERVAL = 99
+private const val MIN_MONTH_DAY = 1
+private const val MAX_MONTH_DAY = 31
+
+/**
+ * The reminder editor: one sheet for creating and for editing, in the shape
+ * NotesEditorSheet uses -- a full-height `ModalBottomSheet` rather than a `Dialog`, because
+ * `AppEntry.Content()` is a single composable with no nav host of its own (see its KDoc).
+ *
+ * Its draft lives here, not in [RemindersScreen] and not in the ViewModel: every keystroke
+ * and every picker choice stays local until Save, so a cancelled edit never reaches the
+ * caller at all. [RepeatKind.ONCE] and [DraftProblem] are `com.superin.apps.reminders`
+ * types, resolved without an import -- same package as [ReminderDraft].
+ *
+ * @param initial the draft to seed with -- a fresh [ReminderDraft.new] for a new reminder,
+ *   or [ReminderDraft.from] an existing one. [RemindersScreen] decides which.
+ * @param isNew only the heading; Save and Cancel behave identically either way, and which
+ *   mutation to call on save is [RemindersScreen]'s choice, not this sheet's.
+ * @param error the failure standing over the list underneath, drawn here too because the
+ *   scrim hides the screen's own error row -- a save that failed would otherwise report
+ *   nothing at all. The same call NotesEditorSheet makes for the identical reason.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReminderEditor(
+    initial: ReminderDraft,
+    isNew: Boolean,
+    error: UserMessage? = null,
+    onDismiss: () -> Unit,
+    onSave: (ReminderDraft) -> Unit,
+) {
+    var draft by remember(initial) { mutableStateOf(initial) }
+    // One zone for this sheet, matching the one RemindersScreen resolves for toInput(): both
+    // are ZoneId.systemDefault() on the same device, so problem() and the eventual toInput()
+    // never disagree about which zone "now" is in.
+    val zone = remember { ZoneId.systemDefault() }
+    // Not `remember`: a freshly-picked ONCE date/time must be checked against the actual
+    // current time on every recomposition, not the instant this sheet first opened.
+    val now = ZonedDateTime.now(zone)
+    val locale = LocalConfiguration.current.locales[0]
+    val problem = draft.problem(now)
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        // Straight to full height: this editor has more fields than fit a half-height
+        // sheet, which would open with most of them off-screen.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = Spacing.screenMargin)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) }
+                Text(
+                    stringResource(if (isNew) R.string.reminders_add else R.string.reminders_edit),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                )
+                Button(
+                    onClick = { onSave(draft) },
+                    enabled = problem == null,
+                    shape = PillShape,
+                ) { Text(stringResource(R.string.reminders_save)) }
+            }
+
+            error?.let { SuperinInlineError(it) }
+            // EMPTY_TEXT is hidden: a pristine, just-opened form has blank text by
+            // construction, and greeting the user with "Write 1-200 characters" before
+            // they have touched anything reads as a rejection of nothing. Save stays
+            // disabled either way -- `enabled` above uses the full `problem`, not this
+            // filtered one. TEXT_TOO_LONG still shows: that one only appears once the
+            // user has actually typed past the limit.
+            problem?.takeIf { it != DraftProblem.EMPTY_TEXT }?.let { SuperinInlineError(UserMessage(errorRes(it))) }
+
+            OutlinedTextField(
+                value = draft.text,
+                onValueChange = { draft = draft.copy(text = it) },
+                label = { Text(stringResource(R.string.reminders_field_text)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            RepeatKindRow(selected = draft.kind, onSelect = { draft = draft.copy(kind = it) })
+
+            if (draft.kind != RepeatKind.ONCE) {
+                IntervalStepper(
+                    kind = draft.kind,
+                    interval = draft.interval,
+                    onChange = { draft = draft.copy(interval = it) },
+                )
+            }
+
+            if (draft.kind == RepeatKind.WEEK) {
+                WeekdayRow(
+                    selected = draft.weekdays,
+                    locale = locale,
+                    onToggle = { day -> draft = draft.copy(weekdays = draft.weekdays.toggled(day)) },
+                )
+            }
+
+            if (draft.kind == RepeatKind.MONTH) {
+                Text(stringResource(R.string.reminders_field_month_day), style = MaterialTheme.typography.labelLarge)
+                StepperRow(
+                    label = draft.monthDay.toString(),
+                    canDecrease = draft.monthDay > MIN_MONTH_DAY,
+                    canIncrease = draft.monthDay < MAX_MONTH_DAY,
+                    onDecrease = { draft = draft.copy(monthDay = draft.monthDay - 1) },
+                    onIncrease = { draft = draft.copy(monthDay = draft.monthDay + 1) },
+                )
+            }
+
+            EditorFieldRow(
+                label = stringResource(
+                    if (draft.kind == RepeatKind.ONCE) {
+                        R.string.reminders_field_date
+                    } else {
+                        R.string.reminders_field_start
+                    },
+                ),
+                value = formattedDate(draft.date, locale),
+                onClick = { showDatePicker = true },
+            )
+            EditorFieldRow(
+                label = stringResource(R.string.reminders_field_time),
+                value = formattedTime(draft.time, locale),
+                onClick = { showTimePicker = true },
+            )
+        }
+    }
+
+    if (showDatePicker) {
+        ReminderDatePickerDialog(
+            initial = draft.date,
+            onDismiss = { showDatePicker = false },
+            onPick = {
+                draft = draft.copy(date = it)
+                showDatePicker = false
+            },
+        )
+    }
+    if (showTimePicker) {
+        ReminderTimePickerDialog(
+            initial = draft.time,
+            onDismiss = { showTimePicker = false },
+            onPick = {
+                draft = draft.copy(time = it)
+                showTimePicker = false
+            },
+        )
+    }
+}
+
+private fun errorRes(problem: DraftProblem): Int = when (problem) {
+    // "The text problems" per the brief: blank and over-length both read as one message,
+    // since the field itself is where the difference is visible.
+    DraftProblem.EMPTY_TEXT, DraftProblem.TEXT_TOO_LONG -> R.string.reminders_error_text
+    DraftProblem.IN_PAST -> R.string.reminders_error_past
+    DraftProblem.NO_WEEKDAYS -> R.string.reminders_error_weekdays
+}
+
+private fun formattedDate(date: LocalDate, locale: Locale): String =
+    date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+
+private fun formattedTime(time: LocalTime, locale: Locale): String =
+    time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+
+private fun Set<Int>.toggled(value: Int): Set<Int> = if (value in this) this - value else this + value
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RepeatKindRow(selected: RepeatKind, onSelect: (RepeatKind) -> Unit) {
+    val kinds = RepeatKind.entries
+    val labels = mapOf(
+        RepeatKind.ONCE to stringResource(R.string.reminders_repeat_once),
+        RepeatKind.DAY to stringResource(R.string.reminders_repeat_day),
+        RepeatKind.WEEK to stringResource(R.string.reminders_repeat_week),
+        RepeatKind.MONTH to stringResource(R.string.reminders_repeat_month),
+    )
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        kinds.forEachIndexed { index, kind ->
+            SegmentedButton(
+                selected = selected == kind,
+                onClick = { onSelect(kind) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = kinds.size),
+                label = { Text(labels.getValue(kind)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun IntervalStepper(kind: RepeatKind, interval: Int, onChange: (Int) -> Unit) {
+    val label = when (kind) {
+        RepeatKind.DAY -> stringResource(R.string.reminders_interval_days, interval)
+        RepeatKind.WEEK -> stringResource(R.string.reminders_interval_weeks, interval)
+        RepeatKind.MONTH -> stringResource(R.string.reminders_interval_months, interval)
+        // Never rendered: the caller only shows this stepper for a repeating kind.
+        RepeatKind.ONCE -> ""
+    }
+    StepperRow(
+        label = label,
+        canDecrease = interval > MIN_INTERVAL,
+        canIncrease = interval < MAX_INTERVAL,
+        onDecrease = { onChange(interval - 1) },
+        onIncrease = { onChange(interval + 1) },
+    )
+}
+
+/**
+ * A `− value +` row, shared by the interval and the day-of-month fields.
+ *
+ * The glyphs are plain [Text], not [androidx.compose.material3.Icon]: the SDK's icon set
+ * (`tools/assets/fetch_design_assets.py`) has no generic add/remove symbol, and these two
+ * characters are not prose that needs translating. [contentDescription] on each button --
+ * not on the glyph -- is what a screen reader actually announces.
+ */
+@Composable
+private fun StepperRow(
+    label: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    val decreaseDescription = stringResource(R.string.reminders_decrease)
+    val increaseDescription = stringResource(R.string.reminders_increase)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = onDecrease,
+            enabled = canDecrease,
+            modifier = Modifier.semantics { contentDescription = decreaseDescription },
+        ) {
+            // clearAndSetSemantics: the glyph's own "text" would otherwise merge in
+            // alongside the button's contentDescription above -- the same call
+            // ScreenContent.kt's SuperinSkeleton makes to keep one label, not two.
+            Text("−", modifier = Modifier.clearAndSetSemantics {}) // noqa: i18n
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onIncrease,
+            enabled = canIncrease,
+            modifier = Modifier.semantics { contentDescription = increaseDescription },
+        ) {
+            Text("+", modifier = Modifier.clearAndSetSemantics {}) // noqa: i18n
+        }
+    }
+}
+
+@Composable
+private fun WeekdayRow(selected: Set<Int>, locale: Locale, onToggle: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        // 0 = Monday .. 6 = Sunday, the server's own numbering (see ReminderDraft's KDoc);
+        // DayOfWeek.of(1) is Monday, so the same +1 offset ReminderSummary.kt uses.
+        for (day in 0..6) {
+            val label = DayOfWeek.of(day + 1).getDisplayName(TextStyle.SHORT, locale)
+            FilterChip(
+                selected = day in selected,
+                onClick = { onToggle(day) },
+                label = { Text(label) },
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorFieldRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            // Role.Button: this row is not one by shape, but it opens a picker like one.
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** The date row's picker. Confirm/dismiss reuse Save/Cancel: this sheet has no button
+ *  strings of its own to spare beyond the ones the brief already lists. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderDatePickerDialog(initial: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val millis = state.selectedDateMillis
+                    if (millis != null) onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                },
+                enabled = state.selectedDateMillis != null,
+            ) { Text(stringResource(R.string.reminders_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) } },
+    ) { DatePicker(state = state) }
+}
+
+/** The time row's picker, the same AlertDialog + TimePicker shape as Todo's
+ *  DeadlinePickerDialog (`apps/todo/ui/src/main/kotlin/TodoScreen.kt`). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderTimePickerDialog(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
+    val context = LocalContext.current
+    val state = rememberTimePickerState(
+        initialHour = initial.hour,
+        initialMinute = initial.minute,
+        is24Hour = DateFormat.is24HourFormat(context),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { TimePicker(state = state) },
+        confirmButton = {
+            TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) {
+                Text(stringResource(R.string.reminders_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) } },
+    )
+}
+
+@Preview(name = "Reminder editor, light", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ReminderEditorPreviewLight() = ReminderEditorPreview(darkTheme = false)
+
+@Preview(name = "Reminder editor, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ReminderEditorPreviewDark() = ReminderEditorPreview(darkTheme = true)
+
+/** The branch the other two previews cannot show: the weekday chips and the interval stepper. */
+@Preview(name = "Reminder editor, weekly", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ReminderEditorPreviewWeekly() = ReminderEditorPreview(darkTheme = false, kind = RepeatKind.WEEK)
+
+@Composable
+private fun ReminderEditorPreview(darkTheme: Boolean, kind: RepeatKind = RepeatKind.DAY) {
+    SuperinTheme(darkTheme = darkTheme) {
+        ReminderEditor(
+            initial = ReminderDraft(
+                text = "Stretch",
+                kind = kind,
+                weekdays = setOf(0, 2, 4),
+                date = LocalDate.of(2026, 9, 24),
+                time = LocalTime.of(7, 0),
+            ),
+            isNew = false,
+            onDismiss = {},
+            onSave = {},
+        )
+    }
+}

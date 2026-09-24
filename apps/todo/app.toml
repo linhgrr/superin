@@ -2,4 +2,5 @@ id = "todo"
 name = "Todo"
 icon = "✅"
 premium = false
+notifications = true
 collections = ["todo.tasks"]

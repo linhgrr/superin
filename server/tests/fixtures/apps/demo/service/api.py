@@ -17,3 +17,10 @@ async def echo(ctx: AppContext = Depends(get_app_context)) -> DemoEchoOut:
 @router.get("/open")
 async def open_route() -> dict:
     return {"ok": True}
+
+
+@router.get("/whoami")
+async def whoami(ctx: AppContext = Depends(get_app_context)) -> dict:
+    # The platform binds ctx.app_id at the mount (server/entitlements.installed_context);
+    # this route only reads it back.
+    return {"app_id": ctx.app_id}

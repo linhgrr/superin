@@ -1,11 +1,13 @@
 from server.sdk import AppContext, UtcMillis, tool
 
 from .models import TaskTitle, TodoTask, to_out
+from .schedule import sync_due_schedule
 
 
 @tool("todo.add", "Add a new task to the user's to-do list.")
 async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None = None) -> dict:
     task = await ctx.repo(TodoTask).insert(title=title, due_at=due_at)
+    await sync_due_schedule(ctx, task)
     out = to_out(task).model_dump(mode="json")
     # `display` is stripped by the platform before the model sees this and
     # rendered as a card in chat; tapping it opens the Todo screen.
@@ -59,6 +61,7 @@ async def todo_update(
     task = await ctx.repo(TodoTask).update(task_id, fields) if fields else await ctx.repo(TodoTask).get(task_id)
     if task is None:
         raise LookupError(f"no such task: {task_id}")
+    await sync_due_schedule(ctx, task)
     return to_out(task).model_dump(mode="json")
 
 

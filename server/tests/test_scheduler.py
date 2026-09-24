@@ -37,7 +37,7 @@ class _FakePush:
     def __init__(self):
         self.sent: list[tuple[str, dict]] = []
 
-    async def send_data_to_user(self, user_id, data):
+    async def send_data_to_user(self, user_id, data, *, high_priority=False):
         self.sent.append((user_id, data))
 
 
