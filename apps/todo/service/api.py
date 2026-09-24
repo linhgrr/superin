@@ -12,6 +12,7 @@ from server.sdk import (
 )
 
 from .models import TodoTask, TodoTaskCreate, TodoTaskOut, TodoTaskPage, TodoTaskUpdate, to_out
+from .schedule import drop_due_schedule, sync_due_schedule
 
 router = APIRouter()
 # Identity only. The platform gates every route of this router on install +
@@ -51,6 +52,7 @@ async def list_tasks(
 @router.post("/tasks", response_model=TodoTaskOut, status_code=201)
 async def create_task(body: TodoTaskCreate, ctx: AppContext = Ctx) -> TodoTaskOut:
     task = await ctx.repo(TodoTask).insert(title=body.title, due_at=body.due_at)
+    await sync_due_schedule(ctx, task)
     return to_out(task)
 
 
@@ -66,6 +68,7 @@ async def update_task(task_id: str, body: TodoTaskUpdate, ctx: AppContext = Ctx)
     task = await ctx.repo(TodoTask).update(task_id, fields) if fields else await ctx.repo(TodoTask).get(task_id)
     if task is None:
         raise AppError("todo_task_not_found", status_code=404)
+    await sync_due_schedule(ctx, task)
     return to_out(task)
 
 
@@ -73,4 +76,5 @@ async def update_task(task_id: str, body: TodoTaskUpdate, ctx: AppContext = Ctx)
 async def delete_task(task_id: str, ctx: AppContext = Ctx) -> Response:
     if not await ctx.repo(TodoTask).delete(task_id):
         raise AppError("todo_task_not_found", status_code=404)
+    await drop_due_schedule(ctx, task_id)
     return Response(status_code=204)
