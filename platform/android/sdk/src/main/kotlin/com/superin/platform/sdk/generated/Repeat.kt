@@ -57,7 +57,7 @@ data class Repeat (
     @SerialName(value = "month_day")
     val monthDay: kotlin.Int? = null
 
-) : kotlin.collections.HashMap<String, kotlin.Any>() {
+) {
 
     /**
      * 

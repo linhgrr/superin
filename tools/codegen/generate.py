@@ -93,6 +93,16 @@ def main() -> None:
     # value is enough to get past the startup guard.
     app = create_app(settings=Settings(jwt_secret="codegen-placeholder"))
     spec = app.openapi()
+    # FastAPI emits OAS 3.1, where `additionalProperties: false` is a plain JSON Schema
+    # boolean. openapi-generator 7.10.0 misreads that boolean `false` as "this schema has
+    # additional properties" and makes the model extend HashMap -- exactly backwards from
+    # a model whose pydantic `extra="forbid"` (e.g. server/sdk/schedules.py's Repeat) put
+    # it there to say the opposite. Dropping the key loses nothing: the generator's default
+    # (disallowAdditionalPropertiesIfNotPresent) already treats an absent key as "none
+    # allowed", which is the REST semantics extra="forbid" actually has.
+    for schema in spec["components"]["schemas"].values():
+        if schema.get("additionalProperties") is False:
+            del schema["additionalProperties"]
     BUILD.mkdir(parents=True, exist_ok=True)
     spec_file = BUILD / "openapi.json"
     spec_file.write_text(json.dumps(spec), encoding="utf-8")

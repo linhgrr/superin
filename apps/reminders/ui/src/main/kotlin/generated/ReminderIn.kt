@@ -40,7 +40,7 @@ data class ReminderIn (
     @SerialName(value = "at")
     val at: kotlin.String? = null,
 
-    @Contextual @SerialName(value = "repeat")
+    @SerialName(value = "repeat")
     val repeat: Repeat? = null
 
 ) {

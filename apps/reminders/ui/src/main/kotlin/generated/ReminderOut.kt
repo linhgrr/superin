@@ -45,7 +45,7 @@ data class ReminderOut (
     @SerialName(value = "at")
     val at: kotlin.String?,
 
-    @Contextual @SerialName(value = "repeat")
+    @SerialName(value = "repeat")
     val repeat: Repeat?,
 
     @SerialName(value = "next_fire_at")
