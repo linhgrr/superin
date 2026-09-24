@@ -94,7 +94,7 @@ def test_app_id_must_match_directory_name(tmp_path):
 
 def test_plugin_triggers_are_loaded_and_aggregated(tmp_path):
     src = "async def due(ctx):\n    return []\nTRIGGERS = [due]\n"
-    _write_app(tmp_path / "x", "x", service=src)
+    _write_app(tmp_path / "x", "x", service=src, manifest_extra="notifications = true\n")
 
     registry = discover_apps(tmp_path)
 
@@ -205,6 +205,20 @@ def test_an_unknown_manifest_key_is_rejected(tmp_path):
     with pytest.raises(RuntimeError) as excinfo:
         discover_apps(tmp_path)
     assert "extra_forbidden" in str(excinfo.value.__cause__)
+
+
+def test_an_app_with_triggers_must_declare_notifications(tmp_path):
+    app_dir = tmp_path / "noisy"
+    (app_dir / "service").mkdir(parents=True)
+    (app_dir / "app.toml").write_text('id = "noisy"\nname = "Noisy"\n', encoding="utf-8")
+    (app_dir / "service" / "__init__.py").write_text(
+        "async def trig(ctx):\n    return []\n\nTRIGGERS = [trig]\n", encoding="utf-8"
+    )
+
+    with pytest.raises(RuntimeError) as raised:
+        discover_apps(tmp_path)
+
+    assert "notifications = true" in str(raised.value.__cause__)
 
 
 def test_manifest_collection_inventory_must_match_plugin_documents(tmp_path):
