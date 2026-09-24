@@ -5,11 +5,11 @@ live in `scheduled_jobs` (server/models.py); the dispatcher below fires them.
 """
 
 import asyncio
-import contextlib
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import DAILY, MO, MONTHLY, WEEKLY, rrule
+from pydantic import ValidationError
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -113,10 +113,16 @@ async def upsert(
         count = await ScheduledJob.find(ScheduledJob.user_id == user_id, ScheduledJob.app_id == app_id).count()
         if count >= SCHEDULE_MAX_PER_APP:
             raise AppError("schedule_limit_reached", status_code=409)
-        # A concurrent upsert of this key inserted first; ours lands as an update below.
-        with contextlib.suppress(DuplicateKeyError):
-            await collection.insert_one({**scope, **fields, "created_at": now})
-        raw = await collection.find_one_and_update(scope, {"$set": fields}, return_document=ReturnDocument.AFTER)
+        try:
+            result = await collection.insert_one({**scope, **fields, "created_at": now})
+            # Built from what was just written, not re-read: a delete racing the re-read
+            # (account erasure, a concurrent unschedule) would otherwise turn `raw` into
+            # None and crash `ScheduledJob.model_validate(raw)` below with a bare 500.
+            raw = {**scope, **fields, "_id": result.inserted_id, "created_at": now}
+        except DuplicateKeyError:
+            # A concurrent upsert of this key inserted first; ours lands as an update,
+            # so the actual persisted row -- not what we tried to write -- must come back.
+            raw = await collection.find_one_and_update(scope, {"$set": fields}, return_document=ReturnDocument.AFTER)
     try:
         await ensure_account_active(user_id)
     except AppError:
@@ -145,9 +151,19 @@ async def list_for(user_id: str, app_id: str) -> list[Schedule]:
 
 async def _undeliverable(app, user_id: str, app_id: str) -> str | None:
     """Why this push may not go out now, or None when it may."""
-    if app_id not in app.state.registry.apps:
+    loaded = app.state.registry.apps.get(app_id)
+    if loaded is None:
         return "app_unavailable"
-    if app_id not in {loaded.manifest.id for loaded in await entitled_apps(app.state.registry, user_id)}:
+    if not loaded.manifest.notifications:
+        # A schedule fired by an app that never declared notifications = true would
+        # otherwise push straight past the per-app toggle: ctx.schedule itself does not
+        # enforce the flag (the loader only refuses it for a TRIGGERS-exporting app), so
+        # this is the actual gate for a schedule-only app.
+        return "notifications_not_declared"
+    # ponytail: entitled_apps recomputes install ∩ entitlement for the whole account on
+    # every job, so a full page of due schedules costs N+1 lookups. Memoize per user_id
+    # for the page in fire_due if that ever measurably matters.
+    if app_id not in {entitled.manifest.id for entitled in await entitled_apps(app.state.registry, user_id)}:
         return "not_installed"
     if not await proactive_enabled(user_id, app_id):
         return "disabled"
@@ -165,8 +181,21 @@ async def _fire(app, job: ScheduledJob, now: datetime) -> bool:
     if job.repeat is None:
         claimed = await collection.find_one_and_delete(guard)
     else:
-        # max(): every occurrence missed while the server was down collapses into this one.
-        upcoming = next_fire(Repeat.model_validate(job.repeat), max(now, seen))
+        try:
+            # max(): every occurrence missed while the server was down collapses into
+            # this one.
+            upcoming = next_fire(Repeat.model_validate(job.repeat), max(now, seen))
+        except (ValidationError, ValueError):
+            # A row whose stored `repeat` no longer validates, or whose rule has no
+            # further occurrence, would otherwise raise before the claim -- on every
+            # tick, staying due at the head of the sort and starving the rest of the
+            # page. Park it an hour out instead of deleting it: spec §8 wants a loud,
+            # repeated signal, not silent loss.
+            await collection.update_one(guard, {"$set": {"next_fire_at": now + timedelta(hours=1)}})
+            logger.exception(
+                "schedule_fire_skipped", reason="invalid_repeat", user_id=job.user_id, app_id=job.app_id, key=job.key
+            )
+            return True
         claimed = await collection.find_one_and_update(guard, {"$set": {"next_fire_at": upcoming}})
     if claimed is None:
         return False
@@ -187,9 +216,12 @@ async def fire_due(app, now: datetime | None = None) -> None:
     """Claim and deliver every schedule due at `now`, one page at a time."""
     now = now or utc_now()
     while True:
+        # No `+_id` tie-break: pages re-query, so a stable order across equal
+        # next_fire_at values buys nothing, and dropping it lets the single-field
+        # next_fire_at index serve the sort alone.
         due = (
             await ScheduledJob.find(ScheduledJob.next_fire_at <= now)
-            .sort("+next_fire_at", "+_id")
+            .sort("+next_fire_at")
             .limit(SCHEDULE_BATCH)
             .to_list()
         )

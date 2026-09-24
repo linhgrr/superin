@@ -64,12 +64,18 @@ data class ReminderDraft(
     )
 
     companion object {
-        fun new(now: ZonedDateTime): ReminderDraft = ReminderDraft(
-            weekdays = setOf(now.dayOfWeek.value - 1),
-            monthDay = now.dayOfMonth,
-            date = now.toLocalDate(),
-            time = now.toLocalTime().truncatedTo(ChronoUnit.HOURS).plusHours(1),
-        )
+        fun new(now: ZonedDateTime): ReminderDraft {
+            // Rounded up as one ZonedDateTime, not date and time separately: a time-only
+            // round-up (23:30 -> 00:00) paired back with today's date would leave the
+            // draft already in the past, since the rollover into tomorrow was dropped.
+            val next = now.truncatedTo(ChronoUnit.HOURS).plusHours(1)
+            return ReminderDraft(
+                weekdays = setOf(next.dayOfWeek.value - 1),
+                monthDay = next.dayOfMonth,
+                date = next.toLocalDate(),
+                time = next.toLocalTime(),
+            )
+        }
 
         fun from(r: ReminderOut, zone: ZoneId): ReminderDraft {
             val repeat = r.repeat

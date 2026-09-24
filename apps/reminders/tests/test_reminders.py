@@ -58,6 +58,7 @@ async def test_bad_bodies_are_validation_errors(reminders_client):
         {"text": "x"},
         {**_daily_body(), "at": (utc_now() + timedelta(hours=1)).isoformat()},
         {"text": "", "at": (utc_now() + timedelta(hours=1)).isoformat()},
+        {"text": "x", "repeat": {"every": "day", "time": "07:00", "start": "1999-12-31", "tz": TZ}},
     ):
         response = await reminders_client.post(BASE, json=body)
         assert response.status_code == 422, body

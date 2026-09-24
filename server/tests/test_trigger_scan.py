@@ -1,6 +1,6 @@
 """Platform trigger-scan behaviour, pinned on the `demo` fixture app.
 
-Ported from `apps/todo/tests/test_triggers.py`: these five tests exercise
+Ported from `apps/todo/tests/test_triggers.py`: these six tests exercise
 `server/scheduler.py`, not any plugin's own logic, so they belong here rather
 than under a specific plugin's tests. Todo's copy is removed in a later task,
 together with its own trigger.
@@ -137,9 +137,10 @@ async def test_event_is_claimed_before_best_effort_send(demo_app):
 
 
 async def test_scanner_binds_app_id_onto_each_trigger_call(demo_app):
-    """Task 3 made `_scan_user` call each trigger with `replace(ctx, app_id=app_id)`,
-    but nothing asserted it. A recording trigger inserted straight into the registry
-    proves the scanner, not the fixture's own trigger, does the binding."""
+    """`_scan_user` calls each trigger with `replace(ctx, app_id=app_id)`, so a trigger
+    always sees its own app's identity even though `_compose_and_send` keeps one shared
+    ctx across apps. A recording trigger inserted straight into the registry proves the
+    scanner, not the fixture's own trigger, does the binding."""
     seen: list[str | None] = []
 
     async def recording(ctx: AppContext) -> list:

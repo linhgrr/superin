@@ -5,10 +5,12 @@ import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -165,6 +167,49 @@ class RemindersViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         vm.delete("2")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(deleted)
+        assertEquals(listOf("1"), data(vm).value.items.map { it.id })
+    }
+
+    @Test
+    fun `a stale refresh cannot overwrite a delete that finishes first`() = runTest(dispatcher) {
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var listCalls = 0
+        var deleted = false
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get -> {
+                    listCalls++
+                    if (listCalls == 2) releaseRefresh.await()
+                    respond(
+                        """{"items":[${reminderJson(
+                            "1",
+                            "2026-09-25T00:00:00Z",
+                        )},${reminderJson("2", "2026-09-26T00:00:00Z")}]}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+                request.method == HttpMethod.Delete && request.url.encodedPath == "/v1/apps/reminders/reminders/2" -> {
+                    deleted = true
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = RemindersViewModel(RemindersApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // The second refresh's GET is held open (listCalls == 2) while a delete lands and
+        // completes first -- the stale GET must not resurrect the row it removed.
+        vm.refresh()
+        runCurrent()
+        vm.delete("2")
+        runCurrent()
+        releaseRefresh.complete(Unit)
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(deleted)

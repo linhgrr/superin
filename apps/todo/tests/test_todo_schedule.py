@@ -42,10 +42,15 @@ async def test_edits_keep_the_schedule_in_sync(todo_client):
     await todo_client.patch(path, json={"done": False})
     assert await _job(task["id"]) is not None
 
-    await todo_client.patch(path, json={"due_at": None})
+    # The job exists here, so this exercises sync_due_schedule's past -> unschedule
+    # branch, rather than a no-op patch over an already-absent row.
+    await todo_client.patch(path, json={"due_at": (utc_now() - timedelta(hours=1)).isoformat()})
     assert await _job(task["id"]) is None
 
-    await todo_client.patch(path, json={"due_at": (utc_now() - timedelta(hours=1)).isoformat()})
+    await todo_client.patch(path, json={"due_at": _future(3)})
+    assert await _job(task["id"]) is not None
+
+    await todo_client.patch(path, json={"due_at": None})
     assert await _job(task["id"]) is None
 
     await todo_client.patch(path, json={"due_at": _future(5)})

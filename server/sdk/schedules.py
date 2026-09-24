@@ -37,6 +37,17 @@ class Repeat(BaseModel):
             raise ValueError("time must be HH:MM (24h)")
         if known_timezone_or_none(self.tz) is None:
             raise ValueError("tz is not a timezone this server knows")
+        # A start far in the past makes rrule.after walk forward one occurrence at a time
+        # from dtstart, which is O(years) of synchronous CPU per next_fire call for an
+        # ancient start (measured: ~1.4s for 0001-01-01 vs ~19ms for 2000-01-01) -- and
+        # _fire recomputes it on every occurrence. Fixed bound, not now-relative: a
+        # now-relative bound would make an already-stored row fail re-validation at fire
+        # time as the clock moves.
+        # ponytail: O(1) upgrade is to fast-forward dtstart by whole multiples of
+        # interval days / 7*interval days / interval months (dateutil.relativedelta)
+        # before building the rule, if an old `start` ever shows up for real.
+        if self.start < date(2000, 1, 1):
+            raise ValueError("start is too far in the past")
         if self.every != "week" and self.weekdays is not None:
             raise ValueError("weekdays is only valid with every='week'")
         if self.every != "month" and self.month_day is not None:

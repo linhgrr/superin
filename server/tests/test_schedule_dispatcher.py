@@ -125,6 +125,19 @@ async def test_undeliverable_fires_are_skipped_but_consumed(demo_app, case):
     assert await ScheduledJob.find_all().count() == 0
 
 
+async def test_an_app_without_the_notifications_flag_is_skipped_but_consumed(demo_app):
+    # `minimal` (server/tests/fixtures/apps/minimal) is installed and has no `TRIGGERS`,
+    # so the loader never forced it to declare `notifications = true`. A schedule fired
+    # by it must still be gated -- ctx.schedule itself enforces nothing.
+    await UserApp(user_id="u1", app_id="minimal").insert()
+    await _due(app_id="minimal")
+
+    await fire_due(demo_app)
+
+    assert demo_app.state.push.calls == []
+    assert await ScheduledJob.find_all().count() == 0
+
+
 async def test_overlapping_dispatchers_deliver_at_most_once(demo_app):
     await _install()
     await _due()
@@ -153,15 +166,28 @@ async def test_a_batch_that_fails_entirely_does_not_spin(demo_app, monkeypatch):
     monkeypatch.setattr(schedules, "SCHEDULE_BATCH", 2)
     await _install()
     broken = {"every": "day", "interval": 1, "time": "07:00", "start": "2026-01-01", "tz": "Mars/Olympus"}
-    for key in ("a", "b", "c"):
-        job = await _due(key=key, repeat=_daily())
+    broken_ids = []
+    # Most overdue first, so "+next_fire_at" sorts the broken rows ahead of the good one.
+    for key, minutes_late in (("a", 10), ("b", 9), ("c", 8)):
+        job = await _due(key=key, repeat=_daily(), minutes_late=minutes_late)
         await ScheduledJob.get_motor_collection().update_one({"_id": job.id}, {"$set": {"repeat": broken}})
+        broken_ids.append(job.id)
+    good = await _due(key="d", repeat=_daily(), minutes_late=1)
 
     async with asyncio.timeout(5):
         await fire_due(demo_app)
 
-    assert demo_app.state.push.calls == []
-    assert await ScheduledJob.find_all().count() == 3
+    # Parked, not deleted or spun on: next_fire_at moved ~1h out, a loud repeated signal
+    # rather than silent loss (spec §8).
+    now = utc_now()
+    for job_id in broken_ids:
+        parked = await ScheduledJob.get(job_id)
+        assert parked is not None
+        assert now + timedelta(minutes=55) < parked.next_fire_at < now + timedelta(minutes=65)
+    # The good row, sorted behind the poison ones, still fires in the same fire_due call.
+    assert [data["label"] for _user, data, _prio in demo_app.state.push.calls] == ["x"]
+    advanced_good = await ScheduledJob.get(good.id)
+    assert advanced_good is not None and advanced_good.next_fire_at > now
 
 
 def test_the_dispatcher_is_off_when_fcm_is_off():

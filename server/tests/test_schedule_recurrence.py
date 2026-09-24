@@ -108,6 +108,7 @@ def test_ho_chi_minh_daily():
         {"every": "day", "interval": 0},
         {"every": "day", "interval": 100},
         {"every": "day", "unknown": 1},
+        {"every": "day", "start": date(1999, 12, 31)},
     ],
 )
 def test_invalid_repeat_is_rejected(fields):

@@ -40,6 +40,17 @@ class ReminderDraftTest {
     }
 
     @Test
+    fun `new at 23h30 rolls the date to tomorrow instead of pairing today's date with midnight`() {
+        val lateNow = now.withHour(23).withMinute(30)
+
+        val draft = ReminderDraft.new(lateNow).copy(text = "Take pills", kind = RepeatKind.ONCE)
+
+        assertEquals(lateNow.toLocalDate().plusDays(1), draft.date)
+        assertEquals(LocalTime.MIDNIGHT, draft.time)
+        assertNull(draft.problem(lateNow))
+    }
+
+    @Test
     fun `blank text is a problem even when everything else is valid`() {
         val draft = validOnce().copy(text = "   ")
 

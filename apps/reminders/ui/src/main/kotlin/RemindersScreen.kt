@@ -61,8 +61,8 @@ import java.util.Locale
  *
  * A sentinel rather than a second `Boolean` beside the id, so the whole of "which reminder
  * is open" survives a rotation as one `rememberSaveable` String -- the same call NotesScreen
- * makes for `NEW_NOTE`. Safe as the empty string: a stored id is a Mongo ObjectId, which
- * never is.
+ * makes for `NEW_NOTE`. Safe as the empty string: a stored id is `uuid4().hex`
+ * (apps/reminders/service/api.py, tools.py), which never is.
  */
 private const val NEW_REMINDER = ""
 

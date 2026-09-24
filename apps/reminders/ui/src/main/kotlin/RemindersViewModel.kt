@@ -10,6 +10,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -31,37 +32,49 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
     private val _state = MutableStateFlow<ScreenState<RemindersContent>>(ScreenState.Loading)
     val state: StateFlow<ScreenState<RemindersContent>> = _state
 
+    // Bumped by every mutation (applyItems) so an in-flight refresh can tell it has been
+    // overtaken. refreshJob is cancelled at the start of every refresh so a superseded GET
+    // can't still land later. Same shape as TodoViewModel's mutationRevision/refreshJob.
+    private var mutationRevision = 0
+    private var refreshJob: Job? = null
+
     // Named launchGuarded rather than `run` so it does not shadow Kotlin's stdlib `run`
     // scope function inside this class. Every coroutine this ViewModel starts goes
     // through it, so the two error positions below are decided in exactly one place.
-    private inline fun launchGuarded(crossinline block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                // Rethrow before the Exception catch below: CancellationException IS an
-                // Exception, and Kotlin takes the first matching clause, so reversing
-                // this order would silently swallow cancellation and break structured
-                // concurrency.
-                throw e
-            } catch (e: Exception) {
-                // failing(), not a bare ScreenState.Error: a failure over a standing
-                // list -- a failed mutation, or a refresh that finds nothing wrong with
-                // what is already on screen -- must not blank it. Only a failure with
-                // nothing loaded yet becomes Error, which is the transition failing()
-                // encodes.
-                _state.update { it.failing(e.toUserMessage(pluginMessages)) }
-            }
+    private inline fun launchGuarded(crossinline block: suspend () -> Unit): Job = viewModelScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            // Rethrow before the Exception catch below: CancellationException IS an
+            // Exception, and Kotlin takes the first matching clause, so reversing
+            // this order would silently swallow cancellation and break structured
+            // concurrency.
+            throw e
+        } catch (e: Exception) {
+            // failing(), not a bare ScreenState.Error: a failure over a standing
+            // list -- a failed mutation, or a refresh that finds nothing wrong with
+            // what is already on screen -- must not blank it. Only a failure with
+            // nothing loaded yet becomes Error, which is the transition failing()
+            // encodes.
+            _state.update { it.failing(e.toUserMessage(pluginMessages)) }
         }
     }
 
-    /** Replaces the list with the server's own (already sorted) order. */
-    fun refresh() = launchGuarded {
+    /** Replaces the list with the server's own (already sorted) order -- unless a
+     *  create/update/delete landed while the GET was in flight, in which case that
+     *  mutation's own local result is left standing rather than overwritten by this
+     *  now-stale response. */
+    fun refresh() {
+        refreshJob?.cancel()
+        val expectedRevision = mutationRevision
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
-        val page = api.list()
-        _state.value = ScreenState.Data(RemindersContent(page.items))
+        refreshJob = launchGuarded {
+            val page = api.list()
+            if (mutationRevision != expectedRevision) return@launchGuarded
+            _state.value = ScreenState.Data(RemindersContent(page.items))
+        }
     }
 
     /**
@@ -111,6 +124,7 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
      *  starts one is gated on `state is ScreenState.Data`), so there is nothing else to
      *  apply it to. */
     private fun applyItems(transform: (List<ReminderOut>) -> List<ReminderOut>) {
+        mutationRevision++
         _state.update { state ->
             if (state is ScreenState.Data) ScreenState.Data(RemindersContent(transform(state.value.items))) else state
         }

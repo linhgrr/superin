@@ -100,6 +100,7 @@ class Schedule(BaseModel):              # what ctx.schedules()/schedule() return
 - For `week`, missing `weekdays` defaults to `[start.weekday()]`. A value must be a
   non-empty list of distinct ints 0..6, and is stored sorted.
 - For `month`, missing `month_day` defaults to `start.day`, and the value must be 1..31.
+- `start` ≥ 2000-01-01 (bounds rrule's walk from dtstart).
 
 `AppContext` (`server/sdk/context.py`) gains two fields and three methods:
 
@@ -477,7 +478,7 @@ async def reminders_delete(ctx, reminder_id: str) -> dict
 | Over cap | `AppError("schedule_limit_reached", 409)`; Todo swallows and logs it |
 | Dispatcher: a job raises | Logged `schedule_fire_failed`; the other jobs continue; the loop never dies (guard like `_scheduler_loop`) |
 | Dispatcher: push fails | Already claimed, so lost (at-most-once, decision 9) |
-| Unknown tz stored somehow | `next_fire` raises → logged; the job is skipped by `_fire`'s guard and the row stays due. It is re-logged every tick, a loud signal, not silent loss. The `claimed == 0` exit keeps such rows from spinning the loop |
+| Unknown tz stored somehow | `Repeat.model_validate`/`next_fire` raises → `_fire` catches it, parks the row by setting `next_fire_at = now + 1h` through the same claim guard, and logs `schedule_fire_skipped reason=invalid_repeat`. It is re-logged roughly hourly, a loud signal, not silent loss, and the parked row no longer sits at the head of the sort starving the rest of the page |
 | Chat turn with no usable timezone | `reminders.add` returns `timezone_unknown` and writes nothing |
 
 ## 9. Testing

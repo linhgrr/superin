@@ -438,7 +438,8 @@ Thiếu cả hai, cho cả hai, hoặc `at` đã ở quá khứ đều raise `Ap
 dựng, trước cả khi gọi `ctx.schedule`. `apps/reminders/service/tools.py` tự check `at` trước
 để trả sớm `time_in_past`, và bắt `ValidationError` đó để trả `invalid_schedule` cho tool —
 hai mã lỗi này là quy ước tầng tool, không phải thứ `ctx.schedule` tự raise. Gọi lại cùng
-`key` (cùng user + app) là **upsert**, thay hàng cũ chứ không tạo thêm.
+`key` (cùng user + app) là **upsert**, thay hàng cũ chứ không tạo thêm. Giữ `params` nhỏ:
+FCM từ chối data payload quá 4 KB, và khi đó lượt bắn mất hẳn chứ không báo lỗi lại cho app.
 
 - Tại giờ bắn, dispatcher (`server/schedules.py`, tick 60s) gửi FCM data push
   `{**params, "type": type, "app_id": app_id}` (`type`/`app_id` đè key cùng tên trong
@@ -451,12 +452,14 @@ hai mã lỗi này là quy ước tầng tool, không phải thứ `ctx.schedule
   ngày.
 - Trần `200` schedule mỗi user mỗi app (`AppError("schedule_limit_reached")`).
 - App phải đặt `notifications = true` trong `app.toml` (cờ này cũng mở toggle push riêng
-  của app trong settings). `ctx.schedule` tự nó **không** ép luật này — chỉ loader chặn khi
-  app có `TRIGGERS` mà thiếu cờ; một app chỉ dùng `ctx.schedule` (không có `TRIGGERS`) vẫn
-  bắn được dù quên đặt cờ, và khi đó user không có toggle để tắt nó. Đây là một hợp đồng
-  tác giả plugin phải tự giữ, chưa phải gate. `await ctx.unschedule(key)` xoá; `await
-  ctx.schedules()` liệt kê. Ví dụ: `apps/todo/service/schedule.py` (one-shot,
-  `deliver_late=True`), `apps/reminders/service/tools.py` và `api.py` (repeat).
+  của app trong settings). `ctx.schedule` tự nó **không** ép luật này lúc ghi — chỉ loader
+  chặn khi app có `TRIGGERS` mà thiếu cờ; một app chỉ dùng `ctx.schedule` (không có
+  `TRIGGERS`) vẫn upsert được dù quên đặt cờ. Nhưng dispatcher tự gate ở giờ bắn: thiếu cờ
+  này thì `_undeliverable` trả `notifications_not_declared` và lượt bắn bị bỏ (consumed,
+  không phải lỗi) — đây là một gate, không còn là hợp đồng tác giả plugin phải tự giữ.
+  `await ctx.unschedule(key)` xoá; `await ctx.schedules()` liệt kê. Ví dụ:
+  `apps/todo/service/schedule.py` (one-shot, `deliver_late=True`),
+  `apps/reminders/service/tools.py` và `api.py` (repeat).
 
 ## Cấu trúc thư mục (tóm tắt)
 
