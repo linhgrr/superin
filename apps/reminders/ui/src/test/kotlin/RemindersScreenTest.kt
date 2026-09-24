@@ -1,10 +1,21 @@
 package com.superin.apps.reminders
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.superin.apps.reminders.generated.ReminderIn
+import com.superin.apps.reminders.generated.ReminderOut
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.Repeat
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -15,6 +26,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -22,8 +34,50 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.ZoneId
+import com.superin.platform.sdk.R as SdkR
 
 private const val EMPTY_PAGE = "{\"items\":[],\"next_cursor\":null}"
+
+private fun dailyReminder(id: String, text: String) = ReminderOut(
+    id = id,
+    text = text,
+    at = null,
+    repeat = Repeat(every = Repeat.Every.day, time = "07:00", start = "2026-09-01", tz = "Asia/Ho_Chi_Minh"),
+    nextFireAt = "2026-09-25T00:00:00Z",
+)
+
+// A different next-fire instant from the daily reminder above, so their "Next: …" rows are
+// two distinct strings -- an identical pair would make onNodeWithText ambiguous between them.
+private fun onceReminder(id: String, text: String) = ReminderOut(
+    id = id,
+    text = text,
+    at = "2026-09-26T00:00:00Z",
+    repeat = null,
+    nextFireAt = "2026-09-26T00:00:00Z",
+)
+
+/**
+ * The real screen from a state literal, matching NotesScreenUnderTest: no ViewModel and no
+ * transport, since [RemindersScreen] is a pure function of the state handed to it.
+ */
+@Composable
+private fun RemindersScreenUnderTest(
+    items: List<ReminderOut>,
+    error: UserMessage? = null,
+    onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
+    onDelete: (String) -> Unit = {},
+) {
+    SuperinTheme {
+        RemindersScreen(
+            state = ScreenState.Data(RemindersContent(items), error = error),
+            onRefresh = {},
+            onCreate = onCreate,
+            onUpdate = { _, _, _ -> },
+            onDelete = onDelete,
+        )
+    }
+}
 
 /**
  * The one row of the platform's behaviour table that a plugin cannot get right by
@@ -57,6 +111,9 @@ class RemindersScreenTest {
     // hermetic test asserts on must not depend on the JVM's default locale.
     private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
+    private fun string(@StringRes id: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(id, *args)
+
     @Test
     fun `a first load in flight is a spinner, not an empty list`() {
         val hang = CompletableDeferred<Unit>()
@@ -75,5 +132,96 @@ class RemindersScreenTest {
         // blank screen would pass the second assertion on its own.
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         compose.onNodeWithText(string(R.string.reminders_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an empty list shows the empty-state message`() {
+        compose.setContent { RemindersScreenUnderTest(emptyList()) }
+
+        compose.onNodeWithText(string(R.string.reminders_empty)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `each reminder shows its text, its summary and its next fire time`() {
+        val daily = dailyReminder("id-1", "Stretch")
+        val once = onceReminder("id-2", "Pay rent")
+        compose.setContent { RemindersScreenUnderTest(listOf(daily, once)) }
+
+        // Resolved through the same functions the screen calls, not re-derived here: this
+        // test is about the wiring from ReminderOut to the row, not a second copy of
+        // ReminderSummary's formatting rules.
+        val resources = RuntimeEnvironment.getApplication().resources
+        val zone = ZoneId.systemDefault()
+        val locale = resources.configuration.locales[0]
+
+        compose.onNodeWithText("Stretch").assertIsDisplayed()
+        compose.onNodeWithText("Pay rent").assertIsDisplayed()
+        compose.onNodeWithText(daily.summary(resources, zone, locale)).assertIsDisplayed()
+        compose.onNodeWithText(once.summary(resources, zone, locale)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_next, daily.nextFireText(zone, locale))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `deleting a row calls onDelete with that reminder's id`() {
+        var deletedId: String? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch"), onceReminder("id-2", "Pay rent")),
+                onDelete = { deletedId = it },
+            )
+        }
+
+        // Every row's delete button carries the same resource -- the brief pins a plain
+        // "Delete reminder", not one carrying the row's own text -- so row order is what
+        // picks row 1's button out of the set.
+        compose.onAllNodesWithContentDescription(string(R.string.reminders_delete))[0].performClick()
+
+        assertEquals("id-1", deletedId)
+    }
+
+    @Test
+    fun `the FAB opens the editor for a new reminder`() {
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"))) }
+
+        compose.onNodeWithText(string(R.string.reminders_field_text)).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_add)).performClick()
+
+        compose.onNodeWithText(string(R.string.reminders_field_text)).assertExists()
+    }
+
+    @Test
+    fun `saving a new reminder from the editor calls onCreate with the typed text`() {
+        var created: ReminderIn? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                onCreate = { input, onSuccess ->
+                    created = input
+                    onSuccess()
+                },
+            )
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_add)).performClick()
+        compose.onNodeWithText(string(R.string.reminders_field_text)).performTextInput("Take pills")
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        assertEquals("Take pills", created?.text)
+    }
+
+    @Test
+    fun `a failed mutation over standing content still shows the list`() {
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = UserMessage(R.string.reminders_not_found),
+            )
+        }
+
+        compose.onNodeWithText("Stretch").assertIsDisplayed()
+        compose.onNodeWithText(
+            string(SdkR.string.superin_error_prefix, string(R.string.reminders_not_found)),
+        ).assertIsDisplayed()
     }
 }

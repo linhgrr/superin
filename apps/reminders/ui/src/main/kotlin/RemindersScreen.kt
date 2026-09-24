@@ -1,7 +1,12 @@
 package com.superin.apps.reminders
 
+import android.content.res.Resources
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,17 +16,34 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
+import com.superin.platform.sdk.generated.Repeat
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
@@ -29,6 +51,19 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.Locale
+
+/**
+ * The editor's target while composing a reminder the server has not seen yet.
+ *
+ * A sentinel rather than a second `Boolean` beside the id, so the whole of "which reminder
+ * is open" survives a rotation as one `rememberSaveable` String -- the same call NotesScreen
+ * makes for `NEW_NOTE`. Safe as the empty string: a stored id is a Mongo ObjectId, which
+ * never is.
+ */
+private const val NEW_REMINDER = ""
 
 /**
  * This screen's integration half: the ViewModel's state collected here, its methods
@@ -47,6 +82,9 @@ fun RemindersRoute(vm: RemindersViewModel) {
     RemindersScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         onRefresh = vm::refresh,
+        onCreate = vm::create,
+        onUpdate = vm::update,
+        onDelete = vm::delete,
     )
 }
 
@@ -58,67 +96,182 @@ fun RemindersScreen(
     // onto one line, which for a long app id would then break max_line_length.
     state: ScreenState<RemindersContent>,
     onRefresh: () -> Unit,
+    onCreate: (ReminderIn, () -> Unit) -> Unit,
+    onUpdate: (String, ReminderIn, () -> Unit) -> Unit,
+    onDelete: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-        // ScreenContent draws Loading and Error itself and runs the slot below for
-        // Data alone, so this screen cannot render its list -- or its "nothing here
-        // yet" line -- while the first request is still in flight.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
-            // Error row first, then the empty/list branch. Reversing them means a Data
-            // carrying both an empty list and a failed action silently drops the
-            // message, because the empty branch would return before drawing it.
-            //
-            // No horizontal padding passed to SuperinInlineError: it insets nothing
-            // horizontally by design, and the Column above already insets every child
-            // by screenMargin, so a modifier here would double the inset. A screen
-            // whose siblings are *not* inset passes
-            // Modifier.padding(horizontal = Spacing.screenMargin) instead.
-            error?.let { SuperinInlineError(it, onRetry = onRefresh) }
+    // One zone and one locale for the whole screen, so a row's summary, its next-fire
+    // line and a freshly opened draft all agree with each other. LocalConfiguration
+    // rather than Locale.getDefault(): both ultimately come from the same Configuration,
+    // but only the former recomposes when it changes underneath a running app.
+    val zone = remember { ZoneId.systemDefault() }
+    val locale = LocalConfiguration.current.locales[0]
+    val resources = LocalContext.current.resources
 
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                // A Column inside the box, not the if/else directly: BoxScope and
-                // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                // receiver is hidden here -- and both branches below need it, the
-                // empty state for its weight and the list for being declared on
-                // ColumnScope.
-                Column(Modifier.fillMaxSize()) {
-                    if (content.items.isEmpty()) {
-                        // PullToRefreshBox delivers its gesture through nested scroll
-                        // alone -- no pointer input of its own -- so a non-scrollable
-                        // child here would leave the pull with nothing to dispatch to.
-                        SuperinEmpty(
-                            stringResource(R.string.reminders_empty),
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        ) {
-                            items(content.items, key = { it.id }) { item -> RemindersItemRow(item) }
+    // The editor's own state, in the Screen and not the ViewModel -- the call NotesScreen
+    // makes. Only `target` is rememberSaveable: a ReminderDraft carries a LocalDate,
+    // a LocalTime and a Set<Int>, none of them trivially Saveable, so a rotation mid-edit
+    // reopens the editor on the same reminder but loses whatever was typed since -- the
+    // draft below is recomputed fresh from what the ViewModel still has loaded.
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    val draft = remember(target) {
+        when (target) {
+            null -> null
+            NEW_REMINDER -> ReminderDraft.new(ZonedDateTime.now(zone))
+            else -> (state as? ScreenState.Data)?.value?.items?.find { it.id == target }
+                ?.let { ReminderDraft.from(it, zone) }
+        }
+    }
+
+    val addDescription = stringResource(R.string.reminders_add)
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
+            // ScreenContent draws Loading and Error itself and runs the slot below for
+            // Data alone, so this screen cannot render its list -- or its "nothing here
+            // yet" line -- while the first request is still in flight.
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
+                // Error row first, then the empty/list branch. Reversing them means a Data
+                // carrying both an empty list and a failed action silently drops the
+                // message, because the empty branch would return before drawing it.
+                //
+                // No horizontal padding passed to SuperinInlineError: it insets nothing
+                // horizontally by design, and the Column above already insets every child
+                // by screenMargin, so a modifier here would double the inset.
+                error?.let { SuperinInlineError(it, onRetry = onRefresh) }
+
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    // A Column inside the box, not the if/else directly: BoxScope and
+                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                    // receiver is hidden here -- and both branches below need it, the
+                    // empty state for its weight and the list for being declared on
+                    // ColumnScope.
+                    Column(Modifier.fillMaxSize()) {
+                        if (content.items.isEmpty()) {
+                            // PullToRefreshBox delivers its gesture through nested scroll
+                            // alone -- no pointer input of its own -- so a non-scrollable
+                            // child here would leave the pull with nothing to dispatch to.
+                            SuperinEmpty(
+                                stringResource(R.string.reminders_empty),
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                                // Bottom clearance for the FAB floating over the last row --
+                                // it would otherwise sit on top of that row's delete button.
+                                contentPadding = PaddingValues(bottom = Spacing.xxl),
+                            ) {
+                                items(content.items, key = { it.id }) { item ->
+                                    RemindersItemRow(
+                                        item = item,
+                                        resources = resources,
+                                        zone = zone,
+                                        locale = locale,
+                                        onOpen = { target = item.id },
+                                        onDelete = { onDelete(item.id) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+
+        FloatingActionButton(
+            // Gated the same way NotesScreen gates its add button: create() applies its
+            // result through a helper that is a no-op on anything but a standing Data, so
+            // opening the editor before the first load landed would draft a reminder the
+            // list then never shows.
+            onClick = { if (state is ScreenState.Data) target = NEW_REMINDER },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(Spacing.screenMargin)
+                .semantics { contentDescription = addDescription },
+        ) {
+            // A plain glyph, not a resource: the SDK's icon set has no generic "add", and
+            // this is a symbol rather than a word that needs translating. clearAndSetSemantics
+            // drops its own "text" so only the FAB's contentDescription above is announced.
+            Text(
+                "+", // noqa: i18n
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+    }
+
+    draft?.let { d ->
+        ReminderEditor(
+            initial = d,
+            isNew = target == NEW_REMINDER,
+            onDismiss = { target = null },
+            onSave = { updated ->
+                when (val id = target) {
+                    NEW_REMINDER -> onCreate(updated.toInput(zone)) { target = null }
+                    null -> Unit
+                    else -> onUpdate(id, updated.toInput(zone)) { target = null }
+                }
+            },
+        )
     }
 }
 
 @Composable
-private fun RemindersItemRow(item: ReminderOut) {
+private fun RemindersItemRow(
+    item: ReminderOut,
+    resources: Resources,
+    zone: ZoneId,
+    locale: Locale,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Text(
-            item.text,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.fillMaxWidth().padding(Spacing.base),
-        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                // The whole card opens the editor, matching NoteCard and TodoTaskRow.
+                // Role.Button, because a card is not one by shape.
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(Spacing.base),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    item.text,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
+                        // One resource for every row, not the item's own text: the
+                        // platform's icon-only delete buttons in Notes/Todo carry the
+                        // row's title in theirs, but this plugin's brief pins the plain
+                        // "Delete reminder" string instead.
+                        contentDescription = stringResource(R.string.reminders_delete),
+                    )
+                }
+            }
+            Text(
+                item.summary(resources, zone, locale),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.reminders_next, item.nextFireText(zone, locale)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -126,8 +279,7 @@ private fun RemindersItemRow(item: ReminderOut) {
 // right in one is a bug nobody sees until a user switches. The whole screen rather than
 // one row, which is what the Route/Screen split above buys: RemindersScreen is a pure
 // function, so a state literal is the entire fixture -- no ViewModel, no API, no
-// MockEngine. Add an error-over-content and an empty preview the same way, by passing a
-// different literal: ScreenState.Data(RemindersContent(emptyList())), or an `error =`.
+// MockEngine.
 @Preview(name = "Reminders, light", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun RemindersScreenPreviewLight() = RemindersScreenPreview(darkTheme = false)
@@ -136,28 +288,85 @@ private fun RemindersScreenPreviewLight() = RemindersScreenPreview(darkTheme = f
 @Composable
 private fun RemindersScreenPreviewDark() = RemindersScreenPreview(darkTheme = true)
 
+/** The branch the loaded previews cannot show, and the one whose scrollability the pull needs. */
+@Preview(name = "Reminders, empty", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun RemindersScreenPreview(darkTheme: Boolean) {
-    val items = listOf(
-        ReminderOut(
-            id = "1",
-            text = "First item",
-            at = "2026-01-01T00:00:00Z",
-            repeat = null,
-            nextFireAt = "2026-01-01T00:00:00Z",
+private fun RemindersScreenPreviewEmpty() = RemindersScreenPreview(darkTheme = false, items = emptyList())
+
+/** A failed mutation standing over the list it failed on -- what launchGuarded's catch produces. */
+@Preview(name = "Reminders, error over content", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun RemindersScreenPreviewFailing() = RemindersScreenPreview(
+    darkTheme = false,
+    error = com.superin.platform.sdk.UserMessage(R.string.reminders_not_found),
+)
+
+private val PREVIEW_ITEMS = listOf(
+    ReminderOut(
+        id = "1",
+        text = "Take pills",
+        at = "2026-09-25T00:00:00Z",
+        repeat = null,
+        nextFireAt = "2026-09-25T00:00:00Z",
+    ),
+    ReminderOut(
+        id = "2",
+        text = "Stretch",
+        at = null,
+        repeat = Repeat(
+            every = Repeat.Every.day,
+            time = "07:00",
+            start = "2026-09-01",
+            tz = "Asia/Ho_Chi_Minh",
         ),
-        ReminderOut(
-            id = "2",
-            text = "Second item",
-            at = "2026-01-01T00:00:00Z",
-            repeat = null,
-            nextFireAt = "2026-01-01T00:00:00Z",
+        nextFireAt = "2026-09-25T00:00:00Z",
+    ),
+    ReminderOut(
+        id = "3",
+        text = "Gym",
+        at = null,
+        repeat = Repeat(
+            every = Repeat.Every.week,
+            time = "18:30",
+            start = "2026-09-01",
+            tz = "Asia/Ho_Chi_Minh",
+            weekdays = listOf(0, 2, 4),
         ),
-    )
+        nextFireAt = "2026-09-25T00:00:00Z",
+    ),
+    ReminderOut(
+        id = "4",
+        text = "Pay rent",
+        at = null,
+        repeat = Repeat(
+            every = Repeat.Every.month,
+            time = "09:00",
+            start = "2026-09-01",
+            tz = "Asia/Ho_Chi_Minh",
+            monthDay = 1,
+        ),
+        nextFireAt = "2026-10-01T02:00:00Z",
+    ),
+)
+
+/**
+ * The whole screen from one state literal, which is what the Route/Screen split above
+ * buys: no ViewModel, no API, no MockEngine. One of each [RepeatKind] by default, so a
+ * reviewer sees every summary line this plugin renders without opening the editor.
+ */
+@Composable
+private fun RemindersScreenPreview(
+    darkTheme: Boolean,
+    items: List<ReminderOut> = PREVIEW_ITEMS,
+    error: com.superin.platform.sdk.UserMessage? = null,
+) {
     SuperinTheme(darkTheme = darkTheme) {
         RemindersScreen(
-            state = ScreenState.Data(RemindersContent(items)),
+            state = ScreenState.Data(RemindersContent(items), error = error),
             onRefresh = {},
+            onCreate = { _, _ -> },
+            onUpdate = { _, _, _ -> },
+            onDelete = {},
         )
     }
 }
