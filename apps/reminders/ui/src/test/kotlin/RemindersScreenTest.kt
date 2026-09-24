@@ -3,10 +3,12 @@ package com.superin.apps.reminders
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -66,6 +68,7 @@ private fun RemindersScreenUnderTest(
     items: List<ReminderOut>,
     error: UserMessage? = null,
     onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
+    onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (String) -> Unit = {},
 ) {
     SuperinTheme {
@@ -73,7 +76,7 @@ private fun RemindersScreenUnderTest(
             state = ScreenState.Data(RemindersContent(items), error = error),
             onRefresh = {},
             onCreate = onCreate,
-            onUpdate = { _, _, _ -> },
+            onUpdate = onUpdate,
             onDelete = onDelete,
         )
     }
@@ -223,5 +226,56 @@ class RemindersScreenTest {
         compose.onNodeWithText(
             string(SdkR.string.superin_error_prefix, string(R.string.reminders_not_found)),
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a row opens the editor, and Save calls onUpdate with that reminder's id`() {
+        var updatedId: String? = null
+        var updatedInput: ReminderIn? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                onUpdate = { id, input, onSuccess ->
+                    updatedId = id
+                    updatedInput = input
+                    onSuccess()
+                },
+            )
+        }
+
+        // The whole card opens the editor, same as NoteCard/TodoTaskRow -- the row's own
+        // title text is inside the clickable region, per RemindersItemRow.
+        compose.onNodeWithText("Stretch").performClick()
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        assertEquals("id-1", updatedId)
+        assertEquals("Stretch", updatedInput?.text)
+    }
+
+    @Test
+    fun `a save that never succeeds shows the standing error inside the editor, not before`() {
+        val message = string(R.string.reminders_not_found)
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = UserMessage(R.string.reminders_not_found),
+                // Never calls onSuccess -- exactly what a failed update looks like from the
+                // Screen's side, since RemindersViewModel.update only clears `target` there.
+                onUpdate = { _, _, _ -> },
+            )
+        }
+        // The screen's own row, from a failure before the editor was even opened.
+        compose.onNodeWithText(message, substring = true).assertIsDisplayed()
+
+        compose.onNodeWithText("Stretch").performClick()
+        // Nothing attempted in this editor yet, so it carries no message of its own --
+        // only the screen's row underneath, still the one before the sheet opened.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        // Now the editor's own copy too: the sheet hides the screen's row behind the scrim,
+        // so a save that fails would otherwise report nothing at all.
+        compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
     }
 }

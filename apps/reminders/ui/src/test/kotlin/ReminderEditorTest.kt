@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -106,5 +108,52 @@ class ReminderEditorTest {
 
         compose.onNodeWithText(errorText(R.string.reminders_error_past)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a pristine blank form shows no error banner`() {
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = newDraft(), isNew = true, onDismiss = {}, onSave = {}) }
+        }
+
+        // Save is still disabled (covered above); EMPTY_TEXT's own banner would otherwise
+        // greet an untouched form with "Write 1-200 characters" before the user typed
+        // anything at all.
+        compose.onNodeWithText(errorText(R.string.reminders_error_text)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the interval stepper's minus is disabled at the lower bound`() {
+        val draft = newDraft(text = "Stretch").copy(interval = 1)
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_decrease)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(string(R.string.reminders_increase)).assertIsEnabled()
+    }
+
+    @Test
+    fun `the interval stepper's plus is disabled at the upper bound`() {
+        val draft = newDraft(text = "Stretch").copy(interval = 99)
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_increase)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the month-day stepper's plus is disabled at 31`() {
+        // interval = 5, away from its own 99 bound, so only the day-of-month stepper's
+        // plus (index 1 -- it renders after the interval stepper, per Monthly's layout)
+        // is expected disabled.
+        val draft = newDraft(text = "Pay rent").copy(kind = RepeatKind.MONTH, interval = 5, monthDay = 31)
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onAllNodesWithContentDescription(string(R.string.reminders_increase))[0].assertIsEnabled()
+        compose.onAllNodesWithContentDescription(string(R.string.reminders_increase))[1].assertIsNotEnabled()
     }
 }

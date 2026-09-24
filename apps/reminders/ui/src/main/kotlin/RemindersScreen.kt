@@ -43,6 +43,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.Repeat
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
@@ -114,12 +115,27 @@ fun RemindersScreen(
     // reopens the editor on the same reminder but loses whatever was typed since -- the
     // draft below is recomputed fresh from what the ViewModel still has loaded.
     var target by rememberSaveable { mutableStateOf<String?>(null) }
-    val draft = remember(target) {
+
+    // Whether this editor has tried a save -- the payload's `error` is whatever last
+    // failed, including a refresh from before the sheet was even open, and showing that
+    // unconditionally would read as a rejected save nobody attempted. Keyed on `target`,
+    // like NotesScreen's own flag, so it resets each time the editor opens on a
+    // different reminder.
+    var actionAttempted by rememberSaveable(target) { mutableStateOf(false) }
+
+    // Looked up fresh every recomposition, not cached: after a process-death restore,
+    // `target` comes back from rememberSaveable before the new ViewModel's first load
+    // lands, so `item` is null on that first pass. `located` (NotesList's own name for
+    // this, at NotesScreen.kt's highlightedIndex/located pair) is what lets the draft
+    // below recompute once the item actually shows up, rather than caching that first
+    // null forever under a `remember(target)` that never saw it change.
+    val item = (state as? ScreenState.Data)?.value?.items?.find { it.id == target }
+    val located = item != null
+    val draft = remember(target, located) {
         when (target) {
             null -> null
             NEW_REMINDER -> ReminderDraft.new(ZonedDateTime.now(zone))
-            else -> (state as? ScreenState.Data)?.value?.items?.find { it.id == target }
-                ?.let { ReminderDraft.from(it, zone) }
+            else -> item?.let { ReminderDraft.from(it, zone) }
         }
     }
 
@@ -184,25 +200,26 @@ fun RemindersScreen(
             }
         }
 
-        FloatingActionButton(
-            // Gated the same way NotesScreen gates its add button: create() applies its
-            // result through a helper that is a no-op on anything but a standing Data, so
-            // opening the editor before the first load landed would draft a reminder the
-            // list then never shows.
-            onClick = { if (state is ScreenState.Data) target = NEW_REMINDER },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(Spacing.screenMargin)
-                .semantics { contentDescription = addDescription },
-        ) {
-            // A plain glyph, not a resource: the SDK's icon set has no generic "add", and
-            // this is a symbol rather than a word that needs translating. clearAndSetSemantics
-            // drops its own "text" so only the FAB's contentDescription above is announced.
-            Text(
-                "+", // noqa: i18n
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
+        // Rendered only once there is a standing Data to create against -- not merely
+        // gated at onClick -- so a first load still in flight shows no dead-looking FAB.
+        if (state is ScreenState.Data) {
+            FloatingActionButton(
+                onClick = { target = NEW_REMINDER },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(Spacing.screenMargin)
+                    .semantics { contentDescription = addDescription },
+            ) {
+                // A plain glyph, not a resource: the SDK's icon set has no generic "add",
+                // and this is a symbol rather than a word that needs translating.
+                // clearAndSetSemantics drops its own "text" so only the FAB's
+                // contentDescription above is announced.
+                Text(
+                    "+", // noqa: i18n
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
         }
     }
 
@@ -210,8 +227,16 @@ fun RemindersScreen(
         ReminderEditor(
             initial = d,
             isNew = target == NEW_REMINDER,
+            // Read off the state rather than from the slot above: the editor is drawn
+            // outside it, and a save that failed is the one failure the user cannot see
+            // behind the scrim -- onSuccess never fires, so the sheet stays open over it.
+            // Only once something has actually been tried.
+            error = if (actionAttempted) (state as? ScreenState.Data)?.error else null,
             onDismiss = { target = null },
             onSave = { updated ->
+                // Set before the mutation runs, not inside onSuccess: a save that fails
+                // never calls it, and the whole point is to show that failure.
+                actionAttempted = true
                 when (val id = target) {
                     NEW_REMINDER -> onCreate(updated.toInput(zone)) { target = null }
                     null -> Unit
@@ -293,12 +318,23 @@ private fun RemindersScreenPreviewDark() = RemindersScreenPreview(darkTheme = tr
 @Composable
 private fun RemindersScreenPreviewEmpty() = RemindersScreenPreview(darkTheme = false, items = emptyList())
 
+@Preview(name = "Reminders, empty, dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun RemindersScreenPreviewEmptyDark() = RemindersScreenPreview(darkTheme = true, items = emptyList())
+
 /** A failed mutation standing over the list it failed on -- what launchGuarded's catch produces. */
 @Preview(name = "Reminders, error over content", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun RemindersScreenPreviewFailing() = RemindersScreenPreview(
     darkTheme = false,
-    error = com.superin.platform.sdk.UserMessage(R.string.reminders_not_found),
+    error = UserMessage(R.string.reminders_not_found),
+)
+
+@Preview(name = "Reminders, error over content, dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun RemindersScreenPreviewFailingDark() = RemindersScreenPreview(
+    darkTheme = true,
+    error = UserMessage(R.string.reminders_not_found),
 )
 
 private val PREVIEW_ITEMS = listOf(
@@ -358,7 +394,7 @@ private val PREVIEW_ITEMS = listOf(
 private fun RemindersScreenPreview(
     darkTheme: Boolean,
     items: List<ReminderOut> = PREVIEW_ITEMS,
-    error: com.superin.platform.sdk.UserMessage? = null,
+    error: UserMessage? = null,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         RemindersScreen(

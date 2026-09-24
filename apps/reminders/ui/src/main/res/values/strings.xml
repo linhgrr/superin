@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="reminders_title">Reminders</string>
-    <string name="reminders_empty">Nothing here yet</string>
+    <string name="reminders_empty">No reminders yet. Tap + or ask the assistant: “remind me every day at 7:00 to …”</string>
     <string name="reminders_not_found">This reminder no longer exists.</string>
     <string name="reminders_store_description">Get reminded at the right time, once or on a repeat.</string>
     <string name="reminders_push_title">Reminder</string>

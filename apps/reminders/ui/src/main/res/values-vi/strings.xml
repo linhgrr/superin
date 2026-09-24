@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="reminders_title">Nhắc nhở</string>
-    <string name="reminders_empty">Chưa có gì ở đây</string>
+    <string name="reminders_empty">Chưa có lời nhắc nào. Bấm + hoặc nói với trợ lý: “7h mỗi sáng nhắc tôi …”</string>
     <string name="reminders_not_found">Lời nhắc này không còn nữa.</string>
     <string name="reminders_store_description">Nhắc bạn đúng giờ, một lần hoặc lặp lại.</string>
     <string name="reminders_push_title">Nhắc nhở</string>

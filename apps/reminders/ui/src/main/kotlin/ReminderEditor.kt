@@ -86,16 +86,27 @@ private const val MAX_MONTH_DAY = 31
  *   or [ReminderDraft.from] an existing one. [RemindersScreen] decides which.
  * @param isNew only the heading; Save and Cancel behave identically either way, and which
  *   mutation to call on save is [RemindersScreen]'s choice, not this sheet's.
+ * @param error the failure standing over the list underneath, drawn here too because the
+ *   scrim hides the screen's own error row -- a save that failed would otherwise report
+ *   nothing at all. The same call NotesEditorSheet makes for the identical reason.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReminderEditor(initial: ReminderDraft, isNew: Boolean, onDismiss: () -> Unit, onSave: (ReminderDraft) -> Unit) {
+fun ReminderEditor(
+    initial: ReminderDraft,
+    isNew: Boolean,
+    error: UserMessage? = null,
+    onDismiss: () -> Unit,
+    onSave: (ReminderDraft) -> Unit,
+) {
     var draft by remember(initial) { mutableStateOf(initial) }
     // One zone for this sheet, matching the one RemindersScreen resolves for toInput(): both
     // are ZoneId.systemDefault() on the same device, so problem() and the eventual toInput()
     // never disagree about which zone "now" is in.
     val zone = remember { ZoneId.systemDefault() }
-    val now = remember(zone) { ZonedDateTime.now(zone) }
+    // Not `remember`: a freshly-picked ONCE date/time must be checked against the actual
+    // current time on every recomposition, not the instant this sheet first opened.
+    val now = ZonedDateTime.now(zone)
     val locale = LocalConfiguration.current.locales[0]
     val problem = draft.problem(now)
 
@@ -132,12 +143,20 @@ fun ReminderEditor(initial: ReminderDraft, isNew: Boolean, onDismiss: () -> Unit
                 ) { Text(stringResource(R.string.reminders_save)) }
             }
 
-            problem?.let { SuperinInlineError(UserMessage(errorRes(it))) }
+            error?.let { SuperinInlineError(it) }
+            // EMPTY_TEXT is hidden: a pristine, just-opened form has blank text by
+            // construction, and greeting the user with "Write 1-200 characters" before
+            // they have touched anything reads as a rejection of nothing. Save stays
+            // disabled either way -- `enabled` above uses the full `problem`, not this
+            // filtered one. TEXT_TOO_LONG still shows: that one only appears once the
+            // user has actually typed past the limit.
+            problem?.takeIf { it != DraftProblem.EMPTY_TEXT }?.let { SuperinInlineError(UserMessage(errorRes(it))) }
 
             OutlinedTextField(
                 value = draft.text,
                 onValueChange = { draft = draft.copy(text = it) },
                 label = { Text(stringResource(R.string.reminders_field_text)) },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
