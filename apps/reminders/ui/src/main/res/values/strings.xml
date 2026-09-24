@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminders_title">Reminders</string>
+    <string name="reminders_empty">Nothing here yet</string>
+    <string name="reminders_not_found">This reminder no longer exists.</string>
+    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
+         in values-vi/, before anyone can install this plugin. -->
+    <string name="reminders_store_description">One line about what Reminders does.</string>
+</resources>

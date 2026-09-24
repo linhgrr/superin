@@ -1,0 +1,6 @@
+id = "reminders"
+name = "Reminders"
+icon = "⏰"
+premium = false
+notifications = true
+collections = []
