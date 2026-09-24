@@ -3,7 +3,15 @@
     <string name="reminders_title">Reminders</string>
     <string name="reminders_empty">Nothing here yet</string>
     <string name="reminders_not_found">This reminder no longer exists.</string>
-    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
-         in values-vi/, before anyone can install this plugin. -->
-    <string name="reminders_store_description">One line about what Reminders does.</string>
+    <string name="reminders_store_description">Get reminded at the right time, once or on a repeat.</string>
+    <string name="reminders_push_title">Reminder</string>
+    <string name="reminders_push_body">%1$s</string>
+    <string name="reminders_once">Once · %1$s</string>
+    <string name="reminders_every_day">Every day at %1$s</string>
+    <string name="reminders_every_n_days">Every %1$d days at %2$s</string>
+    <string name="reminders_every_week">Every week on %1$s at %2$s</string>
+    <string name="reminders_every_n_weeks">Every %1$d weeks on %2$s at %3$s</string>
+    <string name="reminders_every_month">Monthly on day %1$d at %2$s</string>
+    <string name="reminders_every_n_months">Every %1$d months on day %2$d at %3$s</string>
+    <string name="reminders_next">Next: %1$s</string>
 </resources>

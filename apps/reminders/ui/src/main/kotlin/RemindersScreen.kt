@@ -21,11 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
-import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -47,7 +47,6 @@ fun RemindersRoute(vm: RemindersViewModel) {
     RemindersScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         onRefresh = vm::refresh,
-        onLoadMore = vm::loadMore,
     )
 }
 
@@ -55,11 +54,10 @@ fun RemindersRoute(vm: RemindersViewModel) {
 fun RemindersScreen(
     // The whole ScreenState, not its unwrapped payload: ScreenContent below is what
     // matches on it, in one place, so no Route ever has to. The comment is also what
-    // keeps ktlint's function-signature rule from collapsing these three parameters
+    // keeps ktlint's function-signature rule from collapsing these two parameters
     // onto one line, which for a long app id would then break max_line_length.
     state: ScreenState<RemindersContent>,
     onRefresh: () -> Unit,
-    onLoadMore: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
         // ScreenContent draws Loading and Error itself and runs the slot below for
@@ -102,12 +100,6 @@ fun RemindersScreen(
                             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
                             items(content.items, key = { it.id }) { item -> RemindersItemRow(item) }
-                            // The client half of the endpoint's cursor paging. Without
-                            // it the screen would show only the first page, for good
-                            // and in silence.
-                            if (content.hasMore) {
-                                item { SuperinLoadMoreRow(onLoadMore) }
-                            }
                         }
                     }
                 }
@@ -117,13 +109,13 @@ fun RemindersScreen(
 }
 
 @Composable
-private fun RemindersItemRow(item: RemindersItemOut) {
+private fun RemindersItemRow(item: ReminderOut) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Text(
-            item.title,
+            item.text,
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.fillMaxWidth().padding(Spacing.base),
         )
@@ -147,14 +139,25 @@ private fun RemindersScreenPreviewDark() = RemindersScreenPreview(darkTheme = tr
 @Composable
 private fun RemindersScreenPreview(darkTheme: Boolean) {
     val items = listOf(
-        RemindersItemOut(id = "1", title = "First item", createdAt = "2026-01-01T00:00:00Z"),
-        RemindersItemOut(id = "2", title = "Second item", createdAt = "2026-01-01T00:00:00Z"),
+        ReminderOut(
+            id = "1",
+            text = "First item",
+            at = "2026-01-01T00:00:00Z",
+            repeat = null,
+            nextFireAt = "2026-01-01T00:00:00Z",
+        ),
+        ReminderOut(
+            id = "2",
+            text = "Second item",
+            at = "2026-01-01T00:00:00Z",
+            repeat = null,
+            nextFireAt = "2026-01-01T00:00:00Z",
+        ),
     )
     SuperinTheme(darkTheme = darkTheme) {
         RemindersScreen(
             state = ScreenState.Data(RemindersContent(items)),
             onRefresh = {},
-            onLoadMore = {},
         )
     }
 }

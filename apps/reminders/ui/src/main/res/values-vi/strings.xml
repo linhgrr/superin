@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="reminders_title">Reminders</string>
+    <string name="reminders_title">Nhắc nhở</string>
     <string name="reminders_empty">Chưa có gì ở đây</string>
     <string name="reminders_not_found">Lời nhắc này không còn nữa.</string>
-    <!-- Placeholder: xem values/strings.xml. -->
-    <string name="reminders_store_description">Một dòng mô tả Reminders.</string>
+    <string name="reminders_store_description">Nhắc bạn đúng giờ, một lần hoặc lặp lại.</string>
+    <string name="reminders_push_title">Nhắc nhở</string>
+    <string name="reminders_push_body">%1$s</string>
+    <string name="reminders_once">Một lần · %1$s</string>
+    <string name="reminders_every_day">Hàng ngày lúc %1$s</string>
+    <string name="reminders_every_n_days">Mỗi %1$d ngày lúc %2$s</string>
+    <string name="reminders_every_week">Hàng tuần vào %1$s lúc %2$s</string>
+    <string name="reminders_every_n_weeks">Mỗi %1$d tuần vào %2$s lúc %3$s</string>
+    <string name="reminders_every_month">Ngày %1$d hàng tháng lúc %2$s</string>
+    <string name="reminders_every_n_months">Ngày %2$d, mỗi %1$d tháng lúc %3$s</string>
+    <string name="reminders_next">Tiếp theo: %1$s</string>
 </resources>

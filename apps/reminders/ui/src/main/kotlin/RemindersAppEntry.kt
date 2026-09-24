@@ -3,6 +3,7 @@ package com.superin.apps.reminders
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppNotification
 import com.superin.platform.sdk.PlatformContext
 
 class RemindersAppEntry : AppEntry {
@@ -13,6 +14,17 @@ class RemindersAppEntry : AppEntry {
     override val iconRes = R.drawable.reminders_ic_app
 
     override val descriptionRes = R.string.reminders_store_description
+
+    override fun notification(data: Map<String, String>): AppNotification? {
+        if (data["type"] != "reminder") return null
+        // The user's own words, carried as data: the backend wrote no sentence here.
+        val text = data["text"] ?: return null
+        return AppNotification(
+            titleRes = R.string.reminders_push_title,
+            bodyRes = R.string.reminders_push_body,
+            bodyArgs = listOf(text),
+        )
+    }
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
