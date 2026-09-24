@@ -25,7 +25,7 @@ class PushSender(Protocol):
         data: dict[str, str] | None = None,
     ) -> None: ...
 
-    async def send_data_to_user(self, user_id: str, data: dict[str, str]) -> None: ...
+    async def send_data_to_user(self, user_id: str, data: dict[str, str], *, high_priority: bool = False) -> None: ...
 
 
 class NoopPush:
@@ -38,7 +38,7 @@ class NoopPush:
     ) -> None:
         return None
 
-    async def send_data_to_user(self, user_id: str, data: dict[str, str]) -> None:
+    async def send_data_to_user(self, user_id: str, data: dict[str, str], *, high_priority: bool = False) -> None:
         return None
 
 
@@ -83,11 +83,13 @@ class FcmPush:
             },
         )
 
-    async def send_data_to_user(self, user_id: str, data: dict[str, str]) -> None:
-        await self._send_payload(
-            user_id,
-            {"data": {str(key): str(value) for key, value in data.items()}},
-        )
+    async def send_data_to_user(self, user_id: str, data: dict[str, str], *, high_priority: bool = False) -> None:
+        payload: dict[str, Any] = {"data": {str(key): str(value) for key, value in data.items()}}
+        if high_priority:
+            # Time-based pushes (server/schedules.py): Doze batches normal-priority data
+            # messages, and a reminder that lands late has failed.
+            payload["android"] = {"priority": "high"}
+        await self._send_payload(user_id, payload)
 
     async def _send_payload(self, user_id: str, payload: dict[str, Any]) -> None:
         try:

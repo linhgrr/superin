@@ -208,6 +208,12 @@ class Settings(BaseSettings):
     scheduler_max_concurrency: int = Field(default=8, ge=1, le=100)
     scheduler_user_timeout_seconds: float = Field(default=60, gt=0, le=300)
 
+    # Platform schedules (server/schedules.py): how often due rows are claimed, and how
+    # late a fire may be before it is skipped rather than delivered (unless the schedule
+    # asked for deliver_late).
+    schedule_tick_seconds: int = Field(default=60, ge=1)
+    schedule_grace_seconds: int = Field(default=1800, ge=0)
+
     # Agent-composed notifications (SP6.5). The composer reuses the chat model and
     # the user's read-only tools to write one push, bounded three ways below.
     notify_compose_enabled: bool = True  # kill switch for the composed path

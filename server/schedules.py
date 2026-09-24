@@ -4,23 +4,31 @@ Plugins reach this only through `AppContext.schedule` (server/sdk/context.py). T
 live in `scheduled_jobs` (server/models.py); the dispatcher below fires them.
 """
 
+import asyncio
 import contextlib
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import DAILY, MO, MONTHLY, WEEKLY, rrule
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from server.entitlements import entitled_apps
 from server.errors import AppError
+from server.logging_config import get_logger
 from server.models import ScheduledJob
+from server.notifications import proactive_enabled
 from server.sdk import Repeat, Schedule, as_utc, utc_now
+
+logger = get_logger(__name__)
 
 _FREQ = {"day": DAILY, "week": WEEKLY, "month": MONTHLY}
 
 # A runaway guard (a looping plugin or agent), not a quota: nobody tunes it, so it is a
 # constant. Tests monkeypatch it.
 SCHEDULE_MAX_PER_APP = 200
+
+SCHEDULE_BATCH = 100
 
 
 def _rule(repeat: Repeat) -> rrule:
@@ -133,3 +141,91 @@ async def list_for(user_id: str, app_id: str) -> list[Schedule]:
         .to_list()
     )
     return [_out(row) for row in rows]
+
+
+async def _undeliverable(app, user_id: str, app_id: str) -> str | None:
+    """Why this push may not go out now, or None when it may."""
+    if app_id not in app.state.registry.apps:
+        return "app_unavailable"
+    if app_id not in {loaded.manifest.id for loaded in await entitled_apps(app.state.registry, user_id)}:
+        return "not_installed"
+    if not await proactive_enabled(user_id, app_id):
+        return "disabled"
+    return None
+
+
+async def _fire(app, job: ScheduledJob, now: datetime) -> bool:
+    """Claim `job` and deliver it. True when this call won the claim."""
+    seen = job.next_fire_at
+    # updated_at is bumped by every upsert: any edit between the batch find and this
+    # claim makes the claim miss, and the edited row is picked up fresh next pass. That
+    # is what lets everything below read `job` rather than re-read the row.
+    guard = {"_id": job.id, "next_fire_at": seen, "updated_at": job.updated_at}
+    collection = ScheduledJob.get_motor_collection()
+    if job.repeat is None:
+        claimed = await collection.find_one_and_delete(guard)
+    else:
+        # max(): every occurrence missed while the server was down collapses into this one.
+        upcoming = next_fire(Repeat.model_validate(job.repeat), max(now, seen))
+        claimed = await collection.find_one_and_update(guard, {"$set": {"next_fire_at": upcoming}})
+    if claimed is None:
+        return False
+    log = {"user_id": job.user_id, "app_id": job.app_id, "key": job.key}
+    if now - seen > timedelta(seconds=app.state.settings.schedule_grace_seconds) and not job.deliver_late:
+        logger.info("schedule_fire_skipped", reason="late", **log)
+        return True
+    reason = await _undeliverable(app, job.user_id, job.app_id)
+    if reason is not None:
+        logger.info("schedule_fire_skipped", reason=reason, **log)
+        return True
+    data = {**job.params, "type": job.type, "app_id": job.app_id}
+    await app.state.push.send_data_to_user(job.user_id, data, high_priority=True)
+    return True
+
+
+async def fire_due(app, now: datetime | None = None) -> None:
+    """Claim and deliver every schedule due at `now`, one page at a time."""
+    now = now or utc_now()
+    while True:
+        due = (
+            await ScheduledJob.find(ScheduledJob.next_fire_at <= now)
+            .sort("+next_fire_at", "+_id")
+            .limit(SCHEDULE_BATCH)
+            .to_list()
+        )
+        claimed = 0
+        for job in due:
+            try:
+                claimed += await _fire(app, job, now)
+            except Exception:
+                logger.exception("schedule_fire_failed", user_id=job.user_id, app_id=job.app_id, key=job.key)
+        # claimed == 0: a page whose every row failed stays due at the head of the sort;
+        # re-querying it at once would hammer a DB that is already struggling.
+        if len(due) < SCHEDULE_BATCH or claimed == 0:
+            return
+
+
+async def _dispatcher_loop(app) -> None:
+    while True:
+        try:
+            await fire_due(app)
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            # fire_due is itself best-effort; this keeps a regression from killing the task.
+            logger.exception("schedule_tick_failed")
+        try:
+            await asyncio.sleep(app.state.settings.schedule_tick_seconds)
+        except asyncio.CancelledError:
+            return
+
+
+def start_schedule_dispatcher(app) -> asyncio.Task | None:
+    if not app.state.settings.fcm_enabled:
+        app.state.schedule_task = None
+        return None
+    # ponytail: one poller per instance; several instances all poll, and the conditional
+    # claim keeps delivery at-most-once. Shard by next_fire_at when one poller cannot keep up.
+    task = asyncio.create_task(_dispatcher_loop(app), name="schedule-dispatcher")
+    app.state.schedule_task = task
+    return task
