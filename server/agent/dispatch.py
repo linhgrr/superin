@@ -13,7 +13,7 @@ Three jobs the agent loop must not have to think about:
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import ValidationError
@@ -76,7 +76,9 @@ async def dispatch(
         return DispatchResult(ok=False, error_code="tool_invalid_arguments", serialized=serialized)
 
     try:
-        result = await tool_def.fn(ctx, **validated.model_dump())
+        # The platform, not the plugin, says which app this call acts for: the tool's
+        # `<app_id>.` prefix (enforced by the loader). AppContext.schedule scopes on it.
+        result = await tool_def.fn(replace(ctx, app_id=_app_id(tool_def)), **validated.model_dump())
     except Exception:
         # Structured, and deliberately without the exception message: a
         # tool's message can carry another user's data or internal detail,

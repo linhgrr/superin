@@ -1,6 +1,7 @@
 """Best-effort in-process scanning for plugin-defined proactive events."""
 
 import asyncio
+from dataclasses import replace
 
 from server.agent.compose import compose_notification
 from server.entitlements import entitled_apps
@@ -39,7 +40,7 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
 
         for trigger in loaded.triggers:
             try:
-                events = list(await trigger(ctx))
+                events = list(await trigger(replace(ctx, app_id=app_id)))
             except Exception:
                 logger.exception(
                     "scheduler_trigger_failed",

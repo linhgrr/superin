@@ -13,6 +13,7 @@ turn as complete. Clients must ignore event `type`s they do not know.
 """
 
 from contextlib import aclosing
+from dataclasses import replace
 
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, Query, Request
@@ -117,7 +118,7 @@ async def chat(
     # Held outside `stream()` so the `background` task below can close this
     # same generator object.
     events = run_turn(
-        ctx,
+        replace(ctx, timezone=body.timezone),
         body,
         [tool_def for loaded in apps for tool_def in loaded.tools],
         settings,
