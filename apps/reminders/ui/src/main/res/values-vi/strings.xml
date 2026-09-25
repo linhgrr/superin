@@ -36,4 +36,6 @@
     <string name="reminders_error_text">Nhập từ 1 đến 200 ký tự.</string>
     <string name="reminders_increase">Tăng</string>
     <string name="reminders_decrease">Giảm</string>
+    <string name="reminders_deleted">Đã xoá lời nhắc</string>
+    <string name="reminders_undo">Hoàn tác</string>
 </resources>
