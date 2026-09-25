@@ -478,11 +478,8 @@ class BillingViewModelTest {
     fun `a verify that failed transiently is still retried on the next foreground`() = runTest(dispatcher) {
         var verifyCalls = 0
         val http = platformHttp(dispatcher) { request ->
-            if (request.url.encodedPath !=
-                VERIFY_PATH
-            ) {
-                return@platformHttp respond(FREE_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
-            }
+            val plan = request.url.encodedPath != VERIFY_PATH
+            if (plan) return@platformHttp respond(FREE_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
             verifyCalls++
             if (verifyCalls == 1) {
                 respond("""{"error":{"code":"service_unavailable"}}""", HttpStatusCode.ServiceUnavailable, JSON_HEADERS)

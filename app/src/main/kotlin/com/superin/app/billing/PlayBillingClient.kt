@@ -116,12 +116,13 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
 
     override fun refresh() {
         // Only a failed answer is worth asking again; a load still in flight answers for
-        // itself. Purchases too: a first connection that failed never queried them either.
-        // A dropped connection needs nothing here -- auto-reconnection redials on these calls.
+        // itself. startConnection, not the two queries: each query would start its own
+        // auto-reconnect, and the second, finding the first still connecting, fails with
+        // DEVELOPER_ERROR -- re-firing stateListener non-OK, a flash of "unavailable". One
+        // connect; its OK (synchronous when already connected) runs both queries once.
         if (_products.value?.isEmpty() != true) return
         _products.value = null
-        queryProducts()
-        queryExistingPurchases()
+        playClient.startConnection(stateListener)
     }
 
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
