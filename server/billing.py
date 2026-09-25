@@ -66,7 +66,8 @@ class StubPlayVerifier:
 # CANCELED only means auto-renew is off: the paid period runs to expiryTime.
 # Everything else (EXPIRED, ON_HOLD, PAUSED, PENDING...) has none -- and a
 # revoke or refund lands in EXPIRED while it can still carry a future expiryTime,
-# so the state, not the expiry, is what cuts access there.
+# so the state, not the expiry, is what cuts access there. An allowlist, fail-closed
+# on purpose: a state Google adds later is refused until someone adds it here.
 _GRANTABLE_STATES = frozenset(
     {"SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_CANCELED", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"}
 )
@@ -114,8 +115,7 @@ def _parse_subscription(json_body: dict) -> VerifiedSubscription:
     if not parsed.lineItems or expiry_time is None:
         # No lineItem carries an expiry (e.g. still PENDING) -- there is
         # nothing to grant yet, and VerifiedSubscription.expiry_time is not
-        # Optional. Revisit if Task 7/RTDN needs PENDING-without-expiry to
-        # mean something other than "not verified".
+        # Optional.
         raise AppError("purchase_verification_failed", status_code=402)
     return VerifiedSubscription(
         product_id=parsed.lineItems[-1].productId,

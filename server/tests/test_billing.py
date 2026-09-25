@@ -208,7 +208,14 @@ async def test_a_state_that_keeps_access_grants_until_expiry(core_db, settings, 
 
 @pytest.mark.parametrize(
     "state",
-    ["SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_ON_HOLD", "SUBSCRIPTION_STATE_PAUSED"],
+    [
+        "SUBSCRIPTION_STATE_EXPIRED",
+        "SUBSCRIPTION_STATE_ON_HOLD",
+        "SUBSCRIPTION_STATE_PAUSED",
+        "SUBSCRIPTION_STATE_PENDING",
+        "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED",
+        "SUBSCRIPTION_STATE_UNSPECIFIED",
+    ],
 )
 async def test_a_state_without_access_is_refused_even_with_a_future_expiry(core_db, settings, state):
     # A revoke/refund lands in EXPIRED while expiryTime can still be in the future.
@@ -282,10 +289,24 @@ async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
 
 async def test_verify_is_rate_limited_per_user(clean_db, monkeypatch):
     monkeypatch.setattr("server.billing_routes._VERIFY_PER_HOUR", 2)
-    async with _client(stub=True) as c:
-        codes = [(await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})).status_code for _ in range(3)]
+    play_calls: list[str] = []
+
+    class CountingVerifier(FakeVerifier):
+        async def verify(self, purchase_token: str) -> VerifiedSubscription:
+            play_calls.append(purchase_token)
+            return self.sub
+
+    app = create_app(settings=make_settings())
+    app.dependency_overrides[get_play_verifier] = lambda: CountingVerifier(_sub())
+    async with (
+        LifespanManager(app) as m,
+        AsyncClient(transport=ASGITransport(app=m.app), base_url="http://test", headers=auth_headers()) as c,
+    ):
+        responses = [await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"}) for _ in range(3)]
         other = await c.post("/v1/billing/verify", json={"purchase_token": "tok-2"}, headers=auth_headers("u2"))
-    assert codes == [200, 200, 429]
+    assert [r.status_code for r in responses] == [200, 200, 429]
+    assert responses[2].json()["error"]["code"] == "rate_limited"
+    assert play_calls == ["tok-1", "tok-1", "tok-2"]  # the refused call never reached Play
     assert other.status_code == 200  # a per-user budget, not a global one
 
 
