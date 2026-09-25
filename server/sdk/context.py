@@ -104,7 +104,10 @@ class ScopedRepo(Generic[TDoc]):
         return await self.find(*clauses).count()
 
 
-@dataclass
+# Frozen: a plugin that reassigned user_id would read another user's rows through repo(),
+# and one that reassigned app_id would schedule as another app. The platform alone binds
+# them -- with dataclasses.replace, or installed_context()'s one object.__setattr__.
+@dataclass(frozen=True)
 class AppContext:
     user_id: str
     # The plugin this context acts for. Bound by the platform, never by the plugin:

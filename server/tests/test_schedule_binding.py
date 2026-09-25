@@ -1,5 +1,7 @@
 import json
+from dataclasses import FrozenInstanceError
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -20,6 +22,15 @@ async def test_a_plugin_route_sees_its_own_app_id(demo_client):
 
     assert response.status_code == 200
     assert response.json() == {"app_id": "demo"}
+
+
+def test_a_plugin_cannot_rebind_its_context():
+    # Reassigning app_id would schedule as another app; reassigning user_id would read
+    # another user's rows through ctx.repo. Only the platform binds these.
+    ctx = AppContext(user_id="u1", app_id="demo")
+    for field in ("user_id", "app_id", "timezone"):
+        with pytest.raises(FrozenInstanceError):
+            setattr(ctx, field, "other")
 
 
 async def test_dispatch_binds_the_tools_app_and_keeps_the_timezone(clean_db):
