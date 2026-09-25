@@ -111,8 +111,8 @@ class ScopedRepo(Generic[TDoc]):
 class AppContext:
     user_id: str
     # The plugin this context acts for. Bound by the platform, never by the plugin:
-    # dispatch() sets it per tool from the tool's `<app_id>.` prefix, and
-    # installed_context() sets it for every route of a plugin's router.
+    # dispatch() sets it per tool from the tool's `<app_id>.` prefix, installed_context()
+    # for every route of a plugin's router, and the trigger scan (scheduler.py) per trigger.
     app_id: str | None = None
     # The chat request's IANA zone (already validated), when this ctx serves a chat turn.
     timezone: str | None = None
