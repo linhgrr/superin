@@ -1,6 +1,5 @@
 import json
 
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -11,6 +10,7 @@ from server.main import create_app
 from server.models import UserApp
 from server.sdk import AppContext
 from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 async def test_a_plugin_route_sees_its_own_app_id(demo_client):

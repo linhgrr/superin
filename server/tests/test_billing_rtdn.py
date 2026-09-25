@@ -8,7 +8,6 @@ import json
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.billing import VerifiedSubscription
@@ -19,6 +18,7 @@ from server.main import create_app
 from server.models import Entitlement, _utcnow
 from server.sdk import as_utc
 from server.tests.conftest import make_settings, make_user
+from server.tests.lifespan import LifespanManager
 
 RTDN_AUDIENCE = "https://superin.example.com/v1/billing/rtdn"
 RTDN_SA_EMAIL = "rtdn-pusher@superin-507610.iam.gserviceaccount.com"

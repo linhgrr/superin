@@ -1,10 +1,10 @@
-from asgi_lifespan import LifespanManager
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from server.auth.tokens import issue_access_token
 from server.errors import register_exception_handlers
 from server.sdk import AppContext, get_app_context
+from server.tests.lifespan import LifespanManager
 
 SECRET = "s3cr3t"
 

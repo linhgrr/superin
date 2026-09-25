@@ -21,7 +21,6 @@ enforces the reverse for all of them.
 from datetime import timedelta
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.loader import discover_apps
@@ -29,6 +28,7 @@ from server.main import REPO_APPS_DIR, create_app
 from server.models import Entitlement
 from server.sdk import utc_now
 from server.tests.conftest import auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 _REGISTRY = discover_apps(REPO_APPS_DIR)
 

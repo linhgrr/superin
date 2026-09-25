@@ -1,11 +1,11 @@
 import json
 
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app
 from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, TEST_DB, auth_headers
+from server.tests.lifespan import LifespanManager
 
 
 async def test_assembled_app_correlates_logs_and_codes_errors(clean_db, capsys):

@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart
@@ -23,6 +22,7 @@ from server.tests.conftest import (
     make_settings,
     sse_events,
 )
+from server.tests.lifespan import LifespanManager
 
 
 async def _client(app):

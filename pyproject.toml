@@ -59,7 +59,7 @@ line-length = 120
 extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "TID251"]
 ignore = [
     # Beanie declares indexes as `Settings.indexes = [...]`, a mutable class
     # attribute by design. The rule's advice (ClassVar, or move to __init__)
@@ -81,6 +81,11 @@ ignore = [
 # A migration's docstring carries the exact command to run it. Wrapping a
 # copy-pasteable shell line to fit a column makes it worse, not tidier.
 "server/migrations/*" = ["E501"]
+# The one place allowed to import it: it re-exports it with the suite's startup budget.
+"server/tests/lifespan.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"asgi_lifespan.LifespanManager".msg = "Import it from server.tests.lifespan: its 5s default startup_timeout flakes a full run."
 
 [tool.ruff.lint.flake8-bugbear]
 # `ctx: AppContext = Depends(...)`, `limit: int = Query(...)` -- a function call in

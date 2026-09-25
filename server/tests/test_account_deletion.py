@@ -12,7 +12,6 @@ data" testable without depending on a real plugin being present.
 from datetime import timedelta
 
 import pytest
-from asgi_lifespan import LifespanManager
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
@@ -36,6 +35,7 @@ from server.models import (
 )
 from server.sdk import utc_now
 from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 @pytest.fixture

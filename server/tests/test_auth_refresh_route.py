@@ -1,9 +1,9 @@
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app
 from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_user
+from server.tests.lifespan import LifespanManager
 
 
 def _app():

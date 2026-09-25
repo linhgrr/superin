@@ -31,12 +31,12 @@ def test_stdlib_logging_is_routed_through_structlog(capsys):
     assert payload["event"] == "from stdlib"
 
 
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.main import create_app
 from server.tests.conftest import FIXTURE_APPS, TEST_DB, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 async def test_request_id_is_returned_and_logged(clean_db, capsys):

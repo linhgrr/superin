@@ -1,7 +1,6 @@
 import re
 
 import pytest
-from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
@@ -14,6 +13,7 @@ from pymongo.errors import (
 )
 
 from server.errors import AppError, register_exception_handlers
+from server.tests.lifespan import LifespanManager
 
 
 class Body(BaseModel):
