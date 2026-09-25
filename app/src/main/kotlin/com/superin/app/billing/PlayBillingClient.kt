@@ -56,9 +56,12 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     private var latestProductDetails: ProductDetails? = null
 
     /**
-     * An in-app-message request made while the first connection was still being set up --
-     * the cold-start foreground -- run once it is. Weak: the Activity may be gone by then.
+     * An in-app-message request made while not connected -- the cold-start foreground, or a
+     * return after Play dropped the connection -- run once the connection is up. Weak: the
+     * Activity may be gone by then. Volatile: written on main, taken on the binder thread
+     * Play delivers setup results on.
      */
+    @Volatile
     private var pendingInAppMessages: Pair<WeakReference<Activity>, () -> Unit>? = null
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
@@ -67,15 +70,21 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
 
     private val stateListener = object : BillingClientStateListener {
         override fun onBillingSetupFinished(billingResult: BillingResult) {
+            // Taken whatever the result: a failed setup must not leave it parked for some much
+            // later reconnect to fire over a stale window -- the next resume asks again.
+            val held = pendingInAppMessages
+            pendingInAppMessages = null
             if (billingResult.responseCode != GoogleBillingClient.BillingResponseCode.OK) {
                 _products.value = emptyList()
                 return
             }
             queryProducts()
             queryExistingPurchases()
-            pendingInAppMessages?.let { (activity, onSubscriptionUpdated) ->
-                pendingInAppMessages = null
-                activity.get()?.takeUnless { it.isFinishing }?.let { showInAppMessages(it, onSubscriptionUpdated) }
+            held?.let { (ref, onSubscriptionUpdated) ->
+                val activity = ref.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return@let
+                // Back on main: this callback runs on a binder thread, and the call reads the
+                // Activity's views.
+                activity.runOnUiThread { showInAppMessages(activity, onSubscriptionUpdated) }
             }
         }
 
@@ -147,11 +156,15 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     }
 
     override fun showInAppMessages(activity: Activity, onSubscriptionUpdated: () -> Unit) {
-        // Not while the connection is being made: this call starts its own auto-reconnect,
-        // and one racing a connect in progress fails with DEVELOPER_ERROR (see refresh()).
-        // Connected, or dropped with nothing else reconnecting, it is safe to call.
-        if (playClient.connectionState == GoogleBillingClient.ConnectionState.CONNECTING) {
+        // Connected only: in any other state this call reconnects on the calling thread --
+        // main, from ON_RESUME. While connecting that fails with DEVELOPER_ERROR (see
+        // refresh()); while disconnected it blocks main for up to 3 s on API 29+, and on
+        // older APIs gives up at once and never answers. So it is held, and a dropped
+        // connection is redialled asynchronously; the setup's OK runs it.
+        val state = playClient.connectionState
+        if (state != GoogleBillingClient.ConnectionState.CONNECTED) {
             pendingInAppMessages = WeakReference(activity) to onSubscriptionUpdated
+            if (state == GoogleBillingClient.ConnectionState.DISCONNECTED) playClient.startConnection(stateListener)
             return
         }
         playClient.showInAppMessages(activity, TRANSACTIONAL_MESSAGES) { result ->

@@ -749,4 +749,20 @@ class BillingViewModelTest {
 
         assertNull(vm.uiState.value.error)
     }
+
+    @Test
+    fun `a payment fixed after signing out syncs nothing`() = runTest(dispatcher) {
+        val billing = FakeBillingClient().apply {
+            queried = listOf(Purchase(token = "held", productId = "premium_monthly", acknowledged = true))
+        }
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+        vm.showInAppMessages(activity)
+        val onFixed = checkNotNull(billing.onSubscriptionUpdated)
+
+        vm.signOut()
+        onFixed()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, billing.queries)
+    }
 }

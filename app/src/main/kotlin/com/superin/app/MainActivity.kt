@@ -330,7 +330,11 @@ internal fun Shell(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> billingViewModel.reconcile()
-                Lifecycle.Event.ON_RESUME -> activity?.let(billingViewModel::showInAppMessages)
+                // Posted: at a cold start this resume replays before the first layout, and
+                // Play is handed the window's on-screen rect.
+                Lifecycle.Event.ON_RESUME -> activity?.let { a ->
+                    a.window.decorView.post { billingViewModel.showInAppMessages(a) }
+                }
                 else -> Unit
             }
         }
