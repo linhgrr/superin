@@ -120,11 +120,14 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             .map { it.toDomainPurchase() }
     }
 
+    // ponytail: a PENDING purchase is dropped, not surfaced -- Play delivers one for a
+    // subscription only on a prepaid plan (enablePrepaidPlans), and this app sells an
+    // auto-renewing base plan. Add a Pending outcome and notice alongside a prepaid plan.
     private fun handlePurchaseUpdate(responseCode: Int, purchases: List<GooglePurchase>?) {
-        val (pending, completed) = purchases.orEmpty()
-            .partition { it.purchaseState == GooglePurchase.PurchaseState.PENDING }
-        toPurchaseOutcome(responseCode, completed.map { it.toDomainPurchase() }, hasPending = pending.isNotEmpty())
-            ?.let { _outcomes.tryEmit(it) }
+        val completed = purchases.orEmpty()
+            .filterNot { it.purchaseState == GooglePurchase.PurchaseState.PENDING }
+            .map { it.toDomainPurchase() }
+        toPurchaseOutcome(responseCode, completed)?.let { _outcomes.tryEmit(it) }
     }
 
     override fun refresh() {
@@ -166,13 +169,12 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             )
             .setObfuscatedAccountId(accountId)
             .build()
-        // A flow that fails to launch (disconnected, developer error) may never reach the
-        // purchases listener, and the paywall would wait on it forever. OK means the sheet is
-        // up and the listener will answer.
+        // Not OK: the sheet never came up. Play also posts this result to the listener, so it
+        // can arrive twice -- harmless, every outcome repeats safely (a second AlreadyOwned
+        // re-runs the restore) -- but a paywall relying on the listener alone would spin
+        // forever the one time it didn't.
         val code = playClient.launchBillingFlow(activity, flowParams).responseCode
-        if (code != GoogleBillingClient.BillingResponseCode.OK) {
-            _outcomes.tryEmit(toPurchaseOutcome(code, null) ?: PurchaseOutcome.Failed(code))
-        }
+        if (code != GoogleBillingClient.BillingResponseCode.OK) handlePurchaseUpdate(code, null)
     }
 }
 
@@ -206,23 +208,19 @@ private fun GooglePurchase.toDomainPurchase(): Purchase =
 
 /**
  * The pure part of [PlayBillingClient]: Play's own response vocabulary, mapped to
- * [PurchaseOutcome]. [purchases] arrives already stripped of PENDING purchases (see
+ * [PurchaseOutcome]. [purchases] arrives already filtered of PENDING purchases (see
  * [PlayBillingClient.handlePurchaseUpdate]) and already mapped to this app's own [Purchase] --
  * that split is what keeps this function free of any Play SDK type, and so testable without
- * the Play Billing SDK's test double that does not exist. [hasPending] says whether any were
- * stripped.
+ * the Play Billing SDK's test double that does not exist.
  *
- * An `OK` with no completed purchase is [PurchaseOutcome.Pending] when one is still waiting
- * on payment, and `null` -- nothing to report -- when the update was simply empty.
+ * Returns `null` for an `OK` response with nothing left to report (an empty [purchases]) --
+ * there is no [PurchaseOutcome] variant for "nothing happened yet", and the caller simply
+ * emits nothing.
  */
-fun toPurchaseOutcome(responseCode: Int, purchases: List<Purchase>?, hasPending: Boolean = false): PurchaseOutcome? =
-    when (responseCode) {
-        GoogleBillingClient.BillingResponseCode.OK -> when {
-            !purchases.isNullOrEmpty() -> PurchaseOutcome.Success(purchases)
-            hasPending -> PurchaseOutcome.Pending
-            else -> null
-        }
-        GoogleBillingClient.BillingResponseCode.USER_CANCELED -> PurchaseOutcome.Canceled
-        GoogleBillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> PurchaseOutcome.AlreadyOwned
-        else -> PurchaseOutcome.Failed(responseCode)
-    }
+fun toPurchaseOutcome(responseCode: Int, purchases: List<Purchase>?): PurchaseOutcome? = when (responseCode) {
+    GoogleBillingClient.BillingResponseCode.OK ->
+        purchases?.takeIf { it.isNotEmpty() }?.let { PurchaseOutcome.Success(it) }
+    GoogleBillingClient.BillingResponseCode.USER_CANCELED -> PurchaseOutcome.Canceled
+    GoogleBillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> PurchaseOutcome.AlreadyOwned
+    else -> PurchaseOutcome.Failed(responseCode)
+}

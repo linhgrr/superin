@@ -227,22 +227,12 @@ fun BillingScreen(
                 contentPadding = PaddingValues(Spacing.screenMargin),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                // Above the plans, not in their place: the user may still want to see what
-                // they ordered.
-                if (uiState.pendingPurchase) {
-                    item(key = "pending") { BillingPendingNotice() }
-                }
                 item { BillingBenefits() }
                 items(uiState.products, key = { it.id }) { product ->
                     // A purchase already in flight disables every Subscribe: the stub turns
                     // one tap into one purchase, and a second tap mid-verify would stack a
-                    // second unacknowledged purchase behind the first. A pending payment is
-                    // an order already placed, so it disables them too.
-                    BillingProductCard(
-                        product,
-                        enabled = !uiState.inFlight && !uiState.pendingPurchase,
-                        onSubscribe = onSubscribe,
-                    )
+                    // second unacknowledged purchase behind the first.
+                    BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
                 }
                 // Play's Subscriptions policy: renewal terms and how to cancel, on the offer
                 // itself -- the cost and billing frequency are on each card.
@@ -372,22 +362,6 @@ private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubs
     }
 }
 
-/** A purchase Play took whose payment has not cleared -- neutral, since nothing went wrong. */
-@Composable
-private fun BillingPendingNotice() {
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-    ) {
-        Text(
-            stringResource(R.string.billing_pending),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(Spacing.base),
-        )
-    }
-}
-
 /** What Premium buys, above the plans. */
 @Composable
 private fun BillingBenefits() {
@@ -452,11 +426,6 @@ private fun BillingScreenPreviewDark() = BillingScreenPreview(darkTheme = true)
 @Composable
 private fun BillingScreenPreviewInFlight() = BillingScreenPreview(darkTheme = false, inFlight = true)
 
-/** A slow payment method: Play took the purchase, the money has not cleared -- the plans stay. */
-@Preview(name = "Billing, payment pending", showBackground = true, widthDp = 360, heightDp = 640)
-@Composable
-private fun BillingScreenPreviewPending() = BillingScreenPreview(darkTheme = false, pendingPurchase = true)
-
 /** Play has not answered yet: a spinner, not the unavailable message. */
 @Preview(name = "Billing, loading", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
@@ -484,7 +453,6 @@ private fun BillingScreenPreview(
     loading: Boolean = false,
     available: Boolean = true,
     inFlight: Boolean = false,
-    pendingPurchase: Boolean = false,
     error: UserMessage? = null,
     entitlement: EntitlementOut? = null,
 ) {
@@ -495,7 +463,6 @@ private fun BillingScreenPreview(
                 loading = loading,
                 available = available,
                 inFlight = inFlight,
-                pendingPurchase = pendingPurchase,
                 error = error,
                 entitlement = entitlement,
             ),

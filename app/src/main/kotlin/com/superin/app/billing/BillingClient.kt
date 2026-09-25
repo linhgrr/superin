@@ -49,12 +49,6 @@ sealed interface PurchaseOutcome {
     data object Canceled : PurchaseOutcome
     data object AlreadyOwned : PurchaseOutcome
 
-    /**
-     * Play took the order but the payment has not cleared (a slow method -- cash, some
-     * carriers). Nothing to verify yet: Play delivers it again as a purchase once it clears.
-     */
-    data object Pending : PurchaseOutcome
-
     /** [code] is Play's `BillingResponseCode`. */
     data class Failed(val code: Int) : PurchaseOutcome
 }

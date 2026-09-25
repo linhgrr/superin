@@ -32,8 +32,6 @@ data class BillingUiState(
     val inFlight: Boolean = false,
     val loading: Boolean = true,
     val available: Boolean = false,
-    /** A purchase Play took whose payment has not cleared: a notice, not an error. */
-    val pendingPurchase: Boolean = false,
     val error: UserMessage? = null,
     /**
      * The caller's plan as the server last reported it, or null while that is unknown (not
@@ -221,10 +219,8 @@ class BillingViewModel(
                 // Reported only while the user is waiting on Play's sheet; the same Success
                 // arriving from the at-connect query is a background sync.
                 val report = _uiState.value.inFlight
-                _uiState.update { it.copy(pendingPurchase = false) }
                 launchTracked { verifyPurchases(outcome.purchases, report) }
             }
-            PurchaseOutcome.Pending -> _uiState.update { it.copy(inFlight = false, pendingPurchase = true) }
             // Silent: the user backing out of Play's sheet is not an error.
             PurchaseOutcome.Canceled -> _uiState.update { it.copy(inFlight = false) }
             // Play says this Google account already has it: the fix is a restore, not a message.
