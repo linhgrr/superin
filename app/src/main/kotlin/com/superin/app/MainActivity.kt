@@ -33,10 +33,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.SignInRoute
@@ -61,6 +63,12 @@ private data class Tab(
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
 )
+
+/**
+ * The billing route's optional query argument: the app whose Install sent the user to the
+ * paywall. Named once so the pattern, the navigate call and the read cannot drift apart.
+ */
+private const val INSTALL_APP_ID_ARG = "installAppId"
 
 private val TABS = listOf(
     Tab("chat", R.string.tab_chat, com.superin.platform.sdk.R.drawable.superin_ic_chat),
@@ -291,10 +299,13 @@ internal fun Shell(
     // The one place an Install-on-premium tap and the billing screen meet: StoreViewModel
     // has no NavController to push with, so it emits the appId and this collector is what
     // turns that into a nav call. At Shell, not inside StoreRoute or StoreScreen -- neither
-    // needs to change for this wiring to exist. The "billing" destination below takes no
-    // appId (see its own comment for why), so the emitted value is not read here either.
+    // needs to change for this wiring to exist. The appId rides along as the paywall's
+    // installAppId, so the Install the user tapped finishes once the purchase verifies --
+    // see the "billing" destination below.
     LaunchedEffect(Unit) {
-        storeViewModel.openBilling.collect { navController.navigate("billing") { launchSingleTop = true } }
+        storeViewModel.openBilling.collect { appId ->
+            navController.navigate("billing?$INSTALL_APP_ID_ARG=$appId") { launchSingleTop = true }
+        }
     }
 
     // Runs even when BillingRoute is not on screen: a purchase can verify while the user is
@@ -372,14 +383,37 @@ internal fun Shell(
                         onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                     )
                 }
-                // A pushed detail, like a plugin route, not a fifth tab -- see TABS. No
-                // appId param: after a purchase verifies, onPurchased only pops back --
-                // onEntitlementChanged already refreshed the catalogue on that same verify,
-                // above `purchased` in BillingViewModel's emission order, so a second
-                // refresh here would be redundant -- and the user retries Install from
-                // there. Carrying the id through for a direct return is YAGNI until that
-                // is observed to matter.
-                composable("billing") {
+                // A pushed detail, like a plugin route, not a fifth tab -- see TABS.
+                //
+                // installAppId is set only when an Install on a premium row opened the
+                // paywall (the openBilling collector above). With it, that install runs the
+                // moment the purchase verifies -- the user finishes the action they started
+                // instead of being dropped back on the Store to find the row and tap Install
+                // again. Collected here rather than on the success CTA, so the app is
+                // installed whether or not they tap through. Profile's and Chat's Upgrade
+                // navigate to plain "billing", which the nullable query argument still
+                // matches, so they arrive with null and install nothing.
+                //
+                // Scoped to this back-stack entry: leaving the paywall before the verify
+                // ends it. A second collector of `purchased` beside BillingRoute's is fine --
+                // it has no replay, so neither sees an earlier visit's purchase.
+                // onEntitlementChanged refreshes the catalogue just before `purchased`
+                // emits, and StoreViewModel.install re-asks a refresh still in flight.
+                composable(
+                    "billing?$INSTALL_APP_ID_ARG={$INSTALL_APP_ID_ARG}",
+                    arguments = listOf(
+                        navArgument(INSTALL_APP_ID_ARG) {
+                            type = NavType.StringType
+                            nullable = true
+                        },
+                    ),
+                ) { entry ->
+                    val installAppId = entry.arguments?.getString(INSTALL_APP_ID_ARG)
+                    if (installAppId != null) {
+                        LaunchedEffect(installAppId) {
+                            billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
+                        }
+                    }
                     BillingRoute(
                         billingViewModel,
                         onClose = { navController.popBackStack() },

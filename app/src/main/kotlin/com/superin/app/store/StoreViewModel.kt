@@ -196,8 +196,8 @@ class StoreViewModel(
 
     /**
      * Fires once per Install tapped on a row the user is not entitled to, carrying the
-     * appId so a retry after purchase knows nothing beyond "go try Install again" --
-     * see [mutate]'s `premium_required` arm. A [SharedFlow], not a field on [state]: this
+     * appId so the paywall can finish that install once the purchase verifies -- see
+     * [mutate]'s `premium_required` arm. A [SharedFlow], not a field on [state]: this
      * is a one-shot navigation event, the same shape as `BillingViewModel.purchased` -- a
      * StateFlow would re-navigate on every re-subscribe (a config change) off a tap
      * already handled.

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
@@ -36,10 +37,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The catalogue the Store renders. Installed, so its card offers *Open*. */
+/**
+ * The catalogue the Store renders. Todo is installed, so its card offers *Open*; Notes is a
+ * premium app this user has not bought, so its card offers *Install*, which the server
+ * refuses until a purchase verifies.
+ */
 private const val CATALOGUE = """
-    [{"id":"todo","name":"Viec can lam","description":"d","icon":"x","premium":false,"installed":true,"entitled":true}]
+    [{"id":"todo","name":"Viec can lam","description":"d","icon":"x","premium":false,"installed":true,"entitled":true},
+     {"id":"notes","name":"Ghi chu","description":"d","icon":"x","premium":true,"installed":false,"entitled":false}]
 """
+
+/** What `server/entitlements.py`'s `require_app_entitlement` answers an unentitled install with. */
+private const val PREMIUM_REQUIRED = """{"error":{"code":"premium_required"}}"""
+
+/** `POST /v1/billing/verify` accepting the purchase -- the same body BillingViewModelTest uses. */
+private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
 
 /**
  * A user bubble, not the assistant's reply: the reply goes through the Markdown
@@ -92,6 +104,12 @@ class ShellNavigationTest {
 
     @get:Rule val compose = createComposeRule(dispatcher)
 
+    /** The server's side of a purchase: false until `/v1/billing/verify` has accepted one. */
+    private var premium = false
+
+    /** Every status the Notes install endpoint answered, in order. */
+    private val notesInstalls = mutableListOf<HttpStatusCode>()
+
     private val graph = AppGraph(
         tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
         http = platformHttp(dispatcher) { request ->
@@ -99,6 +117,17 @@ class ShellNavigationTest {
                 "/v1/store/apps" -> respond(CATALOGUE, HttpStatusCode.OK, JSON_HEADERS)
                 // The test plugin's own first request. Nothing here asserts on its data.
                 "/test-app/items" -> respond("", HttpStatusCode.OK, JSON_HEADERS)
+                "/v1/store/apps/notes/install" -> if (premium) {
+                    notesInstalls += HttpStatusCode.NoContent
+                    respond("", HttpStatusCode.NoContent)
+                } else {
+                    notesInstalls += HttpStatusCode.Forbidden
+                    respond(PREMIUM_REQUIRED, HttpStatusCode.Forbidden, JSON_HEADERS)
+                }
+                "/v1/billing/verify" -> {
+                    premium = true
+                    respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+                }
                 else -> respond("""{"error":{"code":"not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS)
             }
         },
@@ -114,8 +143,9 @@ class ShellNavigationTest {
 
     private val notificationsViewModel = NotificationsViewModel(graph.notificationApi)
 
-    // Built the same way MainActivity builds it -- Shell now takes one, purely to satisfy
-    // its signature; no test here exercises billing.
+    // Built the same way MainActivity builds it. Its client is the StubBillingClient (see
+    // `context` above), whose launchPurchase answers Success at once, so a Subscribe tap here
+    // goes straight to the real verify call.
     private val billingViewModel = BillingViewModel(
         billing = graph.billingClient,
         api = graph.billingApi,
@@ -141,7 +171,7 @@ class ShellNavigationTest {
                     billingViewModel,
                     notificationsViewModel,
                     profileViewModel,
-                    entries = listOf(TestAppEntry("todo")),
+                    entries = listOf(TestAppEntry("todo"), TestAppEntry("notes")),
                     deepLinkRoute = deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,
                 )
@@ -238,5 +268,37 @@ class ShellNavigationTest {
         // parameterized route was accepted by the real NavHost rather than merely consumed.
         compose.onNodeWithText("Viec can lam").assertIsDisplayed()
         assertEquals(1, handled)
+    }
+
+    @Test
+    fun `a premium Install finishes itself once the purchase verifies`() {
+        start()
+        tap(R.string.tab_store)
+        tap(R.string.action_install)
+        // The refusal opened the paywall rather than an error on the Store.
+        compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
+
+        tap(R.string.billing_subscribe)
+
+        // The second install is the paywall's, fired off the verify -- the user never went
+        // back to the Store to tap Install again.
+        assertEquals(listOf(HttpStatusCode.Forbidden, HttpStatusCode.NoContent), notesInstalls)
+        compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a paywall opened from Profile installs nothing`() {
+        // Plain "billing", with no installAppId: it must still resolve to the paywall, and a
+        // purchase made there installs nothing.
+        start()
+        tap(R.string.tab_profile)
+        compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
+
+        tap(R.string.billing_subscribe)
+
+        compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
+        assertEquals(emptyList<HttpStatusCode>(), notesInstalls)
     }
 }

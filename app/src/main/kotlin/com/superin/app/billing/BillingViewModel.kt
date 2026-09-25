@@ -62,7 +62,8 @@ class BillingViewModel(
     val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
 
     /**
-     * Fires once each time a purchase verifies, so the Route can navigate away. A
+     * Fires once each time a purchase verifies, so the Route can navigate away -- and, on a
+     * paywall an Install opened, so the shell can finish that install. A
      * [SharedFlow], not a field on [uiState]: navigation is a one-shot event, and a
      * StateFlow would re-deliver its latest value on every re-subscribe -- a config
      * change would then navigate a second time off a purchase already handled. Distinct
