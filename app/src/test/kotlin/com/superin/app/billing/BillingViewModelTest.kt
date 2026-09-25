@@ -734,4 +734,19 @@ class BillingViewModelTest {
 
         assertNull(billing.onSubscriptionUpdated)
     }
+
+    @Test
+    fun `a new Subscribe clears the last attempt's failure`() = runTest(dispatcher) {
+        var outcome: PurchaseOutcome = PurchaseOutcome.Failed(-1)
+        val billing = FakeBillingClient(launchOutcome = { outcome })
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.error != null)
+
+        outcome = PurchaseOutcome.Canceled
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+
+        assertNull(vm.uiState.value.error)
+    }
 }

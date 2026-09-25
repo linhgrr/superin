@@ -128,7 +128,8 @@ class BillingViewModel(
     fun refreshCatalog() = billing.refresh()
 
     fun subscribe(activity: Activity, product: BillingProduct) {
-        _uiState.update { it.copy(inFlight = true) }
+        // A fresh attempt: the last one's failure must not sit under this one's spinner.
+        _uiState.update { it.copy(inFlight = true, error = null) }
         billing.launchPurchase(activity, product)
     }
 
