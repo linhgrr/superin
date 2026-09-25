@@ -21,9 +21,9 @@
     <string name="reminders_cancel">Huỷ</string>
     <string name="reminders_field_text">Nhắc tôi…</string>
     <string name="reminders_repeat_once">Một lần</string>
-    <string name="reminders_repeat_day">Hàng ngày</string>
-    <string name="reminders_repeat_week">Hàng tuần</string>
-    <string name="reminders_repeat_month">Hàng tháng</string>
+    <string name="reminders_repeat_day">Ngày</string>
+    <string name="reminders_repeat_week">Tuần</string>
+    <string name="reminders_repeat_month">Tháng</string>
     <string name="reminders_interval_days">Mỗi %1$d ngày</string>
     <string name="reminders_interval_weeks">Mỗi %1$d tuần</string>
     <string name="reminders_interval_months">Mỗi %1$d tháng</string>
@@ -36,4 +36,7 @@
     <string name="reminders_error_text">Nhập từ 1 đến 200 ký tự.</string>
     <string name="reminders_increase">Tăng</string>
     <string name="reminders_decrease">Giảm</string>
+    <string name="reminders_discard_title">Bỏ các thay đổi?</string>
+    <string name="reminders_discard">Bỏ</string>
+    <string name="reminders_keep_editing">Tiếp tục sửa</string>
 </resources>

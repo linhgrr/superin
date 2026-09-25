@@ -1,22 +1,30 @@
 package com.superin.apps.reminders
 
+import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -155,5 +163,108 @@ class ReminderEditorTest {
 
         compose.onAllNodesWithContentDescription(string(R.string.reminders_increase))[0].assertIsEnabled()
         compose.onAllNodesWithContentDescription(string(R.string.reminders_increase))[1].assertIsNotEnabled()
+    }
+
+    private var dismissed = 0
+
+    private fun showEditor() = compose.setContent {
+        SuperinTheme { ReminderEditor(initial = newDraft(), isNew = true, onDismiss = { dismissed++ }, onSave = {}) }
+    }
+
+    private fun typeText() =
+        compose.onNodeWithText(string(R.string.reminders_field_text)).performTextInput("Take pills")
+
+    // The scrim tap's own path: M3 gives the drag handle a Dismiss action calling the same
+    // animateToDismiss the scrim does, and a Robolectric tap cannot aim at the scrim behind
+    // a full-height sheet. It asks confirmValueChange before hiding, as a swipe down does.
+    private fun dismissLikeAScrimTap() {
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitForIdle()
+    }
+
+    // System back, through the sheet dialog's own dispatcher -- where M3 registers the
+    // callback that calls onDismissRequest after hide(), vetoed or not.
+    private fun pressBack() {
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `a scrim tap on an edited draft asks before discarding it`() {
+        showEditor()
+        typeText()
+
+        dismissLikeAScrimTap()
+
+        compose.onNodeWithText(string(R.string.reminders_discard_title)).assertIsDisplayed()
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun `system back on an edited draft asks before discarding it`() {
+        showEditor()
+        typeText()
+
+        pressBack()
+
+        compose.onNodeWithText(string(R.string.reminders_discard_title)).assertIsDisplayed()
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun `Discard dismisses the editor exactly once`() {
+        showEditor()
+        typeText()
+        dismissLikeAScrimTap()
+
+        compose.onNodeWithText(string(R.string.reminders_discard)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, dismissed)
+        compose.onNodeWithText(string(R.string.reminders_discard_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Keep editing closes the dialog and leaves the sheet and its draft in place`() {
+        showEditor()
+        typeText()
+        dismissLikeAScrimTap()
+
+        compose.onNodeWithText(string(R.string.reminders_keep_editing)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.reminders_discard_title)).assertDoesNotExist()
+        // Displayed, not merely present: a sheet that hid anyway would still hold the node.
+        compose.onNodeWithText("Take pills").assertIsDisplayed()
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun `an untouched draft dismisses at once, with no dialog`() {
+        showEditor()
+
+        dismissLikeAScrimTap()
+
+        assertEquals(1, dismissed)
+        compose.onNodeWithText(string(R.string.reminders_discard_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the typed text and the chosen repeat kind survive a recreation`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SuperinTheme { ReminderEditor(initial = newDraft(), isNew = true, onDismiss = {}, onSave = {}) }
+        }
+        typeText()
+        compose.onNodeWithText(string(R.string.reminders_repeat_week)).performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Take pills").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_repeat_week)).assertIsSelected()
     }
 }
