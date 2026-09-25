@@ -47,6 +47,8 @@ ICONS = [
     "content_copy",
     "sync",
     "expand_more",
+    "add",
+    "remove",
 ]
 
 # Icons a plugin owns rather than the SDK: an app's own identity, shipped in its
