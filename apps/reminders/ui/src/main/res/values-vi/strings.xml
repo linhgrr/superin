@@ -28,7 +28,7 @@
     <string name="reminders_interval_weeks">Mỗi %1$d tuần</string>
     <string name="reminders_interval_months">Mỗi %1$d tháng</string>
     <string name="reminders_field_month_day">Ngày trong tháng</string>
-    <string name="reminders_field_date">Ngày</string>
+    <string name="reminders_field_date">Ngày nhắc</string>
     <string name="reminders_field_start">Bắt đầu từ</string>
     <string name="reminders_field_time">Giờ</string>
     <string name="reminders_error_past">Thời điểm này đã qua.</string>

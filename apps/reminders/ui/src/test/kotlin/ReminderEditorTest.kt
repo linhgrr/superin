@@ -1,5 +1,6 @@
 package com.superin.apps.reminders
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.SemanticsActions
@@ -183,14 +184,19 @@ class ReminderEditorTest {
         compose.waitForIdle()
     }
 
-    // System back, through the sheet dialog's own dispatcher -- where M3 registers the
-    // callback that calls onDismissRequest after hide(), vetoed or not.
-    private fun pressBack() {
+    // A predictive back gesture -- start, drag to the end, release -- on the sheet dialog's own
+    // dispatcher, where both M3's callback and a BackHandler inside the sheet register.
+    private fun backGesture() {
         compose.runOnIdle {
-            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            val dispatcher = (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 1f, BackEventCompat.EDGE_LEFT))
+            dispatcher.onBackPressed()
         }
         compose.waitForIdle()
     }
+
+    private fun draftWidth() = compose.onNodeWithText("Take pills").fetchSemanticsNode().boundsInRoot.width
 
     @Test
     fun `a scrim tap on an edited draft asks before discarding it`() {
@@ -208,10 +214,27 @@ class ReminderEditorTest {
         showEditor()
         typeText()
 
-        pressBack()
+        backGesture()
 
         compose.onNodeWithText(string(R.string.reminders_discard_title)).assertIsDisplayed()
         assertEquals(0, dismissed)
+        // The veto leaves the sheet where it was, not merely composed.
+        compose.onNodeWithText("Take pills").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a back gesture on an edited draft leaves the sheet full size after Keep editing`() {
+        // The on-device bug: M3's own predictive-back callback shrinks the sheet as the
+        // gesture progresses and never restores it after a vetoed hide.
+        showEditor()
+        typeText()
+        val fullWidth = draftWidth()
+
+        backGesture()
+        compose.onNodeWithText(string(R.string.reminders_keep_editing)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(fullWidth, draftWidth(), 0.5f)
     }
 
     @Test
@@ -247,6 +270,16 @@ class ReminderEditorTest {
         showEditor()
 
         dismissLikeAScrimTap()
+
+        assertEquals(1, dismissed)
+        compose.onNodeWithText(string(R.string.reminders_discard_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a back gesture on an untouched draft still dismisses through the sheet itself`() {
+        showEditor()
+
+        backGesture()
 
         assertEquals(1, dismissed)
         compose.onNodeWithText(string(R.string.reminders_discard_title)).assertDoesNotExist()

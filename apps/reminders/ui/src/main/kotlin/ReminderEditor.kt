@@ -1,6 +1,7 @@
 package com.superin.apps.reminders
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -139,11 +140,18 @@ fun ReminderEditor(
     )
 
     ModalBottomSheet(
-        // Checked again for system back: M3 1.4.0 sends it through hide(), which the veto
-        // above stops, and then calls this unconditionally.
+        // Checked again because M3 1.4.0 calls this unconditionally after a hide() the veto
+        // above stopped: from its own back callback, and from the dialog window's
+        // touch-outside path, which neither the veto nor the BackHandler below sees.
         onDismissRequest = { if (dirty) confirmDiscard = true else onDismiss() },
         sheetState = sheetState,
     ) {
+        // While dirty, back is ours, not M3's: its predictive-back callback shrinks the sheet
+        // as the gesture runs and never restores it after a vetoed hide. Composed inside the
+        // sheet, so it lands on the sheet dialog's own dispatcher, after M3's callback, and
+        // wins. `shouldDismissOnBackPress` cannot do this: M3 1.4.0 reads it once, when the
+        // dialog is built. A clean draft keeps M3's animated predictive dismissal.
+        BackHandler(enabled = dirty) { confirmDiscard = true }
         Column(
             Modifier
                 .fillMaxWidth()
