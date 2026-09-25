@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 
 private val PREMIUM_PRODUCT =
-    BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99")
+    BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99", billingPeriod = "P1M")
 
 private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
 private const val PREMIUM_PLAN_BODY = """{"premium_active":true,"premium_until":"2026-10-18T16:13:44.408000+00:00"}"""

@@ -31,14 +31,29 @@ class BillingScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val product = BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99")
+    private val product =
+        BillingProduct(
+            id = "premium_monthly",
+            title = "Premium (Monthly)",
+            displayPrice = "$4.99",
+            billingPeriod = "P1M",
+        )
 
     // Resolved rather than hard-coded: res/values-vi translates these, and a hermetic test
     // must not depend on the JVM's default locale to find the label it clicks.
-    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+    private fun string(@StringRes id: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(id, *args)
 
     private val subscribeLabel: String
         get() = string(com.superin.app.R.string.billing_subscribe)
+
+    // What Play policy requires the offer itself to say, beyond the price on the card.
+    private val disclosures: List<String>
+        get() = listOf(
+            com.superin.app.R.string.billing_benefit_apps,
+            com.superin.app.R.string.billing_benefit_messages,
+            com.superin.app.R.string.billing_renewal_terms,
+        ).map { string(it) }
 
     @Test
     fun `the product row and its price render and Subscribe fires`() {
@@ -55,7 +70,10 @@ class BillingScreenTest {
         }
 
         compose.onNodeWithText(product.title).assertIsDisplayed()
-        compose.onNodeWithText(product.displayPrice).assertIsDisplayed()
+        // The price with its billing frequency, not the bare price: P1M reads "$4.99/month".
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_price_per_month, product.displayPrice))
+            .assertIsDisplayed()
+        disclosures.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
 
         compose.onNodeWithText(subscribeLabel).performClick()
         // The exact product, not merely "some click happened": a Subscribe wired to a stale
@@ -83,6 +101,7 @@ class BillingScreenTest {
 
         compose.onNodeWithText(string(com.superin.app.R.string.billing_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
+        disclosures.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
     @Test
@@ -106,6 +125,7 @@ class BillingScreenTest {
 
         compose.onNodeWithText(string(com.superin.app.R.string.billing_active_title)).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
+        disclosures.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
     @Test

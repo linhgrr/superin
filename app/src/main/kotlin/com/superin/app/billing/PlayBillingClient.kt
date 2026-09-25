@@ -193,7 +193,12 @@ private fun ProductDetails.toBillingProduct(): BillingProduct? {
     // The recurring phase: a base plan has exactly one, and it is always last.
     val price = basePlan()?.pricingPhases?.pricingPhaseList?.lastOrNull() ?: return null
     // `name`, not `title`: Play's title appends the app name -- "Premium (Monthly) (Superin)".
-    return BillingProduct(id = productId, title = name, displayPrice = price.formattedPrice)
+    return BillingProduct(
+        id = productId,
+        title = name,
+        displayPrice = price.formattedPrice,
+        billingPeriod = price.billingPeriod,
+    )
 }
 
 private fun GooglePurchase.toDomainPurchase(): Purchase =

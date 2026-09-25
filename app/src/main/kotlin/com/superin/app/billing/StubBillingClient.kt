@@ -21,7 +21,14 @@ import java.util.UUID
 class StubBillingClient(private val obfuscatedAccountId: () -> String? = { null }) : BillingClient {
 
     private val _products = MutableStateFlow(
-        listOf(BillingProduct(id = PREMIUM_PRODUCT_ID, title = "Premium (Monthly)", displayPrice = "$4.99")),
+        listOf(
+            BillingProduct(
+                id = PREMIUM_PRODUCT_ID,
+                title = "Premium (Monthly)",
+                displayPrice = "$4.99",
+                billingPeriod = "P1M",
+            ),
+        ),
     )
     override val products = _products.asStateFlow()
 

@@ -16,11 +16,18 @@ const val PREMIUM_PRODUCT_ID = "premium_monthly"
 const val MANAGE_SUBSCRIPTION_URL =
     "https://play.google.com/store/account/subscriptions?sku=$PREMIUM_PRODUCT_ID&package=${BuildConfig.APPLICATION_ID}"
 
-/** A product this build can sell, as Play's Billing Library would describe it. */
+/**
+ * A product this build can sell, as Play's Billing Library would describe it.
+ *
+ * @param billingPeriod how often [displayPrice] is charged, as Play gives it: ISO-8601,
+ *   `P1M` monthly, `P1Y` yearly, `P3M` every three months. Play policy requires the paywall
+ *   to show it next to the price.
+ */
 data class BillingProduct(
     val id: String,
     val title: String,
     val displayPrice: String,
+    val billingPeriod: String,
 )
 
 /** One purchase record, awaiting acknowledgement until the server confirms entitlement. */

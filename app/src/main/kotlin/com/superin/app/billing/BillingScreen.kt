@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -215,11 +216,21 @@ fun BillingScreen(
                 contentPadding = PaddingValues(Spacing.screenMargin),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
+                item { BillingBenefits() }
                 items(uiState.products, key = { it.id }) { product ->
                     // A purchase already in flight disables every Subscribe: the stub turns
                     // one tap into one purchase, and a second tap mid-verify would stack a
                     // second unacknowledged purchase behind the first.
                     BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
+                }
+                // Play's Subscriptions policy: renewal terms and how to cancel, on the offer
+                // itself -- the cost and billing frequency are on each card.
+                item {
+                    Text(
+                        stringResource(R.string.billing_renewal_terms),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -311,7 +322,7 @@ private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubs
             Column(Modifier.weight(1f).padding(end = Spacing.base)) {
                 Text(product.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    product.displayPrice,
+                    priceText(product),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -330,9 +341,55 @@ private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubs
     }
 }
 
+/** What Premium buys, above the plans. */
+@Composable
+private fun BillingBenefits() {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        for (benefit in listOf(R.string.billing_benefit_apps, R.string.billing_benefit_messages)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(stringResource(benefit), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+/** The price with how often it is charged -- the bare price when the period does not parse. */
+@Composable
+private fun priceText(product: BillingProduct): String {
+    val price = product.displayPrice
+    val (count, unit) = parseBillingPeriod(product.billingPeriod) ?: return price
+    return when {
+        count == 1 && unit == 'W' -> stringResource(R.string.billing_price_per_week, price)
+        count == 1 && unit == 'M' -> stringResource(R.string.billing_price_per_month, price)
+        count == 1 && unit == 'Y' -> stringResource(R.string.billing_price_per_year, price)
+        unit == 'W' -> pluralStringResource(R.plurals.billing_price_every_weeks, count, price, count)
+        unit == 'M' -> pluralStringResource(R.plurals.billing_price_every_months, count, price, count)
+        else -> price // multi-year: Play sells no such period
+    }
+}
+
+private val BILLING_PERIOD = Regex("""P(\d+)([WMY])""")
+
+/**
+ * Play's ISO-8601 [period] -- `P1M`, `P3M`, `P1Y` -- as a count and a unit (`W`, `M` or `Y`),
+ * or null for anything else.
+ */
+internal fun parseBillingPeriod(period: String): Pair<Int, Char>? {
+    val (count, unit) = BILLING_PERIOD.matchEntire(period)?.destructured ?: return null
+    return count.toIntOrNull()?.takeIf { it > 0 }?.let { it to unit.single() }
+}
+
 private val PREVIEW_PRODUCTS = listOf(
-    BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99"),
-    BillingProduct(id = "premium_yearly", title = "Premium (Yearly)", displayPrice = "$39.99"),
+    BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99", billingPeriod = "P1M"),
+    BillingProduct(id = "premium_yearly", title = "Premium (Yearly)", displayPrice = "$39.99", billingPeriod = "P1Y"),
 )
 
 @Preview(name = "Billing, populated, light", showBackground = true, widthDp = 360, heightDp = 640)
