@@ -70,6 +70,15 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
 
     private val stateListener = object : BillingClientStateListener {
         override fun onBillingSetupFinished(billingResult: BillingResult) {
+            // DEVELOPER_ERROR while not disconnected is "a connect is already in progress" --
+            // a second one collided with it -- not this connection's verdict: the connect in
+            // progress reports its own next. Acting on it would drop the held request and
+            // flash "unavailable". A genuine failure leaves the state DISCONNECTED.
+            if (billingResult.responseCode == GoogleBillingClient.BillingResponseCode.DEVELOPER_ERROR &&
+                playClient.connectionState != GoogleBillingClient.ConnectionState.DISCONNECTED
+            ) {
+                return
+            }
             // Taken whatever the result: a failed setup must not leave it parked for some much
             // later reconnect to fire over a stale window -- the next resume asks again.
             val held = pendingInAppMessages
