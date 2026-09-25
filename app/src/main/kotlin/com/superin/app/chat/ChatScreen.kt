@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,6 +43,10 @@ import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /**
  * The Chat tab's integration half: the ViewModel's state collected here, its six
@@ -51,6 +56,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  *   `MainActivity` because `openTab` pops without `saveState`, so a destination-scoped
  *   transcript would die on every tab switch -- see that function's KDoc.
  * @param bundled see [ChatScreen].
+ * @param premium see [ChatScreen].
  */
 @Composable
 fun ChatRoute(
@@ -58,6 +64,8 @@ fun ChatRoute(
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
+    premium: Boolean,
+    onUpgrade: () -> Unit,
     onOpen: (route: String) -> Unit,
 ) {
     // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
@@ -87,7 +95,9 @@ fun ChatRoute(
         entitledAppIds = entitledAppIds,
         bundled = bundled,
         apps = apps,
+        premium = premium,
         onOpen = onOpen,
+        onUpgrade = onUpgrade,
         onSend = vm::send,
         onOpenHistory = vm::openHistory,
         onCloseHistory = vm::closeHistory,
@@ -109,7 +119,10 @@ fun ChatScreen(
      */
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
+    /** Whether the plan is Premium: a Premium user at the cap has nothing to upgrade to. */
+    premium: Boolean,
     onOpen: (route: String) -> Unit,
+    onUpgrade: () -> Unit,
     onSend: (text: String) -> Unit,
     onOpenHistory: () -> Unit,
     onCloseHistory: () -> Unit,
@@ -189,12 +202,24 @@ fun ChatScreen(
             }
         }
 
+        // Not a dead end: when the allowance comes back, and -- unless the plan is already
+        // Premium -- the way past it.
         AnimatedVisibility(visible = state.quotaExhausted) {
-            Text(
-                stringResource(R.string.chat_quota_exhausted),
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    quotaExhaustedText(state.quotaResetsAt),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!premium) {
+                    TextButton(onClick = onUpgrade, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Text(stringResource(R.string.action_upgrade))
+                    }
+                }
+            }
         }
         // A live region because nothing else reports a failed turn: the status line above
         // goes back to "ready" without announcing and the typing indicator simply stops, so
@@ -433,6 +458,21 @@ internal fun relativeTimeOf(at: Long): String = DateUtils.getRelativeDateTimeStr
     0,
 ).toString()
 
+/**
+ * The paywall line, with when the allowance comes back if the refusal said. Date *and*
+ * time, unlike BillingScreen's activeUntilText: the window is not calendar-aligned, so the
+ * reset can land at any hour. The app's locale (LocalConfiguration, so an in-app language
+ * switch recomposes it) and the device's zone.
+ */
+@Composable
+private fun quotaExhaustedText(resetsAt: Long?): String {
+    if (resetsAt == null) return stringResource(R.string.chat_quota_exhausted)
+    val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(LocalConfiguration.current.locales[0])
+    val text = Instant.ofEpochMilli(resetsAt).atZone(ZoneId.systemDefault()).format(formatter)
+    return stringResource(R.string.chat_quota_exhausted_until, text)
+}
+
 @Composable
 private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streaming: Boolean, onSend: () -> Unit) {
     Row(
@@ -553,6 +593,7 @@ private fun ChatErrorPreview() = ChatScreenPreview(
         messages = PREVIEW_MESSAGES.take(1),
         error = UserMessage(R.string.chat_error_llm_unavailable),
         quotaExhausted = true,
+        quotaResetsAt = System.currentTimeMillis() + 86_400_000L,
     ),
 )
 
@@ -592,7 +633,9 @@ private fun ChatScreenPreview(state: ChatUiState) {
                 // subject, not the screen's.
                 bundled = emptyMap(),
                 apps = emptyList(),
+                premium = false,
                 onOpen = {},
+                onUpgrade = {},
                 onSend = {},
                 onOpenHistory = {},
                 onCloseHistory = {},

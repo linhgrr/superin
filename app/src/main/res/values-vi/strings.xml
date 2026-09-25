@@ -27,6 +27,7 @@
     <string name="chat_input_placeholder">Nhắn tin cho SUPERIN…</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
+    <string name="chat_quota_exhausted_until">Bạn đã dùng hết lượt nhắn tin của gói này. Lượt nhắn tin sẽ có lại vào %1$s.</string>
     <string name="chat_error_llm_unavailable">Trợ lý hiện không phản hồi được. Vui lòng thử lại.</string>
     <string name="chat_error_conversation_gone">Cuộc trò chuyện này không còn tồn tại.</string>
     <string name="chat_error_too_many_steps">Trợ lý cần quá nhiều bước để hoàn thành và phải dừng giữa chừng.</string>

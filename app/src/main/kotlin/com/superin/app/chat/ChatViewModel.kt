@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /**
@@ -253,6 +254,12 @@ data class ChatUiState(
     /** Separate from [error]: an exhausted plan is a paywall, not a failure. */
     val quotaExhausted: Boolean = false,
     /**
+     * When the exhausted allowance comes back, epoch millis, as the refusal said -- or null
+     * when it did not say, or said it in a shape that does not parse: the paywall still
+     * shows, just without a date.
+     */
+    val quotaResetsAt: Long? = null,
+    /**
      * The history sheet, or null while it is closed.
      *
      * Here rather than in a StateFlow of its own for the reason this class exists at all:
@@ -297,6 +304,7 @@ class ChatViewModel(
                 streaming = true,
                 error = null,
                 quotaExhausted = false,
+                quotaResetsAt = null,
             )
         }
 
@@ -376,7 +384,14 @@ class ChatViewModel(
                 // the generic "connection error" message rather than
                 // conflating it with a genuine internal_error.
                 if (e is ApiException && e.error.code == "quota_exceeded") {
-                    _state.update { it.copy(quotaExhausted = true) }
+                    val resetsAt = e.error.paramString("resets_at")?.let {
+                        try {
+                            serverTimeMillis(it)
+                        } catch (_: DateTimeParseException) {
+                            null
+                        }
+                    }
+                    _state.update { it.copy(quotaExhausted = true, quotaResetsAt = resetsAt) }
                 } else {
                     _state.update { it.copy(error = e.toUserMessage()) }
                 }

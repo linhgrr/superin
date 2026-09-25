@@ -342,6 +342,10 @@ internal fun Shell(
                         entitledAppIds = entitledAppIds,
                         bundled = bundled,
                         apps = storeState.apps,
+                        // A null entitlement is unknown, treated as free -- the same reading
+                        // the Profile route below gives it.
+                        premium = billingState.entitlement?.premiumActive == true,
+                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                     ) { route -> navController.navigate(route) }
                 }
                 composable("store") {

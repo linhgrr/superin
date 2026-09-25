@@ -28,6 +28,7 @@
     <string name="chat_input_placeholder">Message the assistant…</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_quota_exhausted">You\'ve used all your messages for this plan.</string>
+    <string name="chat_quota_exhausted_until">You\'ve used all your messages for this plan. They come back on %1$s.</string>
     <string name="chat_error_llm_unavailable">The assistant is unavailable right now. Please try again.</string>
     <string name="chat_error_conversation_gone">This conversation is no longer available.</string>
     <string name="chat_error_too_many_steps">The assistant took too many steps to finish and had to stop early.</string>
