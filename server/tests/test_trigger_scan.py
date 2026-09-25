@@ -10,13 +10,13 @@ import asyncio
 import sys
 
 import pytest
-from asgi_lifespan import LifespanManager
 
 from server.main import create_app
 from server.models import NotificationPref, NotifiedEvent, RateCounter, UserApp
 from server.scheduler import scan_once
 from server.sdk import AppContext
 from server.tests.conftest import FIXTURE_APPS, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 @pytest.fixture

@@ -166,11 +166,14 @@ class RemindersViewModelTest {
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.delete("2")
+        var onSuccessCalled = false
+        vm.delete("2") { onSuccessCalled = true }
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(deleted)
         assertEquals(listOf("1"), data(vm).value.items.map { it.id })
+        // What the screen's Undo snackbar waits on: shown only for a delete that landed.
+        assertTrue(onSuccessCalled)
     }
 
     @Test
@@ -238,9 +241,12 @@ class RemindersViewModelTest {
             vm.refresh()
             dispatcher.scheduler.advanceUntilIdle()
 
-            vm.delete("1")
+            var onSuccessCalled = false
+            vm.delete("1") { onSuccessCalled = true }
             dispatcher.scheduler.advanceUntilIdle()
 
+            // No Undo for a delete that never happened.
+            assertTrue(onSuccessCalled.not())
             // List intact, error attached -- not blanked to ScreenState.Error.
             assertEquals(listOf("1"), data(vm).value.items.map { it.id })
             assertEquals(R.string.reminders_not_found, data(vm).error!!.res)

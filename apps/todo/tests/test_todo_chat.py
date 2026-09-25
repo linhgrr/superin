@@ -18,7 +18,6 @@ assertion that cannot tell the two apart is worse than no assertion.
 """
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -26,6 +25,7 @@ from pydantic_ai.models.function import FunctionModel
 from server.agent.registry import wire_name
 from server.main import create_app
 from server.tests.conftest import auth_headers, make_settings, sse_events
+from server.tests.lifespan import LifespanManager
 
 
 @pytest.fixture

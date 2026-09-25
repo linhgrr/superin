@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic_ai.messages import ModelMessage, ModelResponse, SystemPromptPart, TextPart
@@ -11,6 +10,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
+from server.tests.lifespan import LifespanManager
 
 TEST_DB = "superin_test"
 JWT_SECRET = "test-secret-not-for-prod"

@@ -1,7 +1,6 @@
 from datetime import timedelta
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.auth.quota import consume_ai_quota
@@ -13,6 +12,7 @@ from server.main import create_app
 from server.models import UserApp
 from server.sdk import utc_now
 from server.tests.conftest import FIXTURE_APPS, TEST_DB
+from server.tests.lifespan import LifespanManager
 
 S = Settings(mongo_db=TEST_DB, jwt_secret="s", google_client_id="c", quota_free_monthly=2, quota_premium_monthly=1000)
 

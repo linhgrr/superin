@@ -219,11 +219,11 @@ TOOLS = [__APP_ID___list]
 """
 
 _PY_TEST = """import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.main import create_app
 from server.tests.conftest import auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 # The plugin's own client, here rather than in server/tests: nothing under
 # server/tests may load a shipping plugin, so the platform's suite stays green with

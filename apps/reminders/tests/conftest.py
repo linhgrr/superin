@@ -1,9 +1,9 @@
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.main import create_app
 from server.tests.conftest import auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 @pytest.fixture

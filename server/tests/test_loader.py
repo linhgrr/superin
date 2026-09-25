@@ -2,13 +2,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.config import Settings
 from server.loader import discover_apps
 from server.main import create_app
 from server.tests.conftest import FIXTURE_APPS, TEST_DB
+from server.tests.lifespan import LifespanManager
 
 
 def _write_app(app_dir: Path, app_id: str, *, service: str = "", manifest_extra: str = "") -> None:

@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -70,7 +71,7 @@ private fun RemindersScreenUnderTest(
     error: UserMessage? = null,
     onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
-    onDelete: (String) -> Unit = {},
+    onDelete: (String, () -> Unit) -> Unit = { _, _ -> },
 ) {
     SuperinTheme {
         RemindersScreen(
@@ -173,7 +174,7 @@ class RemindersScreenTest {
         compose.setContent {
             RemindersScreenUnderTest(
                 listOf(dailyReminder("id-1", "Stretch"), onceReminder("id-2", "Pay rent")),
-                onDelete = { deletedId = it },
+                onDelete = { id, _ -> deletedId = id },
             )
         }
 
@@ -280,5 +281,105 @@ class RemindersScreenTest {
         // Now the editor's own copy too: the sheet hides the screen's row behind the scrim,
         // so a save that fails would otherwise report nothing at all.
         compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
+    }
+
+    private fun deleteButton(row: Int) =
+        compose.onAllNodesWithContentDescription(string(R.string.reminders_delete))[row]
+
+    @Test
+    fun `a delete that succeeds says so`() {
+        var onSuccess: (() -> Unit)? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                onDelete = { _, done -> onSuccess = done },
+            )
+        }
+        deleteButton(0).performClick()
+
+        compose.runOnIdle { onSuccess!!() }
+
+        compose.onNodeWithText(string(R.string.reminders_deleted)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the deleted snackbar stays for the long timeout, then goes on its own`() {
+        // Long, not M3's default: a snackbar with an action defaults to Indefinite, which would
+        // leave "Reminder deleted" on screen for good. Short (4s) would be gone at 9s already.
+        compose.setContent {
+            RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch")), onDelete = { _, done -> done() })
+        }
+        deleteButton(0).performClick()
+
+        compose.mainClock.advanceTimeBy(9_000)
+        compose.onNodeWithText(string(R.string.reminders_deleted)).assertIsDisplayed()
+
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText(string(R.string.reminders_deleted)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a delete that never succeeds shows no snackbar`() {
+        // What a failed delete looks like from here: RemindersViewModel.delete never calls
+        // onSuccess, and the error row is where the failure is reported.
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"))) }
+
+        deleteButton(0).performClick()
+
+        compose.onNodeWithText(string(R.string.reminders_deleted)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Undo re-creates the deleted reminder as it was`() {
+        // A zone that is deliberately not the device's, so the input equals the item only if
+        // Undo carries `repeat.tz` over rather than rewriting it.
+        val tz = if (ZoneId.systemDefault().id == "America/New_York") "Asia/Tokyo" else "America/New_York"
+        val stretch = dailyReminder("id-1", "Stretch").let { it.copy(repeat = it.repeat!!.copy(tz = tz)) }
+        var created: ReminderIn? = null
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(stretch),
+                onCreate = { input, _ -> created = input },
+                onDelete = { _, done -> done() },
+            )
+        }
+        deleteButton(0).performClick()
+
+        compose.onNodeWithText(string(R.string.reminders_undo)).performClick()
+
+        assertEquals(ReminderIn(stretch.text, stretch.at, stretch.repeat), created)
+    }
+
+    @Test
+    fun `a second delete replaces the first one's snackbar rather than queueing behind it`() {
+        val created = mutableListOf<String>()
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch"), dailyReminder("id-2", "Read")),
+                onCreate = { input, _ -> created += input.text },
+                onDelete = { _, done -> done() },
+            )
+        }
+        deleteButton(0).performClick()
+        deleteButton(1).performClick()
+
+        // Queued, the Undo on screen would still be the first delete's, and bring back Stretch.
+        compose.onNodeWithText(string(R.string.reminders_undo)).performClick()
+
+        assertEquals(listOf("Read"), created)
+    }
+
+    @Test
+    fun `the deleted snackbar sits above the FAB, not over it`() {
+        compose.setContent {
+            RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch")), onDelete = { _, done -> done() })
+        }
+        deleteButton(0).performClick()
+
+        val fabTop = compose.onNodeWithContentDescription(string(R.string.reminders_add))
+            .fetchSemanticsNode().boundsInRoot.top
+        val undoBottom = compose.onNodeWithText(string(R.string.reminders_undo))
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("snackbar bottom $undoBottom is below the FAB's top $fabTop", undoBottom <= fabTop)
     }
 }

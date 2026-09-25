@@ -2,7 +2,6 @@ import asyncio
 from datetime import date, timedelta
 
 import pytest
-from asgi_lifespan import LifespanManager
 
 from server import schedules
 from server.main import create_app
@@ -10,6 +9,7 @@ from server.models import NotificationPref, ScheduledJob, UserApp
 from server.schedules import _fire, fire_due, start_schedule_dispatcher
 from server.sdk import Repeat, utc_now
 from server.tests.conftest import FIXTURE_APPS, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 class FakePush:

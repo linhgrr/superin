@@ -113,9 +113,10 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
         onSuccess()
     }
 
-    fun delete(id: String) = launchGuarded {
+    fun delete(id: String, onSuccess: () -> Unit = {}) = launchGuarded {
         api.delete(id)
         applyItems { items -> items.filterNot { it.id == id } }
+        onSuccess()
     }
 
     /** Applies a mutation's own known result locally, never by reloading -- see the class

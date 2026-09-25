@@ -19,7 +19,6 @@ import sys
 from datetime import timedelta
 
 import pytest
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
@@ -29,6 +28,7 @@ from server.main import create_app
 from server.models import Entitlement
 from server.sdk import utc_now
 from server.tests.conftest import auth_headers, make_settings, sse_events
+from server.tests.lifespan import LifespanManager
 
 CHAT_USER = "dev-notes-e2e"
 NOTES = "/v1/apps/notes/notes"

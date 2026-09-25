@@ -21,7 +21,6 @@ import time
 from datetime import timedelta
 
 import jwt
-from asgi_lifespan import LifespanManager
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.messages import ModelResponse, TextPart
@@ -36,6 +35,7 @@ from server.main import create_app
 from server.models import User, UserApp
 from server.sdk import utc_now
 from server.tests.conftest import FIXTURE_APPS, JWT_SECRET, auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 async def test_expired_or_wrongly_signed_token_is_rejected_everywhere(clean_db):

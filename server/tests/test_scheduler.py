@@ -1,6 +1,5 @@
 from types import SimpleNamespace
 
-from asgi_lifespan import LifespanManager
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -10,6 +9,7 @@ from server.notifications import already_notified
 from server.scheduler import _scan_user, start_scheduler
 from server.sdk import TriggerEvent
 from server.tests.conftest import FIXTURE_APPS, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 def test_scheduler_is_disabled_when_fcm_is_off():

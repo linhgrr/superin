@@ -1,9 +1,9 @@
-from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
 from server.main import create_app
 from server.models import NotificationPref, UserApp
 from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 async def test_get_prefs_returns_only_installed_notifying_apps_and_honors_overrides(clean_db):

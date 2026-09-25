@@ -20,6 +20,10 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -27,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +55,7 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -65,8 +71,9 @@ import java.util.Locale
 private const val NEW_REMINDER = ""
 
 /**
- * The list's bottom clearance, so the last card can scroll out from under the FAB: the
- * FAB's height, its [Spacing.screenMargin] inset, and one margin more as the gap above it.
+ * The band at the bottom that the FAB owns: its height, its [Spacing.screenMargin] inset, and
+ * one margin more as the gap above it. The list's bottom padding, so the last card can scroll
+ * out from under the FAB, and the snackbar's, so it sits above the FAB rather than on it.
  * 56dp is the M3 `FloatingActionButton` container size -- M3 exposes no public token for it.
  */
 private val FabClearance = 56.dp + Spacing.screenMargin * 2
@@ -104,7 +111,7 @@ fun RemindersScreen(
     onRefresh: () -> Unit,
     onCreate: (ReminderIn, () -> Unit) -> Unit,
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (String, () -> Unit) -> Unit,
 ) {
     // One zone and one locale for the whole screen, so a row's summary, its next-fire
     // line and a freshly opened draft all agree with each other. LocalConfiguration
@@ -141,6 +148,30 @@ fun RemindersScreen(
             null -> null
             NEW_REMINDER -> ReminderDraft.new(ZonedDateTime.now(zone))
             else -> item?.let { ReminderDraft.from(it, zone) }
+        }
+    }
+
+    // Delete at once, then offer Undo -- Material's delete-with-undo, not a confirm first. Only
+    // on success: a delete that failed has deleted nothing, and says so in the error row.
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val deletedText = stringResource(R.string.reminders_deleted)
+    val undoLabel = stringResource(R.string.reminders_undo)
+    fun delete(item: ReminderOut) = onDelete(item.id) {
+        scope.launch {
+            // Replace rather than queue: showSnackbar waits its turn behind the one showing,
+            // so a second quick delete would otherwise sit out the first's whole timeout.
+            snackbar.currentSnackbarData?.dismiss()
+            // Long, and explicitly: M3 defaults a snackbar with an action to Indefinite.
+            val result = snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long)
+            // Re-created exactly as it was, zone and every Repeat field included -- not through
+            // ReminderDraft, which models fewer fields and writes the device's zone. The server
+            // gives it a new id. A one-time reminder whose moment passed in the meantime comes
+            // back as a 422 in the error row; any failed Undo lands there, and the reminder
+            // stays deleted.
+            if (result == SnackbarResult.ActionPerformed) {
+                onCreate(ReminderIn(text = item.text, at = item.at, repeat = item.repeat)) {}
+            }
         }
     }
 
@@ -193,7 +224,7 @@ fun RemindersScreen(
                                         zone = zone,
                                         locale = locale,
                                         onOpen = { target = item.id },
-                                        onDelete = { onDelete(item.id) },
+                                        onDelete = { delete(item) },
                                     )
                                 }
                             }
@@ -216,6 +247,11 @@ fun RemindersScreen(
                 )
             }
         }
+
+        // Positioned by hand rather than by a Scaffold of this screen's own, which would bring
+        // its own background, insets and FAB spacing into a screen the shell already frames.
+        // Above the FAB, where M3's Scaffold puts it too, so neither covers the other.
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
 
     draft?.let { d ->
@@ -401,7 +437,7 @@ private fun RemindersScreenPreview(
             onRefresh = {},
             onCreate = { _, _ -> },
             onUpdate = { _, _, _ -> },
-            onDelete = {},
+            onDelete = { _, _ -> },
         )
     }
 }

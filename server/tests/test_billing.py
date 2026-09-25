@@ -3,7 +3,6 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from asgi_lifespan import LifespanManager
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
@@ -16,6 +15,7 @@ from server.main import create_app
 from server.models import User, _utcnow
 from server.sdk import as_utc
 from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 def _app(billing_stub_enabled: bool):

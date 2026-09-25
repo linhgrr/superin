@@ -8,7 +8,6 @@ worth putting in the loader rather than after it.
 """
 
 import pytest
-from asgi_lifespan import LifespanManager
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
@@ -16,6 +15,7 @@ from server.config import Settings
 from server.loader import discover_apps
 from server.main import create_app
 from server.tests.conftest import FIXTURE_APPS, auth_headers, make_settings
+from server.tests.lifespan import LifespanManager
 
 
 def _settings(disabled: list[str]) -> Settings:
