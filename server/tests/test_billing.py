@@ -199,6 +199,26 @@ async def test_expired_token_is_refused_before_any_write(core_db, settings):
     assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
 
 
+@pytest.mark.parametrize("state", ["SUBSCRIPTION_STATE_CANCELED", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"])
+async def test_a_state_that_keeps_access_grants_until_expiry(core_db, settings, state):
+    verifier = FakeVerifier(_sub(state=state))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert ent.premium_active(_utcnow()) is True
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_ON_HOLD", "SUBSCRIPTION_STATE_PAUSED"],
+)
+async def test_a_state_without_access_is_refused_even_with_a_future_expiry(core_db, settings, state):
+    # A revoke/refund lands in EXPIRED while expiryTime can still be in the future.
+    verifier = FakeVerifier(_sub(state=state, expiry_time=_utcnow() + timedelta(days=20)))
+    with pytest.raises(AppError) as excinfo:
+        await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert excinfo.value.status_code == 402
+    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+
+
 async def test_owner_match_grants_premium_to_that_owner(core_db, settings):
     verifier = FakeVerifier(_sub(obfuscated_account_id="u1"))
     ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
