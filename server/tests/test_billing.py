@@ -280,6 +280,15 @@ async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
     assert a.status_code == 200 and b.status_code == 200
 
 
+async def test_verify_is_rate_limited_per_user(clean_db, monkeypatch):
+    monkeypatch.setattr("server.billing_routes._VERIFY_PER_HOUR", 2)
+    async with _client(stub=True) as c:
+        codes = [(await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})).status_code for _ in range(3)]
+        other = await c.post("/v1/billing/verify", json={"purchase_token": "tok-2"}, headers=auth_headers("u2"))
+    assert codes == [200, 200, 429]
+    assert other.status_code == 200  # a per-user budget, not a global one
+
+
 async def test_verify_uses_the_dependency_override_not_app_state_directly(clean_db):
     # The controller ruling: a fake verifier is injected via
     # app.dependency_overrides[get_play_verifier], never by monkeypatching
