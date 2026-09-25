@@ -91,6 +91,14 @@ class BillingViewModel(
      */
     private val terminalTokens = mutableSetOf<String>()
 
+    /**
+     * Tokens verify already accepted this session. `lastPurchases` keeps the copy Play
+     * delivered at purchase time, still marked unacknowledged, so without this every
+     * foreground re-posted a purchase the server had already applied -- one more Play API
+     * call each time, and the success screen again if the paywall happened to be open.
+     */
+    private val verifiedTokens = mutableSetOf<String>()
+
     init {
         viewModelScope.launch {
             billing.products.collect { products ->
@@ -139,6 +147,7 @@ class BillingViewModel(
         entitlementJob?.cancel()
         lastPurchases = emptyList()
         terminalTokens.clear()
+        verifiedTokens.clear()
         _uiState.update { it.copy(inFlight = false, error = null, entitlement = null) }
     }
 
@@ -202,9 +211,11 @@ class BillingViewModel(
     // practice (see StubBillingClient/the real Play wrapper it stands in for), so there is
     // nothing today that aggregates across a batch.
     private suspend fun verifyUnacknowledged(purchases: List<Purchase>) {
-        for (purchase in purchases.filterNot { it.acknowledged || it.token in terminalTokens }) {
+        val toPost = purchases.filterNot { it.acknowledged || it.token in terminalTokens || it.token in verifiedTokens }
+        for (purchase in toPost) {
             try {
                 val entitlement = api.verify(purchase.token)
+                verifiedTokens += purchase.token
                 // Supersedes a plan read still in flight: that answer predates this purchase.
                 entitlementJob?.cancel()
                 _uiState.update { it.copy(inFlight = false, error = null, entitlement = entitlement) }

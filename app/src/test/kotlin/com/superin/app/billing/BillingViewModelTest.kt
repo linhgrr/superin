@@ -452,4 +452,53 @@ class BillingViewModelTest {
         assertFalse(vm.uiState.value.inFlight)
         assertEquals(UserMessage(com.superin.app.R.string.billing_purchase_failed), vm.uiState.value.error)
     }
+
+    @Test
+    fun `a verified purchase is not posted again on the next foreground`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        var successes = 0
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = { successes++ })
+
+        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.reconcile()
+        vm.reconcile()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, verifyCalls)
+        assertEquals(1, successes)
+    }
+
+    @Test
+    fun `a verify that failed transiently is still retried on the next foreground`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath !=
+                VERIFY_PATH
+            ) {
+                return@platformHttp respond(FREE_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+            }
+            verifyCalls++
+            if (verifyCalls == 1) {
+                respond("""{"error":{"code":"service_unavailable"}}""", HttpStatusCode.ServiceUnavailable, JSON_HEADERS)
+            } else {
+                respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.reconcile()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, verifyCalls)
+        assertNull(vm.uiState.value.error)
+    }
 }
