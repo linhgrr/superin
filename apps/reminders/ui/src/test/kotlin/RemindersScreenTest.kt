@@ -49,8 +49,9 @@ private fun dailyReminder(id: String, text: String) = ReminderOut(
     nextFireAt = "2026-09-25T00:00:00Z",
 )
 
-// A different next-fire instant from the daily reminder above, so their "Next: …" rows are
-// two distinct strings -- an identical pair would make onNodeWithText ambiguous between them.
+// A different next-fire instant from the daily reminder above, so the "Next: …" line this
+// row must NOT draw is a distinct string from the one the daily row does -- an identical pair
+// would let the daily row's line fail the absence check below.
 private fun onceReminder(id: String, text: String) = ReminderOut(
     id = id,
     text = text,
@@ -145,7 +146,7 @@ class RemindersScreenTest {
     }
 
     @Test
-    fun `each reminder shows its text, its summary and its next fire time`() {
+    fun `each reminder shows its text and summary, and only a repeating one its next fire time`() {
         val daily = dailyReminder("id-1", "Stretch")
         val once = onceReminder("id-2", "Pay rent")
         compose.setContent { RemindersScreenUnderTest(listOf(daily, once)) }
@@ -162,6 +163,8 @@ class RemindersScreenTest {
         compose.onNodeWithText(daily.summary(resources, zone, locale)).assertIsDisplayed()
         compose.onNodeWithText(once.summary(resources, zone, locale)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_next, daily.nextFireText(zone, locale))).assertIsDisplayed()
+        // The one-time summary already carries the instant; a "Next:" line would repeat it.
+        compose.onNodeWithText(string(R.string.reminders_next, once.nextFireText(zone, locale))).assertDoesNotExist()
     }
 
     @Test

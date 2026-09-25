@@ -36,4 +36,7 @@
     <string name="reminders_error_text">Write 1–200 characters.</string>
     <string name="reminders_increase">Increase</string>
     <string name="reminders_decrease">Decrease</string>
+    <string name="reminders_discard_title">Discard changes?</string>
+    <string name="reminders_discard">Discard</string>
+    <string name="reminders_keep_editing">Keep editing</string>
 </resources>

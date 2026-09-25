@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, ValidationInfo
 
 
 def known_timezone_or_none(value: str | None) -> str | None:
@@ -60,8 +60,18 @@ def as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-def _to_utc_millis(value: datetime) -> datetime:
-    """Normalize a datetime onto tz-aware UTC at millisecond precision."""
+def _to_utc_millis(value: datetime, info: ValidationInfo) -> datetime:
+    """Normalize a datetime onto tz-aware UTC at millisecond precision.
+
+    A naive value is UTC (the Mongo read path) unless the validation context names the
+    user's timezone -- the agent's tool path (server/agent/dispatch.py), where the model
+    writes the wall time its prompt shows it.
+    """
+    zone = known_timezone_or_none((info.context or {}).get("timezone"))
+    if value.tzinfo is None and zone is not None:
+        # fold=0: an ambiguous autumn wall time takes its first (DST) instant, and a
+        # spring-gap time maps forward by the gap -- zoneinfo's standard reading.
+        value = value.replace(tzinfo=ZoneInfo(zone))
     aware = as_utc(value)
     return aware.replace(microsecond=(aware.microsecond // 1000) * 1000)
 
@@ -74,5 +84,6 @@ Unlike relying on `utc_now()` at write time plus `as_utc()` at read time,
 this holds regardless of how the value got into the document — a value read
 back from Mongo (naive), one a plugin sets by hand, or a string parsed from
 a request body — all normalize to the same tz-aware, millisecond-precision
-UTC instant.
+UTC instant. A naive value is UTC, except as an agent tool argument, where it is
+the user's wall time (see `_to_utc_millis`).
 """

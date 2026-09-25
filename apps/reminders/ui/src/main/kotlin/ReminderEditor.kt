@@ -1,10 +1,11 @@
 package com.superin.apps.reminders
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -17,12 +18,14 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,16 +38,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import com.superin.platform.sdk.UserMessage
@@ -99,7 +103,9 @@ fun ReminderEditor(
     onDismiss: () -> Unit,
     onSave: (ReminderDraft) -> Unit,
 ) {
-    var draft by remember(initial) { mutableStateOf(initial) }
+    // Saved, so a rotation mid-edit keeps what was typed. Keyed on `initial` only within one
+    // composition: a restored draft is kept even if the recomputed seed differs.
+    var draft by rememberSaveable(initial, stateSaver = DraftSaver) { mutableStateOf(initial) }
     // One zone for this sheet, matching the one RemindersScreen resolves for toInput(): both
     // are ZoneId.systemDefault() on the same device, so problem() and the eventual toInput()
     // never disagree about which zone "now" is in.
@@ -110,15 +116,42 @@ fun ReminderEditor(
     val locale = LocalConfiguration.current.locales[0]
     val problem = draft.problem(now)
 
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    // An implicit dismissal (scrim tap, swipe down, system back) of an edited draft asks
+    // first. Cancel does not: that button is the user saying so.
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val dirty by rememberUpdatedState(draft != initial)
+    val sheetState = rememberModalBottomSheetState(
         // Straight to full height: this editor has more fields than fit a half-height
         // sheet, which would open with most of them off-screen.
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        skipPartiallyExpanded = true,
+        // The scrim tap and the swipe both ask this before hiding. Remembered once: the
+        // sheet's saved state is keyed on this lambda, so a fresh one per recomposition would
+        // rebuild the sheet -- hence `dirty` read through rememberUpdatedState, not captured.
+        confirmValueChange = remember {
+            { value: SheetValue ->
+                val veto = value == SheetValue.Hidden && dirty
+                if (veto) confirmDiscard = true
+                !veto
+            }
+        },
+    )
+
+    ModalBottomSheet(
+        // Checked again because M3 1.4.0 calls this unconditionally after a hide() the veto
+        // above stopped: from its own back callback, and from the dialog window's
+        // touch-outside path, which neither the veto nor the BackHandler below sees.
+        onDismissRequest = { if (dirty) confirmDiscard = true else onDismiss() },
+        sheetState = sheetState,
     ) {
+        // While dirty, back is ours, not M3's: its predictive-back callback shrinks the sheet
+        // as the gesture runs and never restores it after a vetoed hide. Composed inside the
+        // sheet, so it lands on the sheet dialog's own dispatcher, after M3's callback, and
+        // wins. `shouldDismissOnBackPress` cannot do this: M3 1.4.0 reads it once, when the
+        // dialog is built. A clean draft keeps M3's animated predictive dismissal.
+        BackHandler(enabled = dirty) { confirmDiscard = true }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -228,7 +261,53 @@ fun ReminderEditor(
             },
         )
     }
+    if (confirmDiscard) {
+        AlertDialog(
+            // Back or a tap outside this dialog reads as Keep editing, not as Discard.
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.reminders_discard_title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscard = false
+                        onDismiss()
+                    },
+                ) { Text(stringResource(R.string.reminders_discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text(stringResource(R.string.reminders_keep_editing))
+                }
+            },
+        )
+    }
 }
+
+/** [ReminderDraft] as primitives. Here rather than on the draft, which stays Compose-free. */
+private val DraftSaver = listSaver<ReminderDraft, Any>(
+    save = {
+        listOf(
+            it.text,
+            it.kind.name,
+            it.interval,
+            it.weekdays.toIntArray(),
+            it.monthDay,
+            it.date.toString(),
+            it.time.toString(),
+        )
+    },
+    restore = {
+        ReminderDraft(
+            text = it[0] as String,
+            kind = RepeatKind.valueOf(it[1] as String),
+            interval = it[2] as Int,
+            weekdays = (it[3] as IntArray).toSet(),
+            monthDay = it[4] as Int,
+            date = LocalDate.parse(it[5] as String),
+            time = LocalTime.parse(it[6] as String),
+        )
+    },
+)
 
 private fun errorRes(problem: DraftProblem): Int = when (problem) {
     // "The text problems" per the brief: blank and over-length both read as one message,
@@ -262,7 +341,10 @@ private fun RepeatKindRow(selected: RepeatKind, onSelect: (RepeatKind) -> Unit) 
                 selected = selected == kind,
                 onClick = { onSelect(kind) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = kinds.size),
-                label = { Text(labels.getValue(kind)) },
+                // No checkmark: on a phone it takes ~26dp of a ~66dp slot, enough to wrap a
+                // label, and the selected container colour already marks the choice.
+                icon = {},
+                label = { Text(labels.getValue(kind), maxLines = 1) },
             )
         }
     }
@@ -287,12 +369,8 @@ private fun IntervalStepper(kind: RepeatKind, interval: Int, onChange: (Int) -> 
 }
 
 /**
- * A `− value +` row, shared by the interval and the day-of-month fields.
- *
- * The glyphs are plain [Text], not [androidx.compose.material3.Icon]: the SDK's icon set
- * (`tools/assets/fetch_design_assets.py`) has no generic add/remove symbol, and these two
- * characters are not prose that needs translating. [contentDescription] on each button --
- * not on the glyph -- is what a screen reader actually announces.
+ * A `− value +` row, shared by the interval and the day-of-month fields. Each [Icon]'s
+ * contentDescription is its button's accessible label: IconButton merges it in.
  */
 @Composable
 private fun StepperRow(
@@ -302,18 +380,12 @@ private fun StepperRow(
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
 ) {
-    val decreaseDescription = stringResource(R.string.reminders_decrease)
-    val increaseDescription = stringResource(R.string.reminders_increase)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            onClick = onDecrease,
-            enabled = canDecrease,
-            modifier = Modifier.semantics { contentDescription = decreaseDescription },
-        ) {
-            // clearAndSetSemantics: the glyph's own "text" would otherwise merge in
-            // alongside the button's contentDescription above -- the same call
-            // ScreenContent.kt's SuperinSkeleton makes to keep one label, not two.
-            Text("−", modifier = Modifier.clearAndSetSemantics {}) // noqa: i18n
+        IconButton(onClick = onDecrease, enabled = canDecrease) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_remove),
+                contentDescription = stringResource(R.string.reminders_decrease),
+            )
         }
         Text(
             label,
@@ -321,21 +393,22 @@ private fun StepperRow(
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
-        IconButton(
-            onClick = onIncrease,
-            enabled = canIncrease,
-            modifier = Modifier.semantics { contentDescription = increaseDescription },
-        ) {
-            Text("+", modifier = Modifier.clearAndSetSemantics {}) // noqa: i18n
+        IconButton(onClick = onIncrease, enabled = canIncrease) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
+                contentDescription = stringResource(R.string.reminders_increase),
+            )
         }
     }
 }
 
 @Composable
 private fun WeekdayRow(selected: Set<Int>, locale: Locale, onToggle: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    // Wrapping, not scrolling: a scrolled row hid the weekend chips off-screen on a phone.
+    FlowRow(
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         // 0 = Monday .. 6 = Sunday, the server's own numbering (see ReminderDraft's KDoc);
         // DayOfWeek.of(1) is Monday, so the same +1 offset ReminderSummary.kt uses.

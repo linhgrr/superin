@@ -36,10 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
@@ -65,6 +63,13 @@ import java.util.Locale
  * (apps/reminders/service/api.py, tools.py), which never is.
  */
 private const val NEW_REMINDER = ""
+
+/**
+ * The list's bottom clearance, so the last card can scroll out from under the FAB: the
+ * FAB's height, its [Spacing.screenMargin] inset, and one margin more as the gap above it.
+ * 56dp is the M3 `FloatingActionButton` container size -- M3 exposes no public token for it.
+ */
+private val FabClearance = 56.dp + Spacing.screenMargin * 2
 
 /**
  * This screen's integration half: the ViewModel's state collected here, its methods
@@ -110,10 +115,10 @@ fun RemindersScreen(
     val resources = LocalContext.current.resources
 
     // The editor's own state, in the Screen and not the ViewModel -- the call NotesScreen
-    // makes. Only `target` is rememberSaveable: a ReminderDraft carries a LocalDate,
-    // a LocalTime and a Set<Int>, none of them trivially Saveable, so a rotation mid-edit
-    // reopens the editor on the same reminder but loses whatever was typed since -- the
-    // draft below is recomputed fresh from what the ViewModel still has loaded.
+    // makes. `target` is rememberSaveable, so a rotation mid-edit reopens the editor on the
+    // same reminder. The draft below is only the editor's seed, recomputed from what the
+    // ViewModel still has loaded; what was typed since survives in ReminderEditor, which
+    // saves its own draft.
     var target by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Whether this editor has tried a save -- the payload's `error` is whatever last
@@ -138,8 +143,6 @@ fun RemindersScreen(
             else -> item?.let { ReminderDraft.from(it, zone) }
         }
     }
-
-    val addDescription = stringResource(R.string.reminders_add)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
@@ -179,9 +182,9 @@ fun RemindersScreen(
                             LazyColumn(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                                // Bottom clearance for the FAB floating over the last row --
-                                // it would otherwise sit on top of that row's delete button.
-                                contentPadding = PaddingValues(bottom = Spacing.xxl),
+                                // The FAB floats over the last card's lower right; without
+                                // this that card could never scroll clear of it.
+                                contentPadding = PaddingValues(bottom = FabClearance),
                             ) {
                                 items(content.items, key = { it.id }) { item ->
                                     RemindersItemRow(
@@ -205,19 +208,11 @@ fun RemindersScreen(
         if (state is ScreenState.Data) {
             FloatingActionButton(
                 onClick = { target = NEW_REMINDER },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(Spacing.screenMargin)
-                    .semantics { contentDescription = addDescription },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.screenMargin),
             ) {
-                // A plain glyph, not a resource: the SDK's icon set has no generic "add",
-                // and this is a symbol rather than a word that needs translating.
-                // clearAndSetSemantics drops its own "text" so only the FAB's
-                // contentDescription above is announced.
-                Text(
-                    "+", // noqa: i18n
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.clearAndSetSemantics {},
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
+                    contentDescription = stringResource(R.string.reminders_add),
                 )
             }
         }
@@ -291,11 +286,15 @@ private fun RemindersItemRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                stringResource(R.string.reminders_next, item.nextFireText(zone, locale)),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Repeating only: a one-time reminder's summary already carries its instant, so
+            // a "Next:" line would say the same date-time twice.
+            if (item.repeat != null) {
+                Text(
+                    stringResource(R.string.reminders_next, item.nextFireText(zone, locale)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

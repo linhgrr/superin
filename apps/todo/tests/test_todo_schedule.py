@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from server import schedules
 from server.models import ScheduledJob
@@ -85,3 +85,24 @@ async def test_a_schedule_failure_never_fails_the_task_write(todo_client, monkey
 
     assert response.status_code == 201
     assert await _job(response.json()["id"]) is None
+
+
+async def test_the_agent_tools_echo_the_deadline_in_local_time(todo_app):
+    # The stored due_at is UTC; the model confirms a deadline to the user in their own
+    # clock, so it gets that clock back rather than converting 04:32Z itself.
+    import sys
+
+    from server.sdk import AppContext
+
+    tools = sys.modules["superin_apps.todo.service.tools"]
+    ctx = AppContext(user_id="t1", app_id="todo", timezone="Asia/Bangkok")
+    due = datetime(2030, 9, 25, 4, 32, tzinfo=UTC)
+
+    added = await tools.todo_add(ctx, title="Gửi hợp đồng", due_at=due)
+    assert added["due_local"] == "2030-09-25T11:32+07:00"
+    updated = await tools.todo_update(ctx, task_id=added["id"], title="Gửi hợp đồng gấp")
+    assert updated["due_local"] == "2030-09-25T11:32+07:00"
+    assert (await tools.todo_list(ctx))[0]["due_local"] == "2030-09-25T11:32+07:00"
+
+    no_deadline = await tools.todo_add(ctx, title="Không hạn")
+    assert "due_local" not in no_deadline

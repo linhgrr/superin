@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
+
 from server.agent.dispatch import dispatch
-from server.sdk import AppContext, tool
+from server.sdk import AppContext, UtcMillis, tool
 
 
 @tool("t.echo", "echo a bounded string")
@@ -84,3 +86,17 @@ async def test_an_oversized_result_is_capped():
 async def test_a_result_within_the_cap_is_not_marked_truncated():
     result = await dispatch(echo.__tool__, CTX, {"text": "a"}, max_result_chars=2_000)
     assert not result.truncated
+
+
+@tool("t.when", "echo a datetime back")
+async def when(ctx: AppContext, at: UtcMillis) -> dict:
+    return {"at": at}
+
+
+async def test_a_naive_datetime_argument_is_read_in_the_users_timezone():
+    # The model writes the user's wall time (its prompt shows that clock); read as UTC it
+    # landed a Todo deadline 7h late for a +07 user.
+    ctx = AppContext(user_id="u1", timezone="Asia/Bangkok")
+    result = await dispatch(when.__tool__, ctx, {"at": "2026-09-25T11:32:00"})
+    assert result.ok
+    assert result.payload == {"at": datetime(2026, 9, 25, 4, 32, tzinfo=UTC)}

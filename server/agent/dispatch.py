@@ -65,7 +65,9 @@ async def dispatch(
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
 ) -> DispatchResult:
     try:
-        validated = tool_def.params_model.model_validate(raw_args)
+        # The timezone context makes a naive datetime argument the user's wall time, not
+        # UTC: that is the clock the model's prompt shows (server/sdk/datetime_utils.py).
+        validated = tool_def.params_model.model_validate(raw_args, context={"timezone": ctx.timezone})
     except ValidationError as exc:
         # Log the detail, tell the model only that its arguments were wrong
         # plus which fields — enough to retry, without echoing back data.
