@@ -47,6 +47,7 @@ async def sync_due_schedule(ctx: AppContext, task: TodoTask) -> None:
             if fresh is None:
                 await ctx.unschedule(_key(str(task.id)))
                 return
+            # Every field _apply reads: one that joins the push's params joins this tuple too.
             if (fresh.title, fresh.done, fresh.due_at) == (task.title, task.done, task.due_at):
                 return
             task = fresh

@@ -167,7 +167,8 @@ fun RemindersScreen(
             // Re-created exactly as it was, zone and every Repeat field included -- not through
             // ReminderDraft, which models fewer fields and writes the device's zone. The server
             // gives it a new id. A one-time reminder whose moment passed in the meantime comes
-            // back as a 422 in the error row.
+            // back as a 422 in the error row; any failed Undo lands there, and the reminder
+            // stays deleted.
             if (result == SnackbarResult.ActionPerformed) {
                 onCreate(ReminderIn(text = item.text, at = item.at, repeat = item.repeat)) {}
             }
