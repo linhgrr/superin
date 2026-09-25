@@ -106,3 +106,42 @@ async def test_the_agent_tools_echo_the_deadline_in_local_time(todo_app):
 
     no_deadline = await tools.todo_add(ctx, title="Không hạn")
     assert "due_local" not in no_deadline
+
+
+def _todo_modules():
+    import sys
+
+    return (
+        sys.modules["superin_apps.todo.service.schedule"],
+        sys.modules["superin_apps.todo.service.models"].TodoTask,
+    )
+
+
+async def test_a_delete_racing_the_schedule_write_leaves_no_push(todo_app):
+    # A PATCH holds its task snapshot while a concurrent DELETE removes the task: the
+    # PATCH's schedule write must not resurrect a push for a task that no longer exists.
+    from server.sdk import AppContext
+
+    schedule, TodoTask = _todo_modules()
+    ctx = AppContext(user_id="t1", app_id="todo")
+    task = await ctx.repo(TodoTask).insert(title="Gửi hợp đồng", due_at=utc_now() + timedelta(hours=2))
+    await ctx.repo(TodoTask).delete(str(task.id))
+
+    await schedule.sync_due_schedule(ctx, task)
+
+    assert await _job(str(task.id)) is None
+
+
+async def test_an_out_of_order_patch_schedules_the_stored_deadline(todo_app):
+    # Two PATCHes interleave: the one holding the older deadline schedules last. The push
+    # must follow the deadline as stored, not that stale snapshot.
+    from server.sdk import AppContext
+
+    schedule, TodoTask = _todo_modules()
+    ctx = AppContext(user_id="t1", app_id="todo")
+    stale = await ctx.repo(TodoTask).insert(title="Gửi hợp đồng", due_at=utc_now() + timedelta(hours=2))
+    stored = await ctx.repo(TodoTask).update(str(stale.id), {"due_at": utc_now() + timedelta(hours=5)})
+
+    await schedule.sync_due_schedule(ctx, stale)
+
+    assert (await _job(str(stale.id))).next_fire_at == stored.due_at
