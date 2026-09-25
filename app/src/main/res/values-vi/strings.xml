@@ -93,9 +93,9 @@
     <plurals name="billing_price_every_months">
         <item quantity="other">%1$s mỗi %2$d tháng</item>
     </plurals>
-    <string name="billing_benefit_apps">Mở khóa mọi mini-app Premium</string>
+    <string name="billing_benefit_apps">Superin vẫn miễn phí — Premium mở khóa toàn bộ mini-app Premium</string>
     <string name="billing_benefit_messages">Nhiều tin nhắn AI hơn hẳn mỗi tháng</string>
-    <string name="billing_renewal_terms">Tự động gia hạn với giá trên cho đến khi bạn hủy. Hủy bất cứ lúc nào trong Google Play — bạn vẫn dùng Premium đến hết kỳ đã thanh toán.</string>
+    <string name="billing_renewal_terms">Tự động gia hạn theo giá trên cho đến khi bạn hủy. Hủy bất cứ lúc nào trong Google Play — bạn vẫn dùng Premium đến hết kỳ đã thanh toán.</string>
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>

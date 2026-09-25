@@ -95,6 +95,26 @@ class BillingScreenTest {
     }
 
     @Test
+    fun `a multi-month period reads from the plural, with the price and the count in place`() {
+        val quarterly = product.copy(billingPeriod = "P3M")
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(quarterly), loading = false, available = true),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        val expected = RuntimeEnvironment.getApplication().resources
+            .getQuantityString(com.superin.app.R.plurals.billing_price_every_months, 3, quarterly.displayPrice, 3)
+        compose.onNodeWithText(expected).assertIsDisplayed()
+    }
+
+    @Test
     fun `an unavailable billing state shows the unavailable message and Try again, not Subscribe`() {
         // available = false with a product still in the list on purpose: the ONLY thing that
         // may withhold Subscribe here is the `available` gate, so a branch that ignores it
