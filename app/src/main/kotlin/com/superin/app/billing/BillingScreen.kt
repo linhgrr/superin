@@ -54,8 +54,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
-import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SuperinErrorRetry
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinLoading
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -92,6 +93,9 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
     // restore it. The primary way out is the success CTA, which runs the original `onPurchased`.
     var purchased by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.purchased.collect { purchased = true } }
+    // Opening the paywall after an earlier failure retries by itself; a no-op when Play's
+    // last answer had something to sell.
+    LaunchedEffect(Unit) { viewModel.refreshCatalog() }
     if (purchased) {
         BillingSuccess(onContinue = onPurchased)
     } else {
@@ -100,6 +104,7 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
             onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
             onClose = onClose,
             onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
+            onRetry = viewModel::refreshCatalog,
         )
     }
 }
@@ -167,11 +172,12 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
 }
 
 /**
- * @param uiState everything the screen renders, in one value. [BillingUiState.available]
- *   gates the catalogue: false withholds the whole list (and its Subscribe buttons) in
- *   favour of the unavailable message, because a store the app cannot reach must offer no
- *   dead button to press. An active [BillingUiState.entitlement] outranks both; null renders
- *   exactly like a free user.
+ * @param uiState everything the screen renders, in one value. [BillingUiState.loading]
+ *   shows a spinner until Play answers, so a slow connect never reads as a failure. Then
+ *   [BillingUiState.available] gates the catalogue: false withholds the whole list (and its
+ *   Subscribe buttons) in favour of the unavailable message and [onRetry], because a store
+ *   the app cannot reach must offer no dead button to press. An active
+ *   [BillingUiState.entitlement] outranks all of these; null renders exactly like a free user.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -180,6 +186,7 @@ fun BillingScreen(
     onSubscribe: (BillingProduct) -> Unit,
     onClose: () -> Unit,
     onManageSubscription: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -210,8 +217,9 @@ fun BillingScreen(
         val premium = uiState.entitlement?.takeIf { it.premiumActive }
         when {
             premium != null -> BillingActive(premium.premiumUntil, onManageSubscription)
+            uiState.loading -> SuperinLoading(Modifier.weight(1f))
             !uiState.available ->
-                SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.weight(1f))
+                SuperinErrorRetry(UserMessage(R.string.billing_unavailable), onRetry, Modifier.weight(1f))
             else -> LazyColumn(
                 contentPadding = PaddingValues(Spacing.screenMargin),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -405,7 +413,13 @@ private fun BillingScreenPreviewDark() = BillingScreenPreview(darkTheme = true)
 @Composable
 private fun BillingScreenPreviewInFlight() = BillingScreenPreview(darkTheme = false, inFlight = true)
 
-/** No products and no reachable store: the unavailable message, and no button to press. */
+/** Play has not answered yet: a spinner, not the unavailable message. */
+@Preview(name = "Billing, loading", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingScreenPreviewLoading() =
+    BillingScreenPreview(darkTheme = false, products = emptyList(), loading = true, available = false)
+
+/** Play answered with nothing to buy: the unavailable message and Try again, no Subscribe. */
 @Preview(name = "Billing, unavailable", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun BillingScreenPreviewUnavailable() =
@@ -423,6 +437,7 @@ private fun BillingScreenPreviewPremium() = BillingScreenPreview(
 private fun BillingScreenPreview(
     darkTheme: Boolean,
     products: List<BillingProduct> = PREVIEW_PRODUCTS,
+    loading: Boolean = false,
     available: Boolean = true,
     inFlight: Boolean = false,
     error: UserMessage? = null,
@@ -432,6 +447,7 @@ private fun BillingScreenPreview(
         BillingScreen(
             uiState = BillingUiState(
                 products = products,
+                loading = loading,
                 available = available,
                 inFlight = inFlight,
                 error = error,
@@ -440,6 +456,7 @@ private fun BillingScreenPreview(
             onSubscribe = {},
             onClose = {},
             onManageSubscription = {},
+            onRetry = {},
         )
     }
 }

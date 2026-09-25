@@ -63,8 +63,19 @@ private class FakeBillingClient(
         PurchaseOutcome.Success(listOf(Purchase(token = "tok", productId = product.id, acknowledged = false)))
     },
 ) : BillingClient {
-    private val _products = MutableStateFlow(if (available) listOf(PREMIUM_PRODUCT) else emptyList())
+    private val _products = MutableStateFlow<List<BillingProduct>?>(
+        if (available) listOf(PREMIUM_PRODUCT) else emptyList(),
+    )
     override val products = _products.asStateFlow()
+    var refreshes = 0
+
+    fun answer(products: List<BillingProduct>?) {
+        _products.value = products
+    }
+
+    override fun refresh() {
+        refreshes++
+    }
 
     private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
     override val outcomes = _outcomes.asSharedFlow()
@@ -381,5 +392,33 @@ class BillingViewModelTest {
         assertEquals(2, reads)
         assertEquals(true, vm.uiState.value.entitlement?.premiumActive)
         assertNull(vm.uiState.value.error)
+    }
+
+    @Test
+    fun `the catalogue reads loading until Play answers, then available`() = runTest(dispatcher) {
+        val billing = FakeBillingClient().apply { answer(null) }
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.loading)
+        assertFalse(vm.uiState.value.available)
+
+        billing.answer(listOf(PREMIUM_PRODUCT))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.loading)
+        assertTrue(vm.uiState.value.available)
+    }
+
+    @Test
+    fun `an empty answer is unavailable, not loading, and retry asks Play again`() = runTest(dispatcher) {
+        val billing = FakeBillingClient(available = false)
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+        dispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.loading)
+        assertFalse(vm.uiState.value.available)
+
+        vm.refreshCatalog()
+
+        assertEquals(1, billing.refreshes)
     }
 }

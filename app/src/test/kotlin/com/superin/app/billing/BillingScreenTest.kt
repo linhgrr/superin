@@ -1,7 +1,9 @@
 package com.superin.app.billing
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import com.superin.platform.sdk.R as SdkR
 
 /**
  * The Route/Screen split's payoff: [BillingScreen] is a pure function of a
@@ -47,6 +50,13 @@ class BillingScreenTest {
     private val subscribeLabel: String
         get() = string(com.superin.app.R.string.billing_subscribe)
 
+    // SuperinErrorRetry wraps its message in "Error: …" (superin_error_prefix).
+    private val unavailableMessage: String
+        get() = string(SdkR.string.superin_error_prefix, string(com.superin.app.R.string.billing_unavailable))
+
+    private val retryLabel: String
+        get() = string(SdkR.string.superin_action_retry)
+
     // What Play policy requires the offer itself to say, beyond the price on the card.
     private val disclosures: List<String>
         get() = listOf(
@@ -61,10 +71,11 @@ class BillingScreenTest {
         compose.setContent {
             SuperinTheme {
                 BillingScreen(
-                    uiState = BillingUiState(products = listOf(product), available = true),
+                    uiState = BillingUiState(products = listOf(product), loading = false, available = true),
                     onSubscribe = { subscribed = it },
                     onClose = {},
                     onManageSubscription = {},
+                    onRetry = {},
                 )
             }
         }
@@ -84,24 +95,51 @@ class BillingScreenTest {
     }
 
     @Test
-    fun `an unavailable billing state shows the unavailable message, not Subscribe`() {
+    fun `an unavailable billing state shows the unavailable message and Try again, not Subscribe`() {
         // available = false with a product still in the list on purpose: the ONLY thing that
         // may withhold Subscribe here is the `available` gate, so a branch that ignores it
         // and renders the list would show a Subscribe button and fail the assertion below.
+        var retried = false
         compose.setContent {
             SuperinTheme {
                 BillingScreen(
-                    uiState = BillingUiState(products = listOf(product), available = false),
+                    uiState = BillingUiState(products = listOf(product), loading = false, available = false),
                     onSubscribe = {},
                     onClose = {},
                     onManageSubscription = {},
+                    onRetry = { retried = true },
                 )
             }
         }
 
-        compose.onNodeWithText(string(com.superin.app.R.string.billing_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText(unavailableMessage).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
         disclosures.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        // A failure is not a dead end: Try again asks Play once more.
+        compose.onNodeWithText(retryLabel).performClick()
+        assertTrue(retried)
+    }
+
+    @Test
+    fun `while Play is still answering the paywall shows a spinner, not unavailable`() {
+        // The ViewModel's first state, verbatim: nothing loaded yet, so nothing available
+        // either. A branch that ignores `loading` would call this unavailable.
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText(unavailableMessage).assertDoesNotExist()
+        compose.onNodeWithText(retryLabel).assertDoesNotExist()
+        compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
     }
 
     @Test
@@ -113,12 +151,14 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(
                         products = listOf(product),
+                        loading = false,
                         available = true,
                         entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
                     ),
                     onSubscribe = {},
                     onClose = {},
                     onManageSubscription = {},
+                    onRetry = {},
                 )
             }
         }
@@ -136,12 +176,14 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(
                         products = listOf(product),
+                        loading = false,
                         available = true,
                         entitlement = EntitlementOut(premiumActive = false, premiumUntil = null),
                     ),
                     onSubscribe = {},
                     onClose = {},
                     onManageSubscription = {},
+                    onRetry = {},
                 )
             }
         }
@@ -163,6 +205,7 @@ class BillingScreenTest {
                     onSubscribe = {},
                     onClose = {},
                     onManageSubscription = { managed = true },
+                    onRetry = {},
                 )
             }
         }

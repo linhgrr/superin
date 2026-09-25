@@ -60,9 +60,16 @@ sealed interface PurchaseOutcome {
  * callers. [StubBillingClient] is the only implementation for now.
  */
 interface BillingClient {
-    val products: StateFlow<List<BillingProduct>>
+    /**
+     * What Play sells, or null while that is not known yet. Empty means Play answered and
+     * there is nothing to buy -- unreachable, BILLING_UNAVAILABLE, no base plan.
+     */
+    val products: StateFlow<List<BillingProduct>?>
     val outcomes: Flow<PurchaseOutcome>
 
     /** [activity] is unused by the stub but required by Play's own launchBillingFlow. */
     fun launchPurchase(activity: Activity, product: BillingProduct)
+
+    /** Asks Play again after an empty answer -- the paywall's retry. A no-op otherwise. */
+    fun refresh()
 }

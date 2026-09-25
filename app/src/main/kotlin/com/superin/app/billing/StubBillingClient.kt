@@ -38,6 +38,8 @@ class StubBillingClient(private val obfuscatedAccountId: () -> String? = { null 
     private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
     override val outcomes = _outcomes.asSharedFlow()
 
+    override fun refresh() = Unit
+
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
         val purchase = Purchase(token = UUID.randomUUID().toString(), productId = product.id, acknowledged = false)
         _outcomes.tryEmit(PurchaseOutcome.Success(listOf(purchase)))

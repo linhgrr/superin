@@ -23,14 +23,14 @@ import kotlinx.coroutines.launch
 /**
  * Everything the billing screen renders, in one value.
  *
- * [available] derives from [products] rather than carrying its own flag: the stub (and the
- * real Play wrapper later) reports an empty catalogue precisely when Play is unreachable or
- * BILLING_UNAVAILABLE, so a second signal here would only be a second thing to keep in step
- * with the first.
+ * [loading] and [available] derive from [BillingClient.products] rather than carrying flags
+ * of their own: null there is "Play has not answered yet", empty is "nothing to buy", so a
+ * second signal here would only be a second thing to keep in step with the first.
  */
 data class BillingUiState(
     val products: List<BillingProduct> = emptyList(),
     val inFlight: Boolean = false,
+    val loading: Boolean = true,
     val available: Boolean = false,
     val error: UserMessage? = null,
     /**
@@ -92,13 +92,22 @@ class BillingViewModel(
     init {
         viewModelScope.launch {
             billing.products.collect { products ->
-                _uiState.update { it.copy(products = products, available = products.isNotEmpty()) }
+                _uiState.update {
+                    it.copy(
+                        products = products.orEmpty(),
+                        loading = products == null,
+                        available = !products.isNullOrEmpty(),
+                    )
+                }
             }
         }
         viewModelScope.launch {
             billing.outcomes.collect { outcome -> handleOutcome(outcome) }
         }
     }
+
+    /** The paywall's entry and its retry: asks Play again if the last answer was empty. */
+    fun refreshCatalog() = billing.refresh()
 
     fun subscribe(activity: Activity, product: BillingProduct) {
         _uiState.update { it.copy(inFlight = true) }
