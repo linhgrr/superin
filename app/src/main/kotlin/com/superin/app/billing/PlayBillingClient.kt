@@ -183,15 +183,17 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
  * `firstOrNull()` -- Play does not order offers, and a trial or intro offer added later in
  * Play Console would then set both the price shown ("Free") and what gets bought. Trials are
  * ignored on purpose: Play policy requires the paywall to state a trial's terms first.
+ * `single`, not `first`: a second base plan (say, yearly) under the same product would be
+ * the same guess again, so two of them read as unavailable until the paywall offers a choice.
  */
-// ponytail: base plan only; add offer selection together with trial disclosure when one exists.
+// ponytail: one base plan only; add plan and offer selection, with trial disclosure, when needed.
 private fun ProductDetails.basePlan(): ProductDetails.SubscriptionOfferDetails? =
-    subscriptionOfferDetails?.firstOrNull { it.offerId == null }
+    subscriptionOfferDetails?.singleOrNull { it.offerId == null }
 
 /** Null when there is no base plan to sell, so the paywall reads unavailable, not priceless. */
-private fun ProductDetails.toBillingProduct(): BillingProduct? {
-    // The recurring phase: a base plan has exactly one, and it is always last.
-    val price = basePlan()?.pricingPhases?.pricingPhaseList?.lastOrNull() ?: return null
+internal fun ProductDetails.toBillingProduct(): BillingProduct? {
+    // A base plan -- auto-renewing, prepaid or installment -- has exactly one pricing phase.
+    val price = basePlan()?.pricingPhases?.pricingPhaseList?.singleOrNull() ?: return null
     // `name`, not `title`: Play's title appends the app name -- "Premium (Monthly) (Superin)".
     return BillingProduct(
         id = productId,
