@@ -104,12 +104,15 @@ class ScopedRepo(Generic[TDoc]):
         return await self.find(*clauses).count()
 
 
-@dataclass
+# Frozen: a plugin that reassigned user_id would read another user's rows through repo(),
+# and one that reassigned app_id would schedule as another app. The platform alone binds
+# them -- with dataclasses.replace, or installed_context()'s one object.__setattr__.
+@dataclass(frozen=True)
 class AppContext:
     user_id: str
     # The plugin this context acts for. Bound by the platform, never by the plugin:
-    # dispatch() sets it per tool from the tool's `<app_id>.` prefix, and
-    # installed_context() sets it for every route of a plugin's router.
+    # dispatch() sets it per tool from the tool's `<app_id>.` prefix, installed_context()
+    # for every route of a plugin's router, and the trigger scan (scheduler.py) per trigger.
     app_id: str | None = None
     # The chat request's IANA zone (already validated), when this ctx serves a chat turn.
     timezone: str | None = None
