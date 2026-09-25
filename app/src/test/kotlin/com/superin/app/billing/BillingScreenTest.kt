@@ -49,6 +49,7 @@ class BillingScreenTest {
                     uiState = BillingUiState(products = listOf(product), available = true),
                     onSubscribe = { subscribed = it },
                     onClose = {},
+                    onManageSubscription = {},
                 )
             }
         }
@@ -60,6 +61,8 @@ class BillingScreenTest {
         // The exact product, not merely "some click happened": a Subscribe wired to a stale
         // or wrong product would click through to the wrong lambda and leave this null/other.
         assertEquals(product, subscribed)
+        // A free user has no subscription to manage.
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_manage)).assertDoesNotExist()
     }
 
     @Test
@@ -73,6 +76,7 @@ class BillingScreenTest {
                     uiState = BillingUiState(products = listOf(product), available = false),
                     onSubscribe = {},
                     onClose = {},
+                    onManageSubscription = {},
                 )
             }
         }
@@ -95,12 +99,34 @@ class BillingScreenTest {
                     ),
                     onSubscribe = {},
                     onClose = {},
+                    onManageSubscription = {},
                 )
             }
         }
 
         compose.onNodeWithText(string(com.superin.app.R.string.billing_active_title)).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a subscriber can manage their subscription from the paywall`() {
+        // Play policy: a subscriber must be able to find how to manage or cancel.
+        var managed = false
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = { managed = true },
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_manage)).performClick()
+        assertTrue(managed)
     }
 
     @Test

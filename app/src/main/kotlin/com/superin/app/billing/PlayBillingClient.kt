@@ -26,7 +26,6 @@ import com.android.billingclient.api.BillingClient as GoogleBillingClient
 import com.android.billingclient.api.Purchase as GooglePurchase
 
 private const val TAG = "PlayBillingClient"
-private const val PRODUCT_ID = "premium_monthly"
 private const val RECONNECT_BASE_DELAY_MS = 1_000L
 
 // ponytail: fixed 15-minute ceiling, no jitter -- revisit with jitter across devices if
@@ -114,7 +113,7 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             .setProductList(
                 listOf(
                     QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(PRODUCT_ID)
+                        .setProductId(PREMIUM_PRODUCT_ID)
                         .setProductType(GoogleBillingClient.ProductType.SUBS)
                         .build(),
                 ),

@@ -3,6 +3,9 @@ package com.superin.app
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.superin.app.auth.UserIdentity
+import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -103,6 +107,34 @@ class ProfileScreenTest {
 
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
         compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a premium user can open Play's subscription center`() {
+        // Play policy: a subscriber must be able to find how to manage or cancel. Through the
+        // Route with a fake UriHandler, so both the button and the URL the Route opens are pinned.
+        val opened = mutableListOf<String>()
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) {
+                opened += uri
+            }
+        }
+        compose.setContent {
+            SuperinTheme {
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    ProfileRoute(
+                        vm = ProfileViewModel(deleteAccountRequest = {}),
+                        onSignOut = {},
+                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText(string(R.string.billing_manage)).performClick()
+
+        assertEquals(listOf(MANAGE_SUBSCRIPTION_URL), opened)
     }
 
     @Test

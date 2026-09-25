@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,6 +48,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.app.billing.activeUntilText
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinInlineError
@@ -81,6 +83,8 @@ private val LANGUAGES = listOf(
  * only ever have rendered the "System" row checked.
  *
  * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
+ * Opening Play's subscription center goes through [LocalUriHandler], a platform global too,
+ * so it is read here and the Screen only sees a callback.
  */
 @Composable
 fun ProfileRoute(
@@ -94,6 +98,7 @@ fun ProfileRoute(
     var selected by remember {
         mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
+    val uriHandler = LocalUriHandler.current
     // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
     // identity on each entry -- same idiom as AppsRoute's refreshIfUnloaded.
     LaunchedEffect(Unit) { vm.refreshIdentity() }
@@ -109,6 +114,7 @@ fun ProfileRoute(
         onDeleteAccount = vm::deleteAccount,
         onClearDeleteError = vm::clearDeleteError,
         onUpgrade = onUpgrade,
+        onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
     )
 }
 
@@ -130,6 +136,7 @@ fun ProfileScreen(
     onDeleteAccount: () -> Unit = {},
     onClearDeleteError: () -> Unit = {},
     onUpgrade: () -> Unit = {},
+    onManageSubscription: () -> Unit = {},
 ) {
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +229,7 @@ fun ProfileScreen(
             val premium = entitlement?.takeIf { it.premiumActive }
             Crossfade(premium, Modifier.padding(top = Spacing.lg), label = "profilePremium") { active ->
                 if (active != null) {
-                    PremiumStatusRow(active.premiumUntil)
+                    PremiumStatusRow(active.premiumUntil, onManageSubscription)
                 } else {
                     TextButton(onClick = onUpgrade) {
                         Icon(
@@ -370,12 +377,12 @@ private fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDism
 }
 
 /**
- * Not clickable: a status, not an action. TextButton's content padding keeps the icon in
- * line with Sign out's below, and the weighted text leaves the row's end free for the
- * "Manage subscription" action that follows.
+ * Not clickable: a status, not an action -- its one action is the "Manage subscription"
+ * button at its end, which Play policy requires a subscriber be able to find. TextButton's
+ * content padding keeps the icon in line with Sign out's below.
  */
 @Composable
-private fun PremiumStatusRow(premiumUntil: String?) {
+private fun PremiumStatusRow(premiumUntil: String?, onManage: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -397,6 +404,9 @@ private fun PremiumStatusRow(premiumUntil: String?) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        TextButton(onClick = onManage) {
+            Text(stringResource(R.string.billing_manage))
         }
     }
 }

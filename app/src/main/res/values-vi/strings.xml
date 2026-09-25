@@ -83,6 +83,7 @@
     <string name="billing_success_cta">Bắt đầu dùng</string>
     <string name="billing_active_title">Bạn đang dùng Premium</string>
     <string name="billing_active_until">Hiệu lực đến %1$s</string>
+    <string name="billing_manage">Quản lý gói đăng ký</string>
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>

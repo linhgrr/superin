@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +83,7 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
     // walks the wrapper chain. Nullable only outside an Activity host, which the shell
     // never is -- the guard at the call site keeps the pure Screen from having to know it.
     val activity = LocalActivity.current
+    val uriHandler = LocalUriHandler.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Show the success "peak" before returning, rather than popping the instant a purchase
     // verifies (Peak-End: the emotional high was passing by invisibly). rememberSaveable so a
@@ -96,6 +99,7 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
             uiState = uiState,
             onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
             onClose = onClose,
+            onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
         )
     }
 }
@@ -171,7 +175,12 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BillingScreen(uiState: BillingUiState, onSubscribe: (BillingProduct) -> Unit, onClose: () -> Unit) {
+fun BillingScreen(
+    uiState: BillingUiState,
+    onSubscribe: (BillingProduct) -> Unit,
+    onClose: () -> Unit,
+    onManageSubscription: () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.billing_title)) },
@@ -202,7 +211,7 @@ fun BillingScreen(uiState: BillingUiState, onSubscribe: (BillingProduct) -> Unit
         val premium = uiState.entitlement?.takeIf { it.premiumActive }
         Crossfade(premium, Modifier.weight(1f), label = "billingPremium") { active ->
             when {
-                active != null -> BillingActive(active.premiumUntil)
+                active != null -> BillingActive(active.premiumUntil, onManageSubscription)
                 !uiState.available ->
                     SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.fillMaxSize())
                 else -> LazyColumn(
@@ -221,8 +230,9 @@ fun BillingScreen(uiState: BillingUiState, onSubscribe: (BillingProduct) -> Unit
     }
 }
 
+/** A subscriber's plan, and the way to manage or cancel it that Play policy requires. */
 @Composable
-private fun BillingActive(premiumUntil: String?) {
+private fun BillingActive(premiumUntil: String?, onManage: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(Spacing.screenMargin),
         verticalArrangement = Arrangement.Center,
@@ -243,6 +253,14 @@ private fun BillingActive(premiumUntil: String?) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = Spacing.sm),
             )
+        }
+        // Outlined, not filled: a secondary action on a screen with nothing left to buy.
+        OutlinedButton(
+            onClick = onManage,
+            shape = PillShape,
+            modifier = Modifier.padding(top = Spacing.lg).height(48.dp),
+        ) {
+            Text(stringResource(R.string.billing_manage))
         }
     }
 }
@@ -363,6 +381,7 @@ private fun BillingScreenPreview(
             ),
             onSubscribe = {},
             onClose = {},
+            onManageSubscription = {},
         )
     }
 }

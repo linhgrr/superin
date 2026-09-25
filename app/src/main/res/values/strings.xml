@@ -87,6 +87,7 @@
     <string name="billing_success_cta">Get started</string>
     <string name="billing_active_title">You\'re on Premium</string>
     <string name="billing_active_until">Active until %1$s</string>
+    <string name="billing_manage">Manage subscription</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>
