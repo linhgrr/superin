@@ -1,14 +1,27 @@
+from zoneinfo import ZoneInfo
+
 from server.sdk import AppContext, UtcMillis, tool
 
 from .models import TaskTitle, TodoTask, to_out
 from .schedule import sync_due_schedule
 
+_DUE = " due_at is the user's local date-time, as on their clock; results echo it as due_local."
 
-@tool("todo.add", "Add a new task to the user's to-do list.")
+
+def _out(ctx: AppContext, task: TodoTask) -> dict:
+    # due_at goes back as UTC; the model confirms a deadline in the user's clock, so it
+    # gets that clock too rather than converting -- Reminders' next_fire_local, for Todo.
+    out = to_out(task).model_dump(mode="json")
+    if ctx.timezone and task.due_at is not None:
+        out["due_local"] = task.due_at.astimezone(ZoneInfo(ctx.timezone)).isoformat(timespec="minutes")
+    return out
+
+
+@tool("todo.add", "Add a new task to the user's to-do list." + _DUE)
 async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None = None) -> dict:
     task = await ctx.repo(TodoTask).insert(title=title, due_at=due_at)
     await sync_due_schedule(ctx, task)
-    out = to_out(task).model_dump(mode="json")
+    out = _out(ctx, task)
     # `display` is stripped by the platform before the model sees this and
     # rendered as a card in chat; tapping it opens the Todo screen.
     #
@@ -35,12 +48,12 @@ async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20
     if not include_done:
         query = query.find(TodoTask.done == False)  # noqa: E712
     tasks = await query.sort("-created_at", "-_id").limit(capped).to_list()
-    return [to_out(t).model_dump(mode="json") for t in tasks]
+    return [_out(ctx, t) for t in tasks]
 
 
 @tool(
     "todo.update",
-    "Update a task by id: change its title, mark it done/undone, or set its deadline.",
+    "Update a task by id: change its title, mark it done/undone, or set its deadline." + _DUE,
 )
 async def todo_update(
     ctx: AppContext,
@@ -62,7 +75,7 @@ async def todo_update(
     if task is None:
         raise LookupError(f"no such task: {task_id}")
     await sync_due_schedule(ctx, task)
-    return to_out(task).model_dump(mode="json")
+    return _out(ctx, task)
 
 
 TOOLS = [todo_add, todo_list, todo_update]

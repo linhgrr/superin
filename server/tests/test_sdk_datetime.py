@@ -79,3 +79,20 @@ def test_string_input_is_normalized_to_utc_millis():
     assert m.at.hour == 10
     assert m.at.utcoffset() == timedelta(0)
     assert m.at.microsecond == 123000
+
+
+def test_naive_input_with_a_timezone_context_is_that_zones_wall_time():
+    # The agent's tool path: the model sees the user's local clock in its prompt, so a
+    # naive datetime it writes is local wall time, not UTC.
+    m = Model.model_validate({"at": "2026-09-25T11:32:00"}, context={"timezone": "Asia/Bangkok"})
+    assert m.at == datetime(2026, 9, 25, 4, 32, tzinfo=UTC)
+
+
+def test_an_explicit_offset_wins_over_the_timezone_context():
+    m = Model.model_validate({"at": "2026-09-25T04:32:00Z"}, context={"timezone": "Asia/Bangkok"})
+    assert m.at == datetime(2026, 9, 25, 4, 32, tzinfo=UTC)
+
+
+def test_an_unknown_timezone_context_falls_back_to_utc():
+    m = Model.model_validate({"at": "2026-09-25T11:32:00"}, context={"timezone": "Mars/Olympus"})
+    assert m.at == datetime(2026, 9, 25, 11, 32, tzinfo=UTC)
