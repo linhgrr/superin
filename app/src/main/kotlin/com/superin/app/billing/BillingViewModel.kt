@@ -165,8 +165,9 @@ class BillingViewModel(
             when {
                 purchases == null ->
                     _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_unavailable)) }
-                purchases.isEmpty() ->
-                    _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_nothing_to_restore)) }
+                purchases.isEmpty() -> _uiState.update {
+                    it.copy(inFlight = false, error = UserMessage(R.string.billing_nothing_to_restore))
+                }
                 else -> {
                     verifiedTokens.clear()
                     terminalTokens.clear()
