@@ -38,8 +38,9 @@ async def test_the_turn_past_quota_is_a_429_with_the_limit_in_params(core_db):
         await _run(chat_quota, settings, "u1")
     assert excinfo.value.code == "quota_exceeded"
     assert excinfo.value.status_code == 429
-    # The app shows a paywall; the limit is what it displays.
+    # The app shows a paywall; the limit and the reset are what it displays.
     assert excinfo.value.params["limit"] == 1
+    assert excinfo.value.params["resets_at"]
 
 
 async def test_quota_is_per_user(core_db):

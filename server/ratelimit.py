@@ -10,6 +10,7 @@ The check and the increment are ONE `find_one_and_update` with a
 all observe `limit - 1` and all proceed.
 """
 
+import math
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -24,15 +25,16 @@ logger = get_logger(__name__)
 
 
 def _window(window_seconds: int) -> tuple[str, datetime]:
+    """This window's key, and the instant it ends -- when every counter in it resets."""
     window = int(time.time()) // window_seconds
-    # Keep the completed window briefly for audit/debugging, then let Mongo's
-    # TTL monitor remove it without a cleanup job.
-    expires_at = datetime.fromtimestamp((window + 1) * window_seconds, UTC) + timedelta(hours=1)
-    return f"{window_seconds}:{window}", expires_at
+    return f"{window_seconds}:{window}", datetime.fromtimestamp((window + 1) * window_seconds, UTC)
 
 
 async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: int) -> int | None:
-    window_key, expires_at = _window(window_seconds)
+    window_key, ends_at = _window(window_seconds)
+    # Keep the completed window briefly for audit/debugging, then let Mongo's
+    # TTL monitor remove it without a cleanup job.
+    expires_at = ends_at + timedelta(hours=1)
     query = {
         "user_id": user_id,
         "bucket": bucket,
@@ -64,16 +66,19 @@ async def try_consume(user_id: str, bucket: str, limit: int, window_seconds: int
 async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> int:
     """Take one unit from the caller's allowance. Returns the new usage count.
 
-    Raises AppError("rate_limited") when the allowance is exhausted.
+    Raises AppError("rate_limited") when the allowance is exhausted, carrying when
+    it comes back: `resets_at` (ISO-8601 UTC) and `retry_after_seconds` until then.
     """
     used = await _try_increment(user_id, bucket, limit, window_seconds)
     if used is None:
         logger.info("rate_limited", bucket=bucket, limit=limit)
+        _, resets_at = _window(window_seconds)
         raise AppError(
             "rate_limited",
             status_code=429,
             bucket=bucket,
             limit=limit,
-            retry_after_seconds=window_seconds,
+            retry_after_seconds=max(1, math.ceil(resets_at.timestamp() - time.time())),
+            resets_at=resets_at.isoformat(),
         )
     return used

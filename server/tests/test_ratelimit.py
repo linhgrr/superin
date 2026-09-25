@@ -24,6 +24,16 @@ async def test_consume_raises_once_the_limit_is_reached(core_db):
     assert excinfo.value.params["limit"] == 2
 
 
+async def test_the_refusal_says_when_this_window_resets(core_db, monkeypatch):
+    # 100s into a 60s-aligned window: it resets at 120s, 20s from now.
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: 100.0))
+    await consume("u1", "ai_chat", limit=1, window_seconds=60)
+    with pytest.raises(AppError) as excinfo:
+        await consume("u1", "ai_chat", limit=1, window_seconds=60)
+    assert excinfo.value.params["resets_at"] == "1970-01-01T00:02:00+00:00"
+    assert excinfo.value.params["retry_after_seconds"] == 20
+
+
 async def test_try_consume_returns_false_without_raising_at_the_limit(core_db):
     assert await ratelimit.try_consume("u1", "notify", limit=2, window_seconds=86_400) is True
     assert await ratelimit.try_consume("u1", "notify", limit=2, window_seconds=86_400) is True

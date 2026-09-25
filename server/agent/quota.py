@@ -48,5 +48,8 @@ async def chat_quota(
             raise
         # Re-coded: the client shows a paywall for an exhausted plan, and a
         # transient rate limit is a different message and a different action.
-        raise AppError("quota_exceeded", status_code=429, limit=exc.params["limit"]) from exc
+        # `resets_at` is what lets it say when the messages come back.
+        raise AppError(
+            "quota_exceeded", status_code=429, limit=exc.params["limit"], resets_at=exc.params["resets_at"]
+        ) from exc
     return ctx
