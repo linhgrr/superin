@@ -7,6 +7,7 @@ structured output, a read-only toolset, hard caps, and best-effort failure
 
 import asyncio
 import re
+from dataclasses import replace
 
 from pydantic import BaseModel
 from pydantic_ai import Agent
@@ -58,7 +59,8 @@ async def compose_notification(
 ) -> NotificationDraft | None:
     try:
         read_defs = [td for loaded in apps for td in loaded.tools if td.read_only]
-        tools, _by_wire = build_toolset(read_defs, ctx, settings.tool_max_result_chars)
+        # The same zone the prompt's clock is in, so tools localize as they do in chat.
+        tools, _by_wire = build_toolset(read_defs, replace(ctx, timezone=timezone), settings.tool_max_result_chars)
         language = f"The user's language is {locale}." if locale else "The user's language is English."
         system = "\n".join([_current_time_prompt(timezone), _COMPOSER_PROMPT, language])
         agent = Agent(model, tools=tools, output_type=NotificationDraft, system_prompt=system)

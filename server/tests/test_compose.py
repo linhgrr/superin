@@ -43,3 +43,20 @@ async def test_compose_rejects_a_draft_containing_a_url():
 async def test_compose_returns_none_on_a_blank_draft():
     draft = await compose_notification(CTX, EVENTS, [], _final("  ", "  "), SETTINGS, "en", "UTC")
     assert draft is None
+
+
+async def test_compose_tools_run_in_the_users_timezone(monkeypatch):
+    # The composer's prompt shows the user's clock, so its tools must see the same zone:
+    # otherwise their local-time fields go missing and a naive datetime argument reads as UTC.
+    from server.agent import compose
+
+    seen = {}
+    real = compose.build_toolset
+
+    def spy(defs, ctx, max_chars):
+        seen["timezone"] = ctx.timezone
+        return real(defs, ctx, max_chars)
+
+    monkeypatch.setattr(compose, "build_toolset", spy)
+    await compose_notification(CTX, EVENTS, [], _final("T", "B"), SETTINGS, "vi", "Asia/Bangkok")
+    assert seen["timezone"] == "Asia/Bangkok"

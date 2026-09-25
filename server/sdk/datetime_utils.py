@@ -69,6 +69,8 @@ def _to_utc_millis(value: datetime, info: ValidationInfo) -> datetime:
     """
     zone = known_timezone_or_none((info.context or {}).get("timezone"))
     if value.tzinfo is None and zone is not None:
+        # fold=0: an ambiguous autumn wall time takes its first (DST) instant, and a
+        # spring-gap time maps forward by the gap -- zoneinfo's standard reading.
         value = value.replace(tzinfo=ZoneInfo(zone))
     aware = as_utc(value)
     return aware.replace(microsecond=(aware.microsecond // 1000) * 1000)
