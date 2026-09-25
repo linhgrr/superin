@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,9 +52,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Date
 import com.superin.platform.sdk.R as SdkR
 
@@ -201,12 +199,18 @@ class ChatScreenTest {
         compose.waitForIdle()
     }
 
-    /** The date-time a reset at [at] must render: MEDIUM date, SHORT time, app locale, device zone. */
-    private fun resetText(at: Long): String {
-        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
-        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
-            .format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
-    }
+    /**
+     * What a reset at [at] must render: relative to now at day resolution, an absolute date
+     * past a week, with the time either way -- built here from DateUtils itself, not through
+     * the screen's own helper, so a change of resolution there fails this.
+     */
+    private fun resetText(at: Long): String = DateUtils.getRelativeDateTimeString(
+        RuntimeEnvironment.getApplication(),
+        at,
+        DateUtils.DAY_IN_MILLIS,
+        DateUtils.WEEK_IN_MILLIS,
+        0,
+    ).toString()
 
     private fun openHistory(vm: ChatViewModel) {
         render(vm)

@@ -595,6 +595,15 @@ class ChatViewModel(
     }
 
     /**
+     * The plan changed -- a purchase verified -- so the exhausted row described the old one.
+     * Cleared, not re-asked: the next send asks the server, and a wrong clear costs that one
+     * round trip, the same cache rule [send] follows.
+     */
+    fun clearQuota() {
+        _state.update { it.copy(quotaExhausted = false, quotaResetsAt = null) }
+    }
+
+    /**
      * Drops everything the account that just signed out left behind.
      *
      * This ViewModel is Activity-scoped (see `MainActivity`), which is what keeps a

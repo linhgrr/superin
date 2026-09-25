@@ -130,7 +130,12 @@ class MainActivity : AppCompatActivity() {
                     BillingViewModel(
                         billing = graph.billingClient,
                         api = graph.billingApi,
-                        onEntitlementChanged = { storeViewModel.refresh() },
+                        // The catalogue unlocks, and Chat's exhausted-quota row -- it described
+                        // the plan just replaced -- clears.
+                        onEntitlementChanged = {
+                            storeViewModel.refresh()
+                            chatViewModel.clearQuota()
+                        },
                     )
                 }
                 LaunchedEffect(signedIn) {
@@ -356,8 +361,9 @@ internal fun Shell(
                         // A null entitlement is unknown, treated as free -- the same reading
                         // the Profile route below gives it.
                         premium = billingState.entitlement?.premiumActive == true,
+                        onOpen = { route -> navController.navigate(route) },
                         onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
-                    ) { route -> navController.navigate(route) }
+                    )
                 }
                 composable("store") {
                     StoreRoute(storeViewModel, bundled) { appId ->

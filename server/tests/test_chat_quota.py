@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -40,7 +40,7 @@ async def test_the_turn_past_quota_is_a_429_with_the_limit_in_params(core_db):
     assert excinfo.value.status_code == 429
     # The app shows a paywall; the limit and the reset are what it displays.
     assert excinfo.value.params["limit"] == 1
-    assert excinfo.value.params["resets_at"]
+    assert datetime.fromisoformat(excinfo.value.params["resets_at"]) > datetime.now(UTC)
 
 
 async def test_quota_is_per_user(core_db):

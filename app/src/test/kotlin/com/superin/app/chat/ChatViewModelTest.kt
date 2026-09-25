@@ -196,6 +196,19 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a plan change clears the exhausted row`() = runTest(dispatcher) {
+        val refusal = ApiError("quota_exceeded", mapOf("resets_at" to JsonPrimitive("2026-10-25T12:00:00+00:00")))
+        val vm = ChatViewModel(FakeChatApi(emptyList(), ApiException(refusal, 429)))
+        vm.send("x")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.clearQuota()
+
+        assertFalse(vm.state.value.quotaExhausted)
+        assertNull(vm.state.value.quotaResetsAt)
+    }
+
+    @Test
     fun `a reset time that does not parse drops the date, not the paywall`() = runTest(dispatcher) {
         val refusal = ApiError("quota_exceeded", mapOf("resets_at" to JsonPrimitive("soon")))
         val vm = ChatViewModel(FakeChatApi(emptyList(), ApiException(refusal, 429)))

@@ -50,6 +50,6 @@ async def chat_quota(
         # transient rate limit is a different message and a different action.
         # `resets_at` is what lets it say when the messages come back.
         raise AppError(
-            "quota_exceeded", status_code=429, limit=exc.params["limit"], resets_at=exc.params["resets_at"]
+            "quota_exceeded", status_code=429, limit=exc.params["limit"], resets_at=exc.params.get("resets_at")
         ) from exc
     return ctx
