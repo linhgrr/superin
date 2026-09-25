@@ -343,6 +343,24 @@ class BillingViewModelTest {
     }
 
     @Test
+    fun `a plan read still in flight at sign-out never lands`() = runTest(dispatcher) {
+        val slowRead = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) {
+            slowRead.await()
+            respond(PREMIUM_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http), onEntitlementChanged = {})
+
+        vm.signIn()
+        runCurrent()
+        vm.signOut()
+        slowRead.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(vm.uiState.value.entitlement)
+    }
+
+    @Test
     fun `a failed plan read keeps the last known plan and shows no error`() = runTest(dispatcher) {
         var reads = 0
         val http = platformHttp(dispatcher) {

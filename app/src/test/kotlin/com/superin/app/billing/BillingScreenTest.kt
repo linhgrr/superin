@@ -109,6 +109,28 @@ class BillingScreenTest {
     }
 
     @Test
+    fun `a free entitlement shows Subscribe, not the active plan`() {
+        // The most common post-read state: asked, answered, not Premium.
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        products = listOf(product),
+                        available = true,
+                        entitlement = EntitlementOut(premiumActive = false, premiumUntil = null),
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(subscribeLabel).assertIsDisplayed()
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_active_title)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a subscriber can manage their subscription from the paywall`() {
         // Play policy: a subscriber must be able to find how to manage or cancel.
         var managed = false

@@ -13,7 +13,7 @@ const val PREMIUM_PRODUCT_ID = "premium_monthly"
  * cancels, changes payment method or resubscribes. The URL shape is the one Play documents
  * for "Manage subscription" links.
  */
-val MANAGE_SUBSCRIPTION_URL =
+const val MANAGE_SUBSCRIPTION_URL =
     "https://play.google.com/store/account/subscriptions?sku=$PREMIUM_PRODUCT_ID&package=${BuildConfig.APPLICATION_ID}"
 
 /** A product this build can sell, as Play's Billing Library would describe it. */

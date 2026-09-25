@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -52,7 +51,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.chat.serverTimeMillis
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinEmpty
@@ -60,9 +58,10 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
-import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 
 /**
@@ -207,23 +206,20 @@ fun BillingScreen(
         }
 
         // A subscriber gets their plan in place of the catalogue, never a second Subscribe.
-        // Crossfade, so a plan read landing while the paywall is open fades rather than snaps.
         val premium = uiState.entitlement?.takeIf { it.premiumActive }
-        Crossfade(premium, Modifier.weight(1f), label = "billingPremium") { active ->
-            when {
-                active != null -> BillingActive(active.premiumUntil, onManageSubscription)
-                !uiState.available ->
-                    SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.fillMaxSize())
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(Spacing.screenMargin),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    items(uiState.products, key = { it.id }) { product ->
-                        // A purchase already in flight disables every Subscribe: the stub turns
-                        // one tap into one purchase, and a second tap mid-verify would stack a
-                        // second unacknowledged purchase behind the first.
-                        BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
-                    }
+        when {
+            premium != null -> BillingActive(premium.premiumUntil, onManageSubscription)
+            !uiState.available ->
+                SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.weight(1f))
+            else -> LazyColumn(
+                contentPadding = PaddingValues(Spacing.screenMargin),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                items(uiState.products, key = { it.id }) { product ->
+                    // A purchase already in flight disables every Subscribe: the stub turns
+                    // one tap into one purchase, and a second tap mid-verify would stack a
+                    // second unacknowledged purchase behind the first.
+                    BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
                 }
             }
         }
@@ -289,11 +285,16 @@ private fun PremiumCheck(modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun activeUntilText(premiumUntil: String?): String? {
-    val millis = premiumUntil?.let { runCatching { serverTimeMillis(it) }.getOrNull() } ?: return null
+    val date = premiumUntil?.let {
+        try {
+            OffsetDateTime.parse(it)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }?.atZoneSameInstant(ZoneId.systemDefault()) ?: return null
     val locale = LocalConfiguration.current.locales[0]
-    val date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
-    return stringResource(R.string.billing_active_until, date)
+    val text = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    return stringResource(R.string.billing_active_until, text)
 }
 
 @Composable

@@ -34,7 +34,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
-import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import com.superin.platform.sdk.R as SdkR
@@ -88,12 +89,12 @@ class ProfileScreenTest {
 
     @Test
     fun `a premium user sees their plan and no upgrade button`() {
-        // Noon UTC, so the expected calendar date holds in any zone from UTC-11 to UTC+11.
-        show(entitlement = EntitlementOut(premiumActive = true, premiumUntil = "2026-10-25T12:00:00+00:00"))
+        val stamp = "2026-10-25T12:00:00+00:00"
+        show(entitlement = EntitlementOut(premiumActive = true, premiumUntil = stamp))
 
         val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
         val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
-            .format(LocalDate.of(2026, 10, 25))
+            .format(OffsetDateTime.parse(stamp).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate())
         compose.onNodeWithText(string(R.string.billing_active_title)).assertExists()
         compose.onNodeWithText(string(R.string.billing_active_until, date)).assertExists()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertDoesNotExist()
@@ -104,6 +105,16 @@ class ProfileScreenTest {
         // Null is "not asked yet / the ask failed", which must read as free -- see
         // BillingUiState.entitlement.
         show(entitlement = null)
+
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a free user is offered the upgrade`() {
+        // The most common post-read state: asked, answered, not Premium.
+        show(entitlement = EntitlementOut(premiumActive = false, premiumUntil = null))
 
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
         compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()

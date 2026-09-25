@@ -2,7 +2,6 @@ package com.superin.app
 
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -224,23 +223,23 @@ fun ProfileScreen(
 
             // Its own entry point rather than a Store-tab-only affordance: a user who
             // never opens the Store still has to be able to find this. A subscriber sees
-            // their plan instead of an offer to buy it again; Crossfade, so a plan read
-            // landing while this tab is open fades rather than snaps.
+            // their plan instead of an offer to buy it again.
             val premium = entitlement?.takeIf { it.premiumActive }
-            Crossfade(premium, Modifier.padding(top = Spacing.lg), label = "profilePremium") { active ->
-                if (active != null) {
-                    PremiumStatusRow(active.premiumUntil, onManageSubscription)
-                } else {
-                    TextButton(onClick = onUpgrade) {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                            contentDescription = null,
-                        )
-                        Text(
-                            stringResource(R.string.profile_upgrade),
-                            Modifier.padding(start = Spacing.sm),
-                        )
-                    }
+            if (premium != null) {
+                PremiumStatusRow(premium.premiumUntil, onManageSubscription, Modifier.padding(top = Spacing.lg))
+            } else {
+                TextButton(
+                    onClick = onUpgrade,
+                    modifier = Modifier.padding(top = Spacing.lg),
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                        contentDescription = null,
+                    )
+                    Text(
+                        stringResource(R.string.profile_upgrade),
+                        Modifier.padding(start = Spacing.sm),
+                    )
                 }
             }
 
@@ -382,9 +381,9 @@ private fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDism
  * content padding keeps the icon in line with Sign out's below.
  */
 @Composable
-private fun PremiumStatusRow(premiumUntil: String?, onManage: () -> Unit) {
+private fun PremiumStatusRow(premiumUntil: String?, onManage: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {}
             .padding(ButtonDefaults.TextButtonContentPadding),
