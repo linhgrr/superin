@@ -38,10 +38,16 @@ class StubBillingClient(private val obfuscatedAccountId: () -> String? = { null 
     private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
     override val outcomes = _outcomes.asSharedFlow()
 
+    // What this stub "sold" this process, so Restore has something to find in a debug build.
+    private val bought = mutableListOf<Purchase>()
+
     override fun refresh() = Unit
+
+    override suspend fun queryPurchases(): List<Purchase> = bought.toList()
 
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
         val purchase = Purchase(token = UUID.randomUUID().toString(), productId = product.id, acknowledged = false)
+        bought += purchase.copy(acknowledged = true)
         _outcomes.tryEmit(PurchaseOutcome.Success(listOf(purchase)))
     }
 }

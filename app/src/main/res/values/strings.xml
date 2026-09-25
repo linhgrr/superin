@@ -80,7 +80,8 @@
     <string name="billing_title">Go Premium</string>
     <string name="billing_subscribe">Subscribe</string>
     <string name="billing_unavailable">Purchases aren\'t available right now.</string>
-    <string name="billing_already_owned">You already own this subscription.</string>
+    <string name="billing_restore">Restore purchases</string>
+    <string name="billing_nothing_to_restore">There\'s no purchase to restore on this Google account.</string>
     <string name="billing_purchase_failed">The purchase didn\'t go through. Please try again.</string>
     <string name="billing_success_title">Premium activated 🎉</string>
     <string name="billing_success_body">You\'ve unlocked all Premium mini-apps.</string>

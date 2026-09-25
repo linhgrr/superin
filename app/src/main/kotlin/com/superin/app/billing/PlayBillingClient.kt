@@ -11,6 +11,7 @@ import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import com.android.billingclient.api.queryPurchasesAsync
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,6 +22,7 @@ import com.android.billingclient.api.BillingClient as GoogleBillingClient
 import com.android.billingclient.api.Purchase as GooglePurchase
 
 private const val TAG = "PlayBillingClient"
+private val SUBS_QUERY = QueryPurchasesParams.newBuilder().setProductType(GoogleBillingClient.ProductType.SUBS).build()
 
 /**
  * The real [BillingClient] -- a thin wrapper around Play's own `BillingClient`, aliased to
@@ -101,10 +103,21 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     }
 
     private fun queryExistingPurchases() {
-        val params = QueryPurchasesParams.newBuilder().setProductType(GoogleBillingClient.ProductType.SUBS).build()
-        playClient.queryPurchasesAsync(params) { billingResult, purchases ->
-            handlePurchaseUpdate(billingResult.responseCode, purchases)
+        playClient.queryPurchasesAsync(SUBS_QUERY) { billingResult, purchases ->
+            // A query is not a purchase attempt: a failure here has nothing to tell the user,
+            // and must not reach the paywall as "the purchase didn't go through".
+            if (billingResult.responseCode == GoogleBillingClient.BillingResponseCode.OK) {
+                handlePurchaseUpdate(billingResult.responseCode, purchases)
+            }
         }
+    }
+
+    override suspend fun queryPurchases(): List<Purchase>? {
+        val result = playClient.queryPurchasesAsync(SUBS_QUERY)
+        if (result.billingResult.responseCode != GoogleBillingClient.BillingResponseCode.OK) return null
+        return result.purchasesList
+            .filter { it.purchaseState == GooglePurchase.PurchaseState.PURCHASED }
+            .map { it.toDomainPurchase() }
     }
 
     private fun handlePurchaseUpdate(responseCode: Int, purchases: List<GooglePurchase>?) {

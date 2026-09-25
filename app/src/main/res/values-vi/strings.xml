@@ -76,7 +76,8 @@
     <string name="billing_title">Nâng cấp lên Premium</string>
     <string name="billing_subscribe">Đăng ký</string>
     <string name="billing_unavailable">Hiện chưa thể mua gói.</string>
-    <string name="billing_already_owned">Bạn đã sở hữu gói đăng ký này.</string>
+    <string name="billing_restore">Khôi phục giao dịch</string>
+    <string name="billing_nothing_to_restore">Không có giao dịch nào để khôi phục trên tài khoản Google này.</string>
     <string name="billing_purchase_failed">Giao dịch mua không thành công. Vui lòng thử lại.</string>
     <string name="billing_success_title">Đã kích hoạt Premium 🎉</string>
     <string name="billing_success_body">Bạn đã mở khóa toàn bộ mini-app Premium.</string>

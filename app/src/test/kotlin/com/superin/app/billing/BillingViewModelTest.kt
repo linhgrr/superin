@@ -44,7 +44,6 @@ private const val CLAIMED_BODY = """{"error":{"code":"purchase_already_claimed"}
 private const val MISMATCH_BODY = """{"error":{"code":"purchase_account_mismatch"}}"""
 
 private val CLAIMED_MESSAGE = UserMessage(com.superin.platform.sdk.R.string.superin_error_purchase_claimed)
-private val ALREADY_OWNED_MESSAGE = UserMessage(com.superin.app.R.string.billing_already_owned)
 
 /**
  * A hand-rolled [BillingClient], modelled on [StubBillingClient] and its own test: a
@@ -75,6 +74,15 @@ private class FakeBillingClient(
 
     override fun refresh() {
         refreshes++
+    }
+
+    /** What [queryPurchases] answers -- null is Play unable to answer. */
+    var queried: List<Purchase>? = emptyList()
+    var queries = 0
+
+    override suspend fun queryPurchases(): List<Purchase>? {
+        queries++
+        return queried
     }
 
     private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
@@ -153,7 +161,8 @@ class BillingViewModelTest {
         val billing = FakeBillingClient()
         val vm = BillingViewModel(billing, BillingApi(droppedConnectionHttp()), onEntitlementChanged = {})
 
-        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+        // Through the purchase sheet: a failure is reported only while the user waits on it.
+        vm.subscribe(activity, PREMIUM_PRODUCT)
         // Reaching this line at all is half of what this test checks: a raw IOException
         // escaping the collector (the bug this guards) would fail the test right here
         // rather than let assertNotNull below run.
@@ -244,15 +253,20 @@ class BillingViewModelTest {
     }
 
     @Test
-    fun `an already-owned outcome clears in-flight with its own message`() = runTest(dispatcher) {
-        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.AlreadyOwned })
-        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+    fun `an already-owned answer restores the purchase instead of just saying so`() = runTest(dispatcher) {
+        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.AlreadyOwned }).apply {
+            queried = listOf(Purchase(token = "owned", productId = "premium_monthly", acknowledged = true))
+        }
+        var refreshed = false
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = { refreshed = true })
 
         vm.subscribe(activity, PREMIUM_PRODUCT)
         dispatcher.scheduler.advanceUntilIdle()
 
+        assertEquals(1, billing.queries)
+        assertTrue(refreshed)
         assertFalse(vm.uiState.value.inFlight)
-        assertEquals(ALREADY_OWNED_MESSAGE, vm.uiState.value.error)
+        assertNull(vm.uiState.value.error)
     }
 
     @Test
@@ -498,4 +512,121 @@ class BillingViewModelTest {
         assertEquals(2, verifyCalls)
         assertNull(vm.uiState.value.error)
     }
+
+    @Test
+    fun `an acknowledged purchase is synced once a session, so a missed renewal still lands`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+        billing.emitPurchase(Purchase(token = "renewed", productId = "premium_monthly", acknowledged = true))
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.reconcile()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, verifyCalls)
+    }
+
+    @Test
+    fun `a background sync that fails shows no error`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) {
+            respond("""{"error":{"code":"service_unavailable"}}""", HttpStatusCode.ServiceUnavailable, JSON_HEADERS)
+        }
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = true))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(vm.uiState.value.error)
+        assertFalse(vm.uiState.value.inFlight)
+    }
+
+    @Test
+    fun `restore re-posts a purchase already settled this session`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val purchase = Purchase(token = "tok", productId = "premium_monthly", acknowledged = true)
+        val billing = FakeBillingClient().apply { queried = listOf(purchase) }
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+        billing.emitPurchase(purchase)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.restore()
+        assertTrue(vm.uiState.value.inFlight)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, verifyCalls)
+        assertFalse(vm.uiState.value.inFlight)
+    }
+
+    @Test
+    fun `restore with nothing on the Google account says so`() = runTest(dispatcher) {
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(okHttp()), onEntitlementChanged = {})
+
+        vm.restore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.inFlight)
+        assertEquals(UserMessage(com.superin.app.R.string.billing_nothing_to_restore), vm.uiState.value.error)
+    }
+
+    @Test
+    fun `restore when Play cannot answer says purchases are unavailable`() = runTest(dispatcher) {
+        val billing = FakeBillingClient().apply { queried = null }
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+
+        vm.restore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.inFlight)
+        assertEquals(UserMessage(com.superin.app.R.string.billing_unavailable), vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a restore that is refused reports why`() = runTest(dispatcher) {
+        val billing = FakeBillingClient().apply {
+            queried = listOf(Purchase(token = "someone-elses", productId = "premium_monthly", acknowledged = true))
+        }
+        val vm = BillingViewModel(billing, BillingApi(claimedHttp()), onEntitlementChanged = {})
+
+        vm.restore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CLAIMED_MESSAGE, vm.uiState.value.error)
+        assertFalse(vm.uiState.value.inFlight)
+    }
+
+    @Test
+    fun `signing in after a sign-out syncs this device's purchases, a cold start leaves it to Play`() =
+        runTest(dispatcher) {
+            var verifyCalls = 0
+            val http = platformHttp(dispatcher) { request ->
+                if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+                respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+            }
+            val billing = FakeBillingClient().apply {
+                queried = listOf(Purchase(token = "device", productId = "premium_monthly", acknowledged = true))
+            }
+            val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+            vm.signIn() // cold start: already signed in
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(0, billing.queries)
+
+            vm.signOut()
+            vm.signIn()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(1, billing.queries)
+            assertEquals(1, verifyCalls)
+            assertNull(vm.uiState.value.error)
+        }
 }

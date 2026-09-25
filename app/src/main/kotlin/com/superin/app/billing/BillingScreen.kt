@@ -30,6 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,6 +106,7 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
             onClose = onClose,
             onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
             onRetry = viewModel::refreshCatalog,
+            onRestore = viewModel::restore,
         )
     }
 }
@@ -187,6 +189,7 @@ fun BillingScreen(
     onClose: () -> Unit,
     onManageSubscription: () -> Unit,
     onRetry: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -249,6 +252,16 @@ fun BillingScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                // For a purchase this Google account already owns -- a reinstall, a new phone.
+                item {
+                    TextButton(
+                        onClick = onRestore,
+                        enabled = !uiState.inFlight,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.billing_restore))
+                    }
                 }
             }
         }
@@ -490,6 +503,7 @@ private fun BillingScreenPreview(
             onClose = {},
             onManageSubscription = {},
             onRetry = {},
+            onRestore = {},
         )
     }
 }

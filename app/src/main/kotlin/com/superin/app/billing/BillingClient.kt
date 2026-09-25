@@ -78,4 +78,10 @@ interface BillingClient {
 
     /** Asks Play again after an empty answer -- the paywall's retry. A no-op otherwise. */
     fun refresh()
+
+    /**
+     * This Google account's completed purchases as Play holds them now, or null when Play
+     * could not answer. For restore and sync; purchase *attempts* still arrive on [outcomes].
+     */
+    suspend fun queryPurchases(): List<Purchase>?
 }

@@ -125,18 +125,56 @@ class BillingViewModel(
     }
 
     /**
-     * Re-posts every purchase still unacknowledged as of the last snapshot seen, and re-reads
-     * the plan -- it changes off-device too (a renewal, a refund, a cancel in Play).
+     * Re-posts every purchase not yet settled as of the last snapshot seen, and re-reads the
+     * plan -- it changes off-device too (a renewal, a refund, a cancel in Play).
      */
     fun reconcile() {
         if (!accountActive) return
-        launchVerification(lastPurchases)
+        launchTracked { verifyPurchases(lastPurchases, report = false) }
         refreshEntitlement()
     }
 
+    /**
+     * A sign-in after a sign-out also syncs this device's Play purchases to the account just
+     * signed in, so Premium follows the Google account without a tap. Not at cold start: the
+     * query Play runs when it connects already syncs then, and one made now would race that
+     * connection (a second auto-reconnect fails with DEVELOPER_ERROR).
+     */
     fun signIn() {
+        val wasSignedOut = !accountActive
         accountActive = true
         refreshEntitlement()
+        if (!wasSignedOut) return
+        launchTracked {
+            val purchases = billing.queryPurchases() ?: return@launchTracked
+            lastPurchases = purchases
+            verifyPurchases(purchases, report = false)
+        }
+    }
+
+    /**
+     * The paywall's "Restore purchases", and what an already-owned answer from Play runs:
+     * asks Play for this Google account's purchases and posts every one again, even those
+     * settled this session -- the user asked, so each outcome is reported.
+     */
+    fun restore() {
+        if (!accountActive) return
+        _uiState.update { it.copy(inFlight = true, error = null) }
+        launchTracked {
+            val purchases = billing.queryPurchases()
+            when {
+                purchases == null ->
+                    _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_unavailable)) }
+                purchases.isEmpty() ->
+                    _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_nothing_to_restore)) }
+                else -> {
+                    verifiedTokens.clear()
+                    terminalTokens.clear()
+                    lastPurchases = purchases
+                    verifyPurchases(purchases, report = true)
+                }
+            }
+        }
     }
 
     /** Cancels account-bound verification while leaving Play collectors reusable. */
@@ -179,24 +217,28 @@ class BillingViewModel(
             is PurchaseOutcome.Success -> {
                 if (!accountActive) return
                 lastPurchases = outcome.purchases
+                // Reported only while the user is waiting on Play's sheet; the same Success
+                // arriving from the at-connect query is a background sync.
+                val report = _uiState.value.inFlight
                 _uiState.update { it.copy(pendingPurchase = false) }
-                launchVerification(outcome.purchases)
+                launchTracked { verifyPurchases(outcome.purchases, report) }
             }
             PurchaseOutcome.Pending -> _uiState.update { it.copy(inFlight = false, pendingPurchase = true) }
             // Silent: the user backing out of Play's sheet is not an error.
             PurchaseOutcome.Canceled -> _uiState.update { it.copy(inFlight = false) }
-            PurchaseOutcome.AlreadyOwned ->
-                _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_already_owned)) }
+            // Play says this Google account already has it: the fix is a restore, not a message.
+            PurchaseOutcome.AlreadyOwned -> restore()
             is PurchaseOutcome.Failed ->
                 _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_purchase_failed)) }
         }
     }
 
-    private fun launchVerification(purchases: List<Purchase>) {
+    /** Account-bound work: [signOut] cancels every job started here. */
+    private fun launchTracked(block: suspend () -> Unit) {
         lateinit var job: Job
         job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                verifyUnacknowledged(purchases)
+                block()
             } finally {
                 verificationJobs.remove(job)
             }
@@ -205,14 +247,21 @@ class BillingViewModel(
         job.start()
     }
 
-    // Loops over every unacknowledged purchase in one emission and writes `error`/`inFlight`
-    // per iteration, so a multi-item emission would leave only the last purchase's outcome
-    // standing. Unmodeled deliberately: `purchases` carries one purchase per emission in
-    // practice (see StubBillingClient/the real Play wrapper it stands in for), so there is
-    // nothing today that aggregates across a batch.
-    private suspend fun verifyUnacknowledged(purchases: List<Purchase>) {
-        val toPost = purchases.filterNot { it.acknowledged || it.token in terminalTokens || it.token in verifiedTokens }
-        for (purchase in toPost) {
+    /**
+     * Posts every purchase not settled this session -- acknowledged ones too: the server
+     * re-reads each from Play, so a synced token refreshes `premium_until` (a renewal RTDN
+     * missed) and binds a purchase to the account that restores it.
+     *
+     * [report] is whether the user is waiting on this (a purchase sheet, a restore tap). Only
+     * then does a failure reach the screen; a background sync that fails is retried on the
+     * next foreground instead of painting an error nobody asked for.
+     *
+     * Writes `error`/`inFlight` per iteration, so a multi-item emission would leave only the
+     * last purchase's outcome standing. Unmodeled deliberately: Play carries one subscription
+     * per emission for this app's single product, so there is nothing to aggregate.
+     */
+    private suspend fun verifyPurchases(purchases: List<Purchase>, report: Boolean) {
+        for (purchase in purchases.filterNot { it.token in terminalTokens || it.token in verifiedTokens }) {
             try {
                 val entitlement = api.verify(purchase.token)
                 verifiedTokens += purchase.token
@@ -233,7 +282,7 @@ class BillingViewModel(
                 if (e.httpStatus == 403 || e.httpStatus == 409) {
                     terminalTokens += purchase.token
                 }
-                _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
+                if (report) _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
             } catch (e: Exception) {
                 // Generic Exception, not just ApiException: PlatformHttp wraps only a non-2xx
                 // HTTP response as ApiException -- a dropped connection, timeout, or malformed
@@ -244,8 +293,10 @@ class BillingViewModel(
                 // branch already maps anything that is not an ApiException to
                 // superin_error_network, so no second `when` belongs here (same shape as
                 // StoreViewModel.mutate/loadCatalog).
-                _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
+                if (report) _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
             }
         }
+        // A restore whose every token was already settled posted nothing; it still ends.
+        if (report) _uiState.update { it.copy(inFlight = false) }
     }
 }

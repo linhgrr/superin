@@ -61,6 +61,9 @@ class BillingScreenTest {
     private val pendingNotice: String
         get() = string(com.superin.app.R.string.billing_pending)
 
+    private val restoreLabel: String
+        get() = string(com.superin.app.R.string.billing_restore)
+
     // What Play policy requires the offer itself to say, beyond the price on the card.
     private val disclosures: List<String>
         get() = listOf(
@@ -80,6 +83,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
@@ -101,6 +105,49 @@ class BillingScreenTest {
     }
 
     @Test
+    fun `the catalogue offers Restore purchases and it fires`() {
+        var restored = false
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(product), loading = false, available = true),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = { restored = true },
+                )
+            }
+        }
+
+        compose.onNodeWithText(restoreLabel).assertIsDisplayed().performClick()
+        assertTrue(restored)
+    }
+
+    @Test
+    fun `Restore purchases is disabled while a purchase is in flight`() {
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        products = listOf(product),
+                        loading = false,
+                        available = true,
+                        inFlight = true,
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(restoreLabel).assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
     fun `a pending payment shows its notice above the catalogue, not in place of it`() {
         // A slow payment method: Play took the purchase but the money has not cleared.
         compose.setContent {
@@ -116,6 +163,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
@@ -137,6 +185,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
@@ -160,6 +209,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = { retried = true },
+                    onRestore = {},
                 )
             }
         }
@@ -184,6 +234,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
@@ -211,6 +262,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
@@ -218,6 +270,8 @@ class BillingScreenTest {
         compose.onNodeWithText(string(com.superin.app.R.string.billing_active_title)).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
         disclosures.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        // Nothing to restore for a plan already in force.
+        compose.onNodeWithText(restoreLabel).assertDoesNotExist()
     }
 
     @Test
@@ -236,6 +290,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
@@ -258,6 +313,7 @@ class BillingScreenTest {
                     onClose = {},
                     onManageSubscription = { managed = true },
                     onRetry = {},
+                    onRestore = {},
                 )
             }
         }
