@@ -126,8 +126,9 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
                 return@queryProductDetailsAsync
             }
             val details = result.productDetailsList.firstOrNull()
-            latestProductDetails = details
-            _products.value = details?.let { listOf(it.toBillingProduct()) }.orEmpty()
+            val product = details?.toBillingProduct()
+            latestProductDetails = details.takeIf { product != null }
+            _products.value = listOfNotNull(product)
         }
     }
 
@@ -156,7 +157,7 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             return
         }
         val details = latestProductDetails
-        val offerToken = details?.subscriptionOfferDetails?.firstOrNull()?.offerToken
+        val offerToken = details?.basePlan()?.offerToken
         if (details == null || offerToken == null) {
             Log.w(TAG, "refusing launchPurchase for ${product.id}: no offer available yet")
             _outcomes.tryEmit(PurchaseOutcome.Failed(GoogleBillingClient.BillingResponseCode.ERROR))
@@ -177,15 +178,22 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     }
 }
 
-private fun ProductDetails.toBillingProduct(): BillingProduct {
-    val formattedPrice = subscriptionOfferDetails
-        ?.firstOrNull()
-        ?.pricingPhases
-        ?.pricingPhaseList
-        ?.firstOrNull()
-        ?.formattedPrice
-        .orEmpty()
-    return BillingProduct(id = productId, title = title, displayPrice = formattedPrice)
+/**
+ * The offer this app sells: the base plan, which Play reports with a null offer id. Not
+ * `firstOrNull()` -- Play does not order offers, and a trial or intro offer added later in
+ * Play Console would then set both the price shown ("Free") and what gets bought. Trials are
+ * ignored on purpose: Play policy requires the paywall to state a trial's terms first.
+ */
+// ponytail: base plan only; add offer selection together with trial disclosure when one exists.
+private fun ProductDetails.basePlan(): ProductDetails.SubscriptionOfferDetails? =
+    subscriptionOfferDetails?.firstOrNull { it.offerId == null }
+
+/** Null when there is no base plan to sell, so the paywall reads unavailable, not priceless. */
+private fun ProductDetails.toBillingProduct(): BillingProduct? {
+    // The recurring phase: a base plan has exactly one, and it is always last.
+    val price = basePlan()?.pricingPhases?.pricingPhaseList?.lastOrNull() ?: return null
+    // `name`, not `title`: Play's title appends the app name -- "Premium (Monthly) (Superin)".
+    return BillingProduct(id = productId, title = name, displayPrice = price.formattedPrice)
 }
 
 private fun GooglePurchase.toDomainPurchase(): Purchase =
