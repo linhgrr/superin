@@ -83,7 +83,7 @@
     <string name="billing_already_owned">You already own this subscription.</string>
     <string name="billing_purchase_failed">The purchase didn\'t go through. Please try again.</string>
     <string name="billing_success_title">Premium activated 🎉</string>
-    <string name="billing_success_body">You\'ve unlocked all premium mini-apps.</string>
+    <string name="billing_success_body">You\'ve unlocked all Premium mini-apps.</string>
     <string name="billing_success_cta">Get started</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>
     <string name="push_channel_name">Notifications</string>

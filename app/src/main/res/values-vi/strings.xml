@@ -20,7 +20,7 @@
     <string name="store_intro_body">Mở rộng năng lực của trợ lý bằng các app con. Cài đặt ngay lập tức, không tốn dung lượng máy.</string>
     <string name="store_filter_all">Tất cả (%1$d)</string>
     <string name="store_filter_installed">Đã cài (%1$d)</string>
-    <string name="store_badge_premium">Nâng cao</string>
+    <string name="store_badge_premium">Premium</string>
     <string name="action_open">Mở</string>
     <string name="action_upgrade">Nâng cấp</string>
     <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
@@ -78,8 +78,8 @@
     <string name="billing_unavailable">Hiện chưa thể mua gói.</string>
     <string name="billing_already_owned">Bạn đã sở hữu gói đăng ký này.</string>
     <string name="billing_purchase_failed">Giao dịch mua không thành công. Vui lòng thử lại.</string>
-    <string name="billing_success_title">Đã kích hoạt Nâng cao 🎉</string>
-    <string name="billing_success_body">Bạn đã mở khóa toàn bộ mini-app cao cấp.</string>
+    <string name="billing_success_title">Đã kích hoạt Premium 🎉</string>
+    <string name="billing_success_body">Bạn đã mở khóa toàn bộ mini-app Premium.</string>
     <string name="billing_success_cta">Bắt đầu dùng</string>
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
