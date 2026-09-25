@@ -331,12 +331,10 @@ class RemindersScreenTest {
 
     @Test
     fun `Undo re-creates the deleted reminder as it was`() {
-        // In the device's zone: Undo re-creates through ReminderDraft, the editor's own path,
-        // which writes the device zone into `repeat.tz`. With any other zone the input would
-        // differ from the item by exactly that, which is the editor's behaviour, not Undo's.
-        val stretch = dailyReminder("id-1", "Stretch").let {
-            it.copy(repeat = it.repeat!!.copy(tz = ZoneId.systemDefault().id))
-        }
+        // A zone that is deliberately not the device's, so the input equals the item only if
+        // Undo carries `repeat.tz` over rather than rewriting it.
+        val tz = if (ZoneId.systemDefault().id == "America/New_York") "Asia/Tokyo" else "America/New_York"
+        val stretch = dailyReminder("id-1", "Stretch").let { it.copy(repeat = it.repeat!!.copy(tz = tz)) }
         var created: ReminderIn? = null
         compose.setContent {
             RemindersScreenUnderTest(
@@ -349,8 +347,7 @@ class RemindersScreenTest {
 
         compose.onNodeWithText(string(R.string.reminders_undo)).performClick()
 
-        assertEquals(stretch.text, created?.text)
-        assertEquals(stretch.repeat, created?.repeat)
+        assertEquals(ReminderIn(stretch.text, stretch.at, stretch.repeat), created)
     }
 
     @Test
