@@ -6,10 +6,12 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -74,6 +76,8 @@ class AppsScreenTest {
 
     private var deleted: String? = null
 
+    private var deleteCount = 0
+
     private var posted: String? = null
 
     private val opened = mutableListOf<String>()
@@ -95,7 +99,10 @@ class AppsScreenTest {
              {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":true,"entitled":true}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
-            if (request.method == HttpMethod.Delete) deleted = request.url.encodedPath
+            if (request.method == HttpMethod.Delete) {
+                deleted = request.url.encodedPath
+                deleteCount++
+            }
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
         return storeViewModel(http)
@@ -140,6 +147,15 @@ class AppsScreenTest {
         compose.waitForIdle()
     }
 
+    private fun removeFromMenu(appName: String) {
+        openOptions(appName)
+        compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
+        compose.waitForIdle()
+    }
+
+    // Scoped to the dialog: its confirm button reads "Remove", the same as the menu item.
+    private fun dialogButton(id: Int) = compose.onNode(hasText(string(id)) and hasAnyAncestor(isDialog()))
+
     // Installed, premium, entitlement expired -- the `UserApp` row is still there and the
     // server says it may not be used. The one state that used to disappear from this tab
     // entirely, which is also the only tab that can uninstall it.
@@ -151,6 +167,7 @@ class AppsScreenTest {
             when (request.method) {
                 HttpMethod.Delete -> {
                     deleted = request.url.encodedPath
+                    deleteCount++
                     respond("", HttpStatusCode.NoContent)
                 }
                 HttpMethod.Post -> {
@@ -176,8 +193,8 @@ class AppsScreenTest {
         show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
 
         compose.onNodeWithText("Notes").assertIsDisplayed()
-        openOptions("Notes")
-        compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
+        removeFromMenu("Notes")
+        dialogButton(R.string.action_uninstall).performClick()
         compose.waitForIdle()
 
         assertEquals("/v1/store/apps/notes/install", deleted)
@@ -202,14 +219,38 @@ class AppsScreenTest {
     }
 
     @Test
-    fun `the overflow menu uninstalls the app it belongs to`() {
+    fun `Remove in the menu asks first and uninstalls nothing yet`() {
         show(viewModel())
 
-        openOptions("Todo")
-        compose.onNodeWithText(string(R.string.action_uninstall)).performClick()
+        removeFromMenu("Todo")
+
+        compose.onNodeWithText(string(R.string.apps_uninstall_title, "Todo")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.apps_uninstall_body)).assertIsDisplayed()
+        assertEquals(0, deleteCount)
+    }
+
+    @Test
+    fun `confirming the dialog uninstalls the app it belongs to, once`() {
+        show(viewModel())
+        removeFromMenu("Todo")
+
+        dialogButton(R.string.action_uninstall).performClick()
         compose.waitForIdle()
 
+        assertEquals(1, deleteCount)
         assertEquals("/v1/store/apps/todo/install", deleted)
+    }
+
+    @Test
+    fun `cancelling the dialog uninstalls nothing`() {
+        show(viewModel())
+        removeFromMenu("Todo")
+
+        dialogButton(R.string.action_cancel).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.apps_uninstall_title, "Todo")).assertDoesNotExist()
+        assertEquals(0, deleteCount)
     }
 
     @Test

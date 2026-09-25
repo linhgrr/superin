@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -28,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -295,6 +299,9 @@ private fun InstalledAppCard(
     onUninstall: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Saveable, like ProfileScreen's delete dialog: a rotation must not drop a modal the user
+    // deliberately opened.
+    var confirmUninstall by rememberSaveable { mutableStateOf(false) }
 
     Card(
         Modifier.fillMaxWidth(),
@@ -377,9 +384,10 @@ private fun InstalledAppCard(
                                     tint = MaterialTheme.colorScheme.error,
                                 )
                             },
+                            // Asks first: one mis-tap in a menu should not remove an app.
                             onClick = {
                                 menuOpen = false
-                                onUninstall()
+                                confirmUninstall = true
                             },
                         )
                     }
@@ -421,6 +429,28 @@ private fun InstalledAppCard(
                 }
             }
         }
+    }
+
+    if (confirmUninstall) {
+        AlertDialog(
+            onDismissRequest = { confirmUninstall = false },
+            title = { Text(stringResource(R.string.apps_uninstall_title, app.name)) },
+            // True, not reassurance: the server's uninstall drops only the install row
+            // (`DELETE /v1/store/apps/{id}/install`), never the app's data.
+            text = { Text(stringResource(R.string.apps_uninstall_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmUninstall = false
+                        onUninstall()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.action_uninstall)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUninstall = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 }
 

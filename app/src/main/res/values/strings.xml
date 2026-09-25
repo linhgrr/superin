@@ -13,6 +13,8 @@
     <string name="apps_action_open">Open app</string>
     <string name="apps_proactive_notifications">Proactive notifications</string>
     <string name="apps_action_browse_store">Browse the Store</string>
+    <string name="apps_uninstall_title">Remove %1$s?</string>
+    <string name="apps_uninstall_body">Your data is kept.</string>
     <string name="cd_app_options">Options for %1$s</string>
     <string name="store_title">Mini-app store</string>
     <string name="store_intro_title">Extension library</string>
