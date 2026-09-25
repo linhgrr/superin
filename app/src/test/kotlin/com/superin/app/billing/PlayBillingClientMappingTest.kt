@@ -23,12 +23,21 @@ class PlayBillingClientMappingTest {
     }
 
     @Test
-    fun `OK with nothing but a filtered-out PENDING purchase is never Success`() {
-        // PENDING purchases are dropped before this function ever sees them (PlayBillingClient
-        // filters purchase.purchaseState == PENDING out of the list it passes in) -- an empty
-        // list on an OK response is exactly that case.
+    fun `OK with nothing in it is nothing to report`() {
+        // An empty update with nothing pending either: no outcome at all, so no state changes.
         val outcome = toPurchaseOutcome(BillingResponseCode.OK, emptyList())
         assertNull(outcome)
+    }
+
+    @Test
+    fun `OK with only a purchase still waiting on payment maps to Pending`() {
+        assertEquals(PurchaseOutcome.Pending, toPurchaseOutcome(BillingResponseCode.OK, emptyList(), hasPending = true))
+    }
+
+    @Test
+    fun `a completed purchase outranks a pending one in the same update`() {
+        val outcome = toPurchaseOutcome(BillingResponseCode.OK, listOf(purchase), hasPending = true)
+        assertEquals(PurchaseOutcome.Success(listOf(purchase)), outcome)
     }
 
     @Test

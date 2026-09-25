@@ -32,6 +32,8 @@ data class BillingUiState(
     val inFlight: Boolean = false,
     val loading: Boolean = true,
     val available: Boolean = false,
+    /** A purchase Play took whose payment has not cleared: a notice, not an error. */
+    val pendingPurchase: Boolean = false,
     val error: UserMessage? = null,
     /**
      * The caller's plan as the server last reported it, or null while that is unknown (not
@@ -160,17 +162,18 @@ class BillingViewModel(
     }
 
     /**
-     * Only [PurchaseOutcome.Success] verifies against the server; the other three are
-     * resolved entirely client-side -- Play never delivered a purchase for the backend to
-     * check.
+     * Only [PurchaseOutcome.Success] verifies against the server; the others are resolved
+     * entirely client-side -- Play never delivered a purchase for the backend to check.
      */
     private fun handleOutcome(outcome: PurchaseOutcome) {
         when (outcome) {
             is PurchaseOutcome.Success -> {
                 if (!accountActive) return
                 lastPurchases = outcome.purchases
+                _uiState.update { it.copy(pendingPurchase = false) }
                 launchVerification(outcome.purchases)
             }
+            PurchaseOutcome.Pending -> _uiState.update { it.copy(inFlight = false, pendingPurchase = true) }
             // Silent: the user backing out of Play's sheet is not an error.
             PurchaseOutcome.Canceled -> _uiState.update { it.copy(inFlight = false) }
             PurchaseOutcome.AlreadyOwned ->

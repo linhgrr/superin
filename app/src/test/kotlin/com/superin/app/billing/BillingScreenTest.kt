@@ -3,6 +3,7 @@ package com.superin.app.billing
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +58,9 @@ class BillingScreenTest {
     private val retryLabel: String
         get() = string(SdkR.string.superin_action_retry)
 
+    private val pendingNotice: String
+        get() = string(com.superin.app.R.string.billing_pending)
+
     // What Play policy requires the offer itself to say, beyond the price on the card.
     private val disclosures: List<String>
         get() = listOf(
@@ -92,6 +96,34 @@ class BillingScreenTest {
         assertEquals(product, subscribed)
         // A free user has no subscription to manage.
         compose.onNodeWithText(string(com.superin.app.R.string.billing_manage)).assertDoesNotExist()
+        // Nothing is pending, so nothing says so.
+        compose.onNodeWithText(pendingNotice).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a pending payment shows its notice above the catalogue, not in place of it`() {
+        // A slow payment method: Play took the purchase but the money has not cleared.
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        products = listOf(product),
+                        loading = false,
+                        available = true,
+                        pendingPurchase = true,
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(pendingNotice).assertIsDisplayed()
+        // The user can still see what they ordered -- but not order it twice.
+        compose.onNodeWithText(product.title).assertIsDisplayed()
+        compose.onNodeWithText(subscribeLabel).assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

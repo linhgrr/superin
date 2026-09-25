@@ -421,4 +421,35 @@ class BillingViewModelTest {
 
         assertEquals(1, billing.refreshes)
     }
+
+    @Test
+    fun `a pending purchase ends the spinner with a notice, and clearing it verifies`() = runTest(dispatcher) {
+        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.Pending })
+        var refreshed = false
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = { refreshed = true })
+
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.inFlight)
+        assertTrue(vm.uiState.value.pendingPurchase)
+        assertNull(vm.uiState.value.error)
+
+        // The payment clears later: Play delivers it as an ordinary purchase.
+        billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.pendingPurchase)
+        assertTrue(refreshed)
+    }
+
+    @Test
+    fun `a flow that fails to launch ends the spinner with the purchase-failed message`() = runTest(dispatcher) {
+        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.Failed(-1) })
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.inFlight)
+        assertEquals(UserMessage(com.superin.app.R.string.billing_purchase_failed), vm.uiState.value.error)
+    }
 }
