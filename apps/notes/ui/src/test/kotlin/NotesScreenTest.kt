@@ -1,5 +1,6 @@
 package com.superin.apps.notes
 
+import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
@@ -38,6 +40,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import com.superin.platform.sdk.R as SdkR
 
 private const val EMPTY_PAGE = "{\"items\":[],\"next_cursor\":null}"
 
@@ -198,5 +202,52 @@ class NotesScreenTest {
         compose.onNodeWithText(string(R.string.notes_action_delete)).performScrollTo().performClick()
 
         compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
+    }
+
+    // System back, on the editor sheet's own dialog: where both M3's callback and the
+    // SuperinEditorSheet's BackHandler register.
+    private fun pressBack() {
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun discardPrompt() = compose.onNodeWithText(string(SdkR.string.superin_discard_title))
+
+    @Test
+    fun `a title typed into a new note makes back ask before discarding it`() {
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null) }
+        compose.onNodeWithText(string(R.string.notes_action_new)).performClick()
+
+        compose.onNodeWithText(string(R.string.notes_field_title)).performTextInput("Groceries")
+        pressBack()
+
+        discardPrompt().assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.notes_action_save)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `backing out of an untouched existing note closes it with no prompt`() {
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null) }
+        compose.onNodeWithText("Note 1").performClick()
+        compose.onNodeWithText(string(R.string.notes_action_save)).assertIsDisplayed()
+
+        pressBack()
+
+        discardPrompt().assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.notes_action_save)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an edited body on an existing note makes back ask before discarding it`() {
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null) }
+        compose.onNodeWithText("Note 1").performClick()
+
+        compose.onNodeWithText(string(R.string.notes_field_body)).performTextInput("Call the landlord")
+        pressBack()
+
+        discardPrompt().assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.notes_action_save)).assertIsDisplayed()
     }
 }

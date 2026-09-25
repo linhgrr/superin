@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -61,6 +62,9 @@ internal fun parseTags(text: String): List<String> = text.split(',')
  *
  * @param editing false while composing a new note -- the heading, and whether there is
  *   anything to delete.
+ * @param dirty whether the fields differ from what the editor opened with, so a scrim tap,
+ *   a swipe or back asks before discarding them (see [SuperinEditorSheet]). Cancel does not:
+ *   that button is the user saying so. [NotesScreen] decides what counts.
  * @param error the failure standing over the list underneath, drawn here as well because
  *   the scrim hides the screen's own error row: a save that failed would otherwise report
  *   nothing at all. No retry action on it -- the Save button is the retry, which is exactly
@@ -70,10 +74,10 @@ internal fun parseTags(text: String): List<String> = text.split(',')
  *   thumb is scrolling through is a mis-tap away from losing a note that has no undo, and
  *   inside the editor the user is already looking at what they are about to remove.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotesEditorSheet(
     editing: Boolean,
+    dirty: Boolean,
     title: String,
     body: String,
     tagText: String,
@@ -85,13 +89,7 @@ internal fun NotesEditorSheet(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        // Straight to full height: this is a text editor, and a half-height sheet would
-        // open with the body field mostly off-screen and the keyboard about to cover the
-        // rest.
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -238,6 +236,7 @@ private fun NotesEditorPreview(darkTheme: Boolean, editing: Boolean = true, erro
     SuperinTheme(darkTheme = darkTheme) {
         NotesEditorSheet(
             editing = editing,
+            dirty = false,
             title = if (editing) "Standup notes" else "",
             body = if (editing) "Ship the notes plugin. Ask about the tags endpoint." else "",
             tagText = if (editing) "work, standup" else "",

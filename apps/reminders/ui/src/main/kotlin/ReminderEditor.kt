@@ -1,7 +1,6 @@
 package com.superin.apps.reminders
 
 import android.text.format.DateFormat
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,24 +20,20 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -78,7 +74,7 @@ private const val MAX_MONTH_DAY = 31
 
 /**
  * The reminder editor: one sheet for creating and for editing, in the shape
- * NotesEditorSheet uses -- a full-height `ModalBottomSheet` rather than a `Dialog`, because
+ * NotesEditorSheet uses -- a full-height [SuperinEditorSheet] rather than a `Dialog`, because
  * `AppEntry.Content()` is a single composable with no nav host of its own (see its KDoc).
  *
  * Its draft lives here, not in [RemindersScreen] and not in the ViewModel: every keystroke
@@ -94,7 +90,6 @@ private const val MAX_MONTH_DAY = 31
  *   scrim hides the screen's own error row -- a save that failed would otherwise report
  *   nothing at all. The same call NotesEditorSheet makes for the identical reason.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderEditor(
     initial: ReminderDraft,
@@ -120,38 +115,8 @@ fun ReminderEditor(
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     // An implicit dismissal (scrim tap, swipe down, system back) of an edited draft asks
-    // first. Cancel does not: that button is the user saying so.
-    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    val dirty by rememberUpdatedState(draft != initial)
-    val sheetState = rememberModalBottomSheetState(
-        // Straight to full height: this editor has more fields than fit a half-height
-        // sheet, which would open with most of them off-screen.
-        skipPartiallyExpanded = true,
-        // The scrim tap and the swipe both ask this before hiding. Remembered once: the
-        // sheet's saved state is keyed on this lambda, so a fresh one per recomposition would
-        // rebuild the sheet -- hence `dirty` read through rememberUpdatedState, not captured.
-        confirmValueChange = remember {
-            { value: SheetValue ->
-                val veto = value == SheetValue.Hidden && dirty
-                if (veto) confirmDiscard = true
-                !veto
-            }
-        },
-    )
-
-    ModalBottomSheet(
-        // Checked again because M3 1.4.0 calls this unconditionally after a hide() the veto
-        // above stopped: from its own back callback, and from the dialog window's
-        // touch-outside path, which neither the veto nor the BackHandler below sees.
-        onDismissRequest = { if (dirty) confirmDiscard = true else onDismiss() },
-        sheetState = sheetState,
-    ) {
-        // While dirty, back is ours, not M3's: its predictive-back callback shrinks the sheet
-        // as the gesture runs and never restores it after a vetoed hide. Composed inside the
-        // sheet, so it lands on the sheet dialog's own dispatcher, after M3's callback, and
-        // wins. `shouldDismissOnBackPress` cannot do this: M3 1.4.0 reads it once, when the
-        // dialog is built. A clean draft keeps M3's animated predictive dismissal.
-        BackHandler(enabled = dirty) { confirmDiscard = true }
+    // first; SuperinEditorSheet owns how. Cancel does not: that button is the user saying so.
+    SuperinEditorSheet(dirty = draft != initial, onDismiss = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -258,26 +223,6 @@ fun ReminderEditor(
             onPick = {
                 draft = draft.copy(time = it)
                 showTimePicker = false
-            },
-        )
-    }
-    if (confirmDiscard) {
-        AlertDialog(
-            // Back or a tap outside this dialog reads as Keep editing, not as Discard.
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text(stringResource(R.string.reminders_discard_title)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDiscard = false
-                        onDismiss()
-                    },
-                ) { Text(stringResource(R.string.reminders_discard)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) {
-                    Text(stringResource(R.string.reminders_keep_editing))
-                }
             },
         )
     }

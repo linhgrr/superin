@@ -129,11 +129,10 @@ fun NotesScreen(
 
     fun openEditor(note: NoteRow?) {
         target = note?.id ?: NEW_NOTE
-        draftTitle = note?.title.orEmpty()
-        draftBody = note?.body.orEmpty()
-        // Joined with the separator parseTags splits on, so opening a note and saving it
-        // untouched cannot change its tags.
-        draftTags = note?.tags?.joinToString(", ").orEmpty()
+        val (title, body, tags) = draftOf(note)
+        draftTitle = title
+        draftBody = body
+        draftTags = tags
     }
 
     // Same treatment as the chat composer: the bottom-anchored new-note button is the last
@@ -196,8 +195,17 @@ fun NotesScreen(
     }
 
     target?.let { id ->
+        val dirty = if (id == NEW_NOTE) {
+            listOf(draftTitle, draftBody, draftTags).any { it.isNotBlank() }
+        } else {
+            // Against the seed openEditor derived, re-derived from the note as loaded now. A
+            // note no longer in the loaded page has nothing to compare with, so it asks.
+            val note = (state as? ScreenState.Data)?.value?.notes?.find { it.id == id }
+            note == null || draftOf(note) != Triple(draftTitle, draftBody, draftTags)
+        }
         NotesEditorSheet(
             editing = id != NEW_NOTE,
+            dirty = dirty,
             title = draftTitle,
             body = draftBody,
             tagText = draftTags,
@@ -239,6 +247,18 @@ fun NotesScreen(
         )
     }
 }
+
+/**
+ * The editor's title, body and tag text as [NotesScreen] seeds them for [note], or for a new
+ * note when it is null. One function for the seed and the dirty check, so the two cannot
+ * disagree. Tags are joined with the separator parseTags splits on, so opening a note and
+ * saving it untouched cannot change its tags.
+ */
+private fun draftOf(note: NoteRow?) = Triple(
+    note?.title.orEmpty(),
+    note?.body.orEmpty(),
+    note?.tags?.joinToString(", ").orEmpty(),
+)
 
 /**
  * The line an empty list shows, and it is three different sentences.
