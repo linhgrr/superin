@@ -78,4 +78,12 @@ interface BillingClient {
      * could not answer. For restore and sync; purchase *attempts* still arrive on [outcomes].
      */
     suspend fun queryPurchases(): List<Purchase>?
+
+    /**
+     * Lets Play show its own transactional messages over [activity] -- chiefly "your renewal
+     * payment was declined, fix it" during a grace period or account hold. Play decides
+     * whether there is anything to show. [onSubscriptionUpdated] runs when the user fixed it
+     * there.
+     */
+    fun showInAppMessages(activity: Activity, onSubscriptionUpdated: () -> Unit)
 }

@@ -85,6 +85,13 @@ private class FakeBillingClient(
         return queried
     }
 
+    /** What the last [showInAppMessages] asked to run on a fixed payment; null if never asked. */
+    var onSubscriptionUpdated: (() -> Unit)? = null
+
+    override fun showInAppMessages(activity: Activity, onSubscriptionUpdated: () -> Unit) {
+        this.onSubscriptionUpdated = onSubscriptionUpdated
+    }
+
     private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
     override val outcomes = _outcomes.asSharedFlow()
 
@@ -692,4 +699,39 @@ class BillingViewModelTest {
 
             assertEquals(2, verifyCalls)
         }
+
+    @Test
+    fun `a payment fixed in Play's in-app message re-posts the purchase, settled or not`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val purchase = Purchase(token = "held", productId = "premium_monthly", acknowledged = true)
+        val billing = FakeBillingClient().apply { queried = listOf(purchase) }
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+        billing.emitPurchase(purchase)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, verifyCalls)
+
+        vm.showInAppMessages(activity)
+        val onFixed = checkNotNull(billing.onSubscriptionUpdated)
+        onFixed()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, billing.queries)
+        assertEquals(2, verifyCalls)
+        assertNull(vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a signed-out user is not shown Play's in-app messages`() = runTest(dispatcher) {
+        val billing = FakeBillingClient()
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+
+        vm.signOut()
+        vm.showInAppMessages(activity)
+
+        assertNull(billing.onSubscriptionUpdated)
+    }
 }

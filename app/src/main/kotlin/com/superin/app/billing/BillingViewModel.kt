@@ -153,11 +153,17 @@ class BillingViewModel(
         accountActive = true
         refreshEntitlement()
         if (!wasSignedOut) return
-        launchTracked {
-            val purchases = billing.queryPurchases() ?: return@launchTracked
-            lastPurchases = purchases
-            verifyPurchases(purchases, report = false)
-        }
+        syncFromPlay()
+    }
+
+    /**
+     * Play's own transactional messages over [activity] -- a declined renewal's "fix your
+     * payment" -- asked on every foreground, as Play recommends. A payment fixed there
+     * re-syncs the purchase, so the plan catches up without waiting on the RTDN.
+     */
+    fun showInAppMessages(activity: Activity) {
+        if (!accountActive) return
+        billing.showInAppMessages(activity) { if (accountActive) syncFromPlay() }
     }
 
     /**
@@ -247,6 +253,17 @@ class BillingViewModel(
                 _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_purchase_failed)) }
             }
         }
+    }
+
+    /**
+     * Asks Play for this Google account's purchases and posts them in the background, even a
+     * token settled this session: whatever sent us here says Play's answer has changed.
+     */
+    private fun syncFromPlay() = launchTracked {
+        val purchases = billing.queryPurchases() ?: return@launchTracked
+        lastPurchases = purchases
+        verifiedTokens.clear()
+        verifyPurchases(purchases, report = false)
     }
 
     /** Account-bound work: [signOut] cancels every job started here. */

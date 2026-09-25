@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -319,10 +320,19 @@ internal fun Shell(
     // collect `purchased`. ON_START rather than a LaunchedEffect keyed on Unit: this has to
     // re-run every time the Activity comes back to the foreground (app switcher, lock
     // screen), not just once for the life of the composition.
+    //
+    // Play's in-app messages ("your payment was declined") on every return too, as Play
+    // recommends -- at ON_RESUME, since Play draws over the window and needs its token. Play
+    // decides whether there is anything to show and how often.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    val activity = LocalActivity.current
+    DisposableEffect(lifecycleOwner, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) billingViewModel.reconcile()
+            when (event) {
+                Lifecycle.Event.ON_START -> billingViewModel.reconcile()
+                Lifecycle.Event.ON_RESUME -> activity?.let(billingViewModel::showInAppMessages)
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

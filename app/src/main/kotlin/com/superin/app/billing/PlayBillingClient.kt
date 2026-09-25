@@ -6,6 +6,8 @@ import android.util.Log
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.InAppMessageParams
+import com.android.billingclient.api.InAppMessageResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.PurchasesUpdatedListener
@@ -18,11 +20,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.lang.ref.WeakReference
 import com.android.billingclient.api.BillingClient as GoogleBillingClient
 import com.android.billingclient.api.Purchase as GooglePurchase
 
 private const val TAG = "PlayBillingClient"
 private val SUBS_QUERY = QueryPurchasesParams.newBuilder().setProductType(GoogleBillingClient.ProductType.SUBS).build()
+private val TRANSACTIONAL_MESSAGES = InAppMessageParams.newBuilder()
+    .addInAppMessageCategoryToShow(InAppMessageParams.InAppMessageCategoryId.TRANSACTIONAL)
+    .build()
 
 /**
  * The real [BillingClient] -- a thin wrapper around Play's own `BillingClient`, aliased to
@@ -49,6 +55,12 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     @Volatile
     private var latestProductDetails: ProductDetails? = null
 
+    /**
+     * An in-app-message request made while the first connection was still being set up --
+     * the cold-start foreground -- run once it is. Weak: the Activity may be gone by then.
+     */
+    private var pendingInAppMessages: Pair<WeakReference<Activity>, () -> Unit>? = null
+
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         handlePurchaseUpdate(billingResult.responseCode, purchases)
     }
@@ -61,6 +73,10 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             }
             queryProducts()
             queryExistingPurchases()
+            pendingInAppMessages?.let { (activity, onSubscriptionUpdated) ->
+                pendingInAppMessages = null
+                activity.get()?.takeUnless { it.isFinishing }?.let { showInAppMessages(it, onSubscriptionUpdated) }
+            }
         }
 
         // Nothing to do: enableAutoServiceReconnection below has Play re-establish the
@@ -128,6 +144,21 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             .filterNot { it.purchaseState == GooglePurchase.PurchaseState.PENDING }
             .map { it.toDomainPurchase() }
         toPurchaseOutcome(responseCode, completed)?.let { _outcomes.tryEmit(it) }
+    }
+
+    override fun showInAppMessages(activity: Activity, onSubscriptionUpdated: () -> Unit) {
+        // Not while the connection is being made: this call starts its own auto-reconnect,
+        // and one racing a connect in progress fails with DEVELOPER_ERROR (see refresh()).
+        // Connected, or dropped with nothing else reconnecting, it is safe to call.
+        if (playClient.connectionState == GoogleBillingClient.ConnectionState.CONNECTING) {
+            pendingInAppMessages = WeakReference(activity) to onSubscriptionUpdated
+            return
+        }
+        playClient.showInAppMessages(activity, TRANSACTIONAL_MESSAGES) { result ->
+            if (result.responseCode == InAppMessageResult.InAppMessageResponseCode.SUBSCRIPTION_STATUS_UPDATED) {
+                onSubscriptionUpdated()
+            }
+        }
     }
 
     override fun refresh() {

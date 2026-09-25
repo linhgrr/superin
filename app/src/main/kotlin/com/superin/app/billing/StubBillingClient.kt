@@ -45,6 +45,9 @@ class StubBillingClient(private val obfuscatedAccountId: () -> String? = { null 
 
     override suspend fun queryPurchases(): List<Purchase> = bought.toList()
 
+    // Nothing to fix: a stub purchase never has a declined payment.
+    override fun showInAppMessages(activity: Activity, onSubscriptionUpdated: () -> Unit) = Unit
+
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
         val purchase = Purchase(token = UUID.randomUUID().toString(), productId = product.id, acknowledged = false)
         bought += purchase.copy(acknowledged = true)
