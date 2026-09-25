@@ -170,9 +170,9 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             .setObfuscatedAccountId(accountId)
             .build()
         // Not OK: the sheet never came up. Play also posts this result to the listener, so it
-        // can arrive twice -- harmless, every outcome repeats safely (a second AlreadyOwned
-        // re-runs the restore) -- but a paywall relying on the listener alone would spin
-        // forever the one time it didn't.
+        // can arrive twice -- tolerated: a second Failed repaints the same message, a second
+        // AlreadyOwned re-runs the restore, whose verify finds the token already settled --
+        // but a paywall relying on the listener alone would spin forever the one time it didn't.
         val code = playClient.launchBillingFlow(activity, flowParams).responseCode
         if (code != GoogleBillingClient.BillingResponseCode.OK) handlePurchaseUpdate(code, null)
     }
@@ -213,7 +213,7 @@ private fun GooglePurchase.toDomainPurchase(): Purchase =
  * that split is what keeps this function free of any Play SDK type, and so testable without
  * the Play Billing SDK's test double that does not exist.
  *
- * Returns `null` for an `OK` response with nothing left to report (an empty [purchases]) --
+ * Returns `null` for an `OK` response with nothing left to report (a null or empty [purchases]) --
  * there is no [PurchaseOutcome] variant for "nothing happened yet", and the caller simply
  * emits nothing.
  */

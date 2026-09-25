@@ -610,4 +610,86 @@ class BillingViewModelTest {
             assertEquals(1, verifyCalls)
             assertNull(vm.uiState.value.error)
         }
+
+    @Test
+    fun `a restore re-posts a token a background sync found claimed, and reports it this time`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+            respond(CLAIMED_BODY, HttpStatusCode.Conflict, JSON_HEADERS)
+        }
+        val purchase = Purchase(token = "claimed", productId = "premium_monthly", acknowledged = true)
+        val billing = FakeBillingClient().apply { queried = listOf(purchase) }
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+        billing.emitPurchase(purchase)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(vm.uiState.value.error)
+
+        vm.restore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, verifyCalls)
+        assertEquals(CLAIMED_MESSAGE, vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a restore racing the at-connect sync posts the token once`() = runTest(dispatcher) {
+        var verifyCalls = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val purchase = Purchase(token = "tok", productId = "premium_monthly", acknowledged = true)
+        val billing = FakeBillingClient().apply { queried = listOf(purchase) }
+        val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+        billing.emitPurchase(purchase)
+        vm.restore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, verifyCalls)
+        assertFalse(vm.uiState.value.inFlight)
+    }
+
+    @Test
+    fun `an answer replayed from before this ViewModel neither restores nor repaints`() = runTest(dispatcher) {
+        val billing = FakeBillingClient().apply { emitOutcome(PurchaseOutcome.AlreadyOwned) }
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, billing.queries)
+        assertFalse(vm.uiState.value.inFlight)
+
+        billing.emitOutcome(PurchaseOutcome.Failed(-1))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(vm.uiState.value.error)
+    }
+
+    @Test
+    fun `a plan the server reads as free gets the settled purchase re-posted on the next foreground`() =
+        runTest(dispatcher) {
+            var verifyCalls = 0
+            val http = platformHttp(dispatcher) { request ->
+                if (request.url.encodedPath == VERIFY_PATH) {
+                    verifyCalls++
+                    respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+                } else {
+                    // The renewal's RTDN never arrived: the server's premium_until has passed.
+                    respond(FREE_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+                }
+            }
+            val billing = FakeBillingClient()
+            val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+            billing.emitPurchase(Purchase(token = "renewed", productId = "premium_monthly", acknowledged = true))
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(1, verifyCalls)
+
+            vm.reconcile() // reads the plan as free
+            dispatcher.scheduler.advanceUntilIdle()
+            vm.reconcile() // re-posts, so the server re-reads Play
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(2, verifyCalls)
+        }
 }

@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Everything the billing screen renders, in one value.
@@ -42,7 +44,7 @@ data class BillingUiState(
 )
 
 /**
- * Collects purchases off [billing] and verifies each unacknowledged one against the server,
+ * Collects purchases off [billing] and verifies each one not yet settled against the server,
  * driving [uiState] for the Route/Screen pair Task 6 adds.
  *
  * @param onEntitlementChanged called once a purchase verifies, so whatever holds the user's
@@ -96,6 +98,13 @@ class BillingViewModel(
      * call each time, and the success screen again if the paywall happened to be open.
      */
     private val verifiedTokens = mutableSetOf<String>()
+
+    /**
+     * One verify at a time, the settled check made under it: two callers holding the same
+     * token -- a restore racing the at-connect sync, a doubled already-owned -- post it once.
+     * The second waits, then finds it settled.
+     */
+    private val verifyLock = Mutex()
 
     init {
         viewModelScope.launch {
@@ -198,6 +207,10 @@ class BillingViewModel(
         entitlementJob = viewModelScope.launch {
             try {
                 val entitlement = api.entitlement()
+                // Free on the server while Play may still hold a purchase settled this session:
+                // a renewal whose RTDN never arrived. Unsettle it so the next reconcile posts it
+                // again and the server re-reads Play; a token that really lapsed just 402s.
+                if (!entitlement.premiumActive) verifiedTokens.clear()
                 _uiState.update { it.copy(entitlement = entitlement) }
             } catch (e: CancellationException) {
                 throw e
@@ -223,10 +236,15 @@ class BillingViewModel(
             }
             // Silent: the user backing out of Play's sheet is not an error.
             PurchaseOutcome.Canceled -> _uiState.update { it.copy(inFlight = false) }
+            // The last two answer a Subscribe tap, so only while one is in flight: `outcomes`
+            // replays its latest value to a new collector, and a replayed answer must neither
+            // run a restore nobody asked for nor repaint a failure from a previous visit.
+            //
             // Play says this Google account already has it: the fix is a restore, not a message.
-            PurchaseOutcome.AlreadyOwned -> restore()
-            is PurchaseOutcome.Failed ->
+            PurchaseOutcome.AlreadyOwned -> if (_uiState.value.inFlight) restore()
+            is PurchaseOutcome.Failed -> if (_uiState.value.inFlight) {
                 _uiState.update { it.copy(inFlight = false, error = UserMessage(R.string.billing_purchase_failed)) }
+            }
         }
     }
 
@@ -258,39 +276,42 @@ class BillingViewModel(
      * per emission for this app's single product, so there is nothing to aggregate.
      */
     private suspend fun verifyPurchases(purchases: List<Purchase>, report: Boolean) {
-        for (purchase in purchases.filterNot { it.token in terminalTokens || it.token in verifiedTokens }) {
-            try {
-                val entitlement = api.verify(purchase.token)
-                verifiedTokens += purchase.token
-                // Supersedes a plan read still in flight: that answer predates this purchase.
-                entitlementJob?.cancel()
-                _uiState.update { it.copy(inFlight = false, error = null, entitlement = entitlement) }
-                onEntitlementChanged()
-                _purchased.emit(Unit)
-            } catch (e: CancellationException) {
-                // Rethrown before the Exception arm below, mirroring AuthService.logout --
-                // structured concurrency needs cancellation to keep propagating.
-                throw e
-            } catch (e: ApiException) {
-                // 403 (purchase_account_mismatch) and 409 (purchase_already_claimed) are
-                // terminal for this token: no retry will ever succeed, so re-posting it on
-                // every reconcile-on-resume would only repaint the same error. 402/503 stay
-                // out of this set -- those are exactly what the reconcile loop is for.
-                if (e.httpStatus == 403 || e.httpStatus == 409) {
-                    terminalTokens += purchase.token
+        for (purchase in purchases) {
+            verifyLock.withLock {
+                if (purchase.token in terminalTokens || purchase.token in verifiedTokens) return@withLock
+                try {
+                    val entitlement = api.verify(purchase.token)
+                    verifiedTokens += purchase.token
+                    // Supersedes a plan read still in flight: that answer predates this purchase.
+                    entitlementJob?.cancel()
+                    _uiState.update { it.copy(inFlight = false, error = null, entitlement = entitlement) }
+                    onEntitlementChanged()
+                    _purchased.emit(Unit)
+                } catch (e: CancellationException) {
+                    // Rethrown before the Exception arm below, mirroring AuthService.logout --
+                    // structured concurrency needs cancellation to keep propagating.
+                    throw e
+                } catch (e: ApiException) {
+                    // 403 (purchase_account_mismatch) and 409 (purchase_already_claimed) are
+                    // terminal for this token: no retry will ever succeed, so re-posting it on
+                    // every reconcile-on-resume would only repaint the same error. 402/503 stay
+                    // out of this set -- those are exactly what the reconcile loop is for.
+                    if (e.httpStatus == 403 || e.httpStatus == 409) {
+                        terminalTokens += purchase.token
+                    }
+                    if (report) _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
+                } catch (e: Exception) {
+                    // Generic Exception, not just ApiException: PlatformHttp wraps only a non-2xx
+                    // HTTP response as ApiException -- a dropped connection, timeout, or malformed
+                    // body during api.verify() surfaces as an IOException/SerializationException/
+                    // transport exception instead, and this collector runs for the life of the
+                    // ViewModel, so letting one escape here would crash the app (or, past that,
+                    // silently kill purchase verification for good). toUserMessage()'s `else`
+                    // branch already maps anything that is not an ApiException to
+                    // superin_error_network, so no second `when` belongs here (same shape as
+                    // StoreViewModel.mutate/loadCatalog).
+                    if (report) _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
                 }
-                if (report) _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
-            } catch (e: Exception) {
-                // Generic Exception, not just ApiException: PlatformHttp wraps only a non-2xx
-                // HTTP response as ApiException -- a dropped connection, timeout, or malformed
-                // body during api.verify() surfaces as an IOException/SerializationException/
-                // transport exception instead, and this collector runs for the life of the
-                // ViewModel, so letting one escape here would crash the app (or, past that,
-                // silently kill purchase verification for good). toUserMessage()'s `else`
-                // branch already maps anything that is not an ApiException to
-                // superin_error_network, so no second `when` belongs here (same shape as
-                // StoreViewModel.mutate/loadCatalog).
-                if (report) _uiState.update { it.copy(inFlight = false, error = e.toUserMessage()) }
             }
         }
         // A restore whose every token was already settled posted nothing; it still ends.
