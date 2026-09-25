@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.superin.app.R
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -32,6 +33,12 @@ data class BillingUiState(
     val inFlight: Boolean = false,
     val available: Boolean = false,
     val error: UserMessage? = null,
+    /**
+     * The caller's plan as the server last reported it, or null while that is unknown (not
+     * asked yet, or the ask failed). Screens read null as free: offering the paywall to a
+     * subscriber the app could not reach costs one tap, hiding it from a buyer costs a sale.
+     */
+    val entitlement: EntitlementOut? = null,
 )
 
 /**
@@ -70,6 +77,7 @@ class BillingViewModel(
      */
     private var lastPurchases: List<Purchase> = emptyList()
     private val verificationJobs = mutableSetOf<Job>()
+    private var entitlementJob: Job? = null
     private var accountActive = true
 
     /**
@@ -97,14 +105,19 @@ class BillingViewModel(
         billing.launchPurchase(activity, product)
     }
 
-    /** Re-posts every purchase still unacknowledged as of the last snapshot seen. */
+    /**
+     * Re-posts every purchase still unacknowledged as of the last snapshot seen, and re-reads
+     * the plan -- it changes off-device too (a renewal, a refund, a cancel in Play).
+     */
     fun reconcile() {
         if (!accountActive) return
         launchVerification(lastPurchases)
+        refreshEntitlement()
     }
 
     fun signIn() {
         accountActive = true
+        refreshEntitlement()
     }
 
     /** Cancels account-bound verification while leaving Play collectors reusable. */
@@ -112,9 +125,29 @@ class BillingViewModel(
         accountActive = false
         verificationJobs.toList().forEach(Job::cancel)
         verificationJobs.clear()
+        entitlementJob?.cancel()
         lastPurchases = emptyList()
         terminalTokens.clear()
-        _uiState.update { it.copy(inFlight = false, error = null) }
+        _uiState.update { it.copy(inFlight = false, error = null, entitlement = null) }
+    }
+
+    /**
+     * One read at a time, the newest winning: a slow answer from before a purchase must not
+     * land after it. Silent on failure -- the plan is an extra on screens that work without
+     * it, and the next foreground asks again.
+     */
+    private fun refreshEntitlement() {
+        entitlementJob?.cancel()
+        entitlementJob = viewModelScope.launch {
+            try {
+                val entitlement = api.entitlement()
+                _uiState.update { it.copy(entitlement = entitlement) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the last known plan; see the KDoc.
+            }
+        }
     }
 
     /**
@@ -159,8 +192,10 @@ class BillingViewModel(
     private suspend fun verifyUnacknowledged(purchases: List<Purchase>) {
         for (purchase in purchases.filterNot { it.acknowledged || it.token in terminalTokens }) {
             try {
-                api.verify(purchase.token)
-                _uiState.update { it.copy(inFlight = false, error = null) }
+                val entitlement = api.verify(purchase.token)
+                // Supersedes a plan read still in flight: that answer predates this purchase.
+                entitlementJob?.cancel()
+                _uiState.update { it.copy(inFlight = false, error = null, entitlement = entitlement) }
                 onEntitlementChanged()
                 _purchased.emit(Unit)
             } catch (e: CancellationException) {

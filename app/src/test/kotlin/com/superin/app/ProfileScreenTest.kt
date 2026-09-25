@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.superin.app.auth.UserIdentity
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -29,6 +30,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -61,16 +65,44 @@ class ProfileScreenTest {
     // The language pair is fixture noise everywhere except the locale test, which drives
     // the Route instead -- so it is named once here rather than at six call sites. Same
     // idiom as ChatScreenTest.render and AppsScreenTest.show.
-    private fun show(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Unit = {}) {
+    private fun show(
+        onSignOut: () -> Unit = {},
+        onDeleteAccount: suspend () -> Unit = {},
+        entitlement: EntitlementOut? = null,
+    ) {
         val vm = ProfileViewModel(onDeleteAccount)
         compose.setContent {
             SuperinTheme {
                 ProfileRoute(
                     vm = vm,
                     onSignOut = onSignOut,
+                    entitlement = entitlement,
                 )
             }
         }
+    }
+
+    @Test
+    fun `a premium user sees their plan and no upgrade button`() {
+        // Noon UTC, so the expected calendar date holds in any zone from UTC-11 to UTC+11.
+        show(entitlement = EntitlementOut(premiumActive = true, premiumUntil = "2026-10-25T12:00:00+00:00"))
+
+        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+            .format(LocalDate.of(2026, 10, 25))
+        compose.onNodeWithText(string(R.string.billing_active_title)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_active_until, date)).assertExists()
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an unknown plan still offers the upgrade`() {
+        // Null is "not asked yet / the ask failed", which must read as free -- see
+        // BillingUiState.entitlement.
+        show(entitlement = null)
+
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
     }
 
     @Test

@@ -85,6 +85,8 @@
     <string name="billing_success_title">Premium activated 🎉</string>
     <string name="billing_success_body">You\'ve unlocked all Premium mini-apps.</string>
     <string name="billing_success_cta">Get started</string>
+    <string name="billing_active_title">You\'re on Premium</string>
+    <string name="billing_active_until">Active until %1$s</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>

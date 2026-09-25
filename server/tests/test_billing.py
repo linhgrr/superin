@@ -356,3 +356,23 @@ async def test_a_second_user_cannot_claim_another_users_token(clean_db):
         still_free = (await resolve_entitlement("user-B")).premium_active(_utcnow())
     assert r.status_code == 409 and r.json()["error"]["code"] == "purchase_already_claimed"
     assert still_free is False
+
+
+async def test_entitlement_route_reports_free_then_premium(clean_db):
+    async with _client(stub=True) as c:
+        free = await c.get("/v1/billing/entitlement")
+        await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
+        premium = await c.get("/v1/billing/entitlement")
+    assert free.status_code == 200
+    assert free.json() == {"premium_active": False, "premium_until": None}
+    assert premium.json()["premium_active"] is True
+    assert premium.json()["premium_until"] is not None
+
+
+async def test_entitlement_route_requires_a_signed_in_caller(clean_db):
+    async with (
+        LifespanManager(_app(True)) as m,
+        AsyncClient(transport=ASGITransport(app=m.app), base_url="http://test") as c,
+    ):
+        r = await c.get("/v1/billing/entitlement")
+    assert r.status_code == 401

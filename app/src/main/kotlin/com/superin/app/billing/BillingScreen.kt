@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -48,12 +50,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
+import com.superin.app.chat.serverTimeMillis
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /**
  * The purchase screen's integration half: the ViewModel's state collected here and its
@@ -129,21 +137,7 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                Modifier
-                    .size(96.dp)
-                    .scale(reveal)
-                    .alpha(reveal)
-                    .background(MaterialTheme.colorScheme.tertiaryFixed, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(48.dp),
-                )
-            }
+            PremiumCheck(Modifier.scale(reveal).alpha(reveal))
             Text(
                 stringResource(R.string.billing_success_title),
                 style = MaterialTheme.typography.headlineSmall,
@@ -172,7 +166,8 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
  * @param uiState everything the screen renders, in one value. [BillingUiState.available]
  *   gates the catalogue: false withholds the whole list (and its Subscribe buttons) in
  *   favour of the unavailable message, because a store the app cannot reach must offer no
- *   dead button to press.
+ *   dead button to press. An active [BillingUiState.entitlement] outranks both; null renders
+ *   exactly like a free user.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -202,22 +197,85 @@ fun BillingScreen(uiState: BillingUiState, onSubscribe: (BillingProduct) -> Unit
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
 
-        if (!uiState.available) {
-            SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.weight(1f))
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(Spacing.screenMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                items(uiState.products, key = { it.id }) { product ->
-                    // A purchase already in flight disables every Subscribe: the stub turns
-                    // one tap into one purchase, and a second tap mid-verify would stack a
-                    // second unacknowledged purchase behind the first.
-                    BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
+        // A subscriber gets their plan in place of the catalogue, never a second Subscribe.
+        // Crossfade, so a plan read landing while the paywall is open fades rather than snaps.
+        val premium = uiState.entitlement?.takeIf { it.premiumActive }
+        Crossfade(premium, Modifier.weight(1f), label = "billingPremium") { active ->
+            when {
+                active != null -> BillingActive(active.premiumUntil)
+                !uiState.available ->
+                    SuperinEmpty(stringResource(R.string.billing_unavailable), Modifier.fillMaxSize())
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(Spacing.screenMargin),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    items(uiState.products, key = { it.id }) { product ->
+                        // A purchase already in flight disables every Subscribe: the stub turns
+                        // one tap into one purchase, and a second tap mid-verify would stack a
+                        // second unacknowledged purchase behind the first.
+                        BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BillingActive(premiumUntil: String?) {
+    Column(
+        Modifier.fillMaxSize().padding(Spacing.screenMargin),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PremiumCheck()
+        Text(
+            stringResource(R.string.billing_active_title),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.lg),
+        )
+        activeUntilText(premiumUntil)?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = Spacing.sm),
+            )
+        }
+    }
+}
+
+/** The check-in-a-circle shared by the purchase peak and the already-Premium state. */
+@Composable
+private fun PremiumCheck(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(96.dp).background(MaterialTheme.colorScheme.tertiaryFixed, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(48.dp),
+        )
+    }
+}
+
+/**
+ * "Active until <date>" for [premiumUntil], or null when there is no date to show -- none
+ * sent, or one that does not parse: the plan still renders, and a bad stamp must not crash
+ * the screen. MEDIUM date in the app's locale (LocalConfiguration, so an in-app language
+ * switch recomposes it) and the device's zone.
+ */
+@Composable
+internal fun activeUntilText(premiumUntil: String?): String? {
+    val millis = premiumUntil?.let { runCatching { serverTimeMillis(it) }.getOrNull() } ?: return null
+    val locale = LocalConfiguration.current.locales[0]
+    val date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    return stringResource(R.string.billing_active_until, date)
 }
 
 @Composable
@@ -277,6 +335,14 @@ private fun BillingScreenPreviewInFlight() = BillingScreenPreview(darkTheme = fa
 private fun BillingScreenPreviewUnavailable() =
     BillingScreenPreview(darkTheme = false, products = emptyList(), available = false)
 
+/** A subscriber on the paywall: their plan and its end date, and no Subscribe to press. */
+@Preview(name = "Billing, already Premium", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BillingScreenPreviewPremium() = BillingScreenPreview(
+    darkTheme = false,
+    entitlement = EntitlementOut(premiumActive = true, premiumUntil = "2026-10-25T12:00:00+00:00"),
+)
+
 @Composable
 private fun BillingScreenPreview(
     darkTheme: Boolean,
@@ -284,10 +350,17 @@ private fun BillingScreenPreview(
     available: Boolean = true,
     inFlight: Boolean = false,
     error: UserMessage? = null,
+    entitlement: EntitlementOut? = null,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         BillingScreen(
-            uiState = BillingUiState(products = products, available = available, inFlight = inFlight, error = error),
+            uiState = BillingUiState(
+                products = products,
+                available = available,
+                inFlight = inFlight,
+                error = error,
+                entitlement = entitlement,
+            ),
             onSubscribe = {},
             onClose = {},
         )

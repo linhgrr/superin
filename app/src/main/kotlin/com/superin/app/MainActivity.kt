@@ -284,6 +284,9 @@ internal fun Shell(
     // bar title, and the Chat screen's catalogue. Collected here rather than a second
     // time downstream, where two copies of one flow would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
+    // Profile reads the plan off the billing VM's state so a subscriber is not offered the
+    // paywall again; the value crosses, the ViewModel does not.
+    val billingState by billingViewModel.uiState.collectAsStateWithLifecycle()
 
     // The one place an Install-on-premium tap and the billing screen meet: StoreViewModel
     // has no NavController to push with, so it emits the appId and this collector is what
@@ -361,6 +364,7 @@ internal fun Shell(
                     ProfileRoute(
                         vm = profileViewModel,
                         onSignOut = { shellScope.launch { graph.authService.logout() } },
+                        entitlement = billingState.entitlement,
                         onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                     )
                 }

@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from server import ratelimit
 from server.billing import PlayVerifier, apply_purchase
+from server.entitlements import resolve_entitlement
 from server.errors import AppError
 from server.sdk import AppContext, UtcMillis, get_app_context, utc_now
 
@@ -32,6 +33,15 @@ def get_play_verifier(request: Request) -> PlayVerifier | None:
     `create_app`'s lifespan) so tests inject a fake verifier via
     `app.dependency_overrides` instead of monkeypatching `app.state`."""
     return request.app.state.play_verifier
+
+
+@router.get("/entitlement", response_model=EntitlementOut)
+async def entitlement(ctx: AppContext = Depends(get_app_context)) -> EntitlementOut:
+    """The caller's plan, so the client can tell a subscriber from a free user
+    (Profile status, a paywall that does not offer what is already owned). Fresh
+    DB read, same as every gate."""
+    ent = await resolve_entitlement(ctx.user_id)
+    return EntitlementOut(premium_active=ent.premium_active(utc_now()), premium_until=ent.premium_until)
 
 
 @router.post("/verify", response_model=EntitlementOut)

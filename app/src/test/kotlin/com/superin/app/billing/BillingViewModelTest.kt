@@ -36,6 +36,10 @@ private val PREMIUM_PRODUCT =
     BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99")
 
 private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
+private const val PREMIUM_PLAN_BODY = """{"premium_active":true,"premium_until":"2026-10-18T16:13:44.408000+00:00"}"""
+private const val FREE_PLAN_BODY = """{"premium_active":false,"premium_until":null}"""
+private const val VERIFY_PATH = "/v1/billing/verify"
+private const val ENTITLEMENT_PATH = "/v1/billing/entitlement"
 private const val CLAIMED_BODY = """{"error":{"code":"purchase_already_claimed"}}"""
 private const val MISMATCH_BODY = """{"error":{"code":"purchase_account_mismatch"}}"""
 
@@ -172,8 +176,8 @@ class BillingViewModelTest {
     @Test
     fun `purchase emissions while signed out cannot be claimed by another app account`() = runTest(dispatcher) {
         var verificationCalls = 0
-        val http = platformHttp(dispatcher) {
-            verificationCalls++
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verificationCalls++
             respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
         }
         val billing = FakeBillingClient()
@@ -264,8 +268,8 @@ class BillingViewModelTest {
     @Test
     fun `sign out clears terminal tokens so a later account can re-post the same token`() = runTest(dispatcher) {
         var verifyCalls = 0
-        val http = platformHttp(dispatcher) {
-            verifyCalls++
+        val http = platformHttp(dispatcher) { request ->
+            if (request.url.encodedPath == VERIFY_PATH) verifyCalls++
             respond(CLAIMED_BODY, HttpStatusCode.Conflict, JSON_HEADERS)
         }
         val billing = FakeBillingClient()
@@ -284,5 +288,80 @@ class BillingViewModelTest {
         // Same token verifies a second time: signOut cleared terminalTokens rather than
         // letting it outlive the account it was populated for.
         assertEquals(2, verifyCalls)
+    }
+
+    @Test
+    fun `signing in loads the plan the server reports`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            assertEquals(ENTITLEMENT_PATH, request.url.encodedPath)
+            respond(PREMIUM_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http), onEntitlementChanged = {})
+
+        vm.signIn()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(true, vm.uiState.value.entitlement?.premiumActive)
+        assertEquals("2026-10-18T16:13:44.408000+00:00", vm.uiState.value.entitlement?.premiumUntil)
+    }
+
+    @Test
+    fun `a verified purchase sets the plan from its own answer, over a read that started before it`() =
+        runTest(dispatcher) {
+            val slowRead = CompletableDeferred<Unit>()
+            val http = platformHttp(dispatcher) { request ->
+                if (request.url.encodedPath == ENTITLEMENT_PATH) {
+                    slowRead.await()
+                    respond(FREE_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+                } else {
+                    respond(PREMIUM_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+                }
+            }
+            val billing = FakeBillingClient()
+            val vm = BillingViewModel(billing, BillingApi(http), onEntitlementChanged = {})
+
+            vm.signIn()
+            runCurrent()
+            billing.emitPurchase(Purchase(token = "tok", productId = "premium_monthly", acknowledged = false))
+            runCurrent()
+            slowRead.complete(Unit)
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(true, vm.uiState.value.entitlement?.premiumActive)
+        }
+
+    @Test
+    fun `signing out forgets the plan`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { respond(PREMIUM_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http), onEntitlementChanged = {})
+        vm.signIn()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.signOut()
+
+        assertNull(vm.uiState.value.entitlement)
+    }
+
+    @Test
+    fun `a failed plan read keeps the last known plan and shows no error`() = runTest(dispatcher) {
+        var reads = 0
+        val http = platformHttp(dispatcher) {
+            reads++
+            if (reads == 1) {
+                respond(PREMIUM_PLAN_BODY, HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond("""{"error":{"code":"internal_error"}}""", HttpStatusCode.InternalServerError, JSON_HEADERS)
+            }
+        }
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http), onEntitlementChanged = {})
+        vm.signIn()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.reconcile()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, reads)
+        assertEquals(true, vm.uiState.value.entitlement?.premiumActive)
+        assertNull(vm.uiState.value.error)
     }
 }

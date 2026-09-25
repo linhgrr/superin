@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -77,6 +78,28 @@ class BillingScreenTest {
         }
 
         compose.onNodeWithText(string(com.superin.app.R.string.billing_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a premium entitlement shows the active plan, not Subscribe`() {
+        // Products present and available on purpose: the entitlement is the only thing that
+        // may withhold Subscribe here, so a branch that ignores it would show the button.
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        products = listOf(product),
+                        available = true,
+                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_active_title)).assertIsDisplayed()
         compose.onNodeWithText(subscribeLabel).assertDoesNotExist()
     }
 

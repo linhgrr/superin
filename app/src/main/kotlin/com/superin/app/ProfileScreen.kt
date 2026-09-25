@@ -2,6 +2,7 @@ package com.superin.app
 
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,10 +42,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.billing.activeUntilText
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -79,7 +83,12 @@ private val LANGUAGES = listOf(
  * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
  */
 @Composable
-fun ProfileRoute(vm: ProfileViewModel, onSignOut: () -> Unit, onUpgrade: () -> Unit = {}) {
+fun ProfileRoute(
+    vm: ProfileViewModel,
+    onSignOut: () -> Unit,
+    entitlement: EntitlementOut? = null,
+    onUpgrade: () -> Unit = {},
+) {
     // Read once on entry: setApplicationLocales recreates the activity, so
     // this composable is rebuilt with the new value anyway.
     var selected by remember {
@@ -95,6 +104,7 @@ fun ProfileRoute(vm: ProfileViewModel, onSignOut: () -> Unit, onUpgrade: () -> U
             selected = tag
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
         },
+        entitlement = entitlement,
         onSignOut = onSignOut,
         onDeleteAccount = vm::deleteAccount,
         onClearDeleteError = vm::clearDeleteError,
@@ -106,6 +116,7 @@ fun ProfileRoute(vm: ProfileViewModel, onSignOut: () -> Unit, onUpgrade: () -> U
  * @param selectedLanguage the tag in force, "" for "follow the system language" -- see
  *   [LanguageOption]. A parameter rather than a read of `AppCompatDelegate`, which is what
  *   makes this screen previewable at all; [ProfileRoute] owns both halves of that global.
+ * @param entitlement the plan from `BillingUiState`; null (unknown) renders as free.
  * Account deletion arrives as state and callbacks, so this screen starts no integration work.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,6 +125,7 @@ fun ProfileScreen(
     state: ProfileUiState,
     selectedLanguage: String,
     onSelectLanguage: (tag: String) -> Unit,
+    entitlement: EntitlementOut? = null,
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     onClearDeleteError: () -> Unit = {},
@@ -204,19 +216,25 @@ fun ProfileScreen(
             }
 
             // Its own entry point rather than a Store-tab-only affordance: a user who
-            // never opens the Store still has to be able to find this.
-            TextButton(
-                onClick = onUpgrade,
-                modifier = Modifier.padding(top = Spacing.lg),
-            ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                    contentDescription = null,
-                )
-                Text(
-                    stringResource(R.string.profile_upgrade),
-                    Modifier.padding(start = Spacing.sm),
-                )
+            // never opens the Store still has to be able to find this. A subscriber sees
+            // their plan instead of an offer to buy it again; Crossfade, so a plan read
+            // landing while this tab is open fades rather than snaps.
+            val premium = entitlement?.takeIf { it.premiumActive }
+            Crossfade(premium, Modifier.padding(top = Spacing.lg), label = "profilePremium") { active ->
+                if (active != null) {
+                    PremiumStatusRow(active.premiumUntil)
+                } else {
+                    TextButton(onClick = onUpgrade) {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                            contentDescription = null,
+                        )
+                        Text(
+                            stringResource(R.string.profile_upgrade),
+                            Modifier.padding(start = Spacing.sm),
+                        )
+                    }
+                }
             }
 
             TextButton(
@@ -351,6 +369,38 @@ private fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDism
     )
 }
 
+/**
+ * Not clickable: a status, not an action. TextButton's content padding keeps the icon in
+ * line with Sign out's below, and the weighted text leaves the row's end free for the
+ * "Manage subscription" action that follows.
+ */
+@Composable
+private fun PremiumStatusRow(premiumUntil: String?) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
+            .padding(ButtonDefaults.TextButtonContentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Column(Modifier.weight(1f).padding(start = Spacing.sm)) {
+            Text(stringResource(R.string.billing_active_title))
+            activeUntilText(premiumUntil)?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun LanguageRow(option: LanguageOption, selected: String, onSelect: () -> Unit) {
     Row(
@@ -405,14 +455,28 @@ private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = fa
 @Composable
 private fun ProfileScreenPreviewNoIdentity() = ProfileScreenPreview(darkTheme = false, state = ProfileUiState())
 
+/** A subscriber: the plan status in place of "Upgrade to Premium". */
+@Preview(name = "Profile, Premium", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewPremium() = ProfileScreenPreview(
+    darkTheme = false,
+    entitlement = EntitlementOut(premiumActive = true, premiumUntil = "2026-10-25T12:00:00+00:00"),
+)
+
 @Composable
 private fun ProfileScreenPreview(
     darkTheme: Boolean,
     selectedLanguage: String = "",
     state: ProfileUiState = ProfileUiState(displayName = "Ada Lovelace", email = "ada@example.com"),
+    entitlement: EntitlementOut? = null,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
-        ProfileScreen(state = state, selectedLanguage = selectedLanguage, onSelectLanguage = {})
+        ProfileScreen(
+            state = state,
+            selectedLanguage = selectedLanguage,
+            onSelectLanguage = {},
+            entitlement = entitlement,
+        )
     }
 }
 
