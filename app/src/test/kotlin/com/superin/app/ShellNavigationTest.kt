@@ -3,6 +3,7 @@ package com.superin.app
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -300,5 +301,24 @@ class ShellNavigationTest {
 
         compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
         assertEquals(emptyList<HttpStatusCode>(), notesInstalls)
+    }
+
+    @Test
+    fun `leaving the paywall drops the Install that opened it`() {
+        // The install belongs to that paywall visit: back out, buy later from Profile, and
+        // Notes must not be installed behind the user's back.
+        start()
+        tap(R.string.tab_store)
+        tap(R.string.action_install)
+        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
+        compose.waitForIdle()
+        tap(R.string.tab_profile)
+        compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        tap(R.string.billing_subscribe)
+
+        compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
+        assertEquals(listOf(HttpStatusCode.Forbidden), notesInstalls)
     }
 }

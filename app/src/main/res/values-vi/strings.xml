@@ -71,7 +71,7 @@
     <string name="profile_section_settings">Cài đặt</string>
     <string name="profile_upgrade">Nâng cấp lên Premium</string>
     <string name="settings_delete_account">Xóa tài khoản</string>
-    <string name="settings_delete_account_warning">Việc này sẽ xóa vĩnh viễn tài khoản, lịch sử trò chuyện và toàn bộ dữ liệu của bạn trong mọi ứng dụng. Nếu bạn đang dùng Premium, gói sẽ bị hủy và không gia hạn nữa — thời gian đã thanh toán không được hoàn tiền. Không thể hoàn tác.</string>
+    <string name="settings_delete_account_warning">Việc này sẽ xóa vĩnh viễn tài khoản, lịch sử trò chuyện và toàn bộ dữ liệu của bạn trong mọi ứng dụng. Nếu bạn đang dùng Premium, gói sẽ được hủy để không gia hạn nữa (hãy kiểm tra lại trong Google Play › Gói thuê bao) — thời gian đã thanh toán không được hoàn tiền. Không thể hoàn tác.</string>
     <string name="settings_delete_account_confirm">Xóa vĩnh viễn</string>
     <string name="store_needs_update">Cập nhật Superin để dùng app này</string>
     <string name="billing_title">Nâng cấp lên Premium</string>

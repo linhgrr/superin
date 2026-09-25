@@ -201,14 +201,20 @@ fun ChatScreen(
         }
 
         // Not a dead end: when the allowance comes back, and -- unless the plan is already
-        // Premium -- the way past it.
-        AnimatedVisibility(visible = state.quotaExhausted) {
+        // Premium -- the way past it. Gone once that time has passed (the app sat in the
+        // background across the reset): "available again: yesterday" would contradict itself.
+        // Read at composition, so a return to the tab re-checks it; the next send re-asks.
+        val quotaStillOut = state.quotaExhausted && (state.quotaResetsAt ?: Long.MAX_VALUE) > System.currentTimeMillis()
+        AnimatedVisibility(visible = quotaStillOut) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Polite live region for the reason the failed-turn row below is one: this
                 // row is how a refused send reports itself, and silence reads as success.
+                // Unlike that row it is not cleared on leaving, so it speaks again on each
+                // return to the tab -- accepted: a plan's cap outlives the visit, a failed
+                // turn does not.
                 Text(
                     quotaExhaustedText(state.quotaResetsAt),
                     color = MaterialTheme.colorScheme.error,

@@ -200,9 +200,10 @@ class ChatScreenTest {
     }
 
     /**
-     * What a reset at [at] must render: relative to now at day resolution, an absolute date
-     * past a week, with the time either way -- built here from DateUtils itself, not through
-     * the screen's own helper, so a change of resolution there fails this.
+     * What a reset at [at] must render, built here from DateUtils itself rather than through
+     * the screen's own helper. The fixtures sit more than a week out, so this pins the
+     * week transition and the absolute date-with-time format -- not the day resolution, which
+     * a now-relative fixture would pin at the cost of flaking across midnight.
      */
     private fun resetText(at: Long): String = DateUtils.getRelativeDateTimeString(
         RuntimeEnvironment.getApplication(),
@@ -630,7 +631,7 @@ class ChatScreenTest {
     @Test
     fun `an exhausted plan says when it comes back, and Upgrade opens the way past it`() {
         // Not a dead end: the date the allowance returns, and the button to not wait for it.
-        val resetsAt = Instant.parse("2026-10-25T12:00:00Z").toEpochMilli()
+        val resetsAt = Instant.parse("2099-10-25T12:00:00Z").toEpochMilli()
         var upgrades = 0
         renderScreen(
             ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt),
@@ -646,7 +647,7 @@ class ChatScreenTest {
     @Test
     fun `a Premium user at the cap gets the message and no Upgrade button`() {
         // There is nothing above Premium to sell, so the button would be a lie.
-        val resetsAt = Instant.parse("2026-10-25T12:00:00Z").toEpochMilli()
+        val resetsAt = Instant.parse("2099-10-25T12:00:00Z").toEpochMilli()
         renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt), premium = true)
 
         compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(resetsAt))).assertIsDisplayed()
@@ -661,5 +662,14 @@ class ChatScreenTest {
 
         compose.onNodeWithText(string(R.string.chat_quota_exhausted)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.action_upgrade)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a reset that has already passed hides the row`() {
+        // The app sat in the background across the reset: the allowance is back, and
+        // "available again: yesterday" would contradict itself.
+        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = 0L), premium = false)
+
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
     }
 }
