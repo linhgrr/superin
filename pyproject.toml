@@ -4,18 +4,18 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
-    "beanie>=1.27,<2",
+    "uvicorn[standard]>=0.53.0",
+    "beanie>=2.2.0,<3",
     "pydantic-settings>=2.6",
     "structlog>=26.1.0",
-    "pydantic-ai-slim[openai]>=2.37.0",
-    "pyjwt>=2.13.0",
-    "google-auth>=2.57.0",
+    "pydantic-ai-slim[openai]>=2.49.0",
+    "pyjwt>=2.15.0",
+    "google-auth>=2.58.0",
     "httpx>=0.27",
     "requests>=2.32",
-    "sse-starlette>=3.4.10",
+    "sse-starlette>=3.4.11",
     "python-dotenv>=1.2.3",
-    "tzdata>=2025.2",
+    "tzdata>=2026.4",
     "python-dateutil>=2.9.0.post0",
 ]
 
@@ -28,7 +28,7 @@ dev = [
     # lexer instead of a comment/string-literal regex) when scanning plugin
     # code for cross-app references.
     "pygments>=2.18",
-    "ruff>=0.14",
+    "ruff>=0.16.8",
 ]
 
 [tool.pytest.ini_options]
