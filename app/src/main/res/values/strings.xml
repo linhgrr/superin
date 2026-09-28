@@ -84,6 +84,7 @@
     <string name="settings_terms">Terms of use</string>
     <!-- Not display text: the URL fragment that opens the legal pages at the app language's section. -->
     <string name="legal_lang">en</string>
+    <string name="profile_version">Superin %1$s</string>
     <string name="profile_upgrade">Upgrade to Premium</string>
     <string name="profile_plan_title">Your plan</string>
     <string name="profile_plan_free">Free</string>

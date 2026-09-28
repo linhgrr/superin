@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -160,6 +161,7 @@ fun ProfileRoute(
  *   makes this screen previewable at all; [ProfileRoute] owns both halves of that global.
  * @param entitlement the plan from `BillingUiState`; null (unknown) renders as free.
  * @param notificationsEnabled false shows the one row that leads back to the system setting.
+ * @param versionName a parameter so a preview or a test can pin what the footer reads.
  * Account deletion arrives as state and callbacks, so this screen starts no integration work.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -178,6 +180,7 @@ fun ProfileScreen(
     onOpenNotificationSettings: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
+    versionName: String = BuildConfig.VERSION_NAME,
 ) {
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -347,6 +350,14 @@ fun ProfileScreen(
                     SuperinInlineError(message)
                 }
             }
+
+            Text(
+                stringResource(R.string.profile_version, versionName),
+                Modifier.fillMaxWidth().padding(top = Spacing.xl),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 

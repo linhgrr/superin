@@ -78,6 +78,7 @@
     <string name="settings_privacy">Chính sách quyền riêng tư</string>
     <string name="settings_terms">Điều khoản sử dụng</string>
     <string name="legal_lang">vi</string>
+    <string name="profile_version">Superin %1$s</string>
     <string name="profile_upgrade">Nâng cấp lên Premium</string>
     <string name="profile_plan_title">Gói của bạn</string>
     <string name="profile_plan_free">Miễn phí</string>

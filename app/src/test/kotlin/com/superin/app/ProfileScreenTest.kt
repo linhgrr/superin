@@ -116,13 +116,18 @@ class ProfileScreenTest {
         }
     }
 
-    private fun showScreen(selectedLanguage: String = "", onSelectLanguage: (tag: String) -> Unit = {}) {
+    private fun showScreen(
+        selectedLanguage: String = "",
+        onSelectLanguage: (tag: String) -> Unit = {},
+        versionName: String = BuildConfig.VERSION_NAME,
+    ) {
         compose.setContent {
             SuperinTheme {
                 ProfileScreen(
                     state = ProfileUiState(),
                     selectedLanguage = selectedLanguage,
                     onSelectLanguage = onSelectLanguage,
+                    versionName = versionName,
                 )
             }
         }
@@ -136,6 +141,13 @@ class ProfileScreenTest {
         val plan = compose.onNodeWithText(string(R.string.profile_plan_title)).getUnclippedBoundsInRoot()
         val language = compose.onNodeWithText(string(R.string.settings_language)).getUnclippedBoundsInRoot()
         assertTrue("plan at ${plan.top}, language at ${language.top}", plan.top < language.top)
+    }
+
+    @Test
+    fun `the footer reads the version it is given`() {
+        showScreen(versionName = "9.8.7")
+
+        compose.onNodeWithText(string(R.string.profile_version, "9.8.7")).assertExists()
     }
 
     @Test
