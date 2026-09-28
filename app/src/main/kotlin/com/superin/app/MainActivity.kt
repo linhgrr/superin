@@ -301,6 +301,22 @@ internal fun Shell(
     // Profile reads the plan off the billing VM's state so a subscriber is not offered the
     // paywall again; the value crosses, the ViewModel does not.
     val billingState by billingViewModel.uiState.collectAsStateWithLifecycle()
+    // The allowance Chat and Profile show is only as fresh as the last read of the plan, and a
+    // turn is what spends it: re-read once a send settles, and when a refusal says it is gone.
+    // Collected in an effect, not composed, so a streaming reply does not recompose the Shell
+    // once per delta. Each value is compared with the one before it, so the one a new collector
+    // is handed first -- this composition's, or a recreated Activity's -- fires nothing. The
+    // flow conflates, but a turn suspends on the network between true and false, so the
+    // collector sees both.
+    LaunchedEffect(chatViewModel, billingViewModel) {
+        var last = chatViewModel.state.value
+        chatViewModel.state.collect { now ->
+            val settled = last.streaming && !now.streaming
+            val refused = !last.quotaExhausted && now.quotaExhausted
+            if (settled || refused) billingViewModel.refreshEntitlement()
+            last = now
+        }
+    }
 
     // The one place an Install-on-premium tap and the billing screen meet: StoreViewModel
     // has no NavController to push with, so it emits the appId and this collector is what
@@ -374,7 +390,7 @@ internal fun Shell(
                         apps = storeState.apps,
                         // A null entitlement is unknown, treated as free -- the same reading
                         // the Profile route below gives it.
-                        premium = billingState.entitlement?.premiumActive == true,
+                        entitlement = billingState.entitlement,
                         onOpen = { route -> navController.navigate(route) },
                         onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                     )

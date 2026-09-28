@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -35,9 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.appIconOf
+import com.superin.app.billing.countText
+import com.superin.app.billing.messagesResetMillis
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
@@ -54,7 +58,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  *   `MainActivity` because `openTab` pops without `saveState`, so a destination-scoped
  *   transcript would die on every tab switch -- see that function's KDoc.
  * @param bundled see [ChatScreen].
- * @param premium see [ChatScreen].
+ * @param entitlement see [ChatScreen].
  */
 @Composable
 fun ChatRoute(
@@ -62,7 +66,7 @@ fun ChatRoute(
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
-    premium: Boolean,
+    entitlement: EntitlementOut?,
     onOpen: (route: String) -> Unit,
     onUpgrade: () -> Unit,
 ) {
@@ -93,7 +97,7 @@ fun ChatRoute(
         entitledAppIds = entitledAppIds,
         bundled = bundled,
         apps = apps,
-        premium = premium,
+        entitlement = entitlement,
         onOpen = onOpen,
         onUpgrade = onUpgrade,
         onSend = vm::send,
@@ -117,8 +121,12 @@ fun ChatScreen(
      */
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
-    /** Whether the plan is Premium: a Premium user at the cap has nothing to upgrade to. */
-    premium: Boolean,
+    /**
+     * The plan, or null while it is not known -- read as free. Premium drops the Upgrade
+     * button (a Premium user at the cap has nothing to upgrade to); the message allowance
+     * drives the low/out row above the composer.
+     */
+    entitlement: EntitlementOut?,
     onOpen: (route: String) -> Unit,
     onUpgrade: () -> Unit,
     onSend: (text: String) -> Unit,
@@ -131,6 +139,7 @@ fun ChatScreen(
 ) {
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val premium = entitlement?.premiumActive == true
 
     // ChatViewModel appends the reply bubble empty and fills it as the events
     // arrive, so a turn briefly puts a message in this list with nothing in it at
@@ -206,24 +215,32 @@ fun ChatScreen(
         // Read at composition, so a return to the tab re-checks it; the next send re-asks.
         val quotaStillOut = state.quotaExhausted && (state.quotaResetsAt ?: Long.MAX_VALUE) > System.currentTimeMillis()
         AnimatedVisibility(visible = quotaStillOut) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Polite live region for the reason the failed-turn row below is one: this
-                // row is how a refused send reports itself, and silence reads as success.
-                // Unlike that row it is not cleared on leaving, so it speaks again on each
-                // return to the tab -- accepted: a plan's cap outlives the visit, a failed
-                // turn does not.
-                Text(
-                    quotaExhaustedText(state.quotaResetsAt),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                if (!premium) {
-                    TextButton(onClick = onUpgrade) {
-                        Text(stringResource(R.string.action_upgrade))
-                    }
+            QuotaRow(quotaExhaustedText(state.quotaResetsAt), MaterialTheme.colorScheme.error, premium, onUpgrade)
+        }
+        // The same slot, from the plan's own count before any send is refused: from a tenth
+        // left (the owner's threshold), and at none the 429 row's own words. Only while that
+        // row is down: a refusal outranks a count read after the last turn. Gone once the
+        // window resets, the rule that row follows. The server stays the authority, so
+        // nothing here touches the composer.
+        val allowanceResetsAt = remember(entitlement) { entitlement?.messagesResetMillis() }
+        val remaining = entitlement?.remainingIfLow()
+            ?.takeIf { allowanceResetsAt != null && allowanceResetsAt > System.currentTimeMillis() }
+        AnimatedVisibility(visible = !quotaStillOut && remaining != null) {
+            if (remaining != null && allowanceResetsAt != null) {
+                if (remaining == 0) {
+                    QuotaRow(quotaExhaustedText(allowanceResetsAt), MaterialTheme.colorScheme.error, premium, onUpgrade)
+                } else {
+                    QuotaRow(
+                        pluralStringResource(
+                            R.plurals.chat_quota_low,
+                            remaining,
+                            countText(remaining),
+                            relativeTimeOf(allowanceResetsAt),
+                        ),
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                        premium,
+                        onUpgrade,
+                    )
                 }
             }
         }
@@ -477,6 +494,43 @@ private fun quotaExhaustedText(resetsAt: Long?): String = if (resetsAt == null) 
     stringResource(R.string.chat_quota_exhausted_until, relativeTimeOf(resetsAt))
 }
 
+/**
+ * What is left of this plan's allowance when that is a tenth of the limit or less -- 0 when
+ * none is, which `used` past `limit` after a downgrade also reads as -- or null above that.
+ * Integer division, as the owner set it: the free plan's 100 warns from 10 left, Premium's
+ * 2,000 from 200.
+ */
+private fun EntitlementOut.remainingIfLow(): Int? =
+    (messagesLimit - messagesUsed).coerceAtLeast(0).takeIf { it <= messagesLimit / 10 }
+
+/**
+ * One line above the composer about the plan's allowance and -- unless the plan is already
+ * Premium -- the way past it.
+ *
+ * Polite live region for the reason the failed-turn row is one: this row is how a refused
+ * send -- or a count about to be refused -- reports itself, and silence reads as success.
+ * Unlike that row it is not cleared on leaving, so it speaks again on each return to the tab
+ * -- accepted: a plan's cap outlives the visit, a failed turn does not.
+ */
+@Composable
+private fun QuotaRow(text: String, color: Color, premium: Boolean, onUpgrade: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            color = color,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (!premium) {
+            TextButton(onClick = onUpgrade) {
+                Text(stringResource(R.string.action_upgrade))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streaming: Boolean, onSend: () -> Unit) {
     Row(
@@ -601,6 +655,20 @@ private fun ChatErrorPreview() = ChatScreenPreview(
     ),
 )
 
+/** A free plan with a tenth of its allowance left: the quieter row, before any refusal. */
+@Preview(name = "Chat, allowance low", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun ChatAllowanceLowPreview() = ChatScreenPreview(
+    ChatUiState(messages = PREVIEW_MESSAGES),
+    EntitlementOut(
+        premiumActive = false,
+        premiumUntil = null,
+        messagesUsed = 90,
+        messagesLimit = 100,
+        messagesResetAt = "2099-10-25T12:00:00Z", // far off, so the row never ages out of the preview
+    ),
+)
+
 /** The history sheet open over a transcript -- `ChatUiState.history` non-null. */
 @Preview(name = "Chat, history sheet", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
@@ -625,7 +693,7 @@ private fun ChatHistoryPreview() = ChatScreenPreview(
  * preview would otherwise draw dark-scheme content on white.
  */
 @Composable
-private fun ChatScreenPreview(state: ChatUiState) {
+private fun ChatScreenPreview(state: ChatUiState, entitlement: EntitlementOut? = null) {
     SuperinTheme {
         Surface {
             ChatScreen(
@@ -637,7 +705,7 @@ private fun ChatScreenPreview(state: ChatUiState) {
                 // subject, not the screen's.
                 bundled = emptyMap(),
                 apps = emptyList(),
-                premium = false,
+                entitlement = entitlement,
                 onOpen = {},
                 onUpgrade = {},
                 onSend = {},

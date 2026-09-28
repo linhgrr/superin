@@ -21,10 +21,11 @@ import com.superin.platform.sdk.generated.TokenPair
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -68,12 +69,15 @@ private const val SENT = "them viec"
 /**
  * Answers one turn and nothing else: this test needs a bubble in the transcript, not a
  * chat feature. The history endpoints are unreachable from what it drives.
+ *
+ * @param beforeReply suspends the reply, so a test can look at a turn still in flight.
  */
-private class OneReplyChatApi : ChatApi {
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flowOf(
-        ChatEvent(type = ChatEvent.Type.text, text = "da them"),
-        ChatEvent(type = ChatEvent.Type.done),
-    )
+private class OneReplyChatApi(private val beforeReply: suspend () -> Unit) : ChatApi {
+    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+        beforeReply()
+        emit(ChatEvent(type = ChatEvent.Type.text, text = "da them"))
+        emit(ChatEvent(type = ChatEvent.Type.done))
+    }
 
     override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage =
         throw NotImplementedError("history is not part of this test")
@@ -114,6 +118,9 @@ class ShellNavigationTest {
     /** Every status the Notes install endpoint answered, in order. */
     private val notesInstalls = mutableListOf<HttpStatusCode>()
 
+    /** How many times the shell has asked for the plan. */
+    private var entitlementReads = 0
+
     private val graph = AppGraph(
         tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
         http = platformHttp(dispatcher) { request ->
@@ -132,6 +139,14 @@ class ShellNavigationTest {
                     premium = true
                     respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
                 }
+                "/v1/billing/entitlement" -> {
+                    entitlementReads++
+                    respond(
+                        """{"premium_active":$premium,"premium_until":null,$ALLOWANCE_JSON}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
                 else -> respond("""{"error":{"code":"not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS)
             }
         },
@@ -141,7 +156,10 @@ class ShellNavigationTest {
         context = RuntimeEnvironment.getApplication(),
     )
 
-    private val chatViewModel = ChatViewModel(OneReplyChatApi())
+    /** Set to hold the next reply back; null answers at once. */
+    private var replyGate: CompletableDeferred<Unit>? = null
+
+    private val chatViewModel = ChatViewModel(OneReplyChatApi { replyGate?.await() })
 
     private val storeViewModel = StoreViewModel(graph.storeApi, graph.http.entitlementRejected)
 
@@ -323,5 +341,23 @@ class ShellNavigationTest {
 
         compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
         assertEquals(listOf(HttpStatusCode.Forbidden), notesInstalls)
+    }
+
+    @Test
+    fun `a settled chat turn re-reads the plan once`() {
+        // A turn is what spends the allowance Chat and Profile show, so each one that settles
+        // asks again -- once, not once per delta.
+        start()
+        val before = entitlementReads
+        val gate = CompletableDeferred<Unit>().also { replyGate = it }
+
+        chatViewModel.send(SENT)
+        compose.waitForIdle()
+        // Settled, not started: the read has to come after the turn has spent its message.
+        assertEquals("read while the turn was in flight", before, entitlementReads)
+
+        gate.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(before + 1, entitlementReads)
     }
 }
