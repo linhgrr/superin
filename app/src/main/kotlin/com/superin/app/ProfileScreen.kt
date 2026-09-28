@@ -1,5 +1,7 @@
 package com.superin.app
 
+import android.content.Intent
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
@@ -49,10 +51,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.app.billing.activeUntilText
@@ -92,7 +97,9 @@ private val LANGUAGES = listOf(
  *
  * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
  * Opening Play's subscription center goes through [LocalUriHandler], a platform global too,
- * so it is read here and the Screen only sees a callback.
+ * so it is read here and the Screen only sees a callback. So does whether notifications are
+ * on: after two denials Android stops asking, and the system settings screen is then the
+ * only way back -- which is why it is re-read on every resume, the moment the user returns.
  */
 @Composable
 fun ProfileRoute(
@@ -107,6 +114,15 @@ fun ProfileRoute(
         mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val notifications = remember(context) { NotificationManagerCompat.from(context) }
+    // Read at once as well as on resume, so a tab opened with notifications off does not
+    // first draw without the row and then slide it in.
+    var notificationsEnabled by remember { mutableStateOf(notifications.areNotificationsEnabled()) }
+    LifecycleResumeEffect(notifications) {
+        notificationsEnabled = notifications.areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
     // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
     // identity on each entry -- same idiom as AppsRoute's refreshIfUnloaded.
     LaunchedEffect(Unit) { vm.refreshIdentity() }
@@ -123,6 +139,14 @@ fun ProfileRoute(
         onClearDeleteError = vm::clearDeleteError,
         onUpgrade = onUpgrade,
         onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
+        notificationsEnabled = notificationsEnabled,
+        // minSdk 26 is this action's own API level, so there is no older fallback to carry.
+        onOpenNotificationSettings = {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        },
     )
 }
 
@@ -131,6 +155,7 @@ fun ProfileRoute(
  *   [LanguageOption]. A parameter rather than a read of `AppCompatDelegate`, which is what
  *   makes this screen previewable at all; [ProfileRoute] owns both halves of that global.
  * @param entitlement the plan from `BillingUiState`; null (unknown) renders as free.
+ * @param notificationsEnabled false shows the one row that leads back to the system setting.
  * Account deletion arrives as state and callbacks, so this screen starts no integration work.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,6 +170,8 @@ fun ProfileScreen(
     onClearDeleteError: () -> Unit = {},
     onUpgrade: () -> Unit = {},
     onManageSubscription: () -> Unit = {},
+    notificationsEnabled: Boolean = true,
+    onOpenNotificationSettings: () -> Unit = {},
 ) {
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -240,6 +267,10 @@ fun ProfileScreen(
                 supporting = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
                 onClick = { choosingLanguage = true },
             )
+
+            AnimatedVisibility(visible = !notificationsEnabled) {
+                NotificationsOffCard(onOpenNotificationSettings)
+            }
 
             TextButton(
                 onClick = onSignOut,
@@ -358,6 +389,35 @@ private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, on
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
+}
+
+/**
+ * Reminders and Todo pushes silently never arrive while this is true, so it is the one
+ * settings line in a card. Tertiary rather than error: beside the delete card, an error
+ * container would read as a second danger, when it is a switch that is off.
+ */
+@Composable
+private fun NotificationsOffCard(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm)
+            .semantics { role = Role.Button },
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+    ) {
+        Column(Modifier.padding(Spacing.base)) {
+            Text(stringResource(R.string.settings_notifications_off), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.settings_notifications_off_body),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
 }
 
 /** A plain settings line: its text flush with the section header, the whole row the target. */
@@ -606,12 +666,19 @@ private fun ProfileScreenPreviewPremium() = ProfileScreenPreview(
     ),
 )
 
+/** The way back after the permission prompt has stopped appearing. */
+@Preview(name = "Profile, notifications off", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewNotificationsOff() =
+    ProfileScreenPreview(darkTheme = false, notificationsEnabled = false)
+
 @Composable
 private fun ProfileScreenPreview(
     darkTheme: Boolean,
     selectedLanguage: String = "",
     state: ProfileUiState = ProfileUiState(displayName = "Ada Lovelace", email = "ada@example.com"),
     entitlement: EntitlementOut? = null,
+    notificationsEnabled: Boolean = true,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         ProfileScreen(
@@ -619,6 +686,7 @@ private fun ProfileScreenPreview(
             selectedLanguage = selectedLanguage,
             onSelectLanguage = {},
             entitlement = entitlement,
+            notificationsEnabled = notificationsEnabled,
         )
     }
 }

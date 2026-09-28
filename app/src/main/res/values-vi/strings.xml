@@ -73,6 +73,8 @@
     <string name="profile_signed_in">Đã đăng nhập</string>
     <string name="profile_section_settings">Cài đặt</string>
     <string name="settings_language">Ngôn ngữ</string>
+    <string name="settings_notifications_off">Thông báo đang tắt</string>
+    <string name="settings_notifications_off_body">Nhắc việc sẽ không đến máy này. Chạm để bật.</string>
     <string name="profile_upgrade">Nâng cấp lên Premium</string>
     <string name="profile_plan_title">Gói của bạn</string>
     <string name="profile_plan_free">Miễn phí</string>

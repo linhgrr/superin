@@ -1,5 +1,7 @@
 package com.superin.app
 
+import android.app.NotificationManager
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
@@ -8,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -23,6 +26,10 @@ import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.superin.app.auth.UserIdentity
 import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.platform.sdk.generated.EntitlementOut
@@ -39,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.time.Instant
@@ -337,6 +345,51 @@ class ProfileScreenTest {
         languageOption(R.string.settings_language_system).performClick()
         assertEquals("", AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
+
+    @Test
+    fun `with notifications off, the row opens this app's notification settings`() {
+        // Through the Route, so the read of the system state and the Intent it starts are
+        // both pinned, not only the Screen's branch.
+        shadowOf(notificationManager()).setNotificationsEnabled(false)
+        show()
+
+        compose.onNodeWithText(string(R.string.settings_notifications_off))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performScrollTo()
+            .performClick()
+
+        val started = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, started.action)
+        assertEquals(
+            RuntimeEnvironment.getApplication().packageName,
+            started.getStringExtra(Settings.EXTRA_APP_PACKAGE),
+        )
+    }
+
+    @Test
+    fun `the notifications row is absent while they are on, and appears on return with them off`() {
+        // The way back runs through system settings, and coming back from there resumes the
+        // Activity without recomposing anything -- so a read on entry alone would miss it.
+        // A lifecycle of the test's own, so "went away and came back" is a step it can take.
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                SuperinTheme { ProfileRoute(vm = ProfileViewModel(deleteAccountRequest = {}), onSignOut = {}) }
+            }
+        }
+        compose.onNodeWithText(string(R.string.settings_notifications_off)).assertDoesNotExist()
+
+        shadowOf(notificationManager()).setNotificationsEnabled(false)
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+
+        compose.onNodeWithText(string(R.string.settings_notifications_off)).assertExists()
+    }
+
+    private fun notificationManager() =
+        RuntimeEnvironment.getApplication().getSystemService(NotificationManager::class.java)
 
     @Test
     fun `opening the dialog deletes nothing`() {
