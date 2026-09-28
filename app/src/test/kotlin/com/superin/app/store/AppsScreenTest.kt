@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -42,6 +43,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -160,9 +162,9 @@ class AppsScreenTest {
     // Installed, premium, entitlement expired -- the `UserApp` row is still there and the
     // server says it may not be used. The one state that used to disappear from this tab
     // entirely, which is also the only tab that can uninstall it.
-    private fun lockedViewModel(): StoreViewModel {
+    private fun lockedViewModel(name: String = "Notes"): StoreViewModel {
         val apps = """
-            [{"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+            [{"id":"notes","name":"$name","icon":"y","premium":true,"installed":true,"entitled":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
             when (request.method) {
@@ -452,11 +454,18 @@ class AppsScreenTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // see StoreScreenTest's badge tests
     @Config(qualifiers = "vi-w393dp-h851dp")
-    fun `a locked row shows its whole name and a whole badge`() {
-        // F-B2 and F-Q2, the Store row's twin: the same badge on a locked row, the same fix.
-        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+    fun `a locked row too long to share its line puts the badge on the next one, whole`() {
+        // F-B2 and F-Q2, the Store row's twin: the same badge on a locked row, the same fix. A
+        // long name, because this row has no wide button: "Notes" and the badge fit its ~200dp
+        // column however the two are laid out, so a short name could never fail here.
+        val name = "Ghi chu cuoc hop cua nhom thiet ke"
+        show(lockedViewModel(name), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
 
-        compose.onNodeWithText("Notes").assertOneWholeLine()
-        compose.onNodeWithText(string(R.string.store_badge_premium)).assertOneWholeLine()
+        val badge = compose.onNodeWithText(string(R.string.store_badge_premium))
+        badge.assertOneWholeLine()
+        assertTrue(
+            "the badge is squeezed in beside the name",
+            badge.getUnclippedBoundsInRoot().top >= compose.onNodeWithText(name).getUnclippedBoundsInRoot().bottom,
+        )
     }
 }

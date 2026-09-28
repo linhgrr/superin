@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.width
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
@@ -819,6 +821,22 @@ class ChatScreenTest {
             compose.onAllNodes(hasText(lowText(10)) or hasText(lowText(9))).assertCountEquals(1)
         }
         compose.onNodeWithText(lowText(9)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the row grows in height only, not in from a corner`() {
+        // With nothing to show the slot keeps the row's width, so an appearing row only
+        // expands downward. At 0x0 it wiped in from the top-left, the Upgrade button at the
+        // right edge last of all -- clipped, which is what these bounds compare.
+        val entitlement = mutableStateOf<EntitlementOut?>(null)
+        renderScreen(mutableStateOf(ChatUiState()), entitlement)
+
+        compose.mainClock.autoAdvance = false
+        entitlement.value = plan(used = 90, limit = 100)
+        fadeHalfway()
+
+        val upgrade = compose.onNodeWithText(string(R.string.action_upgrade))
+        assertEquals(upgrade.getUnclippedBoundsInRoot().width, upgrade.getBoundsInRoot().width)
     }
 
     /**

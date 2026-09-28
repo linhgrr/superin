@@ -245,7 +245,8 @@ fun ChatScreen(
         }
         // AnimatedContent keeps the outgoing row composed through its exit, so it fades with its
         // words. Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that
-        // comes, goes, or turns from low to out animates.
+        // comes, goes, or turns from low to out animates. No row is a full-width Spacer, not
+        // nothing: sized 0x0, the size transform wiped a row in from the top-left corner.
         AnimatedContent(
             targetState = quotaLine,
             contentKey = { it?.out },
@@ -254,7 +255,7 @@ fun ChatScreen(
             },
             label = "quotaRow",
         ) { line ->
-            if (line != null) QuotaRow(line, premium, onUpgrade)
+            if (line != null) QuotaRow(line, premium, onUpgrade) else Spacer(Modifier.fillMaxWidth())
         }
         // A live region because nothing else reports a failed turn: the status line above
         // goes back to "ready" without announcing and the typing indicator simply stops, so
