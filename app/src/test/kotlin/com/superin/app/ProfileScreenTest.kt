@@ -11,10 +11,15 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -56,6 +61,9 @@ import com.superin.platform.sdk.R as SdkR
  * The tests drive [ProfileRoute] with a small real [ProfileViewModel]. That keeps the
  * request lifetime and rendered state in the same test without constructing the app graph;
  * only the locale case additionally stands up an AppCompat activity for the platform global.
+ * What the Screen renders from plain values alone -- the language row and its dialog, the
+ * order of the column -- goes through [showScreen] instead, which pins the value the Route
+ * would otherwise read from a global.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -88,6 +96,86 @@ class ProfileScreenTest {
                 )
             }
         }
+    }
+
+    private fun showScreen(selectedLanguage: String = "", onSelectLanguage: (tag: String) -> Unit = {}) {
+        compose.setContent {
+            SuperinTheme {
+                ProfileScreen(
+                    state = ProfileUiState(),
+                    selectedLanguage = selectedLanguage,
+                    onSelectLanguage = onSelectLanguage,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the plan comes before the settings`() {
+        // It is what people open this tab for.
+        showScreen()
+
+        val plan = compose.onNodeWithText(string(R.string.profile_plan_title)).getUnclippedBoundsInRoot()
+        val language = compose.onNodeWithText(string(R.string.settings_language)).getUnclippedBoundsInRoot()
+        assertTrue("plan at ${plan.top}, language at ${language.top}", plan.top < language.top)
+    }
+
+    @Test
+    fun `the language row names the language in force`() {
+        showScreen(selectedLanguage = "vi")
+
+        // One node carrying both lines: the choice reads as part of the row it belongs to.
+        compose.onNode(hasText(string(R.string.settings_language)) and hasText(string(R.string.settings_language_vi)))
+            .assertExists()
+        // And the radios are no longer on the screen itself.
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping the language row opens the choices as one selectable group`() {
+        showScreen(selectedLanguage = "vi")
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+
+        // A group, so TalkBack announces the three as one set of choices.
+        compose.onNode(selectableGroup).onChildren().assertCountEquals(3)
+        languageOption(R.string.settings_language_vi).assertIsSelected()
+    }
+
+    @Test
+    fun `choosing a language applies its tag and closes the dialog`() {
+        val picked = mutableListOf<String>()
+        showScreen(selectedLanguage = "", onSelectLanguage = { picked += it })
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        languageOption(R.string.settings_language_en).performClick()
+
+        assertEquals(listOf("en"), picked)
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing the language already in force only closes the dialog`() {
+        // Applying it again would recreate the Activity for nothing.
+        val picked = mutableListOf<String>()
+        showScreen(selectedLanguage = "vi", onSelectLanguage = { picked += it })
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        languageOption(R.string.settings_language_vi).performClick()
+
+        assertEquals(emptyList<String>(), picked)
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an open language dialog survives recreation`() {
+        val restoration = recreatable(ProfileViewModel(deleteAccountRequest = {}))
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNode(selectableGroup).assertExists()
     }
 
     @Test
@@ -233,19 +321,20 @@ class ProfileScreenTest {
         // process-wide locale, and this test's assertions are about that write.
         //
         // Driving the Route puts the whole chain inside one test's reach, unlike the retry
-        // assertions in StoreScreenTest. Measured: dropping `onSelectLanguage(option.tag)`
-        // from the Screen's LanguageRow, and dropping `setApplicationLocales` from the
-        // Route, each leave 7 tests with this one failing -- so both halves are pinned, and
-        // no second test is needed to cover the Route's own link.
+        // assertions in StoreScreenTest: a real pick in the dialog, through the Screen's
+        // callback, to the Route's `setApplicationLocales`. Dropping either end fails this
+        // test, so no second test is needed to cover the Route's own link.
         val vm = ProfileViewModel(deleteAccountRequest = {})
         compose.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
 
-        compose.onNodeWithText(string(R.string.settings_language_vi)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
+        languageOption(R.string.settings_language_vi).performClick()
         assertEquals("vi", AppCompatDelegate.getApplicationLocales().toLanguageTags())
 
         // System default clears the override rather than setting a locale — an
         // empty LocaleListCompat, not "" as a language tag among others.
-        compose.onNodeWithText(string(R.string.settings_language_system)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
+        languageOption(R.string.settings_language_system).performClick()
         assertEquals("", AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
 
@@ -444,6 +533,11 @@ class ProfileScreenTest {
     }
 
     private val progressBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    private val selectableGroup = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
+
+    /** A radio in the language dialog; its label alone also matches the row behind it. */
+    private fun languageOption(@StringRes label: Int) = compose.onNode(isSelectable() and hasText(string(label)))
 
     /** Any reset line: what the string reads before its first slot. */
     private val resetLine

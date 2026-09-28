@@ -5,6 +5,8 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -145,6 +148,7 @@ fun ProfileScreen(
 ) {
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var choosingLanguage by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.deleteError) {
         if (state.deleteError != null) confirming = false
     }
@@ -217,20 +221,25 @@ fun ProfileScreen(
                 }
             }
 
+            // Directly under identity, because the plan is what people open this tab for. Its
+            // own entry point rather than a Store-tab-only affordance: a user who never opens
+            // the Store still has to be able to find this. A subscriber sees their plan
+            // instead of an offer to buy it again.
+            PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.base))
+
             Text(
                 stringResource(R.string.profile_section_settings),
                 Modifier.padding(top = Spacing.lg),
                 style = MaterialTheme.typography.titleSmall,
             )
 
-            LANGUAGES.forEach { option ->
-                LanguageRow(option, selectedLanguage) { onSelectLanguage(option.tag) }
-            }
-
-            // Its own entry point rather than a Store-tab-only affordance: a user who
-            // never opens the Store still has to be able to find this. A subscriber sees
-            // their plan instead of an offer to buy it again.
-            PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.lg))
+            // One row naming the setting, not three radios under a generic header: "System
+            // default" alone never said *what* follows the system.
+            SettingsRow(
+                headline = stringResource(R.string.settings_language),
+                supporting = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
+                onClick = { choosingLanguage = true },
+            )
 
             TextButton(
                 onClick = onSignOut,
@@ -314,6 +323,62 @@ fun ProfileScreen(
             },
             onDismiss = { confirming = false },
         )
+    }
+
+    if (choosingLanguage) {
+        LanguageDialog(
+            selected = selectedLanguage,
+            onSelect = { tag ->
+                // Closed BEFORE the pick is applied: applying it recreates the Activity, and a
+                // saved `true` would put this dialog straight back up on the other side.
+                choosingLanguage = false
+                if (tag != selectedLanguage) onSelectLanguage(tag)
+            },
+            onDismiss = { choosingLanguage = false },
+        )
+    }
+}
+
+/**
+ * M3's simple dialog: tapping an option is the choice, so there is nothing to confirm, only
+ * a way out. The options are a selectable group, so TalkBack announces them as one set.
+ */
+@Composable
+private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_language)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                LANGUAGES.forEach { option -> LanguageRow(option, selected) { onSelect(option.tag) } }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+/** A plain settings line: its text flush with the section header, the whole row the target. */
+@Composable
+private fun SettingsRow(headline: String, onClick: () -> Unit, supporting: String? = null) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.md),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(headline, style = MaterialTheme.typography.bodyLarge)
+        if (supporting != null) {
+            Text(
+                supporting,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -500,9 +565,9 @@ private fun ProfileScreenPreviewLight() = ProfileScreenPreview(darkTheme = false
 private fun ProfileScreenPreviewDark() = ProfileScreenPreview(darkTheme = true)
 
 /**
- * The only way to see a radio checked on a row other than "System" without a device: the
- * selection arrives as a parameter now, where before it came from a process-global that
- * answers "" wherever there is no Activity.
+ * The language row naming a choice other than "System" -- only previewable because the
+ * selection arrives as a parameter, not from a process-global that answers "" wherever there
+ * is no Activity.
  */
 @Preview(name = "Profile, Vietnamese selected", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
@@ -555,6 +620,15 @@ private fun ProfileScreenPreview(
             onSelectLanguage = {},
             entitlement = entitlement,
         )
+    }
+}
+
+/** The dialog with a radio checked on a row other than "System". */
+@Preview(name = "Language dialog", showBackground = true, widthDp = 360)
+@Composable
+private fun LanguageDialogPreview() {
+    SuperinTheme {
+        LanguageDialog(selected = "vi", onSelect = {}, onDismiss = {})
     }
 }
 
