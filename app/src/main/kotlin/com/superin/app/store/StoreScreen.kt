@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -253,14 +254,20 @@ private fun StoreAppCard(
             }
 
             Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // The name gives way, never the badge: a wrapped badge read "Premiu" / "m" (F-B2).
+                // Wrapping, not sharing: the name keeps the whole line and the badge drops under it
+                // when the two do not fit. Sharing broke one of them whichever gave way -- the badge to
+                // "Premiu" / "m" (F-B2), then the name to "No…" (F-Q2). The ellipsis only guards a name
+                // wider than the whole row.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         app.name,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (app.premium) {
                         Text(
@@ -270,7 +277,6 @@ private fun StoreAppCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onTertiaryFixed,
                             modifier = Modifier
-                                .padding(start = Spacing.sm)
                                 .background(MaterialTheme.colorScheme.tertiaryFixed, PillShape)
                                 .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                         )

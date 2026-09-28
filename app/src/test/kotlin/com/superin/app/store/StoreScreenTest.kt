@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -36,6 +37,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -355,34 +357,57 @@ class StoreScreenTest {
 
     @Test
     // NATIVE, or Robolectric measures text at about a pixel a character and nothing wraps.
-    // A Pixel 4's width, where this was seen.
+    // Vietnamese at a Pixel 4's width, where both were seen: "Cài đặt" is the wide button.
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "w393dp-h851dp")
-    fun `the Premium badge stays on one line beside a long name and the Install button`() {
-        // F-B2, seen on a Pixel 4: the badge wrapped to "Premiu" / "m". The name beside it
-        // must give way instead.
+    @Config(qualifiers = "vi-w393dp-h851dp")
+    fun `a premium row shows its whole name and a whole badge beside the Install button`() {
+        // F-B2: the badge wrapped to "Premiu" / "m". F-Q2, its first fix: the name gave way
+        // instead, to "No…". The name matters more than the badge, and neither may break.
+        showPremiumRow("Notes")
+
+        compose.onNodeWithText("Notes").assertOneWholeLine()
+        compose.onNodeWithText(string(R.string.store_badge_premium)).assertOneWholeLine()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "vi-w393dp-h851dp")
+    fun `a name too long to share its line puts the badge on the next one, whole`() {
+        val name = "Ghi chu cuoc hop cua nhom thiet ke"
+        showPremiumRow(name)
+
+        val badge = compose.onNodeWithText(string(R.string.store_badge_premium))
+        badge.assertOneWholeLine()
+        assertTrue(
+            "the badge is squeezed in beside the name",
+            badge.getUnclippedBoundsInRoot().top >= compose.onNodeWithText(name).getUnclippedBoundsInRoot().bottom,
+        )
+    }
+
+    /** One premium, uninstalled, bundled row -- so it carries the Install button. */
+    private fun showPremiumRow(name: String) {
         val apps = """
-            [{"id":"notes","name":"Ghi chu cuoc hop cua nhom thiet ke","icon":"y","premium":true,"installed":false}]
+            [{"id":"notes","name":"$name","icon":"y","premium":true,"installed":false}]
         """.trimIndent()
         val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
         compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
         vm.refresh()
         compose.waitForIdle()
-
-        compose.onNodeWithText(string(R.string.store_badge_premium)).assertOneWholeLine()
     }
 }
 
 /**
- * Fails unless this Text laid out whole on one line: not wrapped (what F-B2 did), and not
- * squeezed and clipped either (what `softWrap = false` alone would do to it). A bounds check
- * sees neither -- the node is in the tree and "displayed" both ways.
+ * Fails unless this Text laid out whole on one line: not wrapped (what F-B2 did to the badge),
+ * not ellipsized (what F-Q2 did to the name), and not squeezed and clipped either (what
+ * `softWrap = false` alone would do). A bounds check sees none of them -- the node is in the
+ * tree and "displayed" every way.
  */
 internal fun SemanticsNodeInteraction.assertOneWholeLine() {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
     val layout = layouts.single()
     assertEquals("line count", 1, layout.lineCount)
+    assertFalse("ellipsized", layout.isLineEllipsized(0))
     // Not hasVisualOverflow: that compares against the paragraph's max width, so it is true
     // for any text narrower than the space it was offered.
     assertTrue("clipped", layout.size.width >= layout.multiParagraph.intrinsics.maxIntrinsicWidth)
