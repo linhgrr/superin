@@ -75,6 +75,9 @@
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_notifications_off">Thông báo đang tắt</string>
     <string name="settings_notifications_off_body">Nhắc việc sẽ không đến máy này. Chạm để bật.</string>
+    <string name="settings_privacy">Chính sách quyền riêng tư</string>
+    <string name="settings_terms">Điều khoản sử dụng</string>
+    <string name="legal_lang">vi</string>
     <string name="profile_upgrade">Nâng cấp lên Premium</string>
     <string name="profile_plan_title">Gói của bạn</string>
     <string name="profile_plan_free">Miễn phí</string>

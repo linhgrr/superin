@@ -88,7 +88,8 @@ class ProfileScreenTest {
 
     // The language pair is fixture noise everywhere except the locale test, which drives
     // the Route instead -- so it is named once here rather than at six call sites. Same
-    // idiom as ChatScreenTest.render and AppsScreenTest.show.
+    // idiom as ChatScreenTest.render and AppsScreenTest.show. Every URL the Route opens lands
+    // in [opened] rather than in a browser.
     private fun show(
         onSignOut: () -> Unit = {},
         onDeleteAccount: suspend () -> Unit = {},
@@ -97,12 +98,21 @@ class ProfileScreenTest {
         val vm = ProfileViewModel(onDeleteAccount)
         compose.setContent {
             SuperinTheme {
-                ProfileRoute(
-                    vm = vm,
-                    onSignOut = onSignOut,
-                    entitlement = entitlement,
-                )
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    ProfileRoute(
+                        vm = vm,
+                        onSignOut = onSignOut,
+                        entitlement = entitlement,
+                    )
+                }
             }
+        }
+    }
+
+    private val opened = mutableListOf<String>()
+    private val uriHandler = object : UriHandler {
+        override fun openUri(uri: String) {
+            opened += uri
         }
     }
 
@@ -268,28 +278,31 @@ class ProfileScreenTest {
     fun `a premium user can open Play's subscription center`() {
         // Play policy: a subscriber must be able to find how to manage or cancel. Through the
         // Route with a fake UriHandler, so both the button and the URL the Route opens are pinned.
-        val opened = mutableListOf<String>()
-        val uriHandler = object : UriHandler {
-            override fun openUri(uri: String) {
-                opened += uri
-            }
-        }
-        compose.setContent {
-            SuperinTheme {
-                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
-                    ProfileRoute(
-                        vm = ProfileViewModel(deleteAccountRequest = {}),
-                        onSignOut = {},
-                        entitlement = plan(premium = true),
-                    )
-                }
-            }
-        }
+        show(entitlement = plan(premium = true))
 
-        // Scrolled to: the plan card puts it below the fold, where a click hits nothing.
+        // Scrolled to, so the click lands inside the viewport whatever the window's height.
         compose.onNodeWithText(string(R.string.billing_manage)).performScrollTo().performClick()
 
         assertEquals(listOf(MANAGE_SUBSCRIPTION_URL), opened)
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `the privacy and terms rows open their pages at the app language's section`() {
+        // Vietnamese, not the default: "en" is also what a missing translation would fall
+        // back to, so only "#vi" shows the fragment follows the app language.
+        show()
+
+        compose.onNodeWithText(string(R.string.settings_privacy)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.settings_terms)).performScrollTo().performClick()
+
+        assertEquals(
+            listOf(
+                "${BuildConfig.SERVER_BASE_URL}/legal/privacy#vi",
+                "${BuildConfig.SERVER_BASE_URL}/legal/terms#vi",
+            ),
+            opened,
+        )
     }
 
     @Test

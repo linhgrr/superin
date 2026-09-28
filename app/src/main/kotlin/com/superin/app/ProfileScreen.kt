@@ -96,7 +96,7 @@ private val LANGUAGES = listOf(
  * only ever have rendered the "System" row checked.
  *
  * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
- * Opening Play's subscription center goes through [LocalUriHandler], a platform global too,
+ * Opening Play's subscription center or a legal page goes through [LocalUriHandler], a platform global too,
  * so it is read here and the Screen only sees a callback. So does whether notifications are
  * on: after two denials Android stops asking, and the system settings screen is then the
  * only way back -- which is why it is re-read on every resume, the moment the user returns.
@@ -123,6 +123,8 @@ fun ProfileRoute(
         notificationsEnabled = notifications.areNotificationsEnabled()
         onPauseOrDispose {}
     }
+    // The pages carry both languages; the fragment picks the section the app is showing.
+    val legalLang = stringResource(R.string.legal_lang)
     // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
     // identity on each entry -- same idiom as AppsRoute's refreshIfUnloaded.
     LaunchedEffect(Unit) { vm.refreshIdentity() }
@@ -147,6 +149,8 @@ fun ProfileRoute(
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
             )
         },
+        onOpenPrivacy = { uriHandler.openUri("${BuildConfig.SERVER_BASE_URL}/legal/privacy#$legalLang") },
+        onOpenTerms = { uriHandler.openUri("${BuildConfig.SERVER_BASE_URL}/legal/terms#$legalLang") },
     )
 }
 
@@ -172,6 +176,8 @@ fun ProfileScreen(
     onManageSubscription: () -> Unit = {},
     notificationsEnabled: Boolean = true,
     onOpenNotificationSettings: () -> Unit = {},
+    onOpenPrivacy: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
 ) {
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -271,6 +277,11 @@ fun ProfileScreen(
             AnimatedVisibility(visible = !notificationsEnabled) {
                 NotificationsOffCard(onOpenNotificationSettings)
             }
+
+            // Under Settings rather than an "About" header of their own: sign-out follows
+            // them, and would otherwise read as an "About" item.
+            SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
+            SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
 
             TextButton(
                 onClick = onSignOut,
