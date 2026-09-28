@@ -83,6 +83,15 @@ private val LANGUAGES = listOf(
 )
 
 /**
+ * A legal page on the backend, [page] being "privacy" or "terms". Each page carries both
+ * languages under `#vi` and `#en`, and `legal_lang` picks the section the app is showing.
+ * One helper for Profile's rows and the sign-in consent line, so the two cannot drift.
+ */
+@Composable
+internal fun legalUrl(page: String): String =
+    "${BuildConfig.SERVER_BASE_URL}/legal/$page#${stringResource(R.string.legal_lang)}"
+
+/**
  * Profile's integration half. It started with one member: the app's language is a
  * process-global that `AppCompatDelegate` reads and writes, and writing it recreates the
  * Activity. Reading and writing that is integration however few lines it takes, so the
@@ -125,8 +134,8 @@ fun ProfileRoute(
         notificationsEnabled = notifications.areNotificationsEnabled()
         onPauseOrDispose {}
     }
-    // The pages carry both languages; the fragment picks the section the app is showing.
-    val legalLang = stringResource(R.string.legal_lang)
+    val privacyUrl = legalUrl("privacy")
+    val termsUrl = legalUrl("terms")
     // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
     // identity on each entry -- same idiom as AppsRoute's refreshIfUnloaded.
     LaunchedEffect(Unit) { vm.refreshIdentity() }
@@ -151,8 +160,8 @@ fun ProfileRoute(
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
             )
         },
-        onOpenPrivacy = { uriHandler.openUri("${BuildConfig.SERVER_BASE_URL}/legal/privacy#$legalLang") },
-        onOpenTerms = { uriHandler.openUri("${BuildConfig.SERVER_BASE_URL}/legal/terms#$legalLang") },
+        onOpenPrivacy = { uriHandler.openUri(privacyUrl) },
+        onOpenTerms = { uriHandler.openUri(termsUrl) },
     )
 }
 

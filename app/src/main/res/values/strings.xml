@@ -73,6 +73,10 @@
     <string name="sign_in_tagline">Your everyday AI assistant</string>
     <string name="sign_in_feature_answers">Instant answers &amp; drafting</string>
     <string name="sign_in_feature_apps">A growing library of mini-apps</string>
+    <!-- %1$s is sign_in_consent_terms and %2$s is sign_in_consent_privacy; each one becomes a link. -->
+    <string name="sign_in_consent">By continuing, you agree to the %1$s and the %2$s.</string>
+    <string name="sign_in_consent_terms">Terms of Use</string>
+    <string name="sign_in_consent_privacy">Privacy Policy</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="profile_title">Profile</string>
     <string name="profile_signed_in">Signed in</string>
