@@ -803,6 +803,24 @@ class ChatScreenTest {
         compose.onNodeWithText(lowText(10)).assertDoesNotExist()
     }
 
+    @Test
+    fun `a count going down updates the low row in place`() {
+        // Same kind, new text: 10 left becoming 9 is not a new row, so nothing cross-fades --
+        // no frame holds the old line beside the new one.
+        val entitlement = mutableStateOf<EntitlementOut?>(plan(used = 90, limit = 100))
+        renderScreen(mutableStateOf(ChatUiState()), entitlement)
+        compose.onNodeWithText(lowText(10)).assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        entitlement.value = plan(used = 91, limit = 100)
+        compose.waitForIdle()
+        repeat(FADE_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText(lowText(10)) or hasText(lowText(9))).assertCountEquals(1)
+        }
+        compose.onNodeWithText(lowText(9)).assertIsDisplayed()
+    }
+
     /**
      * With the clock held: recompose on the change, then stop inside the fade it starts. Idle
      * first, or the change is not composed until the clock stops and the fade has not begun.
@@ -829,8 +847,11 @@ class ChatScreenTest {
     )
 }
 
-/** Inside AnimatedVisibility's default fade: measured, the old two rows overlapped for ~370ms. */
+/** Inside the default fade: measured, the old two rows overlapped for ~370ms. */
 private const val MID_FADE_MS = 100L
+
+/** Frames enough to outlast the default fade (~370ms) at 16ms each. */
+private const val FADE_FRAMES = 30
 
 /** More than a week out, so [ChatScreenTest.resetText] renders it as an absolute date. */
 private const val FAR_RESET = "2099-10-25T12:00:00Z"

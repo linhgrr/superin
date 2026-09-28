@@ -4,7 +4,13 @@ import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -223,24 +229,32 @@ fun ChatScreen(
             ?.takeIf { allowanceResetsAt != null && allowanceResetsAt > System.currentTimeMillis() }
         // One row, picked once: at none left the count and a refusal say the same sentence, and
         // as two rows every retry at the cap cross-faded it into itself and announced it twice.
-        val quotaRow = when {
-            quotaStillOut -> quotaExhaustedText(state.quotaResetsAt) to MaterialTheme.colorScheme.error
-            remaining == 0 && allowanceResetsAt != null ->
-                quotaExhaustedText(allowanceResetsAt) to MaterialTheme.colorScheme.error
-            remaining != null && allowanceResetsAt != null ->
+        val quotaLine = when {
+            quotaStillOut -> QuotaLine(quotaExhaustedText(state.quotaResetsAt), out = true)
+            remaining == 0 && allowanceResetsAt != null -> QuotaLine(quotaExhaustedText(allowanceResetsAt), out = true)
+            remaining != null && allowanceResetsAt != null -> QuotaLine(
                 pluralStringResource(
                     R.plurals.chat_quota_low,
                     remaining,
                     countText(remaining),
                     relativeTimeOf(allowanceResetsAt),
-                ) to MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                out = false,
+            )
             else -> null
         }
-        // The last row picked, so the exit fades its words out instead of collapsing an empty box.
-        var shownRow by remember { mutableStateOf(quotaRow) }
-        if (quotaRow != null) shownRow = quotaRow
-        AnimatedVisibility(visible = quotaRow != null) {
-            shownRow?.let { (text, color) -> QuotaRow(text, color, premium, onUpgrade) }
+        // AnimatedContent keeps the outgoing row composed through its exit, so it fades with its
+        // words. Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that
+        // comes, goes, or turns from low to out animates.
+        AnimatedContent(
+            targetState = quotaLine,
+            contentKey = { it?.out },
+            transitionSpec = {
+                (fadeIn() + expandVertically()) togetherWith (fadeOut() + shrinkVertically())
+            },
+            label = "quotaRow",
+        ) { line ->
+            if (line != null) QuotaRow(line, premium, onUpgrade)
         }
         // A live region because nothing else reports a failed turn: the status line above
         // goes back to "ready" without announcing and the typing indicator simply stops, so
@@ -501,9 +515,12 @@ private fun quotaExhaustedText(resetsAt: Long?): String = if (resetsAt == null) 
 private fun EntitlementOut.remainingIfLow(): Int? =
     (messagesLimit - messagesUsed).coerceAtLeast(0).takeIf { it <= messagesLimit / 10 }
 
+/** What the quota row says, and its kind: [out] of messages, or only low on them. */
+private data class QuotaLine(val text: String, val out: Boolean)
+
 /**
  * One line above the composer about the plan's allowance and -- unless the plan is already
- * Premium -- the way past it.
+ * Premium -- the way past it. Error-coloured when [QuotaLine.out], quieter when only low.
  *
  * Polite live region for the reason the failed-turn row is one: this row is how a refused
  * send -- or a count about to be refused -- reports itself, and silence reads as success.
@@ -511,14 +528,14 @@ private fun EntitlementOut.remainingIfLow(): Int? =
  * -- accepted: a plan's cap outlives the visit, a failed turn does not.
  */
 @Composable
-private fun QuotaRow(text: String, color: Color, premium: Boolean, onUpgrade: () -> Unit) {
+private fun QuotaRow(line: QuotaLine, premium: Boolean, onUpgrade: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text,
-            color = color,
+            line.text,
+            color = if (line.out) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
         )
         if (!premium) {
