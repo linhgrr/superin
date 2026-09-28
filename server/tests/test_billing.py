@@ -373,22 +373,25 @@ async def test_entitlement_route_reports_the_ai_message_allowance(clean_db):
     # Profile's usage bar and the chat's near-limit notice read these: what this window
     # has used, the plan's limit, and when the window resets -- without spending any.
     from server.auth.quota import consume_ai_quota
-    from server.ratelimit import _window
 
     settings = make_settings()
+    tight = make_settings(quota_free_monthly=2)  # spent by the consumes below, not the route
     async with _client(stub=True) as c:
         fresh = (await c.get("/v1/billing/entitlement")).json()
         again = (await c.get("/v1/billing/entitlement")).json()
-        await consume_ai_quota("u1", settings)
-        await consume_ai_quota("u1", settings)
+        await consume_ai_quota("u1", tight)
+        await consume_ai_quota("u1", tight)
+        with pytest.raises(AppError) as refused:
+            await consume_ai_quota("u1", tight)
         used = (await c.get("/v1/billing/entitlement")).json()
         verified = (await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})).json()
     assert (fresh["messages_used"], fresh["messages_limit"]) == (0, settings.quota_free_monthly)
     assert again["messages_used"] == 0, "reading the allowance must not spend it"
     assert (used["messages_used"], used["messages_limit"]) == (2, settings.quota_free_monthly)
     assert (verified["messages_used"], verified["messages_limit"]) == (2, settings.quota_premium_monthly)
-    # The same instant a refusal's resets_at names: one window, one reset.
-    assert datetime.fromisoformat(fresh["messages_reset_at"]) == _window(30 * 24 * 3600)[1]
+    # The instant the refusal names: the read and the spend count the same window.
+    reset = datetime.fromisoformat(fresh["messages_reset_at"])
+    assert reset == datetime.fromisoformat(refused.value.params["resets_at"])
 
 
 async def test_entitlement_route_requires_a_signed_in_caller(clean_db):
