@@ -97,7 +97,7 @@ class ProfileScreenTest {
 
         compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
         compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
-        compose.onNodeWithText(string(R.string.profile_messages_reset, resetText(RESET))).assertExists()
+        compose.onNodeWithText(string(R.string.profile_messages_reset, *resetArgs(RESET))).assertExists()
         compose.onNode(progressBar).assertExists()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
         compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
@@ -129,7 +129,7 @@ class ProfileScreenTest {
 
         compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
         compose.onNode(progressBar).assertDoesNotExist()
-        compose.onNode(hasText(string(R.string.profile_messages_reset, ""), substring = true)).assertDoesNotExist()
+        compose.onNode(resetLine).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
         compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
     }
@@ -138,7 +138,7 @@ class ProfileScreenTest {
     fun `a reset stamp that does not parse drops only its own line`() {
         show(entitlement = plan(used = 11, limit = 100, resetAt = "next tuesday"))
 
-        compose.onNode(hasText(string(R.string.profile_messages_reset, ""), substring = true)).assertDoesNotExist()
+        compose.onNode(resetLine).assertDoesNotExist()
         // ...and nothing else: the plan, its usage and the action all still render.
         compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
         compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
@@ -153,6 +153,19 @@ class ProfileScreenTest {
         show(entitlement = plan(premium = true, used = 1500, limit = 2000))
 
         compose.onNodeWithText(string(R.string.profile_messages_used, "1.500", "2.000")).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `the Vietnamese reset line says lúc once`() {
+        // F-Q1, seen on device: vi's date-and-time format opens with "lúc" itself, so the line
+        // read "Làm mới lúc lúc 7:00 4 tháng 10".
+        show(entitlement = plan(used = 11, limit = 100))
+
+        // The line's own Text, unmerged: the card merges its lines into one node.
+        val line = compose.onNode(resetLine, useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertEquals(line, 1, Regex("lúc").findAll(line).count())
     }
 
     @Test
@@ -420,14 +433,24 @@ class ProfileScreenTest {
         messagesResetAt = resetAt,
     )
 
-    /** What a reset at [iso] must render, from DateUtils itself rather than the screen's code. */
-    private fun resetText(iso: String): String = DateUtils.formatDateTime(
-        RuntimeEnvironment.getApplication(),
-        Instant.parse(iso).toEpochMilli(),
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-    )
+    /** The time and date a reset at [iso] must render, from DateUtils itself rather than the screen. */
+    private fun resetArgs(iso: String): Array<String> {
+        val app = RuntimeEnvironment.getApplication()
+        val at = Instant.parse(iso).toEpochMilli()
+        return arrayOf(
+            DateUtils.formatDateTime(app, at, DateUtils.FORMAT_SHOW_TIME),
+            DateUtils.formatDateTime(app, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
+        )
+    }
 
     private val progressBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    /** Any reset line: what the string reads before its first slot. */
+    private val resetLine
+        get() = hasText(
+            RuntimeEnvironment.getApplication().getString(R.string.profile_messages_reset).substringBefore('%'),
+            substring = true,
+        )
 }
 
 private const val RESET = "2026-10-04T00:00:00Z"

@@ -83,7 +83,8 @@
     <!-- The plan's name, then what is true of it: "Premium · Active until Oct 28, 2026". -->
     <string name="profile_plan_detail">%1$s · %2$s</string>
     <string name="profile_messages_used">AI messages: %1$s of %2$s used</string>
-    <string name="profile_messages_reset">Resets %1$s</string>
+    <!-- %1$s is the time, %2$s the date: "Resets Oct 4 at 7:00 AM". -->
+    <string name="profile_messages_reset">Resets %2$s at %1$s</string>
     <string name="settings_delete_account">Delete account</string>
     <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. If you have Premium, it\'s cancelled so it won\'t renew (check Google Play › Subscriptions to be sure) — time already paid for isn\'t refunded. It cannot be undone.</string>
     <string name="settings_delete_account_confirm">Delete forever</string>

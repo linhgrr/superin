@@ -439,13 +439,18 @@ private fun AllowanceLines(entitlement: EntitlementOut) {
         )
         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs))
         // Absolute, in the device's zone: this card is read at leisure, not against a clock.
+        // Time and date apart, each in its slot of the string: vi's combined format opens with
+        // "lúc" of its own, which read "Làm mới lúc lúc 7:00 …" (F-Q1).
         entitlement.messagesResetMillis()?.let { at ->
-            val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME
+            val context = LocalContext.current
+            val time = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME)
+            val date = DateUtils.formatDateTime(
+                context,
+                at,
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH,
+            )
             Text(
-                stringResource(
-                    R.string.profile_messages_reset,
-                    DateUtils.formatDateTime(LocalContext.current, at, flags),
-                ),
+                stringResource(R.string.profile_messages_reset, time, date),
                 Modifier.padding(top = Spacing.xs),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
