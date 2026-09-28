@@ -23,7 +23,7 @@ class PlayBillingClientMappingTest {
     }
 
     @Test
-    fun `OK with nothing but a filtered-out PENDING purchase is never Success`() {
+    fun `OK with an empty list is nothing to report`() {
         // PENDING purchases are dropped before this function ever sees them (PlayBillingClient
         // filters purchase.purchaseState == PENDING out of the list it passes in) -- an empty
         // list on an OK response is exactly that case.

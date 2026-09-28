@@ -6,32 +6,29 @@ import android.util.Log
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.InAppMessageParams
+import com.android.billingclient.api.InAppMessageResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import com.android.billingclient.api.queryPurchasesAsync
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 import com.android.billingclient.api.BillingClient as GoogleBillingClient
 import com.android.billingclient.api.Purchase as GooglePurchase
 
 private const val TAG = "PlayBillingClient"
-private const val PRODUCT_ID = "premium_monthly"
-private const val RECONNECT_BASE_DELAY_MS = 1_000L
-
-// ponytail: fixed 15-minute ceiling, no jitter -- revisit with jitter across devices if
-// synchronized reconnect storms ever show up; not an observed problem at this app's scale.
-private const val RECONNECT_MAX_DELAY_MS = 15 * 60 * 1_000L
+private val SUBS_QUERY = QueryPurchasesParams.newBuilder().setProductType(GoogleBillingClient.ProductType.SUBS).build()
+private val TRANSACTIONAL_MESSAGES = InAppMessageParams.newBuilder()
+    .addInAppMessageCategoryToShow(InAppMessageParams.InAppMessageCategoryId.TRANSACTIONAL)
+    .build()
 
 /**
  * The real [BillingClient] -- a thin wrapper around Play's own `BillingClient`, aliased to
@@ -43,8 +40,8 @@ private const val RECONNECT_MAX_DELAY_MS = 15 * 60 * 1_000L
  */
 class PlayBillingClient(context: Context, private val userId: () -> String?) : BillingClient {
 
-    private val _products = MutableStateFlow<List<BillingProduct>>(emptyList())
-    override val products: StateFlow<List<BillingProduct>> = _products.asStateFlow()
+    private val _products = MutableStateFlow<List<BillingProduct>?>(null)
+    override val products: StateFlow<List<BillingProduct>?> = _products.asStateFlow()
 
     // replay = 1, matching StubBillingClient: a late subscriber still sees the latest outcome.
     private val _outcomes = MutableSharedFlow<PurchaseOutcome>(replay = 1)
@@ -58,51 +55,57 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
     @Volatile
     private var latestProductDetails: ProductDetails? = null
 
-    /** Same lifetime as this class, matching `AppGraph.appScope`'s pattern for a non-ViewModel
-     * owner of app-lifetime background work -- here, the delayed reconnect below. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    /** Consecutive disconnects since the last successful connection; feeds [nextReconnectDelayMs]
-     * and resets to 0 once `onBillingSetupFinished` reports OK again. */
+    /**
+     * An in-app-message request made while not connected -- the cold-start foreground, or a
+     * return after Play dropped the connection -- run once the connection is up. Weak: the
+     * Activity may be gone by then. Volatile: written on main, taken on the binder thread
+     * Play delivers setup results on.
+     */
     @Volatile
-    private var reconnectAttempt = 0
+    private var pendingInAppMessages: Pair<WeakReference<Activity>, () -> Unit>? = null
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         handlePurchaseUpdate(billingResult.responseCode, purchases)
     }
 
-    // Explicit type: onBillingServiceDisconnected below refers back to `stateListener` by name
-    // (to hand it to a delayed startConnection), which Kotlin cannot type-infer through without
-    // this annotation breaking the self-reference cycle.
-    private val stateListener: BillingClientStateListener = object : BillingClientStateListener {
+    private val stateListener = object : BillingClientStateListener {
         override fun onBillingSetupFinished(billingResult: BillingResult) {
+            // DEVELOPER_ERROR while not disconnected is "a connect is already in progress" --
+            // a second one collided with it -- not this connection's verdict: the connect in
+            // progress reports its own next. Acting on it would drop the held request and
+            // flash "unavailable". A genuine failure leaves the state DISCONNECTED.
+            if (billingResult.responseCode == GoogleBillingClient.BillingResponseCode.DEVELOPER_ERROR &&
+                playClient.connectionState != GoogleBillingClient.ConnectionState.DISCONNECTED
+            ) {
+                return
+            }
+            // Taken whatever the result: a failed setup must not leave it parked for some much
+            // later reconnect to fire over a stale window -- the next resume asks again.
+            val held = pendingInAppMessages
+            pendingInAppMessages = null
             if (billingResult.responseCode != GoogleBillingClient.BillingResponseCode.OK) {
                 _products.value = emptyList()
                 return
             }
-            reconnectAttempt = 0
             queryProducts()
             queryExistingPurchases()
-        }
-
-        // Exponential backoff (see nextReconnectDelayMs) rather than an immediate retry: Play
-        // Store flapping or being down for a stretch would otherwise busy-loop
-        // disconnect -> reconnect -> disconnect as fast as the calls return, burning battery for
-        // no gain. Scheduled off `scope` rather than run inline -- this callback fires on Play's
-        // own thread and must not be blocked by `delay`.
-        override fun onBillingServiceDisconnected() {
-            val delayMs = nextReconnectDelayMs(reconnectAttempt)
-            reconnectAttempt++
-            scope.launch {
-                delay(delayMs)
-                playClient.startConnection(stateListener)
+            held?.let { (ref, onSubscriptionUpdated) ->
+                val activity = ref.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return@let
+                // Back on main: this callback runs on a binder thread, and the call reads the
+                // Activity's views.
+                activity.runOnUiThread { showInAppMessages(activity, onSubscriptionUpdated) }
             }
         }
+
+        // Nothing to do: enableAutoServiceReconnection below has Play re-establish the
+        // connection itself on the next call made while disconnected.
+        override fun onBillingServiceDisconnected() = Unit
     }
 
     private val playClient: GoogleBillingClient = GoogleBillingClient.newBuilder(context)
         .setListener(purchasesUpdatedListener)
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+        .enableAutoServiceReconnection()
         .build()
 
     init {
@@ -114,7 +117,7 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             .setProductList(
                 listOf(
                     QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(PRODUCT_ID)
+                        .setProductId(PREMIUM_PRODUCT_ID)
                         .setProductType(GoogleBillingClient.ProductType.SUBS)
                         .build(),
                 ),
@@ -127,23 +130,68 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
                 return@queryProductDetailsAsync
             }
             val details = result.productDetailsList.firstOrNull()
-            latestProductDetails = details
-            _products.value = details?.let { listOf(it.toBillingProduct()) }.orEmpty()
+            val product = details?.toBillingProduct()
+            latestProductDetails = details.takeIf { product != null }
+            _products.value = listOfNotNull(product)
         }
     }
 
     private fun queryExistingPurchases() {
-        val params = QueryPurchasesParams.newBuilder().setProductType(GoogleBillingClient.ProductType.SUBS).build()
-        playClient.queryPurchasesAsync(params) { billingResult, purchases ->
-            handlePurchaseUpdate(billingResult.responseCode, purchases)
+        playClient.queryPurchasesAsync(SUBS_QUERY) { billingResult, purchases ->
+            // A query is not a purchase attempt: a failure here has nothing to tell the user,
+            // and must not reach the paywall as "the purchase didn't go through".
+            if (billingResult.responseCode == GoogleBillingClient.BillingResponseCode.OK) {
+                handlePurchaseUpdate(billingResult.responseCode, purchases)
+            }
         }
     }
 
+    override suspend fun queryPurchases(): List<Purchase>? {
+        val result = playClient.queryPurchasesAsync(SUBS_QUERY)
+        if (result.billingResult.responseCode != GoogleBillingClient.BillingResponseCode.OK) return null
+        return result.purchasesList
+            .filter { it.purchaseState == GooglePurchase.PurchaseState.PURCHASED }
+            .map { it.toDomainPurchase() }
+    }
+
+    // ponytail: a PENDING purchase is dropped, not surfaced -- Play delivers one for a
+    // subscription only on a prepaid plan (enablePrepaidPlans), and this app sells an
+    // auto-renewing base plan. Add a Pending outcome and notice alongside a prepaid plan.
     private fun handlePurchaseUpdate(responseCode: Int, purchases: List<GooglePurchase>?) {
         val completed = purchases.orEmpty()
             .filterNot { it.purchaseState == GooglePurchase.PurchaseState.PENDING }
             .map { it.toDomainPurchase() }
         toPurchaseOutcome(responseCode, completed)?.let { _outcomes.tryEmit(it) }
+    }
+
+    override fun showInAppMessages(activity: Activity, onSubscriptionUpdated: () -> Unit) {
+        // Connected only: in any other state this call reconnects on the calling thread --
+        // main, from ON_RESUME. While connecting that fails with DEVELOPER_ERROR (see
+        // refresh()); while disconnected it blocks main for up to 3 s on API 29+, and on
+        // older APIs gives up at once and never answers. So it is held, and a dropped
+        // connection is redialled asynchronously; the setup's OK runs it.
+        val state = playClient.connectionState
+        if (state != GoogleBillingClient.ConnectionState.CONNECTED) {
+            pendingInAppMessages = WeakReference(activity) to onSubscriptionUpdated
+            if (state == GoogleBillingClient.ConnectionState.DISCONNECTED) playClient.startConnection(stateListener)
+            return
+        }
+        playClient.showInAppMessages(activity, TRANSACTIONAL_MESSAGES) { result ->
+            if (result.responseCode == InAppMessageResult.InAppMessageResponseCode.SUBSCRIPTION_STATUS_UPDATED) {
+                onSubscriptionUpdated()
+            }
+        }
+    }
+
+    override fun refresh() {
+        // Only a failed answer is worth asking again; a load still in flight answers for
+        // itself. startConnection, not the two queries: each query would start its own
+        // auto-reconnect, and the second, finding the first still connecting, fails with
+        // DEVELOPER_ERROR -- re-firing stateListener non-OK, a flash of "unavailable". One
+        // connect; its OK (synchronous when already connected) runs both queries once.
+        if (_products.value?.isEmpty() != true) return
+        _products.value = null
+        playClient.startConnection(stateListener)
     }
 
     override fun launchPurchase(activity: Activity, product: BillingProduct) {
@@ -157,7 +205,7 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             return
         }
         val details = latestProductDetails
-        val offerToken = details?.subscriptionOfferDetails?.firstOrNull()?.offerToken
+        val offerToken = details?.basePlan()?.offerToken
         if (details == null || offerToken == null) {
             Log.w(TAG, "refusing launchPurchase for ${product.id}: no offer available yet")
             _outcomes.tryEmit(PurchaseOutcome.Failed(GoogleBillingClient.BillingResponseCode.ERROR))
@@ -174,35 +222,42 @@ class PlayBillingClient(context: Context, private val userId: () -> String?) : B
             )
             .setObfuscatedAccountId(accountId)
             .build()
-        playClient.launchBillingFlow(activity, flowParams)
+        // Not OK: the sheet never came up. Play also posts this result to the listener, so it
+        // can arrive twice -- tolerated: a second Failed repaints the same message, a second
+        // AlreadyOwned re-runs the restore, whose verify finds the token already settled --
+        // but a paywall relying on the listener alone would spin forever the one time it didn't.
+        val code = playClient.launchBillingFlow(activity, flowParams).responseCode
+        if (code != GoogleBillingClient.BillingResponseCode.OK) handlePurchaseUpdate(code, null)
     }
 }
 
-private fun ProductDetails.toBillingProduct(): BillingProduct {
-    val formattedPrice = subscriptionOfferDetails
-        ?.firstOrNull()
-        ?.pricingPhases
-        ?.pricingPhaseList
-        ?.firstOrNull()
-        ?.formattedPrice
-        .orEmpty()
-    return BillingProduct(id = productId, title = title, displayPrice = formattedPrice)
+/**
+ * The offer this app sells: the base plan, which Play reports with a null offer id. Not
+ * `firstOrNull()` -- Play does not order offers, and a trial or intro offer added later in
+ * Play Console would then set both the price shown ("Free") and what gets bought. Trials are
+ * ignored on purpose: Play policy requires the paywall to state a trial's terms first.
+ * `single`, not `first`: a second base plan (say, yearly) under the same product would be
+ * the same guess again, so two of them read as unavailable until the paywall offers a choice.
+ */
+// ponytail: one base plan only; add plan and offer selection, with trial disclosure, when needed.
+private fun ProductDetails.basePlan(): ProductDetails.SubscriptionOfferDetails? =
+    subscriptionOfferDetails?.singleOrNull { it.offerId == null }
+
+/** Null when there is no base plan to sell, so the paywall reads unavailable, not priceless. */
+internal fun ProductDetails.toBillingProduct(): BillingProduct? {
+    // A base plan -- auto-renewing, prepaid or installment -- has exactly one pricing phase.
+    val price = basePlan()?.pricingPhases?.pricingPhaseList?.singleOrNull() ?: return null
+    // `name`, not `title`: Play's title appends the app name -- "Premium (Monthly) (Superin)".
+    return BillingProduct(
+        id = productId,
+        title = name,
+        displayPrice = price.formattedPrice,
+        billingPeriod = price.billingPeriod,
+    )
 }
 
 private fun GooglePurchase.toDomainPurchase(): Purchase =
     Purchase(token = purchaseToken, productId = products.firstOrNull().orEmpty(), acknowledged = isAcknowledged)
-
-/**
- * The other pure part of [PlayBillingClient]: how long to wait before the next reconnect
- * attempt, given how many consecutive disconnects have happened since the last successful
- * connection. Doubles from [RECONNECT_BASE_DELAY_MS] each attempt, capped at
- * [RECONNECT_MAX_DELAY_MS]. [attempt] is clamped to keep the shift in range -- this app will
- * never see 2^20 consecutive disconnects, but the function stays well-defined if it somehow did.
- */
-fun nextReconnectDelayMs(attempt: Int): Long {
-    val exponent = attempt.coerceIn(0, 20)
-    return (RECONNECT_BASE_DELAY_MS shl exponent).coerceAtMost(RECONNECT_MAX_DELAY_MS)
-}
 
 /**
  * The pure part of [PlayBillingClient]: Play's own response vocabulary, mapped to
@@ -211,9 +266,9 @@ fun nextReconnectDelayMs(attempt: Int): Long {
  * that split is what keeps this function free of any Play SDK type, and so testable without
  * the Play Billing SDK's test double that does not exist.
  *
- * Returns `null` for an `OK` response with nothing left to report (an empty [purchases],
- * which happens when every purchase in the update was PENDING) -- there is no
- * [PurchaseOutcome] variant for "nothing happened yet", and the caller simply emits nothing.
+ * Returns `null` for an `OK` response with nothing left to report (a null or empty [purchases]) --
+ * there is no [PurchaseOutcome] variant for "nothing happened yet", and the caller simply
+ * emits nothing.
  */
 fun toPurchaseOutcome(responseCode: Int, purchases: List<Purchase>?): PurchaseOutcome? = when (responseCode) {
     GoogleBillingClient.BillingResponseCode.OK ->

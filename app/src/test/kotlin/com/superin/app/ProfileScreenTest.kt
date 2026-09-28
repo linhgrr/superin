@@ -3,6 +3,9 @@ package com.superin.app
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.superin.app.auth.UserIdentity
+import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -29,6 +34,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -61,16 +70,82 @@ class ProfileScreenTest {
     // The language pair is fixture noise everywhere except the locale test, which drives
     // the Route instead -- so it is named once here rather than at six call sites. Same
     // idiom as ChatScreenTest.render and AppsScreenTest.show.
-    private fun show(onSignOut: () -> Unit = {}, onDeleteAccount: suspend () -> Unit = {}) {
+    private fun show(
+        onSignOut: () -> Unit = {},
+        onDeleteAccount: suspend () -> Unit = {},
+        entitlement: EntitlementOut? = null,
+    ) {
         val vm = ProfileViewModel(onDeleteAccount)
         compose.setContent {
             SuperinTheme {
                 ProfileRoute(
                     vm = vm,
                     onSignOut = onSignOut,
+                    entitlement = entitlement,
                 )
             }
         }
+    }
+
+    @Test
+    fun `a premium user sees their plan and no upgrade button`() {
+        val stamp = "2026-10-25T12:00:00+00:00"
+        show(entitlement = EntitlementOut(premiumActive = true, premiumUntil = stamp))
+
+        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+            .format(OffsetDateTime.parse(stamp).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate())
+        compose.onNodeWithText(string(R.string.billing_active_title)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_active_until, date)).assertExists()
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an unknown plan still offers the upgrade`() {
+        // Null is "not asked yet / the ask failed", which must read as free -- see
+        // BillingUiState.entitlement.
+        show(entitlement = null)
+
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a free user is offered the upgrade`() {
+        // The most common post-read state: asked, answered, not Premium.
+        show(entitlement = EntitlementOut(premiumActive = false, premiumUntil = null))
+
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a premium user can open Play's subscription center`() {
+        // Play policy: a subscriber must be able to find how to manage or cancel. Through the
+        // Route with a fake UriHandler, so both the button and the URL the Route opens are pinned.
+        val opened = mutableListOf<String>()
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) {
+                opened += uri
+            }
+        }
+        compose.setContent {
+            SuperinTheme {
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    ProfileRoute(
+                        vm = ProfileViewModel(deleteAccountRequest = {}),
+                        onSignOut = {},
+                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText(string(R.string.billing_manage)).performClick()
+
+        assertEquals(listOf(MANAGE_SUBSCRIPTION_URL), opened)
     }
 
     @Test

@@ -199,6 +199,33 @@ async def test_expired_token_is_refused_before_any_write(core_db, settings):
     assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
 
 
+@pytest.mark.parametrize("state", ["SUBSCRIPTION_STATE_CANCELED", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"])
+async def test_a_state_that_keeps_access_grants_until_expiry(core_db, settings, state):
+    verifier = FakeVerifier(_sub(state=state))
+    ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert ent.premium_active(_utcnow()) is True
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "SUBSCRIPTION_STATE_EXPIRED",
+        "SUBSCRIPTION_STATE_ON_HOLD",
+        "SUBSCRIPTION_STATE_PAUSED",
+        "SUBSCRIPTION_STATE_PENDING",
+        "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED",
+        "SUBSCRIPTION_STATE_UNSPECIFIED",
+    ],
+)
+async def test_a_state_without_access_is_refused_even_with_a_future_expiry(core_db, settings, state):
+    # A revoke/refund lands in EXPIRED while expiryTime can still be in the future.
+    verifier = FakeVerifier(_sub(state=state, expiry_time=_utcnow() + timedelta(days=20)))
+    with pytest.raises(AppError) as excinfo:
+        await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
+    assert excinfo.value.status_code == 402
+    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+
+
 async def test_owner_match_grants_premium_to_that_owner(core_db, settings):
     verifier = FakeVerifier(_sub(obfuscated_account_id="u1"))
     ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
@@ -260,6 +287,29 @@ async def test_the_same_user_reposting_the_same_token_is_idempotent(clean_db):
     assert a.status_code == 200 and b.status_code == 200
 
 
+async def test_verify_is_rate_limited_per_user(clean_db, monkeypatch):
+    monkeypatch.setattr("server.billing_routes._VERIFY_PER_HOUR", 2)
+    play_calls: list[str] = []
+
+    class CountingVerifier(FakeVerifier):
+        async def verify(self, purchase_token: str) -> VerifiedSubscription:
+            play_calls.append(purchase_token)
+            return self.sub
+
+    app = create_app(settings=make_settings())
+    app.dependency_overrides[get_play_verifier] = lambda: CountingVerifier(_sub())
+    async with (
+        LifespanManager(app) as m,
+        AsyncClient(transport=ASGITransport(app=m.app), base_url="http://test", headers=auth_headers()) as c,
+    ):
+        responses = [await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"}) for _ in range(3)]
+        other = await c.post("/v1/billing/verify", json={"purchase_token": "tok-2"}, headers=auth_headers("u2"))
+    assert [r.status_code for r in responses] == [200, 200, 429]
+    assert responses[2].json()["error"]["code"] == "rate_limited"
+    assert play_calls == ["tok-1", "tok-1", "tok-2"]  # the refused call never reached Play
+    assert other.status_code == 200  # a per-user budget, not a global one
+
+
 async def test_verify_uses_the_dependency_override_not_app_state_directly(clean_db):
     # The controller ruling: a fake verifier is injected via
     # app.dependency_overrides[get_play_verifier], never by monkeypatching
@@ -306,3 +356,23 @@ async def test_a_second_user_cannot_claim_another_users_token(clean_db):
         still_free = (await resolve_entitlement("user-B")).premium_active(_utcnow())
     assert r.status_code == 409 and r.json()["error"]["code"] == "purchase_already_claimed"
     assert still_free is False
+
+
+async def test_entitlement_route_reports_free_then_premium(clean_db):
+    async with _client(stub=True) as c:
+        free = await c.get("/v1/billing/entitlement")
+        await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})
+        premium = await c.get("/v1/billing/entitlement")
+    assert free.status_code == 200
+    assert free.json() == {"premium_active": False, "premium_until": None}
+    assert premium.json()["premium_active"] is True
+    assert premium.json()["premium_until"] is not None
+
+
+async def test_entitlement_route_requires_a_signed_in_caller(clean_db):
+    async with (
+        LifespanManager(_app(True)) as m,
+        AsyncClient(transport=ASGITransport(app=m.app), base_url="http://test") as c,
+    ):
+        r = await c.get("/v1/billing/entitlement")
+    assert r.status_code == 401

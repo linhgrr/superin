@@ -223,6 +223,25 @@ async def test_rtdn_known_token_expired_on_reverify_lapses_entitlement_and_acks(
         assert as_utc(ent.premium_until) <= _utcnow()
 
 
+async def test_rtdn_revoked_token_with_a_future_expiry_lapses_entitlement(monkeypatch):
+    # SUBSCRIPTION_REVOKED (12): Google reports EXPIRED while expiryTime can still be
+    # in the future -- the state, not the expiry, has to cut access.
+    future = (_utcnow() + timedelta(days=10)).replace(microsecond=0)
+    verifier = FakeVerifier(_sub(state="SUBSCRIPTION_STATE_EXPIRED", expiry_time=future))
+    async with _rtdn_client(_rtdn_settings(), verifier, monkeypatch) as c:
+        user_id = await make_user()
+        await Entitlement(user_id=user_id, purchase_token="tok-revoked", premium_until=future).insert()
+        notification = {
+            "packageName": PACKAGE_NAME,
+            "subscriptionNotification": {"notificationType": 12, "purchaseToken": "tok-revoked"},
+        }
+        r = await c.post("/v1/billing/rtdn", json=_push_envelope(notification), headers={"Authorization": "Bearer x"})
+        assert r.status_code == 200
+        ent = await Entitlement.find_one(Entitlement.user_id == user_id)
+        assert ent is not None
+        assert not ent.premium_active(_utcnow())
+
+
 async def test_rtdn_known_token_transient_failure_returns_503_and_leaves_entitlement(monkeypatch):
     verifier = RaisingVerifier(AppError("service_unavailable", status_code=503))
     async with _rtdn_client(_rtdn_settings(), verifier, monkeypatch) as c:

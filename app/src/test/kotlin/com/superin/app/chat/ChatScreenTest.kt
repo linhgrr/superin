@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -49,6 +51,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.util.Date
 import com.superin.platform.sdk.R as SdkR
 
@@ -141,6 +144,8 @@ class ChatScreenTest {
                     entitledAppIds = bundled.keys,
                     bundled = bundled,
                     apps = apps,
+                    premium = false,
+                    onUpgrade = {},
                     onOpen = {},
                 )
             }
@@ -168,6 +173,45 @@ class ChatScreenTest {
         vm.send("thêm việc")
         compose.waitForIdle()
     }
+
+    /** The Screen from a state literal: the quota row is a pure function of state and plan. */
+    private fun renderScreen(state: ChatUiState, premium: Boolean, onUpgrade: () -> Unit = {}) {
+        compose.setContent {
+            SuperinTheme {
+                ChatScreen(
+                    state = state,
+                    entitledAppIds = emptySet(),
+                    bundled = emptyMap(),
+                    apps = emptyList(),
+                    premium = premium,
+                    onOpen = {},
+                    onUpgrade = onUpgrade,
+                    onSend = {},
+                    onOpenHistory = {},
+                    onCloseHistory = {},
+                    onSelectConversation = {},
+                    onLoadMoreHistory = {},
+                    onLoadOlderMessages = {},
+                    onNewConversation = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /**
+     * What a reset at [at] must render, built here from DateUtils itself rather than through
+     * the screen's own helper. The fixtures sit more than a week out, so this pins the
+     * week transition and the absolute date-with-time format -- not the day resolution, which
+     * a now-relative fixture would pin at the cost of flaking across midnight.
+     */
+    private fun resetText(at: Long): String = DateUtils.getRelativeDateTimeString(
+        RuntimeEnvironment.getApplication(),
+        at,
+        DateUtils.DAY_IN_MILLIS,
+        DateUtils.WEEK_IN_MILLIS,
+        0,
+    ).toString()
 
     private fun openHistory(vm: ChatViewModel) {
         render(vm)
@@ -494,6 +538,8 @@ class ChatScreenTest {
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
                         apps = emptyList(),
+                        premium = false,
+                        onUpgrade = {},
                         onOpen = {},
                     )
                 }
@@ -580,5 +626,50 @@ class ChatScreenTest {
                 "it is sharing the title's row and will squeeze it",
             buttonBounds.top >= titleBounds.bottom,
         )
+    }
+
+    @Test
+    fun `an exhausted plan says when it comes back, and Upgrade opens the way past it`() {
+        // Not a dead end: the date the allowance returns, and the button to not wait for it.
+        val resetsAt = Instant.parse("2099-10-25T12:00:00Z").toEpochMilli()
+        var upgrades = 0
+        renderScreen(
+            ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt),
+            premium = false,
+            onUpgrade = { upgrades++ },
+        )
+
+        compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(resetsAt))).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.action_upgrade)).performClick()
+        assertEquals(1, upgrades)
+    }
+
+    @Test
+    fun `a Premium user at the cap gets the message and no Upgrade button`() {
+        // There is nothing above Premium to sell, so the button would be a lie.
+        val resetsAt = Instant.parse("2099-10-25T12:00:00Z").toEpochMilli()
+        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt), premium = true)
+
+        compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(resetsAt))).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an exhausted plan with no reset time falls back to the plain message`() {
+        // The refusal may not say when, or say it in a shape that does not parse: the
+        // paywall still shows, just without a date.
+        renderScreen(ChatUiState(quotaExhausted = true), premium = false)
+
+        compose.onNodeWithText(string(R.string.chat_quota_exhausted)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a reset that has already passed hides the row`() {
+        // The app sat in the background across the reset: the allowance is back, and
+        // "available again: yesterday" would contradict itself.
+        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = 0L), premium = false)
+
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
     }
 }

@@ -92,10 +92,12 @@ val ScreenState<StoreContent>.apps: List<StoreAppOut>
  * The catalogue with one row's entitlement replaced by what a mutation just confirmed --
  * the local half of "apply the result rather than re-read it".
  *
- * A no-op off [ScreenState.Data], and provably not a silent one: the only affordances that
- * start a mutation are `StoreScreen`'s Install button and `AppsScreen`'s Uninstall item,
- * and both render only inside a `ScreenContent` data slot. That is rule 3 of the three
- * mutation rules `tools/new_app.py` stamps into every new plugin.
+ * A no-op off [ScreenState.Data]. The two on-screen affordances that start a mutation --
+ * `StoreScreen`'s Install button and `AppsScreen`'s Uninstall item -- render only inside a
+ * `ScreenContent` data slot (rule 3 of the three mutation rules `tools/new_app.py` stamps
+ * into every new plugin). The third caller, Shell's install-after-purchase, can run while
+ * the Store is still loading (a restored paywall re-verifying after process death); the
+ * flip is lost there but not the fact, because [mutate] re-asks a load still in flight.
  */
 private fun ScreenState<StoreContent>.withInstalled(appId: String, installed: Boolean): ScreenState<StoreContent> =
     if (this is ScreenState.Data) {
@@ -196,8 +198,8 @@ class StoreViewModel(
 
     /**
      * Fires once per Install tapped on a row the user is not entitled to, carrying the
-     * appId so a retry after purchase knows nothing beyond "go try Install again" --
-     * see [mutate]'s `premium_required` arm. A [SharedFlow], not a field on [state]: this
+     * appId so the paywall can finish that install once the purchase verifies -- see
+     * [mutate]'s `premium_required` arm. A [SharedFlow], not a field on [state]: this
      * is a one-shot navigation event, the same shape as `BillingViewModel.purchased` -- a
      * StateFlow would re-navigate on every re-subscribe (a config change) off a tap
      * already handled.

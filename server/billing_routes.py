@@ -4,11 +4,19 @@ separate concern from signing in."""
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
+from server import ratelimit
 from server.billing import PlayVerifier, apply_purchase
+from server.entitlements import resolve_entitlement
 from server.errors import AppError
 from server.sdk import AppContext, UtcMillis, get_app_context, utc_now
 
 router = APIRouter(prefix="/v1/billing")
+
+# Every verify is a Google Play Developer API call, and that quota is shared by the
+# whole app: one account looping on this endpoint must not starve everyone else's
+# purchases. A real client posts at purchase time and on foreground sync -- a few
+# an hour at most.
+_VERIFY_PER_HOUR = 30
 
 
 class VerifyIn(BaseModel):
@@ -27,6 +35,15 @@ def get_play_verifier(request: Request) -> PlayVerifier | None:
     return request.app.state.play_verifier
 
 
+@router.get("/entitlement", response_model=EntitlementOut)
+async def entitlement(ctx: AppContext = Depends(get_app_context)) -> EntitlementOut:
+    """The caller's plan, so the client can tell a subscriber from a free user
+    (Profile status, a paywall that does not offer what is already owned). Fresh
+    DB read, same as every gate."""
+    ent = await resolve_entitlement(ctx.user_id)
+    return EntitlementOut(premium_active=ent.premium_active(utc_now()), premium_until=ent.premium_until)
+
+
 @router.post("/verify", response_model=EntitlementOut)
 async def verify_purchase(
     body: VerifyIn,
@@ -38,6 +55,7 @@ async def verify_purchase(
         # No real verifier wired at startup (see create_app's lifespan);
         # refuse rather than grant blindly.
         raise AppError("billing_disabled", status_code=503)
+    await ratelimit.consume(ctx.user_id, "billing_verify", _VERIFY_PER_HOUR, 3600)
     ent = await apply_purchase(
         user_id=ctx.user_id,
         purchase_token=body.purchase_token,

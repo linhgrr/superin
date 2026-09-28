@@ -77,6 +77,8 @@ async def test_exceeding_quota_is_a_429_envelope_not_a_stream(clean_db):
     assert second.status_code == 429
     assert second.json()["error"]["code"] == "quota_exceeded"
     assert second.json()["error"]["params"]["limit"] == 1
+    # When the messages come back reaches the client, as an ISO-8601 instant.
+    assert datetime.fromisoformat(second.json()["error"]["params"]["resets_at"]) > datetime.now(UTC)
 
 
 async def test_a_blank_message_is_a_validation_error(clean_db):

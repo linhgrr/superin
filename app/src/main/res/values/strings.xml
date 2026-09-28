@@ -28,6 +28,7 @@
     <string name="chat_input_placeholder">Message the assistant…</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_quota_exhausted">You\'ve used all your messages for this plan.</string>
+    <string name="chat_quota_exhausted_until">You\'ve used all your messages for this plan. Available again: %1$s.</string>
     <string name="chat_error_llm_unavailable">The assistant is unavailable right now. Please try again.</string>
     <string name="chat_error_conversation_gone">This conversation is no longer available.</string>
     <string name="chat_error_too_many_steps">The assistant took too many steps to finish and had to stop early.</string>
@@ -74,17 +75,35 @@
     <string name="profile_section_settings">Settings</string>
     <string name="profile_upgrade">Upgrade to Premium</string>
     <string name="settings_delete_account">Delete account</string>
-    <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. It cannot be undone.</string>
+    <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. If you have Premium, it\'s cancelled so it won\'t renew (check Google Play › Subscriptions to be sure) — time already paid for isn\'t refunded. It cannot be undone.</string>
     <string name="settings_delete_account_confirm">Delete forever</string>
     <string name="store_needs_update">Update Superin to use this app</string>
     <string name="billing_title">Go Premium</string>
     <string name="billing_subscribe">Subscribe</string>
     <string name="billing_unavailable">Purchases aren\'t available right now.</string>
-    <string name="billing_already_owned">You already own this subscription.</string>
+    <string name="billing_restore">Restore purchases</string>
+    <string name="billing_nothing_to_restore">There\'s no purchase to restore on this Google account.</string>
     <string name="billing_purchase_failed">The purchase didn\'t go through. Please try again.</string>
     <string name="billing_success_title">Premium activated 🎉</string>
-    <string name="billing_success_body">You\'ve unlocked all premium mini-apps.</string>
+    <string name="billing_success_body">You\'ve unlocked all Premium mini-apps.</string>
     <string name="billing_success_cta">Get started</string>
+    <string name="billing_active_title">You\'re on Premium</string>
+    <string name="billing_active_until">Active until %1$s</string>
+    <string name="billing_manage">Manage subscription</string>
+    <string name="billing_price_per_week">%1$s/week</string>
+    <string name="billing_price_per_month">%1$s/month</string>
+    <string name="billing_price_per_year">%1$s/year</string>
+    <plurals name="billing_price_every_weeks">
+        <item quantity="one">%1$s every %2$d week</item>
+        <item quantity="other">%1$s every %2$d weeks</item>
+    </plurals>
+    <plurals name="billing_price_every_months">
+        <item quantity="one">%1$s every %2$d month</item>
+        <item quantity="other">%1$s every %2$d months</item>
+    </plurals>
+    <string name="billing_benefit_apps">Superin stays free to use — Premium unlocks every Premium mini-app</string>
+    <string name="billing_benefit_messages">Far more AI messages every month</string>
+    <string name="billing_renewal_terms">Renews automatically at the price above until you cancel. Cancel anytime in Google Play — you keep Premium until the end of the period you paid for.</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>
     <string name="push_channel_name">Notifications</string>
     <string name="push_channel_description">Reminders and updates from Superin</string>

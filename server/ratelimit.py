@@ -10,6 +10,7 @@ The check and the increment are ONE `find_one_and_update` with a
 all observe `limit - 1` and all proceed.
 """
 
+import math
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -24,15 +25,21 @@ logger = get_logger(__name__)
 
 
 def _window(window_seconds: int) -> tuple[str, datetime]:
+    """This window's key, and the instant it ends -- when every counter in it resets."""
     window = int(time.time()) // window_seconds
+    return f"{window_seconds}:{window}", datetime.fromtimestamp((window + 1) * window_seconds, UTC)
+
+
+async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: int) -> tuple[int | None, datetime]:
+    """The new usage count, or None at the limit -- and when the window counted in ends.
+
+    One `_window` read for both, so a refusal landing on a window edge cannot pair this
+    window's full counter with the next window's reset time.
+    """
+    window_key, ends_at = _window(window_seconds)
     # Keep the completed window briefly for audit/debugging, then let Mongo's
     # TTL monitor remove it without a cleanup job.
-    expires_at = datetime.fromtimestamp((window + 1) * window_seconds, UTC) + timedelta(hours=1)
-    return f"{window_seconds}:{window}", expires_at
-
-
-async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: int) -> int | None:
-    window_key, expires_at = _window(window_seconds)
+    expires_at = ends_at + timedelta(hours=1)
     query = {
         "user_id": user_id,
         "bucket": bucket,
@@ -53,20 +60,22 @@ async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: 
         # Retry as a plain conditional update. The document exists now, so
         # None here means "at limit" and nothing else.
         updated = await collection.find_one_and_update(query, inc, return_document=ReturnDocument.AFTER)
-    return None if updated is None else updated["used"]
+    return (None if updated is None else updated["used"]), ends_at
 
 
 async def try_consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> bool:
     """Take one unit if available, returning False instead of raising at the limit."""
-    return await _try_increment(user_id, bucket, limit, window_seconds) is not None
+    used, _ = await _try_increment(user_id, bucket, limit, window_seconds)
+    return used is not None
 
 
 async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> int:
     """Take one unit from the caller's allowance. Returns the new usage count.
 
-    Raises AppError("rate_limited") when the allowance is exhausted.
+    Raises AppError("rate_limited") when the allowance is exhausted, carrying when
+    it comes back: `resets_at` (ISO-8601 UTC) and `retry_after_seconds` until then.
     """
-    used = await _try_increment(user_id, bucket, limit, window_seconds)
+    used, resets_at = await _try_increment(user_id, bucket, limit, window_seconds)
     if used is None:
         logger.info("rate_limited", bucket=bucket, limit=limit)
         raise AppError(
@@ -74,6 +83,7 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
             status_code=429,
             bucket=bucket,
             limit=limit,
-            retry_after_seconds=window_seconds,
+            retry_after_seconds=max(1, math.ceil(resets_at.timestamp() - time.time())),
+            resets_at=resets_at.isoformat(),
         )
     return used
