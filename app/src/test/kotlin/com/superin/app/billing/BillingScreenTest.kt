@@ -224,7 +224,13 @@ class BillingScreenTest {
                         products = listOf(product),
                         loading = false,
                         available = true,
-                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                        entitlement = EntitlementOut(
+                            premiumActive = true,
+                            premiumUntil = null,
+                            messagesUsed = 0,
+                            messagesLimit = 100,
+                            messagesResetAt = "2026-10-04T00:00:00+00:00",
+                        ),
                     ),
                     onSubscribe = {},
                     onClose = {},
@@ -252,7 +258,13 @@ class BillingScreenTest {
                         products = listOf(product),
                         loading = false,
                         available = true,
-                        entitlement = EntitlementOut(premiumActive = false, premiumUntil = null),
+                        entitlement = EntitlementOut(
+                            premiumActive = false,
+                            premiumUntil = null,
+                            messagesUsed = 0,
+                            messagesLimit = 100,
+                            messagesResetAt = "2026-10-04T00:00:00+00:00",
+                        ),
                     ),
                     onSubscribe = {},
                     onClose = {},
@@ -275,7 +287,13 @@ class BillingScreenTest {
             SuperinTheme {
                 BillingScreen(
                     uiState = BillingUiState(
-                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                        entitlement = EntitlementOut(
+                            premiumActive = true,
+                            premiumUntil = null,
+                            messagesUsed = 0,
+                            messagesLimit = 100,
+                            messagesResetAt = "2026-10-04T00:00:00+00:00",
+                        ),
                     ),
                     onSubscribe = {},
                     onClose = {},

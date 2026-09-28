@@ -2,6 +2,7 @@ package com.superin.app.chat
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,15 +10,20 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.width
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
@@ -26,6 +32,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.StoreAppOut
@@ -144,7 +151,7 @@ class ChatScreenTest {
                     entitledAppIds = bundled.keys,
                     bundled = bundled,
                     apps = apps,
-                    premium = false,
+                    entitlement = null,
                     onUpgrade = {},
                     onOpen = {},
                 )
@@ -175,15 +182,23 @@ class ChatScreenTest {
     }
 
     /** The Screen from a state literal: the quota row is a pure function of state and plan. */
-    private fun renderScreen(state: ChatUiState, premium: Boolean, onUpgrade: () -> Unit = {}) {
+    private fun renderScreen(state: ChatUiState, entitlement: EntitlementOut?, onUpgrade: () -> Unit = {}) =
+        renderScreen(mutableStateOf(state), mutableStateOf(entitlement), onUpgrade)
+
+    /** The same, with the state and the plan held where a test can change them mid-animation. */
+    private fun renderScreen(
+        state: State<ChatUiState>,
+        entitlement: State<EntitlementOut?>,
+        onUpgrade: () -> Unit = {},
+    ) {
         compose.setContent {
             SuperinTheme {
                 ChatScreen(
-                    state = state,
+                    state = state.value,
                     entitledAppIds = emptySet(),
                     bundled = emptyMap(),
                     apps = emptyList(),
-                    premium = premium,
+                    entitlement = entitlement.value,
                     onOpen = {},
                     onUpgrade = onUpgrade,
                     onSend = {},
@@ -538,7 +553,7 @@ class ChatScreenTest {
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
                         apps = emptyList(),
-                        premium = false,
+                        entitlement = null,
                         onUpgrade = {},
                         onOpen = {},
                     )
@@ -635,7 +650,7 @@ class ChatScreenTest {
         var upgrades = 0
         renderScreen(
             ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt),
-            premium = false,
+            entitlement = plan(),
             onUpgrade = { upgrades++ },
         )
 
@@ -648,7 +663,7 @@ class ChatScreenTest {
     fun `a Premium user at the cap gets the message and no Upgrade button`() {
         // There is nothing above Premium to sell, so the button would be a lie.
         val resetsAt = Instant.parse("2099-10-25T12:00:00Z").toEpochMilli()
-        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt), premium = true)
+        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt), entitlement = plan(premium = true))
 
         compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(resetsAt))).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
@@ -658,7 +673,7 @@ class ChatScreenTest {
     fun `an exhausted plan with no reset time falls back to the plain message`() {
         // The refusal may not say when, or say it in a shape that does not parse: the
         // paywall still shows, just without a date.
-        renderScreen(ChatUiState(quotaExhausted = true), premium = false)
+        renderScreen(ChatUiState(quotaExhausted = true), entitlement = plan())
 
         compose.onNodeWithText(string(R.string.chat_quota_exhausted)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.action_upgrade)).assertIsDisplayed()
@@ -668,8 +683,194 @@ class ChatScreenTest {
     fun `a reset that has already passed hides the row`() {
         // The app sat in the background across the reset: the allowance is back, and
         // "available again: yesterday" would contradict itself.
-        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = 0L), premium = false)
+        renderScreen(ChatUiState(quotaExhausted = true, quotaResetsAt = 0L), entitlement = plan())
 
         compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
     }
+
+    @Test
+    fun `eleven percent left is not low yet`() {
+        renderScreen(ChatUiState(), entitlement = plan(used = 89, limit = 100))
+
+        compose.onNodeWithText(lowText(11)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a tenth left warns with the count and when it resets, politely`() {
+        renderScreen(ChatUiState(), entitlement = plan(used = 90, limit = 100))
+
+        compose.onNodeWithText(lowText(10))
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test
+    fun `none left says so before any send is refused, and the composer stays open`() {
+        // The plan's own count, no 429 yet: the refusal's words, ahead of the refusal.
+        renderScreen(ChatUiState(), entitlement = plan(used = 100, limit = 100))
+
+        compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(FAR_RESET_MILLIS)))
+            .assertIsDisplayed()
+        // The server is the authority: the count is a hint, never a lock.
+        compose.onNode(hasSetTextAction()).assertIsEnabled()
+    }
+
+    @Test
+    fun `used past the limit after a downgrade reads as none left, not as a negative count`() {
+        renderScreen(ChatUiState(), entitlement = plan(used = 150, limit = 100))
+
+        compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(FAR_RESET_MILLIS)))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `the low row offers Upgrade to a free plan`() {
+        var upgrades = 0
+        renderScreen(ChatUiState(), entitlement = plan(used = 90, limit = 100), onUpgrade = { upgrades++ })
+
+        compose.onNodeWithText(string(R.string.action_upgrade)).performClick()
+        assertEquals(1, upgrades)
+    }
+
+    @Test
+    fun `the low row offers Premium nothing to upgrade to`() {
+        // Premium's 2,000 warns from 200 left.
+        renderScreen(ChatUiState(), entitlement = plan(premium = true, used = 1800, limit = 2000))
+
+        compose.onNodeWithText(lowText(200)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the low row is gone once its window has reset`() {
+        // The app sat in the background across the reset: the count it shows is stale.
+        val past = "2000-01-01T00:00:00Z"
+        renderScreen(ChatUiState(), entitlement = plan(used = 90, limit = 100, resetAt = past))
+
+        val stale = pluralString(R.plurals.chat_quota_low, 10, "10", resetText(Instant.parse(past).toEpochMilli()))
+        compose.onNodeWithText(stale).assertDoesNotExist()
+        // The positive half of "no row": Upgrade lives only on these rows.
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a refused send's row outranks the plan's count`() {
+        // The 429 names its own reset; the count was read after the last turn.
+        val refusedUntil = Instant.parse("2099-11-30T08:00:00Z").toEpochMilli()
+        renderScreen(
+            ChatUiState(quotaExhausted = true, quotaResetsAt = refusedUntil),
+            entitlement = plan(used = 90, limit = 100),
+        )
+
+        compose.onNodeWithText(string(R.string.chat_quota_exhausted_until, resetText(refusedUntil)))
+            .assertIsDisplayed()
+        compose.onNodeWithText(lowText(10)).assertDoesNotExist()
+        // One row, so one Upgrade.
+        compose.onAllNodesWithText(string(R.string.action_upgrade)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a refusal at the cap does not swap the row for its twin`() {
+        // At none left the count and the 429 say the same sentence. As two rows, every retry at
+        // the cap cross-faded it into itself and a screen reader heard it twice.
+        val state = mutableStateOf(ChatUiState())
+        renderScreen(state, mutableStateOf(plan(used = 100, limit = 100)))
+        val out = string(R.string.chat_quota_exhausted_until, resetText(FAR_RESET_MILLIS))
+        compose.onNodeWithText(out).assertIsDisplayed()
+
+        // The clock held, so the assertion lands inside any cross-fade rather than after it.
+        compose.mainClock.autoAdvance = false
+        state.value = ChatUiState(quotaExhausted = true, quotaResetsAt = FAR_RESET_MILLIS)
+        fadeHalfway()
+
+        compose.onAllNodesWithText(out).assertCountEquals(1)
+    }
+
+    @Test
+    fun `the row keeps its words while it fades out`() {
+        // A fresh read of the plan clears the warning: the row fades with its text still in
+        // it, not as an empty box collapsing.
+        val entitlement = mutableStateOf<EntitlementOut?>(plan(used = 90, limit = 100))
+        renderScreen(mutableStateOf(ChatUiState()), entitlement)
+        compose.onNodeWithText(lowText(10)).assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        entitlement.value = plan(used = 0, limit = 100)
+        fadeHalfway()
+        compose.onNodeWithText(lowText(10)).assertExists()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText(lowText(10)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a count going down updates the low row in place`() {
+        // Same kind, new text: 10 left becoming 9 is not a new row, so nothing cross-fades --
+        // no frame holds the old line beside the new one.
+        val entitlement = mutableStateOf<EntitlementOut?>(plan(used = 90, limit = 100))
+        renderScreen(mutableStateOf(ChatUiState()), entitlement)
+        compose.onNodeWithText(lowText(10)).assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        entitlement.value = plan(used = 91, limit = 100)
+        compose.waitForIdle()
+        repeat(FADE_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText(lowText(10)) or hasText(lowText(9))).assertCountEquals(1)
+        }
+        compose.onNodeWithText(lowText(9)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the row grows in height only, not in from a corner`() {
+        // With nothing to show the slot keeps the row's width, so an appearing row only
+        // expands downward. At 0x0 it wiped in from the top-left, the Upgrade button at the
+        // right edge last of all -- clipped, which is what these bounds compare.
+        val entitlement = mutableStateOf<EntitlementOut?>(null)
+        renderScreen(mutableStateOf(ChatUiState()), entitlement)
+
+        compose.mainClock.autoAdvance = false
+        entitlement.value = plan(used = 90, limit = 100)
+        fadeHalfway()
+
+        val upgrade = compose.onNodeWithText(string(R.string.action_upgrade))
+        assertEquals(upgrade.getUnclippedBoundsInRoot().width, upgrade.getBoundsInRoot().width)
+    }
+
+    /**
+     * With the clock held: recompose on the change, then stop inside the fade it starts. Idle
+     * first, or the change is not composed until the clock stops and the fade has not begun.
+     */
+    private fun fadeHalfway() {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_FADE_MS)
+    }
+
+    private fun lowText(remaining: Int) =
+        pluralString(R.plurals.chat_quota_low, remaining, remaining.toString(), resetText(FAR_RESET_MILLIS))
+
+    private fun plan(
+        premium: Boolean = false,
+        used: Int = 0,
+        limit: Int = if (premium) 2000 else 100,
+        resetAt: String = FAR_RESET,
+    ) = EntitlementOut(
+        premiumActive = premium,
+        premiumUntil = null,
+        messagesUsed = used,
+        messagesLimit = limit,
+        messagesResetAt = resetAt,
+    )
 }
+
+/** Inside the default fade: measured, the old two rows overlapped for ~370ms. */
+private const val MID_FADE_MS = 100L
+
+/** Frames enough to outlast the default fade (~370ms) at 16ms each. */
+private const val FADE_FRAMES = 30
+
+/** More than a week out, so [ChatScreenTest.resetText] renders it as an absolute date. */
+private const val FAR_RESET = "2099-10-25T12:00:00Z"
+private val FAR_RESET_MILLIS = Instant.parse(FAR_RESET).toEpochMilli()

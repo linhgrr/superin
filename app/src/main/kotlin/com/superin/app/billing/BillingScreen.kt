@@ -61,6 +61,7 @@ import com.superin.platform.sdk.ui.SuperinLoading
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.text.NumberFormat
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -329,6 +330,21 @@ internal fun activeUntilText(premiumUntil: String?): String? {
     return stringResource(R.string.billing_active_until, text)
 }
 
+/** [count] grouped the app locale's way: "2,000", and "2.000" in Vietnamese. */
+@Composable
+internal fun countText(count: Int): String =
+    NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count)
+
+/**
+ * When this plan's message allowance resets, epoch millis -- or null for a stamp that does
+ * not parse, so a screen drops only the line that needed it, as [activeUntilText] does.
+ */
+internal fun EntitlementOut.messagesResetMillis(): Long? = try {
+    OffsetDateTime.parse(messagesResetAt).toInstant().toEpochMilli()
+} catch (_: DateTimeParseException) {
+    null
+}
+
 @Composable
 private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubscribe: (BillingProduct) -> Unit) {
     Card(
@@ -443,7 +459,13 @@ private fun BillingScreenPreviewUnavailable() =
 @Composable
 private fun BillingScreenPreviewPremium() = BillingScreenPreview(
     darkTheme = false,
-    entitlement = EntitlementOut(premiumActive = true, premiumUntil = "2026-10-25T12:00:00+00:00"),
+    entitlement = EntitlementOut(
+        premiumActive = true,
+        premiumUntil = "2026-10-25T12:00:00+00:00",
+        messagesUsed = 0,
+        messagesLimit = 100,
+        messagesResetAt = "2026-10-04T00:00:00+00:00",
+    ),
 )
 
 @Composable

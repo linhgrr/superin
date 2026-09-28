@@ -1,5 +1,6 @@
 package com.superin.app
 
+import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
@@ -11,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -34,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -88,37 +91,81 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun `a premium user sees their plan and no upgrade button`() {
+    fun `a free plan shows its usage, when it resets, and the upgrade`() {
+        // The most common post-read state: asked, answered, not Premium.
+        show(entitlement = plan(used = 11, limit = 100))
+
+        compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
+        compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
+        compose.onNodeWithText(string(R.string.profile_messages_reset, *resetArgs(RESET))).assertExists()
+        compose.onNode(progressBar).assertExists()
+        compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
+        compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a premium user sees their plan with its date, the usage and Manage`() {
         val stamp = "2026-10-25T12:00:00+00:00"
-        show(entitlement = EntitlementOut(premiumActive = true, premiumUntil = stamp))
+        show(entitlement = plan(premium = true, until = stamp, used = 11, limit = 2000))
 
         val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
         val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
             .format(OffsetDateTime.parse(stamp).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate())
-        compose.onNodeWithText(string(R.string.billing_active_title)).assertExists()
-        compose.onNodeWithText(string(R.string.billing_active_until, date)).assertExists()
+        val premium = string(R.string.store_badge_premium)
+        compose.onNodeWithText(
+            string(R.string.profile_plan_detail, premium, string(R.string.billing_active_until, date)),
+        )
+            .assertExists()
+        compose.onNodeWithText(string(R.string.profile_messages_used, "11", "2,000")).assertExists()
+        compose.onNodeWithText(string(R.string.billing_manage)).assertExists()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertDoesNotExist()
     }
 
     @Test
-    fun `an unknown plan still offers the upgrade`() {
+    fun `an unknown plan reads as free, with no usage to show`() {
         // Null is "not asked yet / the ask failed", which must read as free -- see
-        // BillingUiState.entitlement.
+        // BillingUiState.entitlement. With no numbers there is nothing to put in the lines.
         show(entitlement = null)
 
+        compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
+        compose.onNode(progressBar).assertDoesNotExist()
+        compose.onNode(resetLine).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
-        compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
     }
 
     @Test
-    fun `a free user is offered the upgrade`() {
-        // The most common post-read state: asked, answered, not Premium.
-        show(entitlement = EntitlementOut(premiumActive = false, premiumUntil = null))
+    fun `a reset stamp that does not parse drops only its own line`() {
+        show(entitlement = plan(used = 11, limit = 100, resetAt = "next tuesday"))
 
+        compose.onNode(resetLine).assertDoesNotExist()
+        // ...and nothing else: the plan, its usage and the action all still render.
+        compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
+        compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
+        compose.onNode(progressBar).assertExists()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
-        compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.billing_manage)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `the numbers are grouped the app language's way`() {
+        // "2.000" in Vietnamese, where a bare %d would print "2000" and English "2,000".
+        show(entitlement = plan(premium = true, used = 1500, limit = 2000))
+
+        compose.onNodeWithText(string(R.string.profile_messages_used, "1.500", "2.000")).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `the Vietnamese reset line says lúc once`() {
+        // F-Q1, seen on device: vi's date-and-time format opens with "lúc" itself, so the line
+        // read "Làm mới lúc lúc 7:00 4 tháng 10".
+        show(entitlement = plan(used = 11, limit = 100))
+
+        // The line's own Text, unmerged: the card merges its lines into one node.
+        val line = compose.onNode(resetLine, useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertEquals(line, 1, Regex("lúc").findAll(line).count())
     }
 
     @Test
@@ -137,13 +184,14 @@ class ProfileScreenTest {
                     ProfileRoute(
                         vm = ProfileViewModel(deleteAccountRequest = {}),
                         onSignOut = {},
-                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                        entitlement = plan(premium = true),
                     )
                 }
             }
         }
 
-        compose.onNodeWithText(string(R.string.billing_manage)).performClick()
+        // Scrolled to: the plan card puts it below the fold, where a click hits nothing.
+        compose.onNodeWithText(string(R.string.billing_manage)).performScrollTo().performClick()
 
         assertEquals(listOf(MANAGE_SUBSCRIPTION_URL), opened)
     }
@@ -153,7 +201,7 @@ class ProfileScreenTest {
         var signedOut = false
         show(onSignOut = { signedOut = true })
 
-        compose.onNodeWithText(string(R.string.settings_sign_out)).performClick()
+        compose.onNodeWithText(string(R.string.settings_sign_out)).performScrollTo().performClick()
 
         assertTrue(signedOut)
     }
@@ -370,4 +418,39 @@ class ProfileScreenTest {
 
     private fun string(@StringRes id: Int, vararg args: Any): String =
         RuntimeEnvironment.getApplication().getString(id, *args)
+
+    private fun plan(
+        premium: Boolean = false,
+        until: String? = null,
+        used: Int = 0,
+        limit: Int = 100,
+        resetAt: String = RESET,
+    ) = EntitlementOut(
+        premiumActive = premium,
+        premiumUntil = until,
+        messagesUsed = used,
+        messagesLimit = limit,
+        messagesResetAt = resetAt,
+    )
+
+    /** The time and date a reset at [iso] must render, from DateUtils itself rather than the screen. */
+    private fun resetArgs(iso: String): Array<String> {
+        val app = RuntimeEnvironment.getApplication()
+        val at = Instant.parse(iso).toEpochMilli()
+        return arrayOf(
+            DateUtils.formatDateTime(app, at, DateUtils.FORMAT_SHOW_TIME),
+            DateUtils.formatDateTime(app, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
+        )
+    }
+
+    private val progressBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    /** Any reset line: what the string reads before its first slot. */
+    private val resetLine
+        get() = hasText(
+            RuntimeEnvironment.getApplication().getString(R.string.profile_messages_reset).substringBefore('%'),
+            substring = true,
+        )
 }
+
+private const val RESET = "2026-10-04T00:00:00Z"

@@ -63,6 +63,18 @@ async def _try_increment(user_id: str, bucket: str, limit: int, window_seconds: 
     return (None if updated is None else updated["used"]), ends_at
 
 
+async def usage(user_id: str, bucket: str, window_seconds: int) -> tuple[int, datetime]:
+    """How much of this window the caller has used, and when the window ends.
+
+    A read, never an increment: for showing an allowance, not for spending it.
+    """
+    window_key, ends_at = _window(window_seconds)
+    row = await RateCounter.get_motor_collection().find_one(
+        {"user_id": user_id, "bucket": bucket, "window_key": window_key}, {"used": 1}
+    )
+    return (row["used"] if row else 0), ends_at
+
+
 async def try_consume(user_id: str, bucket: str, limit: int, window_seconds: int) -> bool:
     """Take one unit if available, returning False instead of raising at the limit."""
     used, _ = await _try_increment(user_id, bucket, limit, window_seconds)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -325,8 +327,21 @@ private fun InstalledAppCard(
                 }
 
                 Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(app.name, style = MaterialTheme.typography.titleMedium)
+                    // Wrapping, not sharing: the name keeps the whole line and the badge drops under it
+                    // when the two do not fit. Sharing broke one of them whichever gave way -- the badge to
+                    // "Premiu" / "m" (F-B2), then the name to "No…" (F-Q2). The ellipsis only guards a name
+                    // wider than the whole row.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            app.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         // The same badge the Store row carries, on the same palette pair,
                         // so "this one is premium" reads identically in both tabs. Only on
                         // a locked row here: an entitled premium app is just an app, and
@@ -334,10 +349,11 @@ private fun InstalledAppCard(
                         if (onUpgrade != null) {
                             Text(
                                 stringResource(R.string.store_badge_premium),
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onTertiaryFixed,
                                 modifier = Modifier
-                                    .padding(start = Spacing.sm)
                                     .background(MaterialTheme.colorScheme.tertiaryFixed, PillShape)
                                     .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                             )

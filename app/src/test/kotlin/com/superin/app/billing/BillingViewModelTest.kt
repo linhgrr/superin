@@ -35,9 +35,13 @@ import java.io.IOException
 private val PREMIUM_PRODUCT =
     BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99", billingPeriod = "P1M")
 
-private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
-private const val PREMIUM_PLAN_BODY = """{"premium_active":true,"premium_until":"2026-10-18T16:13:44.408000+00:00"}"""
-private const val FREE_PLAN_BODY = """{"premium_active":false,"premium_until":null}"""
+// The plan's message allowance, which every entitlement body now carries.
+private const val ALLOWANCE_JSON =
+    """"messages_used":0,"messages_limit":100,"messages_reset_at":"2026-10-04T00:00:00Z""""
+private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null,$ALLOWANCE_JSON}"""
+private const val PREMIUM_PLAN_BODY =
+    """{"premium_active":true,"premium_until":"2026-10-18T16:13:44.408000+00:00",$ALLOWANCE_JSON}"""
+private const val FREE_PLAN_BODY = """{"premium_active":false,"premium_until":null,$ALLOWANCE_JSON}"""
 private const val VERIFY_PATH = "/v1/billing/verify"
 private const val ENTITLEMENT_PATH = "/v1/billing/entitlement"
 private const val CLAIMED_BODY = """{"error":{"code":"purchase_already_claimed"}}"""
@@ -176,6 +180,27 @@ class BillingViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertTrue("verify's IOException must surface as an error, not vanish", vm.uiState.value.error != null)
+    }
+
+    @Test
+    fun `a signed-out account never re-reads the plan`() = runTest(dispatcher) {
+        // The Shell re-reads the plan when a chat turn settles, and a turn can settle on the
+        // very frame a failed token refresh signs the user out.
+        var reads = 0
+        val http = platformHttp(dispatcher) {
+            if (it.url.encodedPath == ENTITLEMENT_PATH) reads++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http)) {}
+        vm.signOut()
+        dispatcher.scheduler.advanceUntilIdle()
+        reads = 0
+
+        vm.refreshEntitlement()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, reads)
+        assertNull(vm.uiState.value.entitlement)
     }
 
     @Test
