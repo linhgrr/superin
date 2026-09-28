@@ -35,9 +35,13 @@ import java.io.IOException
 private val PREMIUM_PRODUCT =
     BillingProduct(id = "premium_monthly", title = "Premium (Monthly)", displayPrice = "$4.99", billingPeriod = "P1M")
 
-private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
-private const val PREMIUM_PLAN_BODY = """{"premium_active":true,"premium_until":"2026-10-18T16:13:44.408000+00:00"}"""
-private const val FREE_PLAN_BODY = """{"premium_active":false,"premium_until":null}"""
+// The plan's message allowance, which every entitlement body now carries.
+private const val ALLOWANCE_JSON =
+    """"messages_used":0,"messages_limit":100,"messages_reset_at":"2026-10-04T00:00:00Z""""
+private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null,$ALLOWANCE_JSON}"""
+private const val PREMIUM_PLAN_BODY =
+    """{"premium_active":true,"premium_until":"2026-10-18T16:13:44.408000+00:00",$ALLOWANCE_JSON}"""
+private const val FREE_PLAN_BODY = """{"premium_active":false,"premium_until":null,$ALLOWANCE_JSON}"""
 private const val VERIFY_PATH = "/v1/billing/verify"
 private const val ENTITLEMENT_PATH = "/v1/billing/entitlement"
 private const val CLAIMED_BODY = """{"error":{"code":"purchase_already_claimed"}}"""

@@ -208,9 +208,10 @@ class BillingViewModel(
     /**
      * One read at a time, the newest winning: a slow answer from before a purchase must not
      * land after it. Silent on failure -- the plan is an extra on screens that work without
-     * it, and the next foreground asks again.
+     * it, and the next foreground asks again. Public for the Shell, which re-reads the plan
+     * after each chat turn so the message allowance it carries stays current.
      */
-    private fun refreshEntitlement() {
+    fun refreshEntitlement() {
         entitlementJob?.cancel()
         entitlementJob = viewModelScope.launch {
             try {

@@ -26,6 +26,9 @@ import kotlinx.serialization.Contextual
  *
  * @param premiumActive 
  * @param premiumUntil 
+ * @param messagesUsed 
+ * @param messagesLimit 
+ * @param messagesResetAt 
  */
 @Serializable
 
@@ -35,7 +38,16 @@ data class EntitlementOut (
     val premiumActive: kotlin.Boolean,
 
     @SerialName(value = "premium_until")
-    val premiumUntil: kotlin.String?
+    val premiumUntil: kotlin.String?,
+
+    @SerialName(value = "messages_used")
+    val messagesUsed: kotlin.Int,
+
+    @SerialName(value = "messages_limit")
+    val messagesLimit: kotlin.Int,
+
+    @SerialName(value = "messages_reset_at")
+    val messagesResetAt: kotlin.String
 
 ) {
 

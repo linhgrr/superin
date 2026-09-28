@@ -469,7 +469,13 @@ private fun ProfileScreenPreviewNoIdentity() = ProfileScreenPreview(darkTheme = 
 @Composable
 private fun ProfileScreenPreviewPremium() = ProfileScreenPreview(
     darkTheme = false,
-    entitlement = EntitlementOut(premiumActive = true, premiumUntil = "2026-10-25T12:00:00+00:00"),
+    entitlement = EntitlementOut(
+        premiumActive = true,
+        premiumUntil = "2026-10-25T12:00:00+00:00",
+        messagesUsed = 0,
+        messagesLimit = 100,
+        messagesResetAt = "2026-10-04T00:00:00+00:00",
+    ),
 )
 
 @Composable

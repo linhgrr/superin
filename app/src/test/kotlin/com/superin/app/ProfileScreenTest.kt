@@ -90,7 +90,15 @@ class ProfileScreenTest {
     @Test
     fun `a premium user sees their plan and no upgrade button`() {
         val stamp = "2026-10-25T12:00:00+00:00"
-        show(entitlement = EntitlementOut(premiumActive = true, premiumUntil = stamp))
+        show(
+            entitlement = EntitlementOut(
+                premiumActive = true,
+                premiumUntil = stamp,
+                messagesUsed = 0,
+                messagesLimit = 100,
+                messagesResetAt = "2026-10-04T00:00:00+00:00",
+            ),
+        )
 
         val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
         val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
@@ -114,7 +122,15 @@ class ProfileScreenTest {
     @Test
     fun `a free user is offered the upgrade`() {
         // The most common post-read state: asked, answered, not Premium.
-        show(entitlement = EntitlementOut(premiumActive = false, premiumUntil = null))
+        show(
+            entitlement = EntitlementOut(
+                premiumActive = false,
+                premiumUntil = null,
+                messagesUsed = 0,
+                messagesLimit = 100,
+                messagesResetAt = "2026-10-04T00:00:00+00:00",
+            ),
+        )
 
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
         compose.onNodeWithText(string(R.string.billing_active_title)).assertDoesNotExist()
@@ -137,7 +153,13 @@ class ProfileScreenTest {
                     ProfileRoute(
                         vm = ProfileViewModel(deleteAccountRequest = {}),
                         onSignOut = {},
-                        entitlement = EntitlementOut(premiumActive = true, premiumUntil = null),
+                        entitlement = EntitlementOut(
+                            premiumActive = true,
+                            premiumUntil = null,
+                            messagesUsed = 0,
+                            messagesLimit = 100,
+                            messagesResetAt = "2026-10-04T00:00:00+00:00",
+                        ),
                     )
                 }
             }

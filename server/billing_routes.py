@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from server import ratelimit
+from server.auth.quota import ai_quota_usage
 from server.billing import PlayVerifier, apply_purchase
 from server.entitlements import resolve_entitlement
 from server.errors import AppError
@@ -26,6 +27,23 @@ class VerifyIn(BaseModel):
 class EntitlementOut(BaseModel):
     premium_active: bool
     premium_until: UtcMillis | None
+    # The plan's AI-message allowance: used in the current window, the limit, and when
+    # the window resets. Profile's usage bar and the chat's near-limit notice read it.
+    messages_used: int
+    messages_limit: int
+    messages_reset_at: UtcMillis
+
+
+async def _out(user_id: str, ent, settings) -> EntitlementOut:
+    premium = ent.premium_active(utc_now())
+    used, limit, reset_at = await ai_quota_usage(user_id, premium, settings)
+    return EntitlementOut(
+        premium_active=premium,
+        premium_until=ent.premium_until,
+        messages_used=used,
+        messages_limit=limit,
+        messages_reset_at=reset_at,
+    )
 
 
 def get_play_verifier(request: Request) -> PlayVerifier | None:
@@ -36,12 +54,11 @@ def get_play_verifier(request: Request) -> PlayVerifier | None:
 
 
 @router.get("/entitlement", response_model=EntitlementOut)
-async def entitlement(ctx: AppContext = Depends(get_app_context)) -> EntitlementOut:
+async def entitlement(request: Request, ctx: AppContext = Depends(get_app_context)) -> EntitlementOut:
     """The caller's plan, so the client can tell a subscriber from a free user
     (Profile status, a paywall that does not offer what is already owned). Fresh
     DB read, same as every gate."""
-    ent = await resolve_entitlement(ctx.user_id)
-    return EntitlementOut(premium_active=ent.premium_active(utc_now()), premium_until=ent.premium_until)
+    return await _out(ctx.user_id, await resolve_entitlement(ctx.user_id), request.app.state.settings)
 
 
 @router.post("/verify", response_model=EntitlementOut)
@@ -62,4 +79,4 @@ async def verify_purchase(
         verifier=verifier,
         settings=request.app.state.settings,
     )
-    return EntitlementOut(premium_active=ent.premium_active(utc_now()), premium_until=ent.premium_until)
+    return await _out(ctx.user_id, ent, request.app.state.settings)

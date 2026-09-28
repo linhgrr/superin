@@ -43,6 +43,9 @@ import org.robolectric.annotation.Config
  * premium app this user has not bought, so its card offers *Install*, which the server
  * refuses until a purchase verifies.
  */
+// The plan's message allowance, which every entitlement body now carries.
+private const val ALLOWANCE_JSON =
+    """"messages_used":0,"messages_limit":100,"messages_reset_at":"2026-10-04T00:00:00Z""""
 private const val CATALOGUE = """
     [{"id":"todo","name":"Viec can lam","description":"d","icon":"x","premium":false,"installed":true,"entitled":true},
      {"id":"notes","name":"Ghi chu","description":"d","icon":"x","premium":true,"installed":false,"entitled":false}]
@@ -52,7 +55,7 @@ private const val CATALOGUE = """
 private const val PREMIUM_REQUIRED = """{"error":{"code":"premium_required"}}"""
 
 /** `POST /v1/billing/verify` accepting the purchase -- the same body BillingViewModelTest uses. */
-private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null}"""
+private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":null,$ALLOWANCE_JSON}"""
 
 /**
  * A user bubble, not the assistant's reply: the reply goes through the Markdown
