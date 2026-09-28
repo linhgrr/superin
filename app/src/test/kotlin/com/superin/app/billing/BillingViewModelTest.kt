@@ -183,6 +183,27 @@ class BillingViewModelTest {
     }
 
     @Test
+    fun `a signed-out account never re-reads the plan`() = runTest(dispatcher) {
+        // The Shell re-reads the plan when a chat turn settles, and a turn can settle on the
+        // very frame a failed token refresh signs the user out.
+        var reads = 0
+        val http = platformHttp(dispatcher) {
+            if (it.url.encodedPath == ENTITLEMENT_PATH) reads++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http)) {}
+        vm.signOut()
+        dispatcher.scheduler.advanceUntilIdle()
+        reads = 0
+
+        vm.refreshEntitlement()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, reads)
+        assertNull(vm.uiState.value.entitlement)
+    }
+
+    @Test
     fun `sign out cancels verification owned by the previous account`() = runTest(dispatcher) {
         val release = CompletableDeferred<Unit>()
         var entitlementChanges = 0

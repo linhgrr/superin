@@ -212,6 +212,8 @@ class BillingViewModel(
      * after each chat turn so the message allowance it carries stays current.
      */
     fun refreshEntitlement() {
+        // Like every other entry point: a signed-out account reads no plan (see signOut).
+        if (!accountActive) return
         entitlementJob?.cancel()
         entitlementJob = viewModelScope.launch {
             try {
