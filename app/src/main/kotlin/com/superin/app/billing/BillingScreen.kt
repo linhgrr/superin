@@ -53,7 +53,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.chat.serverTimeMillis
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinErrorRetry
@@ -341,7 +340,7 @@ internal fun countText(count: Int): String =
  * not parse, so a screen drops only the line that needed it, as [activeUntilText] does.
  */
 internal fun EntitlementOut.messagesResetMillis(): Long? = try {
-    serverTimeMillis(messagesResetAt)
+    OffsetDateTime.parse(messagesResetAt).toInstant().toEpochMilli()
 } catch (_: DateTimeParseException) {
     null
 }
