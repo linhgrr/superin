@@ -74,6 +74,12 @@
     <string name="profile_signed_in">Signed in</string>
     <string name="profile_section_settings">Settings</string>
     <string name="profile_upgrade">Upgrade to Premium</string>
+    <string name="profile_plan_title">Your plan</string>
+    <string name="profile_plan_free">Free</string>
+    <!-- The plan's name, then what is true of it: "Premium · Active until Oct 28, 2026". -->
+    <string name="profile_plan_detail">%1$s · %2$s</string>
+    <string name="profile_messages_used">AI messages: %1$s of %2$s used</string>
+    <string name="profile_messages_reset">Resets %1$s</string>
     <string name="settings_delete_account">Delete account</string>
     <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. If you have Premium, it\'s cancelled so it won\'t renew (check Google Play › Subscriptions to be sure) — time already paid for isn\'t refunded. It cannot be undone.</string>
     <string name="settings_delete_account_confirm">Delete forever</string>

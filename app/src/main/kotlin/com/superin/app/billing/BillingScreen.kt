@@ -53,6 +53,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
+import com.superin.app.chat.serverTimeMillis
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinErrorRetry
@@ -61,6 +62,7 @@ import com.superin.platform.sdk.ui.SuperinLoading
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.text.NumberFormat
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -327,6 +329,21 @@ internal fun activeUntilText(premiumUntil: String?): String? {
     val locale = LocalConfiguration.current.locales[0]
     val text = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
     return stringResource(R.string.billing_active_until, text)
+}
+
+/** [count] grouped the app locale's way: "2,000", and "2.000" in Vietnamese. */
+@Composable
+internal fun countText(count: Int): String =
+    NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count)
+
+/**
+ * When this plan's message allowance resets, epoch millis -- or null for a stamp that does
+ * not parse, so a screen drops only the line that needed it, as [activeUntilText] does.
+ */
+internal fun EntitlementOut.messagesResetMillis(): Long? = try {
+    serverTimeMillis(messagesResetAt)
+} catch (_: DateTimeParseException) {
+    null
 }
 
 @Composable

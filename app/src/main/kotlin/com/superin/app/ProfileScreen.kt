@@ -1,7 +1,9 @@
 package com.superin.app
 
+import android.text.format.DateUtils
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -37,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +53,8 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.app.billing.activeUntilText
+import com.superin.app.billing.countText
+import com.superin.app.billing.messagesResetMillis
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -224,24 +230,7 @@ fun ProfileScreen(
             // Its own entry point rather than a Store-tab-only affordance: a user who
             // never opens the Store still has to be able to find this. A subscriber sees
             // their plan instead of an offer to buy it again.
-            val premium = entitlement?.takeIf { it.premiumActive }
-            if (premium != null) {
-                PremiumStatusRow(premium.premiumUntil, onManageSubscription, Modifier.padding(top = Spacing.lg))
-            } else {
-                TextButton(
-                    onClick = onUpgrade,
-                    modifier = Modifier.padding(top = Spacing.lg),
-                ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                        contentDescription = null,
-                    )
-                    Text(
-                        stringResource(R.string.profile_upgrade),
-                        Modifier.padding(start = Spacing.sm),
-                    )
-                }
-            }
+            PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.lg))
 
             TextButton(
                 onClick = onSignOut,
@@ -376,36 +365,91 @@ private fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDism
 }
 
 /**
- * Not clickable: a status, not an action -- its one action is the "Manage subscription"
- * button at its end, which Play policy requires a subscriber be able to find. TextButton's
- * content padding keeps the icon in line with Sign out's below.
+ * The plan, its message allowance, and the one action that goes with the plan -- stacked,
+ * with the action under the text and never beside it: beside it, "Active until …" had a
+ * third of the row and wrapped to four lines on a Pixel 4 (F-B3). Manage is the button Play
+ * policy requires a subscriber be able to find; everyone else gets the upgrade.
+ *
+ * The text reads as one stop to TalkBack, the button as its own.
+ *
+ * @param entitlement null (not asked yet, or the ask failed) renders as free and without the
+ *   usage lines: with no numbers there is nothing to show.
  */
 @Composable
-private fun PremiumStatusRow(premiumUntil: String?, onManage: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
-            .padding(ButtonDefaults.TextButtonContentPadding),
-        verticalAlignment = Alignment.CenterVertically,
+private fun PlanCard(
+    entitlement: EntitlementOut?,
+    onUpgrade: () -> Unit,
+    onManage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val premium = entitlement?.takeIf { it.premiumActive }
+    Card(
+        modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Icon(
-            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Column(Modifier.weight(1f).padding(start = Spacing.sm)) {
-            Text(stringResource(R.string.billing_active_title))
-            activeUntilText(premiumUntil)?.let {
+        Column(Modifier.padding(Spacing.base)) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(stringResource(R.string.profile_plan_title), style = MaterialTheme.typography.titleSmall)
+                val planRes = if (premium != null) R.string.store_badge_premium else R.string.profile_plan_free
+                val plan = stringResource(planRes)
+                val until = premium?.let { activeUntilText(it.premiumUntil) }
                 Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (until != null) stringResource(R.string.profile_plan_detail, plan, until) else plan,
+                    Modifier.padding(top = Spacing.xs),
                 )
+                AnimatedVisibility(visible = entitlement != null) {
+                    if (entitlement != null) AllowanceLines(entitlement)
+                }
+            }
+            if (premium != null) {
+                TextButton(onClick = onManage, modifier = Modifier.padding(top = Spacing.sm)) {
+                    Text(stringResource(R.string.billing_manage))
+                }
+            } else {
+                TextButton(onClick = onUpgrade, modifier = Modifier.padding(top = Spacing.sm)) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
+                        contentDescription = null,
+                    )
+                    Text(stringResource(R.string.profile_upgrade), Modifier.padding(start = Spacing.sm))
+                }
             }
         }
-        TextButton(onClick = onManage) {
-            Text(stringResource(R.string.billing_manage))
+    }
+}
+
+/**
+ * "AI messages: 11 of 2,000 used", its bar, and when it resets. `used` can pass `limit` just
+ * after a downgrade: the line says so as it is, and the bar stops at full.
+ */
+@Composable
+private fun AllowanceLines(entitlement: EntitlementOut) {
+    val used = entitlement.messagesUsed
+    val limit = entitlement.messagesLimit
+    Column {
+        Text(
+            stringResource(R.string.profile_messages_used, countText(used), countText(limit)),
+            Modifier.padding(top = Spacing.sm),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val fraction by animateFloatAsState(
+            (used.toFloat() / limit.coerceAtLeast(1)).coerceIn(0f, 1f),
+            label = "allowanceUsed",
+        )
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs))
+        // Absolute, in the device's zone: this card is read at leisure, not against a clock.
+        entitlement.messagesResetMillis()?.let { at ->
+            val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME
+            Text(
+                stringResource(
+                    R.string.profile_messages_reset,
+                    DateUtils.formatDateTime(LocalContext.current, at, flags),
+                ),
+                Modifier.padding(top = Spacing.xs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -464,6 +508,20 @@ private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = fa
 @Composable
 private fun ProfileScreenPreviewNoIdentity() = ProfileScreenPreview(darkTheme = false, state = ProfileUiState())
 
+/** A free plan partway through its allowance: the usage lines, and the upgrade under them. */
+@Preview(name = "Profile, free plan", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewFree() = ProfileScreenPreview(
+    darkTheme = false,
+    entitlement = EntitlementOut(
+        premiumActive = false,
+        premiumUntil = null,
+        messagesUsed = 11,
+        messagesLimit = 100,
+        messagesResetAt = "2026-10-04T00:00:00+00:00",
+    ),
+)
+
 /** A subscriber: the plan status in place of "Upgrade to Premium". */
 @Preview(name = "Profile, Premium", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
@@ -472,8 +530,8 @@ private fun ProfileScreenPreviewPremium() = ProfileScreenPreview(
     entitlement = EntitlementOut(
         premiumActive = true,
         premiumUntil = "2026-10-25T12:00:00+00:00",
-        messagesUsed = 0,
-        messagesLimit = 100,
+        messagesUsed = 11,
+        messagesLimit = 2000,
         messagesResetAt = "2026-10-04T00:00:00+00:00",
     ),
 )

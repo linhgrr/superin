@@ -148,8 +148,9 @@ data class ChatMessage(
  * dates every bubble 1970.
  *
  * The throw is safe because every caller is inside a load's `try`: a malformed stamp fails
- * the request that carried it, which is a state the sheet already renders. Nothing parses
- * a server string during composition, where a throw would take the screen down.
+ * the request that carried it, which is a state the sheet already renders. The one caller
+ * in composition, `EntitlementOut.messagesResetMillis`, catches the throw itself: there it
+ * would take the screen down.
  */
 fun serverTimeMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
 

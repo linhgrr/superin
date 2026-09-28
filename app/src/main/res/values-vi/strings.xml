@@ -70,6 +70,11 @@
     <string name="profile_signed_in">Đã đăng nhập</string>
     <string name="profile_section_settings">Cài đặt</string>
     <string name="profile_upgrade">Nâng cấp lên Premium</string>
+    <string name="profile_plan_title">Gói của bạn</string>
+    <string name="profile_plan_free">Miễn phí</string>
+    <string name="profile_plan_detail">%1$s · %2$s</string>
+    <string name="profile_messages_used">Tin nhắn AI: đã dùng %1$s / %2$s</string>
+    <string name="profile_messages_reset">Làm mới lúc %1$s</string>
     <string name="settings_delete_account">Xóa tài khoản</string>
     <string name="settings_delete_account_warning">Việc này sẽ xóa vĩnh viễn tài khoản, lịch sử trò chuyện và toàn bộ dữ liệu của bạn trong mọi ứng dụng. Nếu bạn đang dùng Premium, gói sẽ được hủy để không gia hạn nữa (hãy kiểm tra lại trong Google Play › Gói thuê bao) — thời gian đã thanh toán không được hoàn tiền. Không thể hoàn tác.</string>
     <string name="settings_delete_account_confirm">Xóa vĩnh viễn</string>
