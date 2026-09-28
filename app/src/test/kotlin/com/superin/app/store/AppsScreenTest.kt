@@ -49,6 +49,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -159,9 +160,9 @@ class AppsScreenTest {
     // Installed, premium, entitlement expired -- the `UserApp` row is still there and the
     // server says it may not be used. The one state that used to disappear from this tab
     // entirely, which is also the only tab that can uninstall it.
-    private fun lockedViewModel(): StoreViewModel {
+    private fun lockedViewModel(name: String = "Notes"): StoreViewModel {
         val apps = """
-            [{"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+            [{"id":"notes","name":"$name","icon":"y","premium":true,"installed":true,"entitled":false}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
             when (request.method) {
@@ -446,5 +447,19 @@ class AppsScreenTest {
         compose.waitForIdle()
 
         assertEquals("/v1/notifications/prefs/todo" to false, notificationUpdate)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // see StoreScreenTest's badge test
+    @Config(qualifiers = "w393dp-h851dp")
+    fun `the Premium badge stays on one line beside a long name`() {
+        // F-B2, the Store row's twin: the same badge on a locked row, so the same fix.
+        show(
+            lockedViewModel(name = "Ghi chu cuoc hop cua nhom thiet ke"),
+            prefsBody = """{"prefs":[]}""",
+            bundled = mapOf("notes" to TestAppEntry("notes")),
+        )
+
+        compose.onNodeWithText(string(R.string.store_badge_premium)).assertOneWholeLine()
     }
 }

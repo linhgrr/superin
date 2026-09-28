@@ -2,6 +2,8 @@ package com.superin.app.store
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,6 +13,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
@@ -32,6 +36,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -346,4 +352,38 @@ class StoreScreenTest {
 
         assertEquals(3, loadCount)
     }
+
+    @Test
+    // NATIVE, or Robolectric measures text at about a pixel a character and nothing wraps.
+    // A Pixel 4's width, where this was seen.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w393dp-h851dp")
+    fun `the Premium badge stays on one line beside a long name and the Install button`() {
+        // F-B2, seen on a Pixel 4: the badge wrapped to "Premiu" / "m". The name beside it
+        // must give way instead.
+        val apps = """
+            [{"id":"notes","name":"Ghi chu cuoc hop cua nhom thiet ke","icon":"y","premium":true,"installed":false}]
+        """.trimIndent()
+        val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
+        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.store_badge_premium)).assertOneWholeLine()
+    }
+}
+
+/**
+ * Fails unless this Text laid out whole on one line: not wrapped (what F-B2 did), and not
+ * squeezed and clipped either (what `softWrap = false` alone would do to it). A bounds check
+ * sees neither -- the node is in the tree and "displayed" both ways.
+ */
+internal fun SemanticsNodeInteraction.assertOneWholeLine() {
+    val layouts = mutableListOf<TextLayoutResult>()
+    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    val layout = layouts.single()
+    assertEquals("line count", 1, layout.lineCount)
+    // Not hasVisualOverflow: that compares against the paragraph's max width, so it is true
+    // for any text narrower than the space it was offered.
+    assertTrue("clipped", layout.size.width >= layout.multiParagraph.intrinsics.maxIntrinsicWidth)
 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -326,7 +327,14 @@ private fun InstalledAppCard(
 
                 Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(app.name, style = MaterialTheme.typography.titleMedium)
+                        // The name gives way, never the badge: a wrapped badge read "Premiu" / "m" (F-B2).
+                        Text(
+                            app.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         // The same badge the Store row carries, on the same palette pair,
                         // so "this one is premium" reads identically in both tabs. Only on
                         // a locked row here: an entitled premium app is just an app, and
@@ -334,6 +342,8 @@ private fun InstalledAppCard(
                         if (onUpgrade != null) {
                             Text(
                                 stringResource(R.string.store_badge_premium),
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onTertiaryFixed,
                                 modifier = Modifier
