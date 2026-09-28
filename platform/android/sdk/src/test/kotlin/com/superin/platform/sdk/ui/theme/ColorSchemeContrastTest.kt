@@ -49,6 +49,12 @@ class ColorSchemeContrastTest {
         Triple("onSurface/surfaceContainerHigh", scheme.onSurface, scheme.surfaceContainerHigh),
         Triple("onSurface/surfaceContainerHighest", scheme.onSurface, scheme.surfaceContainerHighest),
         Triple("onSurfaceVariant/surfaceContainerHigh", scheme.onSurfaceVariant, scheme.surfaceContainerHigh),
+        // Secondary lines on the canvas and in the neutral cards: a settings row's supporting
+        // text, the sign-in consent line, the plan card's reset line.
+        Triple("onSurfaceVariant/surface", scheme.onSurfaceVariant, scheme.surface),
+        Triple("onSurfaceVariant/surfaceContainerLow", scheme.onSurfaceVariant, scheme.surfaceContainerLow),
+        // The notifications-off card's headline.
+        Triple("error/surfaceContainerLow", scheme.error, scheme.surfaceContainerLow),
         Triple("onPrimaryFixed/primaryFixed", scheme.onPrimaryFixed, scheme.primaryFixed),
         Triple("onSecondaryFixed/secondaryFixed", scheme.onSecondaryFixed, scheme.secondaryFixed),
         Triple("onTertiaryFixed/tertiaryFixed", scheme.onTertiaryFixed, scheme.tertiaryFixed),

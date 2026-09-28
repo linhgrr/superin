@@ -416,8 +416,9 @@ private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, on
 
 /**
  * Reminders and Todo pushes silently never arrive while notifications are off, so this is
- * the one settings line in a card. Tertiary rather than error: beside the delete card, an error
- * container would read as a second danger, when it is a switch that is off.
+ * the one settings line in a card. The neutral container the other Profile cards use, with
+ * only the headline in error: tertiary was green here and read as "all fine", and an error
+ * container would be a second danger beside the delete card.
  */
 @Composable
 private fun NotificationsOffCard(onClick: () -> Unit) {
@@ -428,16 +429,18 @@ private fun NotificationsOffCard(onClick: () -> Unit) {
             .padding(vertical = Spacing.sm)
             .semantics { role = Role.Button },
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(Spacing.base)) {
-            Text(stringResource(R.string.settings_notifications_off), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.settings_notifications_off),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
             Text(
                 stringResource(R.string.settings_notifications_off_body),
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
