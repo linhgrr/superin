@@ -70,8 +70,8 @@ import com.superin.platform.sdk.R as SdkR
  * request lifetime and rendered state in the same test without constructing the app graph;
  * only the locale case additionally stands up an AppCompat activity for the platform global.
  * What the Screen renders from plain values alone -- the language row and its dialog, the
- * order of the column -- goes through [showScreen] instead, which pins the value the Route
- * would otherwise read from a global.
+ * order of the column, the version footer -- goes through [showScreen] instead, which pins
+ * the value the Route would otherwise read from a global or BuildConfig.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)

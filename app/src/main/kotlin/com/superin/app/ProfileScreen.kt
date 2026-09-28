@@ -83,7 +83,7 @@ private val LANGUAGES = listOf(
 )
 
 /**
- * Profile's integration half, and it exists for one member: the app's language is a
+ * Profile's integration half. It started with one member: the app's language is a
  * process-global that `AppCompatDelegate` reads and writes, and writing it recreates the
  * Activity. Reading and writing that is integration however few lines it takes, so the
  * read, the write and the optimistic local copy all live here.
@@ -97,10 +97,11 @@ private val LANGUAGES = listOf(
  * only ever have rendered the "System" row checked.
  *
  * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
- * Opening Play's subscription center or a legal page goes through [LocalUriHandler], a platform global too,
- * so it is read here and the Screen only sees a callback. So does whether notifications are
- * on: after two denials Android stops asking, and the system settings screen is then the
- * only way back -- which is why it is re-read on every resume, the moment the user returns.
+ * Opening Play's subscription center or a legal page goes through [LocalUriHandler], a
+ * platform global too, so it is read here and the Screen only sees a callback. So is whether
+ * notifications are on: after two denials Android stops asking, and the system settings
+ * screen is then the only way back -- which is why it is re-read on every resume, the moment
+ * the user returns from there.
  */
 @Composable
 fun ProfileRoute(
@@ -414,8 +415,8 @@ private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, on
 }
 
 /**
- * Reminders and Todo pushes silently never arrive while this is true, so it is the one
- * settings line in a card. Tertiary rather than error: beside the delete card, an error
+ * Reminders and Todo pushes silently never arrive while notifications are off, so this is
+ * the one settings line in a card. Tertiary rather than error: beside the delete card, an error
  * container would read as a second danger, when it is a switch that is off.
  */
 @Composable
