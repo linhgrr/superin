@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -141,6 +142,22 @@ class ProfileScreenTest {
         val plan = compose.onNodeWithText(string(R.string.profile_plan_title)).getUnclippedBoundsInRoot()
         val language = compose.onNodeWithText(string(R.string.settings_language)).getUnclippedBoundsInRoot()
         assertTrue("plan at ${plan.top}, language at ${language.top}", plan.top < language.top)
+    }
+
+    @Test
+    fun `sign out is one full-width row, like the rows above it`() {
+        showScreen()
+
+        val signOut = hasText(string(R.string.settings_sign_out))
+        compose.onAllNodes(signOut).assertCountEquals(1)
+        val row = compose.onNode(signOut)
+            .assert(hasClickAction())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .getUnclippedBoundsInRoot()
+        // Spanning the terms row exactly: a TextButton wrapped its content and indented it.
+        val terms = compose.onNodeWithText(string(R.string.settings_terms)).getUnclippedBoundsInRoot()
+        assertEquals(terms.left, row.left)
+        assertEquals(terms.right, row.right)
     }
 
     @Test

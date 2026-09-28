@@ -287,20 +287,19 @@ fun ProfileScreen(
             SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
             SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
 
-            TextButton(
-                onClick = onSignOut,
-                modifier = Modifier.padding(top = Spacing.base),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-            ) {
+            // A row like the ones above it, not a TextButton: the button's own content padding
+            // indented it past the text every other line starts at.
+            Row(Modifier.settingsRow(onSignOut), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painterResource(com.superin.platform.sdk.R.drawable.superin_ic_logout),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
                 )
                 Text(
                     stringResource(R.string.settings_sign_out),
                     Modifier.padding(start = Spacing.sm),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
 
@@ -446,17 +445,15 @@ private fun NotificationsOffCard(onClick: () -> Unit) {
     }
 }
 
-/** A plain settings line: its text flush with the section header, the whole row the target. */
+/** A settings line: its content flush with the section header, the whole row the target. */
+private fun Modifier.settingsRow(onClick: () -> Unit) = fillMaxWidth()
+    .heightIn(min = 48.dp)
+    .clickable(role = Role.Button, onClick = onClick)
+    .padding(vertical = Spacing.md)
+
 @Composable
 private fun SettingsRow(headline: String, onClick: () -> Unit, supporting: String? = null) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = Spacing.md),
-        verticalArrangement = Arrangement.Center,
-    ) {
+    Column(Modifier.settingsRow(onClick), verticalArrangement = Arrangement.Center) {
         Text(headline, style = MaterialTheme.typography.bodyLarge)
         if (supporting != null) {
             Text(
