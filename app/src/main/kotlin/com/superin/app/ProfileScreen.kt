@@ -1,10 +1,14 @@
 package com.superin.app
 
+import android.content.Intent
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -46,10 +51,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.app.billing.activeUntilText
@@ -74,7 +83,16 @@ private val LANGUAGES = listOf(
 )
 
 /**
- * Profile's integration half, and it exists for one member: the app's language is a
+ * A legal page on the backend, [page] being "privacy" or "terms". Each page carries both
+ * languages under `#vi` and `#en`, and `legal_lang` picks the section the app is showing.
+ * One helper for Profile's rows and the sign-in consent line, so the two cannot drift.
+ */
+@Composable
+internal fun legalUrl(page: String): String =
+    "${BuildConfig.SERVER_BASE_URL}/legal/$page#${stringResource(R.string.legal_lang)}"
+
+/**
+ * Profile's integration half. It started with one member: the app's language is a
  * process-global that `AppCompatDelegate` reads and writes, and writing it recreates the
  * Activity. Reading and writing that is integration however few lines it takes, so the
  * read, the write and the optimistic local copy all live here.
@@ -88,8 +106,11 @@ private val LANGUAGES = listOf(
  * only ever have rendered the "System" row checked.
  *
  * Account deletion is owned by [ProfileViewModel], so it survives Activity recreation.
- * Opening Play's subscription center goes through [LocalUriHandler], a platform global too,
- * so it is read here and the Screen only sees a callback.
+ * Opening Play's subscription center or a legal page goes through [LocalUriHandler], a
+ * platform global too, so it is read here and the Screen only sees a callback. So is whether
+ * notifications are on: after two denials Android stops asking, and the system settings
+ * screen is then the only way back -- which is why it is re-read on every resume, the moment
+ * the user returns from there.
  */
 @Composable
 fun ProfileRoute(
@@ -104,6 +125,17 @@ fun ProfileRoute(
         mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val notifications = remember(context) { NotificationManagerCompat.from(context) }
+    // Read at once as well as on resume, so a tab opened with notifications off does not
+    // first draw without the row and then slide it in.
+    var notificationsEnabled by remember { mutableStateOf(notifications.areNotificationsEnabled()) }
+    LifecycleResumeEffect(notifications) {
+        notificationsEnabled = notifications.areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    val privacyUrl = legalUrl("privacy")
+    val termsUrl = legalUrl("terms")
     // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
     // identity on each entry -- same idiom as AppsRoute's refreshIfUnloaded.
     LaunchedEffect(Unit) { vm.refreshIdentity() }
@@ -120,6 +152,16 @@ fun ProfileRoute(
         onClearDeleteError = vm::clearDeleteError,
         onUpgrade = onUpgrade,
         onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
+        notificationsEnabled = notificationsEnabled,
+        // minSdk 26 is this action's own API level, so there is no older fallback to carry.
+        onOpenNotificationSettings = {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        },
+        onOpenPrivacy = { uriHandler.openUri(privacyUrl) },
+        onOpenTerms = { uriHandler.openUri(termsUrl) },
     )
 }
 
@@ -128,6 +170,8 @@ fun ProfileRoute(
  *   [LanguageOption]. A parameter rather than a read of `AppCompatDelegate`, which is what
  *   makes this screen previewable at all; [ProfileRoute] owns both halves of that global.
  * @param entitlement the plan from `BillingUiState`; null (unknown) renders as free.
+ * @param notificationsEnabled false shows the one row that leads back to the system setting.
+ * @param versionName a parameter so a preview or a test can pin what the footer reads.
  * Account deletion arrives as state and callbacks, so this screen starts no integration work.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,9 +186,15 @@ fun ProfileScreen(
     onClearDeleteError: () -> Unit = {},
     onUpgrade: () -> Unit = {},
     onManageSubscription: () -> Unit = {},
+    notificationsEnabled: Boolean = true,
+    onOpenNotificationSettings: () -> Unit = {},
+    onOpenPrivacy: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
+    versionName: String = BuildConfig.VERSION_NAME,
 ) {
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var choosingLanguage by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.deleteError) {
         if (state.deleteError != null) confirming = false
     }
@@ -217,35 +267,48 @@ fun ProfileScreen(
                 }
             }
 
+            // Directly under identity, because the plan is what people open this tab for. Its
+            // own entry point rather than a Store-tab-only affordance: a user who never opens
+            // the Store still has to be able to find this. A subscriber sees their plan
+            // instead of an offer to buy it again.
+            PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.base))
+
             Text(
                 stringResource(R.string.profile_section_settings),
                 Modifier.padding(top = Spacing.lg),
                 style = MaterialTheme.typography.titleSmall,
             )
 
-            LANGUAGES.forEach { option ->
-                LanguageRow(option, selectedLanguage) { onSelectLanguage(option.tag) }
+            // One row naming the setting, not three radios under a generic header: "System
+            // default" alone never said *what* follows the system.
+            SettingsRow(
+                headline = stringResource(R.string.settings_language),
+                supporting = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
+                onClick = { choosingLanguage = true },
+            )
+
+            AnimatedVisibility(visible = !notificationsEnabled) {
+                NotificationsOffCard(onOpenNotificationSettings)
             }
 
-            // Its own entry point rather than a Store-tab-only affordance: a user who
-            // never opens the Store still has to be able to find this. A subscriber sees
-            // their plan instead of an offer to buy it again.
-            PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.lg))
+            // Under Settings rather than an "About" header of their own: sign-out follows
+            // them, and would otherwise read as an "About" item.
+            SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
+            SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
 
-            TextButton(
-                onClick = onSignOut,
-                modifier = Modifier.padding(top = Spacing.base),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-            ) {
+            // A row like the ones above it, not a TextButton: the button's own content padding
+            // indented it past the text every other line starts at.
+            Row(Modifier.settingsRow(onSignOut), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painterResource(com.superin.platform.sdk.R.drawable.superin_ic_logout),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
                 )
                 Text(
                     stringResource(R.string.settings_sign_out),
                     Modifier.padding(start = Spacing.sm),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
 
@@ -296,6 +359,14 @@ fun ProfileScreen(
                     SuperinInlineError(message)
                 }
             }
+
+            Text(
+                stringResource(R.string.profile_version, versionName),
+                Modifier.fillMaxWidth().padding(top = Spacing.xl),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 
@@ -314,6 +385,92 @@ fun ProfileScreen(
             },
             onDismiss = { confirming = false },
         )
+    }
+
+    if (choosingLanguage) {
+        LanguageDialog(
+            selected = selectedLanguage,
+            onSelect = { tag ->
+                // Closed BEFORE the pick is applied: applying it recreates the Activity, and a
+                // saved `true` would put this dialog straight back up on the other side.
+                choosingLanguage = false
+                if (tag != selectedLanguage) onSelectLanguage(tag)
+            },
+            onDismiss = { choosingLanguage = false },
+        )
+    }
+}
+
+/**
+ * M3's simple dialog: tapping an option is the choice, so there is nothing to confirm, only
+ * a way out. The options are a selectable group, so TalkBack announces them as one set.
+ */
+@Composable
+private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_language)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                LANGUAGES.forEach { option -> LanguageRow(option, selected) { onSelect(option.tag) } }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+/**
+ * Reminders and Todo pushes silently never arrive while notifications are off, so this is
+ * the one settings line in a card. The neutral container the other Profile cards use, with
+ * only the headline in error: tertiary was green here and read as "all fine", and an error
+ * container would be a second danger beside the delete card.
+ */
+@Composable
+private fun NotificationsOffCard(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm)
+            .semantics { role = Role.Button },
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(Spacing.base)) {
+            Text(
+                stringResource(R.string.settings_notifications_off),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                stringResource(R.string.settings_notifications_off_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** A settings line: its content flush with the section header, the whole row the target. */
+private fun Modifier.settingsRow(onClick: () -> Unit) = fillMaxWidth()
+    .heightIn(min = 48.dp)
+    .clickable(role = Role.Button, onClick = onClick)
+    .padding(vertical = Spacing.md)
+
+@Composable
+private fun SettingsRow(headline: String, onClick: () -> Unit, supporting: String? = null) {
+    Column(Modifier.settingsRow(onClick), verticalArrangement = Arrangement.Center) {
+        Text(headline, style = MaterialTheme.typography.bodyLarge)
+        if (supporting != null) {
+            Text(
+                supporting,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -500,9 +657,9 @@ private fun ProfileScreenPreviewLight() = ProfileScreenPreview(darkTheme = false
 private fun ProfileScreenPreviewDark() = ProfileScreenPreview(darkTheme = true)
 
 /**
- * The only way to see a radio checked on a row other than "System" without a device: the
- * selection arrives as a parameter now, where before it came from a process-global that
- * answers "" wherever there is no Activity.
+ * The language row naming a choice other than "System" -- only previewable because the
+ * selection arrives as a parameter, not from a process-global that answers "" wherever there
+ * is no Activity.
  */
 @Preview(name = "Profile, Vietnamese selected", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
@@ -541,12 +698,19 @@ private fun ProfileScreenPreviewPremium() = ProfileScreenPreview(
     ),
 )
 
+/** The way back after the permission prompt has stopped appearing. */
+@Preview(name = "Profile, notifications off", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewNotificationsOff() =
+    ProfileScreenPreview(darkTheme = false, notificationsEnabled = false)
+
 @Composable
 private fun ProfileScreenPreview(
     darkTheme: Boolean,
     selectedLanguage: String = "",
     state: ProfileUiState = ProfileUiState(displayName = "Ada Lovelace", email = "ada@example.com"),
     entitlement: EntitlementOut? = null,
+    notificationsEnabled: Boolean = true,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         ProfileScreen(
@@ -554,7 +718,17 @@ private fun ProfileScreenPreview(
             selectedLanguage = selectedLanguage,
             onSelectLanguage = {},
             entitlement = entitlement,
+            notificationsEnabled = notificationsEnabled,
         )
+    }
+}
+
+/** The dialog with a radio checked on a row other than "System". */
+@Preview(name = "Language dialog", showBackground = true, widthDp = 360)
+@Composable
+private fun LanguageDialogPreview() {
+    SuperinTheme {
+        LanguageDialog(selected = "vi", onSelect = {}, onDismiss = {})
     }
 }
 

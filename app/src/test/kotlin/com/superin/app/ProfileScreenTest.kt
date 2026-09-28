@@ -1,5 +1,7 @@
 package com.superin.app
 
+import android.app.NotificationManager
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
@@ -8,16 +10,27 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.superin.app.auth.UserIdentity
 import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.platform.sdk.generated.EntitlementOut
@@ -34,6 +47,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.time.Instant
@@ -56,6 +70,9 @@ import com.superin.platform.sdk.R as SdkR
  * The tests drive [ProfileRoute] with a small real [ProfileViewModel]. That keeps the
  * request lifetime and rendered state in the same test without constructing the app graph;
  * only the locale case additionally stands up an AppCompat activity for the platform global.
+ * What the Screen renders from plain values alone -- the language row and its dialog, the
+ * order of the column, the version footer -- goes through [showScreen] instead, which pins
+ * the value the Route would otherwise read from a global or BuildConfig.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -72,7 +89,8 @@ class ProfileScreenTest {
 
     // The language pair is fixture noise everywhere except the locale test, which drives
     // the Route instead -- so it is named once here rather than at six call sites. Same
-    // idiom as ChatScreenTest.render and AppsScreenTest.show.
+    // idiom as ChatScreenTest.render and AppsScreenTest.show. Every URL the Route opens lands
+    // in [opened] rather than in a browser.
     private fun show(
         onSignOut: () -> Unit = {},
         onDeleteAccount: suspend () -> Unit = {},
@@ -81,13 +99,130 @@ class ProfileScreenTest {
         val vm = ProfileViewModel(onDeleteAccount)
         compose.setContent {
             SuperinTheme {
-                ProfileRoute(
-                    vm = vm,
-                    onSignOut = onSignOut,
-                    entitlement = entitlement,
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    ProfileRoute(
+                        vm = vm,
+                        onSignOut = onSignOut,
+                        entitlement = entitlement,
+                    )
+                }
+            }
+        }
+    }
+
+    private val opened = mutableListOf<String>()
+    private val uriHandler = object : UriHandler {
+        override fun openUri(uri: String) {
+            opened += uri
+        }
+    }
+
+    private fun showScreen(
+        selectedLanguage: String = "",
+        onSelectLanguage: (tag: String) -> Unit = {},
+        versionName: String = BuildConfig.VERSION_NAME,
+    ) {
+        compose.setContent {
+            SuperinTheme {
+                ProfileScreen(
+                    state = ProfileUiState(),
+                    selectedLanguage = selectedLanguage,
+                    onSelectLanguage = onSelectLanguage,
+                    versionName = versionName,
                 )
             }
         }
+    }
+
+    @Test
+    fun `the plan comes before the settings`() {
+        // It is what people open this tab for.
+        showScreen()
+
+        val plan = compose.onNodeWithText(string(R.string.profile_plan_title)).getUnclippedBoundsInRoot()
+        val language = compose.onNodeWithText(string(R.string.settings_language)).getUnclippedBoundsInRoot()
+        assertTrue("plan at ${plan.top}, language at ${language.top}", plan.top < language.top)
+    }
+
+    @Test
+    fun `sign out is one full-width row, like the rows above it`() {
+        showScreen()
+
+        val signOut = hasText(string(R.string.settings_sign_out))
+        compose.onAllNodes(signOut).assertCountEquals(1)
+        val row = compose.onNode(signOut)
+            .assert(hasClickAction())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .getUnclippedBoundsInRoot()
+        // Spanning the terms row exactly: a TextButton wrapped its content and indented it.
+        val terms = compose.onNodeWithText(string(R.string.settings_terms)).getUnclippedBoundsInRoot()
+        assertEquals(terms.left, row.left)
+        assertEquals(terms.right, row.right)
+    }
+
+    @Test
+    fun `the footer reads the version it is given`() {
+        showScreen(versionName = "9.8.7")
+
+        compose.onNodeWithText(string(R.string.profile_version, "9.8.7")).assertExists()
+    }
+
+    @Test
+    fun `the language row names the language in force`() {
+        showScreen(selectedLanguage = "vi")
+
+        // One node carrying both lines: the choice reads as part of the row it belongs to.
+        compose.onNode(hasText(string(R.string.settings_language)) and hasText(string(R.string.settings_language_vi)))
+            .assertExists()
+        // And the radios are no longer on the screen itself.
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping the language row opens the choices as one selectable group`() {
+        showScreen(selectedLanguage = "vi")
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+
+        // A group, so TalkBack announces the three as one set of choices.
+        compose.onNode(selectableGroup).onChildren().assertCountEquals(3)
+        languageOption(R.string.settings_language_vi).assertIsSelected()
+    }
+
+    @Test
+    fun `choosing a language applies its tag and closes the dialog`() {
+        val picked = mutableListOf<String>()
+        showScreen(selectedLanguage = "", onSelectLanguage = { picked += it })
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        languageOption(R.string.settings_language_en).performClick()
+
+        assertEquals(listOf("en"), picked)
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing the language already in force only closes the dialog`() {
+        // Applying it again would recreate the Activity for nothing.
+        val picked = mutableListOf<String>()
+        showScreen(selectedLanguage = "vi", onSelectLanguage = { picked += it })
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        languageOption(R.string.settings_language_vi).performClick()
+
+        assertEquals(emptyList<String>(), picked)
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an open language dialog survives recreation`() {
+        val restoration = recreatable(ProfileViewModel(deleteAccountRequest = {}))
+
+        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNode(selectableGroup).assertExists()
     }
 
     @Test
@@ -172,28 +307,31 @@ class ProfileScreenTest {
     fun `a premium user can open Play's subscription center`() {
         // Play policy: a subscriber must be able to find how to manage or cancel. Through the
         // Route with a fake UriHandler, so both the button and the URL the Route opens are pinned.
-        val opened = mutableListOf<String>()
-        val uriHandler = object : UriHandler {
-            override fun openUri(uri: String) {
-                opened += uri
-            }
-        }
-        compose.setContent {
-            SuperinTheme {
-                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
-                    ProfileRoute(
-                        vm = ProfileViewModel(deleteAccountRequest = {}),
-                        onSignOut = {},
-                        entitlement = plan(premium = true),
-                    )
-                }
-            }
-        }
+        show(entitlement = plan(premium = true))
 
-        // Scrolled to: the plan card puts it below the fold, where a click hits nothing.
+        // Scrolled to, so the click lands inside the viewport whatever the window's height.
         compose.onNodeWithText(string(R.string.billing_manage)).performScrollTo().performClick()
 
         assertEquals(listOf(MANAGE_SUBSCRIPTION_URL), opened)
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `the privacy and terms rows open their pages at the app language's section`() {
+        // Vietnamese, not the default: "en" is also what a missing translation would fall
+        // back to, so only "#vi" shows the fragment follows the app language.
+        show()
+
+        compose.onNodeWithText(string(R.string.settings_privacy)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.settings_terms)).performScrollTo().performClick()
+
+        assertEquals(
+            listOf(
+                "${BuildConfig.SERVER_BASE_URL}/legal/privacy#vi",
+                "${BuildConfig.SERVER_BASE_URL}/legal/terms#vi",
+            ),
+            opened,
+        )
     }
 
     @Test
@@ -233,21 +371,67 @@ class ProfileScreenTest {
         // process-wide locale, and this test's assertions are about that write.
         //
         // Driving the Route puts the whole chain inside one test's reach, unlike the retry
-        // assertions in StoreScreenTest. Measured: dropping `onSelectLanguage(option.tag)`
-        // from the Screen's LanguageRow, and dropping `setApplicationLocales` from the
-        // Route, each leave 7 tests with this one failing -- so both halves are pinned, and
-        // no second test is needed to cover the Route's own link.
+        // assertions in StoreScreenTest: a real pick in the dialog, through the Screen's
+        // callback, to the Route's `setApplicationLocales`. Dropping either end fails this
+        // test, so no second test is needed to cover the Route's own link.
         val vm = ProfileViewModel(deleteAccountRequest = {})
         compose.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
 
-        compose.onNodeWithText(string(R.string.settings_language_vi)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
+        languageOption(R.string.settings_language_vi).performClick()
         assertEquals("vi", AppCompatDelegate.getApplicationLocales().toLanguageTags())
 
         // System default clears the override rather than setting a locale — an
         // empty LocaleListCompat, not "" as a language tag among others.
-        compose.onNodeWithText(string(R.string.settings_language_system)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
+        languageOption(R.string.settings_language_system).performClick()
         assertEquals("", AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
+
+    @Test
+    fun `with notifications off, the row opens this app's notification settings`() {
+        // Through the Route, so the read of the system state and the Intent it starts are
+        // both pinned, not only the Screen's branch.
+        shadowOf(notificationManager()).setNotificationsEnabled(false)
+        show()
+
+        compose.onNodeWithText(string(R.string.settings_notifications_off))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performScrollTo()
+            .performClick()
+
+        val started = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, started.action)
+        assertEquals(
+            RuntimeEnvironment.getApplication().packageName,
+            started.getStringExtra(Settings.EXTRA_APP_PACKAGE),
+        )
+    }
+
+    @Test
+    fun `the notifications row is absent while they are on, and appears on return with them off`() {
+        // The way back runs through system settings, and coming back from there resumes the
+        // Activity without recomposing anything -- so a read on entry alone would miss it.
+        // A lifecycle of the test's own, so "went away and came back" is a step it can take.
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                SuperinTheme { ProfileRoute(vm = ProfileViewModel(deleteAccountRequest = {}), onSignOut = {}) }
+            }
+        }
+        compose.onNodeWithText(string(R.string.settings_notifications_off)).assertDoesNotExist()
+
+        shadowOf(notificationManager()).setNotificationsEnabled(false)
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+
+        compose.onNodeWithText(string(R.string.settings_notifications_off)).assertExists()
+    }
+
+    private fun notificationManager() =
+        RuntimeEnvironment.getApplication().getSystemService(NotificationManager::class.java)
 
     @Test
     fun `opening the dialog deletes nothing`() {
@@ -444,6 +628,11 @@ class ProfileScreenTest {
     }
 
     private val progressBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    private val selectableGroup = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
+
+    /** A radio in the language dialog; its label alone also matches the row behind it. */
+    private fun languageOption(@StringRes label: Int) = compose.onNode(isSelectable() and hasText(string(label)))
 
     /** Any reset line: what the string reads before its first slot. */
     private val resetLine

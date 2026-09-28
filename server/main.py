@@ -19,6 +19,7 @@ from server.db import db_lifespan
 from server.devices_routes import router as devices_router
 from server.entitlements import installed_context
 from server.errors import ErrorEnvelope, register_exception_handlers
+from server.legal_routes import router as legal_router
 from server.loader import discover_app_collections, discover_apps
 from server.logging_config import configure_logging, get_logger
 from server.middleware import RequestContextMiddleware
@@ -135,6 +136,7 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     app.state.extra_documents = registry.all_documents() + AGENT_DOCUMENTS
 
     app.include_router(health.router)
+    app.include_router(legal_router)
 
     if app.state.settings.debug_endpoints:
         app.include_router(debug.router)

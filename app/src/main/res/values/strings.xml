@@ -73,10 +73,22 @@
     <string name="sign_in_tagline">Your everyday AI assistant</string>
     <string name="sign_in_feature_answers">Instant answers &amp; drafting</string>
     <string name="sign_in_feature_apps">A growing library of mini-apps</string>
+    <!-- %1$s is sign_in_consent_terms and %2$s is sign_in_consent_privacy; each one becomes a link. -->
+    <string name="sign_in_consent">By continuing, you agree to the %1$s and the %2$s.</string>
+    <string name="sign_in_consent_terms">Terms of Use</string>
+    <string name="sign_in_consent_privacy">Privacy Policy</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="profile_title">Profile</string>
     <string name="profile_signed_in">Signed in</string>
     <string name="profile_section_settings">Settings</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_notifications_off">Notifications are off</string>
+    <string name="settings_notifications_off_body">Reminders won\'t reach this device. Tap to turn on.</string>
+    <string name="settings_privacy">Privacy policy</string>
+    <string name="settings_terms">Terms of use</string>
+    <!-- Not display text: the URL fragment that opens the legal pages at the app language's section. -->
+    <string name="legal_lang">en</string>
+    <string name="profile_version">Superin %1$s</string>
     <string name="profile_upgrade">Upgrade to Premium</string>
     <string name="profile_plan_title">Your plan</string>
     <string name="profile_plan_free">Free</string>

@@ -29,11 +29,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
+import com.superin.app.legalUrl
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.resolve
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -114,8 +120,47 @@ fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
                 }
             }
             GoogleSignInButton(loading = state is SignInUiState.Loading, onSignIn = onSignIn)
+            ConsentLine(Modifier.fillMaxWidth().padding(top = Spacing.md))
         }
     }
+}
+
+/**
+ * What continuing means, with both documents one tap away before an account exists: the
+ * express consent Vietnamese data-protection law asks for, and the policy Play expects to be
+ * reachable. One sentence with a slot per name, so a translator owns the word order; the
+ * names are strings of their own so each can carry its link.
+ *
+ * A link's hit area is its line of text, not 48dp -- `LinkAnnotation` has no touch-target
+ * knob. It is inline text in a line of its own under the button, which is the case WCAG
+ * 2.5.8 exempts from its target size.
+ */
+@Composable
+private fun ConsentLine(modifier: Modifier = Modifier) {
+    val terms = stringResource(R.string.sign_in_consent_terms)
+    val privacy = stringResource(R.string.sign_in_consent_privacy)
+    val sentence = stringResource(R.string.sign_in_consent, terms, privacy)
+    val links = listOf(terms to legalUrl("terms"), privacy to legalUrl("privacy"))
+    val linkStyles = TextLinkStyles(
+        SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline),
+    )
+    val text = buildAnnotatedString {
+        append(sentence)
+        links.forEach { (name, url) ->
+            // ponytail: first occurrence of the name, wrong only if a translation repeats its
+            // exact words before the slot; split the template on %n$s if one ever does.
+            // A translation that drops a slot loses that link rather than crashing the screen.
+            val start = sentence.indexOf(name)
+            if (start >= 0) addLink(LinkAnnotation.Url(url, linkStyles), start, start + name.length)
+        }
+    }
+    Text(
+        text,
+        modifier,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** The 64dp app mark: the chat top bar's primary circle + auto_awesome, scaled up and squared. */
