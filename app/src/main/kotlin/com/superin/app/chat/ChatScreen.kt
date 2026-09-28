@@ -214,35 +214,33 @@ fun ChatScreen(
         // background across the reset): "available again: yesterday" would contradict itself.
         // Read at composition, so a return to the tab re-checks it; the next send re-asks.
         val quotaStillOut = state.quotaExhausted && (state.quotaResetsAt ?: Long.MAX_VALUE) > System.currentTimeMillis()
-        AnimatedVisibility(visible = quotaStillOut) {
-            QuotaRow(quotaExhaustedText(state.quotaResetsAt), MaterialTheme.colorScheme.error, premium, onUpgrade)
-        }
-        // The same slot, from the plan's own count before any send is refused: from a tenth
-        // left (the owner's threshold), and at none the 429 row's own words. Only while that
-        // row is down: a refusal outranks a count read after the last turn. Gone once the
-        // window resets, the rule that row follows. The server stays the authority, so
-        // nothing here touches the composer.
+        // Before any send is refused, the plan's own count: from a tenth left (the owner's
+        // threshold), and at none the refusal's own words. A refusal outranks it -- the count
+        // was read after the last turn -- and it too is gone once its window resets. The server
+        // stays the authority, so nothing here touches the composer.
         val allowanceResetsAt = remember(entitlement) { entitlement?.messagesResetMillis() }
         val remaining = entitlement?.remainingIfLow()
             ?.takeIf { allowanceResetsAt != null && allowanceResetsAt > System.currentTimeMillis() }
-        AnimatedVisibility(visible = !quotaStillOut && remaining != null) {
-            if (remaining != null && allowanceResetsAt != null) {
-                if (remaining == 0) {
-                    QuotaRow(quotaExhaustedText(allowanceResetsAt), MaterialTheme.colorScheme.error, premium, onUpgrade)
-                } else {
-                    QuotaRow(
-                        pluralStringResource(
-                            R.plurals.chat_quota_low,
-                            remaining,
-                            countText(remaining),
-                            relativeTimeOf(allowanceResetsAt),
-                        ),
-                        MaterialTheme.colorScheme.onSurfaceVariant,
-                        premium,
-                        onUpgrade,
-                    )
-                }
-            }
+        // One row, picked once: at none left the count and a refusal say the same sentence, and
+        // as two rows every retry at the cap cross-faded it into itself and announced it twice.
+        val quotaRow = when {
+            quotaStillOut -> quotaExhaustedText(state.quotaResetsAt) to MaterialTheme.colorScheme.error
+            remaining == 0 && allowanceResetsAt != null ->
+                quotaExhaustedText(allowanceResetsAt) to MaterialTheme.colorScheme.error
+            remaining != null && allowanceResetsAt != null ->
+                pluralStringResource(
+                    R.plurals.chat_quota_low,
+                    remaining,
+                    countText(remaining),
+                    relativeTimeOf(allowanceResetsAt),
+                ) to MaterialTheme.colorScheme.onSurfaceVariant
+            else -> null
+        }
+        // The last row picked, so the exit fades its words out instead of collapsing an empty box.
+        var shownRow by remember { mutableStateOf(quotaRow) }
+        if (quotaRow != null) shownRow = quotaRow
+        AnimatedVisibility(visible = quotaRow != null) {
+            shownRow?.let { (text, color) -> QuotaRow(text, color, premium, onUpgrade) }
         }
         // A live region because nothing else reports a failed turn: the status line above
         // goes back to "ready" without announcing and the typing indicator simply stops, so

@@ -2,6 +2,7 @@ package com.superin.app.chat
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -179,15 +180,23 @@ class ChatScreenTest {
     }
 
     /** The Screen from a state literal: the quota row is a pure function of state and plan. */
-    private fun renderScreen(state: ChatUiState, entitlement: EntitlementOut?, onUpgrade: () -> Unit = {}) {
+    private fun renderScreen(state: ChatUiState, entitlement: EntitlementOut?, onUpgrade: () -> Unit = {}) =
+        renderScreen(mutableStateOf(state), mutableStateOf(entitlement), onUpgrade)
+
+    /** The same, with the state and the plan held where a test can change them mid-animation. */
+    private fun renderScreen(
+        state: State<ChatUiState>,
+        entitlement: State<EntitlementOut?>,
+        onUpgrade: () -> Unit = {},
+    ) {
         compose.setContent {
             SuperinTheme {
                 ChatScreen(
-                    state = state,
+                    state = state.value,
                     entitledAppIds = emptySet(),
                     bundled = emptyMap(),
                     apps = emptyList(),
-                    entitlement = entitlement,
+                    entitlement = entitlement.value,
                     onOpen = {},
                     onUpgrade = onUpgrade,
                     onSend = {},
@@ -759,6 +768,50 @@ class ChatScreenTest {
         compose.onAllNodesWithText(string(R.string.action_upgrade)).assertCountEquals(1)
     }
 
+    @Test
+    fun `a refusal at the cap does not swap the row for its twin`() {
+        // At none left the count and the 429 say the same sentence. As two rows, every retry at
+        // the cap cross-faded it into itself and a screen reader heard it twice.
+        val state = mutableStateOf(ChatUiState())
+        renderScreen(state, mutableStateOf(plan(used = 100, limit = 100)))
+        val out = string(R.string.chat_quota_exhausted_until, resetText(FAR_RESET_MILLIS))
+        compose.onNodeWithText(out).assertIsDisplayed()
+
+        // The clock held, so the assertion lands inside any cross-fade rather than after it.
+        compose.mainClock.autoAdvance = false
+        state.value = ChatUiState(quotaExhausted = true, quotaResetsAt = FAR_RESET_MILLIS)
+        fadeHalfway()
+
+        compose.onAllNodesWithText(out).assertCountEquals(1)
+    }
+
+    @Test
+    fun `the row keeps its words while it fades out`() {
+        // A fresh read of the plan clears the warning: the row fades with its text still in
+        // it, not as an empty box collapsing.
+        val entitlement = mutableStateOf<EntitlementOut?>(plan(used = 90, limit = 100))
+        renderScreen(mutableStateOf(ChatUiState()), entitlement)
+        compose.onNodeWithText(lowText(10)).assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        entitlement.value = plan(used = 0, limit = 100)
+        fadeHalfway()
+        compose.onNodeWithText(lowText(10)).assertExists()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText(lowText(10)).assertDoesNotExist()
+    }
+
+    /**
+     * With the clock held: recompose on the change, then stop inside the fade it starts. Idle
+     * first, or the change is not composed until the clock stops and the fade has not begun.
+     */
+    private fun fadeHalfway() {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_FADE_MS)
+    }
+
     private fun lowText(remaining: Int) =
         pluralString(R.plurals.chat_quota_low, remaining, remaining.toString(), resetText(FAR_RESET_MILLIS))
 
@@ -775,6 +828,9 @@ class ChatScreenTest {
         messagesResetAt = resetAt,
     )
 }
+
+/** Inside AnimatedVisibility's default fade: measured, the old two rows overlapped for ~370ms. */
+private const val MID_FADE_MS = 100L
 
 /** More than a week out, so [ChatScreenTest.resetText] renders it as an absolute date. */
 private const val FAR_RESET = "2099-10-25T12:00:00Z"
