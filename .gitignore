@@ -19,3 +19,7 @@ local.properties
 google-services.json
 server/secrets/
 *service-account*.json
+
+# Android signing — the upload key never leaves this machine
+*.jks
+*.keystore
