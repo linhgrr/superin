@@ -26,8 +26,10 @@ android {
         applicationId = "com.superin.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // Overridable so CI can stamp a monotonic build number (git commit
+        // count) and a release name from the tag; local builds keep 1 / 0.1.0.
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionName = (findProperty("versionName") as String?) ?: "0.1.0"
 
         buildConfigField(
             "String",

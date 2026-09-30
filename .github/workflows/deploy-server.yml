@@ -1,0 +1,69 @@
+name: deploy-server
+# Sync the server code to the VPS and rebuild the api container.
+# Trigger: push to master touching server code, or run manually.
+# Needs repo secret VPS_SSH_KEY = contents of the id_ed25519_rinkuzu_api_vps
+# private key. Host/port are not secret so they live in the step below.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: "Deploy without running the pytest gate"
+        type: boolean
+        default: false
+  push:
+    branches: [master]
+    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_tests) }}
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - run: uv sync
+      - run: uv run pytest -q
+
+  deploy:
+    needs: [test]
+    # Runs when tests pass, or when they were deliberately skipped.
+    if: ${{ always() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync code + rebuild api on the VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 600 /dev/null key
+          printf '%s\n' "$SSH_KEY" > key
+          # Pin the host key (verify=yes) instead of trusting whatever answers on
+          # the relay -- an ephemeral runner can't TOFU, so the key comes from a
+          # secret captured out-of-band: ssh-keyscan -p 13086 remote.io.vn
+          printf '%s\n' "$KNOWN_HOSTS" > known_hosts
+          SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts root@remote.io.vn"
+          # ponytail: tar-over-ssh mirrors the manual recipe -- it adds/overwrites
+          # but never deletes files dropped from the repo. rsync --delete if that bites.
+          # Build needs the VPS's outbound internet; if it's down, run `changip` on
+          # the VPS first (SSH survives via the mgmt VLAN) then re-run this workflow.
+          tar czf - Dockerfile pyproject.toml uv.lock server apps \
+            | $SSH "mkdir -p /opt/superin/app && tar xzf - -C /opt/superin/app"
+          $SSH "cd /opt/superin && docker compose build api && docker compose up -d api"
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 6); do
+            curl -fsS https://superin-api.rinkuzu.app/health && { echo; exit 0; }
+            sleep 5
+          done
+          echo "health check failed"; exit 1

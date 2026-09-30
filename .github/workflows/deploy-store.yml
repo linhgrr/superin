@@ -1,0 +1,74 @@
+name: deploy-store
+# Build the signed release AAB and ship it to the Play internal-testing track.
+# Trigger: push a version tag (v1.2.3 -> versionName 1.2.3), or run manually.
+# Needs repo secrets (Settings > Secrets and variables > Actions):
+#   UPLOAD_KEYSTORE_BASE64  base64 -w0 app/upload-keystore.jks
+#   UPLOAD_KEYSTORE_PASSWORD / UPLOAD_KEY_ALIAS / UPLOAD_KEY_PASSWORD
+#   GOOGLE_SERVICES_JSON    contents of app/google-services.json
+#   GOOGLE_WEB_CLIENT_ID    SUPERIN_GOOGLE_WEB_CLIENT_ID from local.properties
+#   PLAY_SERVICE_ACCOUNT_JSON  the superin-play-billing SA key JSON
+# The SA also needs the "Release apps to testing tracks" permission in Play Console.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}  # git rev-list --count needs full history
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.4
+
+      - name: Restore signing + Firebase config from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          KS_PASS: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > app/upload-keystore.jks
+          printf '%s' "$GS_JSON" > app/google-services.json
+          cat > local.properties <<EOF
+          SUPERIN_UPLOAD_KEYSTORE_FILE=app/upload-keystore.jks
+          SUPERIN_UPLOAD_KEYSTORE_PASSWORD=$KS_PASS
+          SUPERIN_UPLOAD_KEY_ALIAS=$KEY_ALIAS
+          SUPERIN_UPLOAD_KEY_PASSWORD=$KEY_PASS
+          SUPERIN_GOOGLE_WEB_CLIENT_ID=$WEB_CLIENT_ID
+          EOF
+
+      - name: Compute version
+        id: v
+        run: |
+          echo "code=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_REF" in
+            refs/tags/v*) echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT" ;;
+            *)            echo "name=0.1.0"                >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Build signed AAB
+        # Values via env, not ${{ }} spliced into the shell: a crafted tag name
+        # can't inject commands into the run step this way.
+        env:
+          VC: ${{ steps.v.outputs.code }}
+          VN: ${{ steps.v.outputs.name }}
+        run: ./gradlew :app:bundleRelease -PversionCode="$VC" -PversionName="$VN"
+
+      - name: Upload to Play (internal track)
+        # Pinned to an immutable SHA (this action handles the Play SA key, so a
+        # moved tag would be a supply-chain risk); SHA verified via GitHub tags API.
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.superin.app
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          track: internal
+          status: completed
