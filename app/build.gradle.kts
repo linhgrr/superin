@@ -14,17 +14,23 @@ val jdk = libs.versions.jdk.get()
 android {
     namespace = "com.superin.app"
     compileSdk = libs.versions.compileSdk.get().toInt()
+
+    // Read once here so both defaultConfig (web client id) and the release
+    // signingConfig (upload key) can pull from it; an absent file is tolerated.
+    val localProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+
     defaultConfig {
         applicationId = "com.superin.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // Overridable so CI can stamp a monotonic build number (git commit
+        // count) and a release name from the tag; local builds keep 1 / 0.1.0.
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionName = (findProperty("versionName") as String?) ?: "0.1.0"
 
-        val localProps = Properties().apply {
-            val f = rootProject.file("local.properties")
-            if (f.exists()) f.inputStream().use { load(it) }
-        }
         buildConfigField(
             "String",
             "GOOGLE_WEB_CLIENT_ID",
@@ -57,6 +63,20 @@ android {
         // Robolectric one.
         unitTests { isIncludeAndroidResources = true }
     }
+    signingConfigs {
+        // Upload key for Play App Signing. Path + passwords come from
+        // local.properties (gitignored); a checkout without them simply can't
+        // sign a release, which only matters for the release build itself.
+        create("release") {
+            val ksPath = localProps.getProperty("SUPERIN_UPLOAD_KEYSTORE_FILE")
+            if (ksPath != null) {
+                storeFile = rootProject.file(ksPath)
+                storePassword = localProps.getProperty("SUPERIN_UPLOAD_KEYSTORE_PASSWORD")
+                keyAlias = localProps.getProperty("SUPERIN_UPLOAD_KEY_ALIAS")
+                keyPassword = localProps.getProperty("SUPERIN_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         debug {
             // Emulator loopback; paired with the cleartext permission in
@@ -77,6 +97,9 @@ android {
         }
         release {
             buildConfigField("String", "SERVER_BASE_URL", "\"https://superin-api.rinkuzu.app\"")
+            if (localProps.getProperty("SUPERIN_UPLOAD_KEYSTORE_FILE") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
