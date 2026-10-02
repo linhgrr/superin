@@ -1,44 +1,33 @@
 name: deploy-server
-# Sync the server code to the VPS and rebuild the api container.
+# Rebuild the api container on the VPS from the current server code.
 # Trigger: push to master touching server code, or run manually.
-# Needs repo secret VPS_SSH_KEY = contents of the id_ed25519_rinkuzu_api_vps
-# private key. Host/port are not secret so they live in the step below.
+# Needs secrets VPS_SSH_KEY (the id_ed25519_rinkuzu_api_vps private key) and
+# VPS_KNOWN_HOSTS (`ssh-keyscan -p 13086 remote.io.vn`).
 on:
   workflow_dispatch:
-    inputs:
-      skip_tests:
-        description: "Deploy without running the pytest gate"
-        type: boolean
-        default: false
   push:
     branches: [master]
-    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock]
+    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock, compose.yaml]
 
 permissions:
   contents: read
 
+# Never cancel a deploy mid-flight; queue a second one behind it.
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
 jobs:
-  test:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_tests) }}
-    runs-on: ubuntu-latest
-    services:
-      mongo:
-        image: mongo:7
-        ports: ["27017:27017"]
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
-          --health-interval 10s --health-timeout 5s --health-retries 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
-      - run: uv sync
-      - run: uv run pytest -q
+  # Full backend gate (shared with ci.yml) -- not just pytest, so a lint or
+  # codegen-drift failure on master also blocks the deploy.
+  gates:
+    uses: ./.github/workflows/_backend-gates.yml
 
   deploy:
-    needs: [test]
-    # Runs when tests pass, or when they were deliberately skipped.
-    if: ${{ always() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    needs: [gates]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production  # deployment history + a home for scoped secrets
     steps:
       - uses: actions/checkout@v4
       - name: Sync code + rebuild api on the VPS

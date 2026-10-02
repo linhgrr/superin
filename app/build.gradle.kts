@@ -34,7 +34,12 @@ android {
         buildConfigField(
             "String",
             "GOOGLE_WEB_CLIENT_ID",
-            "\"${localProps.getProperty("SUPERIN_GOOGLE_WEB_CLIENT_ID", "")}\"",
+            // Public (it ships in the APK and is already in google-services.json), so the
+            // real id is the default; local.properties can still override it per-machine.
+            "\"${localProps.getProperty(
+                "SUPERIN_GOOGLE_WEB_CLIENT_ID",
+                "497645582952-2aes0ula9j1450h1g3nj71ouofu98ja2.apps.googleusercontent.com",
+            )}\"",
         )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

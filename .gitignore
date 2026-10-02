@@ -15,8 +15,8 @@ local.properties
 .codex-plugin/
 .kotlin/
 
-# Firebase / FCM secrets — never commit
-google-services.json
+# Firebase / FCM secrets — never commit (google-services.json is NOT secret: it
+# ships inside the APK, so it's committed; the backend admin key below is.)
 server/secrets/
 *service-account*.json
 
