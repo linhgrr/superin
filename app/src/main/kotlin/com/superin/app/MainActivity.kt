@@ -171,7 +171,10 @@ class MainActivity : AppCompatActivity() {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
                             provider = CredentialManagerGoogleIdTokenProvider(
-                                applicationContext,
+                                // Must be the Activity, not applicationContext: Credential
+                                // Manager launches the account-picker selector UI and throws
+                                // "Failed to launch the selector UI" without an Activity context.
+                                this@MainActivity,
                                 BuildConfig.GOOGLE_WEB_CLIENT_ID,
                             ),
                             authService = graph.authService,
