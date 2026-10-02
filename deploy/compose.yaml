@@ -1,0 +1,98 @@
+# Production compose for the VPS (/opt/superin/compose.yaml). Versioned here so the
+# prod topology isn't VPS-only drift. The api image is BUILT IN CI and shipped over
+# SSH (docker save | load) -- deploy-server.yml sets API_TAG=<git sha> in
+# /opt/superin/.env, so there is no `build:` here and the VPS needs no registry or
+# outbound internet to deploy. `:-prod` falls back to the last build-on-VPS image.
+# Absolute /opt/superin paths are VPS-specific on purpose; this file is not for local
+# dev (use docker-compose.yml for that).
+name: superin
+
+services:
+  mongo:
+    image: mongo:4.4  # VPS CPU has no AVX; mongo 5+ crashes with SIGILL
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - backend
+
+  api:
+    image: superin-api:${API_TAG:-prod}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - /opt/superin/secrets/api.env
+    environment:
+      SUPERIN_MONGODB_URI: mongodb://mongo:27017
+      SUPERIN_MONGO_DB: superin
+      SUPERIN_LOG_JSON: "true"
+      SUPERIN_FCM_ENABLED: "true"
+      SUPERIN_FCM_CREDENTIALS_PATH: /srv/secrets/fcm.json
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - /opt/superin/secrets/fcm.json:/srv/secrets/fcm.json:ro
+      - /opt/superin/secrets/play-billing-sa.json:/srv/secrets/play-billing-sa.json:ro
+    mem_limit: 1g
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
+    depends_on:
+      - mongo
+    networks:
+      - backend
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --config
+      - /etc/cloudflared/config.yml
+      - --loglevel
+      - info
+      - run
+    volumes:
+      - /opt/superin/cloudflared:/etc/cloudflared:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  mongo_data:

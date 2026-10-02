@@ -1,13 +1,16 @@
 name: deploy-server
-# Rebuild the api container on the VPS from the current server code.
-# Trigger: push to master touching server code, or run manually.
+# Build the api image in CI, ship it to the VPS over SSH (docker save | load, so no
+# registry and no VPS outbound internet needed), switch the running container to it,
+# and roll back automatically if its healthcheck doesn't come up.
+# Trigger: push to master touching server code/deploy compose, or run manually.
 # Needs secrets VPS_SSH_KEY (the id_ed25519_rinkuzu_api_vps private key) and
-# VPS_KNOWN_HOSTS (`ssh-keyscan -p 13086 remote.io.vn`).
+# VPS_KNOWN_HOSTS (`ssh-keyscan -p 13086 remote.io.vn` -- re-capture if the relay
+# rotates its host key, or this job fails host verification).
 on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock, compose.yaml]
+    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock, deploy/compose.yaml]
 
 permissions:
   contents: read
@@ -26,33 +29,82 @@ jobs:
   deploy:
     needs: [gates]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment: production  # deployment history + a home for scoped secrets
+    env:
+      TAG: ${{ github.sha }}  # 40-hex, safe to splice into the shell below
     steps:
       - uses: actions/checkout@v4
-      - name: Sync code + rebuild api on the VPS
+
+      - name: Build the api image
+        run: docker build -t "superin-api:$TAG" .
+
+      - name: Write the SSH key + pinned host key
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           install -m 600 /dev/null key
           printf '%s\n' "$SSH_KEY" > key
-          # Pin the host key (verify=yes) instead of trusting whatever answers on
-          # the relay -- an ephemeral runner can't TOFU, so the key comes from a
-          # secret captured out-of-band: ssh-keyscan -p 13086 remote.io.vn
+          # Pin the host key (verify=yes) rather than TOFU on an ephemeral runner.
           printf '%s\n' "$KNOWN_HOSTS" > known_hosts
-          SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts root@remote.io.vn"
-          # ponytail: tar-over-ssh mirrors the manual recipe -- it adds/overwrites
-          # but never deletes files dropped from the repo. rsync --delete if that bites.
-          # Build needs the VPS's outbound internet; if it's down, run `changip` on
-          # the VPS first (SSH survives via the mgmt VLAN) then re-run this workflow.
-          tar czf - Dockerfile pyproject.toml uv.lock server apps \
-            | $SSH "mkdir -p /opt/superin/app && tar xzf - -C /opt/superin/app"
-          $SSH "cd /opt/superin && docker compose build api && docker compose up -d api"
-      - name: Smoke test
+
+      - name: Ship the image + switch (resilient to the relay's ~30s drops)
+        run: |
+          # The remote.io.vn relay drops ANY connection -- idle or mid-stream -- about
+          # 30s in whenever the VPS rotates its route (the documented changeip churn),
+          # so no single long SSH operation is reliable. The design works around it:
+          #   * push the image with rsync --partial, which RESUMES a dropped transfer;
+          #   * run the load+switch DETACHED on the VPS (setsid), so a drop can't abort
+          #     it; the workflow only polls a result file over short connections.
+          COMMON="-i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts"
+          SSH="ssh $COMMON -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o ConnectTimeout=20 root@remote.io.vn"
+          # Short, idempotent remote call with retry -- a dropped one just re-runs.
+          rssh() { local a; for a in 1 2 3 4 5 6; do $SSH "$1" && return 0; echo "  (ssh retry $a)"; sleep 5; done; return 1; }
+
+          PREV=$(rssh "sed -n 's/^API_TAG=//p' /opt/superin/.env 2>/dev/null" | tr -d '\r') || true
+          PREV=${PREV:-prod}
+          echo "rollback target = $PREV"
+
+          # Build the image tarball on the runner.
+          docker save "superin-api:$TAG" | gzip > image.tgz
+          ls -la image.tgz
+
+          # Resumable push of the big image (continues from the partial after a drop).
+          ok=
+          for a in $(seq 1 12); do
+            if rsync --partial --append-verify --timeout=25 -e "ssh $COMMON" \
+                 image.tgz root@remote.io.vn:/opt/superin/image.tgz; then ok=1; break; fi
+            echo "  (rsync retry $a)"; sleep 5
+          done
+          [ -n "$ok" ] || { echo "::error::image transfer never completed"; exit 1; }
+          # Small files: plain overwrite (they fit in one shot, no resume needed).
+          for a in 1 2 3 4 5; do
+            rsync --timeout=25 -e "ssh $COMMON" deploy/compose.yaml deploy/remote-deploy.sh \
+              root@remote.io.vn:/opt/superin/ && break
+            echo "  (rsync retry $a)"; sleep 5
+          done
+
+          # Launch the load+switch detached; it reports into /opt/superin/deploy.result.
+          # A retried launch is safe: remote-deploy.sh flocks, so a second overlapping
+          # instance exits without touching the result file.
+          rssh "cd /opt/superin && setsid bash remote-deploy.sh '$TAG' '$PREV' >deploy.log 2>&1 </dev/null & echo launched"
+
+          # Poll the result over short connections until the detached run finishes.
+          for a in $(seq 1 30); do
+            R=$(rssh "cat /opt/superin/deploy.result 2>/dev/null" | tr -d '\r') || true
+            case "$R" in
+              OK*)   echo "$R"; exit 0 ;;
+              FAIL*) echo "::error::$R"; rssh "tail -n 40 /opt/superin/deploy.log" || true; exit 1 ;;
+              *)     echo "  waiting on deploy ($a) ..."; sleep 10 ;;
+            esac
+          done
+          echo "::error::deploy did not report a result in time"; exit 1
+
+      - name: Smoke test the public endpoint
         run: |
           for i in $(seq 1 6); do
             curl -fsS https://superin-api.rinkuzu.app/health && { echo; exit 0; }
             sleep 5
           done
-          echo "health check failed"; exit 1
+          echo "public health check failed"; exit 1

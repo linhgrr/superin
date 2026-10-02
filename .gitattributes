@@ -13,3 +13,6 @@
 # platform's core.autocrlf setting, or a CRLF checkout breaks the
 # shebang/bash parsing on Linux.
 /gradlew text eol=lf
+# Same for any .sh: deploy/remote-deploy.sh is rsync'd to the VPS and run with
+# bash, so a CRLF checkout on Windows would ship \r into the shebang and break it.
+*.sh text eol=lf
