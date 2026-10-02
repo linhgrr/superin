@@ -416,9 +416,10 @@ class ProfileScreenTest {
         val owner = object : LifecycleOwner {
             override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
         }
+        val vm = ProfileViewModel(deleteAccountRequest = {})
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                SuperinTheme { ProfileRoute(vm = ProfileViewModel(deleteAccountRequest = {}), onSignOut = {}) }
+                SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) }
             }
         }
         compose.onNodeWithText(string(R.string.settings_notifications_off)).assertDoesNotExist()
