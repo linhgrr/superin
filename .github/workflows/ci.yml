@@ -46,6 +46,29 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "21"}
       - uses: gradle/actions/setup-gradle@v4
+      - name: Dummy google-services.json so the build runs
+        # The real file is gitignored and ships only via the deploy-store secret;
+        # the google-services plugin just needs a structurally valid file (matching
+        # package) to build/gate here, not real Firebase keys. No secret needed, so
+        # this also works on fork and dependabot PRs.
+        run: |
+          cat > app/google-services.json <<'JSON'
+          {
+            "project_info": { "project_number": "000000000000", "project_id": "superin-ci-dummy" },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": { "package_name": "com.superin.app" }
+                },
+                "oauth_client": [],
+                "api_key": [ { "current_key": "AIzaCiDummyKey0000000000000000000000000" } ],
+                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
       - run: ./gradlew ktlintCheck :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug :app:assembleRelease
       - name: Release APK keeps every plugin's service file
         run: |
