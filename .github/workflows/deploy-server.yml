@@ -1,13 +1,16 @@
 name: deploy-server
-# Rebuild the api container on the VPS from the current server code.
-# Trigger: push to master touching server code, or run manually.
+# Build the api image in CI, ship it to the VPS over SSH (docker save | load, so no
+# registry and no VPS outbound internet needed), switch the running container to it,
+# and roll back automatically if its healthcheck doesn't come up.
+# Trigger: push to master touching server code/deploy compose, or run manually.
 # Needs secrets VPS_SSH_KEY (the id_ed25519_rinkuzu_api_vps private key) and
-# VPS_KNOWN_HOSTS (`ssh-keyscan -p 13086 remote.io.vn`).
+# VPS_KNOWN_HOSTS (`ssh-keyscan -p 13086 remote.io.vn` -- re-capture if the relay
+# rotates its host key, or this job fails host verification).
 on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock, compose.yaml]
+    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock, deploy/compose.yaml]
 
 permissions:
   contents: read
@@ -26,33 +29,59 @@ jobs:
   deploy:
     needs: [gates]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment: production  # deployment history + a home for scoped secrets
+    env:
+      TAG: ${{ github.sha }}  # 40-hex, safe to splice into the shell below
     steps:
       - uses: actions/checkout@v4
-      - name: Sync code + rebuild api on the VPS
+
+      - name: Build the api image
+        run: docker build -t "superin-api:$TAG" .
+
+      - name: Write the SSH key + pinned host key
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           install -m 600 /dev/null key
           printf '%s\n' "$SSH_KEY" > key
-          # Pin the host key (verify=yes) instead of trusting whatever answers on
-          # the relay -- an ephemeral runner can't TOFU, so the key comes from a
-          # secret captured out-of-band: ssh-keyscan -p 13086 remote.io.vn
+          # Pin the host key (verify=yes) rather than TOFU on an ephemeral runner.
           printf '%s\n' "$KNOWN_HOSTS" > known_hosts
+
+      - name: Ship image + compose, switch over, roll back on failure
+        run: |
           SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts root@remote.io.vn"
-          # ponytail: tar-over-ssh mirrors the manual recipe -- it adds/overwrites
-          # but never deletes files dropped from the repo. rsync --delete if that bites.
-          # Build needs the VPS's outbound internet; if it's down, run `changip` on
-          # the VPS first (SSH survives via the mgmt VLAN) then re-run this workflow.
-          tar czf - Dockerfile pyproject.toml uv.lock server apps \
-            | $SSH "mkdir -p /opt/superin/app && tar xzf - -C /opt/superin/app"
-          $SSH "cd /opt/superin && docker compose build api && docker compose up -d api"
-      - name: Smoke test
+
+          # The tag currently serving, so we can roll back to it. Missing .env (first
+          # run of this flow) -> fall back to the build-on-VPS image still tagged :prod.
+          PREV=$($SSH "sed -n 's/^API_TAG=//p' /opt/superin/.env 2>/dev/null" | tr -d '\r')
+          PREV=${PREV:-prod}
+          echo "rollback target = $PREV"
+
+          # Load the freshly built image onto the VPS (no registry, survives a VPS
+          # internet outage -- only SSH, which rides the mgmt VLAN, has to be up).
+          docker save "superin-api:$TAG" | gzip | $SSH "gunzip | docker load"
+
+          # Version the prod compose from the repo; keep a timestamped backup first.
+          $SSH "cp -a /opt/superin/compose.yaml /opt/superin/compose.yaml.bak-\$(date +%Y%m%d-%H%M%S)"
+          $SSH "cat > /opt/superin/compose.yaml" < deploy/compose.yaml
+
+          # Switch api to the new tag; --wait blocks on the container healthcheck.
+          if $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$TAG' > .env && docker compose up -d --wait api"; then
+            # Healthy -- make it the :-prod fallback and trim to the last few tags.
+            $SSH "docker tag superin-api:$TAG superin-api:prod"
+            $SSH "docker images superin-api --format '{{.Tag}}' | grep -v '^prod$' | tail -n +5 | xargs -r -I{} docker rmi superin-api:{} || true"
+          else
+            echo "::error::healthcheck failed on $TAG, rolling back to $PREV"
+            $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$PREV' > .env && docker compose up -d --wait api"
+            exit 1
+          fi
+
+      - name: Smoke test the public endpoint
         run: |
           for i in $(seq 1 6); do
             curl -fsS https://superin-api.rinkuzu.app/health && { echo; exit 0; }
             sleep 5
           done
-          echo "health check failed"; exit 1
+          echo "public health check failed"; exit 1
