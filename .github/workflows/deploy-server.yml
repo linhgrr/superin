@@ -51,7 +51,11 @@ jobs:
 
       - name: Ship image + compose, switch over, roll back on failure
         run: |
-          SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts root@remote.io.vn"
+          # ServerAliveInterval is load-bearing: the remote.io.vn relay drops the
+          # session during `compose up --wait` (the api recreate blips the path) unless
+          # keepalive packets keep it registered -- verified, a bare ssh gets "Connection
+          # closed" ~30s in and the deploy dies mid-switch.
+          SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts -o ServerAliveInterval=15 -o ServerAliveCountMax=8 root@remote.io.vn"
 
           # The tag currently serving, so we can roll back to it. Missing .env (first
           # run of this flow) -> fall back to the build-on-VPS image still tagged :prod.
