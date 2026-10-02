@@ -49,45 +49,57 @@ jobs:
           # Pin the host key (verify=yes) rather than TOFU on an ephemeral runner.
           printf '%s\n' "$KNOWN_HOSTS" > known_hosts
 
-      - name: Ship image + compose, switch over, roll back on failure
+      - name: Ship the image + switch (resilient to the relay's ~30s drops)
         run: |
-          # The remote.io.vn relay kills a session that goes idle ~30s, and keepalive
-          # from the runner doesn't reliably save it. The defence isn't keepalive, it's
-          # shape: keep each connection either streaming data or short-lived, and never
-          # leave an idle `docker ...` connection waiting on the daemon. ServerAliveInterval
-          # still helps on the margin, so it stays.
-          SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts -o ServerAliveInterval=15 -o ServerAliveCountMax=8 root@remote.io.vn"
+          # The remote.io.vn relay drops ANY connection -- idle or mid-stream -- about
+          # 30s in whenever the VPS rotates its route (the documented changeip churn),
+          # so no single long SSH operation is reliable. The design works around it:
+          #   * push the image with rsync --partial, which RESUMES a dropped transfer;
+          #   * run the load+switch DETACHED on the VPS (setsid), so a drop can't abort
+          #     it; the workflow only polls a result file over short connections.
+          COMMON="-i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts"
+          SSH="ssh $COMMON -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o ConnectTimeout=20 root@remote.io.vn"
+          # Short, idempotent remote call with retry -- a dropped one just re-runs.
+          rssh() { local a; for a in 1 2 3 4 5 6; do $SSH "$1" && return 0; echo "  (ssh retry $a)"; sleep 5; done; return 1; }
 
-          # The tag currently serving, so we can roll back to it. Missing .env (first
-          # run of this flow) -> fall back to the build-on-VPS image still tagged :prod.
-          PREV=$($SSH "sed -n 's/^API_TAG=//p' /opt/superin/.env 2>/dev/null" | tr -d '\r')
+          PREV=$(rssh "sed -n 's/^API_TAG=//p' /opt/superin/.env 2>/dev/null" | tr -d '\r') || true
           PREV=${PREV:-prod}
           echo "rollback target = $PREV"
 
-          # Load the freshly built image onto the VPS (no registry, survives a VPS
-          # internet outage -- only SSH, which rides the mgmt VLAN, has to be up). This
-          # connection streams image bytes the whole time, so the relay never idles it.
-          docker save "superin-api:$TAG" | gzip | $SSH "gunzip | docker load"
+          # Build the image tarball on the runner.
+          docker save "superin-api:$TAG" | gzip > image.tgz
+          ls -la image.tgz
 
-          # Ship the repo's prod compose (streams the file). No VPS-side backup: the
-          # file is versioned here, and the previous image is the real rollback anchor.
-          $SSH "cat > /opt/superin/compose.yaml" < deploy/compose.yaml
+          # Resumable push of the big image (continues from the partial after a drop).
+          ok=
+          for a in $(seq 1 12); do
+            if rsync --partial --append-verify --timeout=25 -e "ssh $COMMON" \
+                 image.tgz root@remote.io.vn:/opt/superin/image.tgz; then ok=1; break; fi
+            echo "  (rsync retry $a)"; sleep 5
+          done
+          [ -n "$ok" ] || { echo "::error::image transfer never completed"; exit 1; }
+          # Small files: plain overwrite (they fit in one shot, no resume needed).
+          for a in 1 2 3 4 5; do
+            rsync --timeout=25 -e "ssh $COMMON" deploy/compose.yaml deploy/remote-deploy.sh \
+              root@remote.io.vn:/opt/superin/ && break
+            echo "  (rsync retry $a)"; sleep 5
+          done
 
-          # Switch + health-gate + promote the :-prod fallback in ONE connection.
-          # compose streams progress while --wait blocks on the healthcheck (~20s), so
-          # the relay sees steady output; the appended `docker tag` runs in that same
-          # live session. A *separate* idle tag connection is what the relay was killing.
-          if $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$TAG' > .env && docker compose up -d --wait api && docker tag superin-api:$TAG superin-api:prod"; then
-            echo "deployed $TAG"
-            # Reclaim dangling layers only. Pure cleanup -- a relay drop here must never
-            # fail a deploy that already went healthy, hence the belt-and-braces || true.
-            # ponytail: dangling-only; per-sha tags still accrue, add a keep-N prune if disk bites.
-            $SSH "docker image prune -f >/dev/null 2>&1 || true" || true
-          else
-            echo "::error::switch failed on $TAG, rolling back to $PREV"
-            $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$PREV' > .env && docker compose up -d --wait api"
-            exit 1
-          fi
+          # Launch the load+switch detached; it reports into /opt/superin/deploy.result.
+          # A retried launch is safe: remote-deploy.sh flocks, so a second overlapping
+          # instance exits without touching the result file.
+          rssh "cd /opt/superin && setsid bash remote-deploy.sh '$TAG' '$PREV' >deploy.log 2>&1 </dev/null & echo launched"
+
+          # Poll the result over short connections until the detached run finishes.
+          for a in $(seq 1 30); do
+            R=$(rssh "cat /opt/superin/deploy.result 2>/dev/null" | tr -d '\r') || true
+            case "$R" in
+              OK*)   echo "$R"; exit 0 ;;
+              FAIL*) echo "::error::$R"; rssh "tail -n 40 /opt/superin/deploy.log" || true; exit 1 ;;
+              *)     echo "  waiting on deploy ($a) ..."; sleep 10 ;;
+            esac
+          done
+          echo "::error::deploy did not report a result in time"; exit 1
 
       - name: Smoke test the public endpoint
         run: |
