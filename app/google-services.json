@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "497645582952",
+    "project_id": "superin-507610",
+    "storage_bucket": "superin-507610.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:497645582952:android:3a6851ebc908d80c8b99dd",
+        "android_client_info": {
+          "package_name": "com.superin.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "497645582952-2aes0ula9j1450h1g3nj71ouofu98ja2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAsuf4TllBhWLakt7ggAs9tpVA8SxUW-_I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "497645582952-2aes0ula9j1450h1g3nj71ouofu98ja2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

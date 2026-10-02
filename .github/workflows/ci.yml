@@ -2,73 +2,26 @@ name: ci
 on:
   push: {branches: [master, main]}
   pull_request:
+  workflow_call:  # so deploy workflows can reuse these gates before shipping
+
+# One in-flight run per ref; a newer push cancels the older PR/branch run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
-    services:
-      mongo:
-        image: mongo:7
-        ports: ["27017:27017"]
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-java@v4  # cho openapi-generator jar (codegen drift check)
-        with: {distribution: temurin, java-version: "21"}
-      - run: uv sync
-      - name: Python lint
-        run: uv run ruff check
-      - name: Python format
-        run: uv run ruff format --check
-      - name: Tests
-        run: uv run pytest -v
-      - name: Isolation lint
-        run: uv run python tools/lint/check_isolation.py
-      - name: Composable string lint
-        run: uv run python tools/lint/check_composable_strings.py
-      - name: UTC millis lint
-        run: uv run python tools/lint/check_utc_millis.py
-      - name: Codegen drift check
-        run: |
-          uv run python tools/codegen/generate.py
-          git add -A
-          git diff --cached --exit-code
+    uses: ./.github/workflows/_backend-gates.yml
 
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "21"}
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Dummy google-services.json so the build runs
-        # The real file is gitignored and ships only via the deploy-store secret;
-        # the google-services plugin just needs a structurally valid file (matching
-        # package) to build/gate here, not real Firebase keys. No secret needed, so
-        # this also works on fork and dependabot PRs.
-        run: |
-          cat > app/google-services.json <<'JSON'
-          {
-            "project_info": { "project_number": "000000000000", "project_id": "superin-ci-dummy" },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
-                  "android_client_info": { "package_name": "com.superin.app" }
-                },
-                "oauth_client": [],
-                "api_key": [ { "current_key": "AIzaCiDummyKey0000000000000000000000000" } ],
-                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          JSON
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.4
+        with: {validate-wrappers: true}
       - run: ./gradlew ktlintCheck :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug :app:assembleRelease
       - name: Release APK keeps every plugin's service file
         run: |
