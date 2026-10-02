@@ -51,10 +51,11 @@ jobs:
 
       - name: Ship image + compose, switch over, roll back on failure
         run: |
-          # ServerAliveInterval is load-bearing: the remote.io.vn relay drops the
-          # session during `compose up --wait` (the api recreate blips the path) unless
-          # keepalive packets keep it registered -- verified, a bare ssh gets "Connection
-          # closed" ~30s in and the deploy dies mid-switch.
+          # The remote.io.vn relay kills a session that goes idle ~30s, and keepalive
+          # from the runner doesn't reliably save it. The defence isn't keepalive, it's
+          # shape: keep each connection either streaming data or short-lived, and never
+          # leave an idle `docker ...` connection waiting on the daemon. ServerAliveInterval
+          # still helps on the margin, so it stays.
           SSH="ssh -i key -p 13086 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts -o ServerAliveInterval=15 -o ServerAliveCountMax=8 root@remote.io.vn"
 
           # The tag currently serving, so we can roll back to it. Missing .env (first
@@ -64,20 +65,26 @@ jobs:
           echo "rollback target = $PREV"
 
           # Load the freshly built image onto the VPS (no registry, survives a VPS
-          # internet outage -- only SSH, which rides the mgmt VLAN, has to be up).
+          # internet outage -- only SSH, which rides the mgmt VLAN, has to be up). This
+          # connection streams image bytes the whole time, so the relay never idles it.
           docker save "superin-api:$TAG" | gzip | $SSH "gunzip | docker load"
 
-          # Version the prod compose from the repo; keep a timestamped backup first.
-          $SSH "cp -a /opt/superin/compose.yaml /opt/superin/compose.yaml.bak-\$(date +%Y%m%d-%H%M%S)"
+          # Ship the repo's prod compose (streams the file). No VPS-side backup: the
+          # file is versioned here, and the previous image is the real rollback anchor.
           $SSH "cat > /opt/superin/compose.yaml" < deploy/compose.yaml
 
-          # Switch api to the new tag; --wait blocks on the container healthcheck.
-          if $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$TAG' > .env && docker compose up -d --wait api"; then
-            # Healthy -- make it the :-prod fallback and trim to the last few tags.
-            $SSH "docker tag superin-api:$TAG superin-api:prod"
-            $SSH "docker images superin-api --format '{{.Tag}}' | grep -v '^prod$' | tail -n +5 | xargs -r -I{} docker rmi superin-api:{} || true"
+          # Switch + health-gate + promote the :-prod fallback in ONE connection.
+          # compose streams progress while --wait blocks on the healthcheck (~20s), so
+          # the relay sees steady output; the appended `docker tag` runs in that same
+          # live session. A *separate* idle tag connection is what the relay was killing.
+          if $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$TAG' > .env && docker compose up -d --wait api && docker tag superin-api:$TAG superin-api:prod"; then
+            echo "deployed $TAG"
+            # Reclaim dangling layers only. Pure cleanup -- a relay drop here must never
+            # fail a deploy that already went healthy, hence the belt-and-braces || true.
+            # ponytail: dangling-only; per-sha tags still accrue, add a keep-N prune if disk bites.
+            $SSH "docker image prune -f >/dev/null 2>&1 || true" || true
           else
-            echo "::error::healthcheck failed on $TAG, rolling back to $PREV"
+            echo "::error::switch failed on $TAG, rolling back to $PREV"
             $SSH "cd /opt/superin && printf 'API_TAG=%s\n' '$PREV' > .env && docker compose up -d --wait api"
             exit 1
           fi
