@@ -2,7 +2,9 @@ package com.superin.apps.notes
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
 
 class NotesAppEntry : AppEntry {
@@ -13,6 +15,23 @@ class NotesAppEntry : AppEntry {
     override val iconRes = R.drawable.notes_ic_app
 
     override val descriptionRes = R.string.notes_store_description
+
+    override val accent = AppAccent.Primary
+
+    override val abilities = listOf(R.string.notes_ability_save, R.string.notes_ability_find)
+
+    override val prompts = listOf(
+        AppPrompt(R.string.notes_prompt_save),
+        AppPrompt(R.string.notes_prompt_find),
+    )
+
+    override val dataUse = listOf(R.string.notes_data_items)
+
+    override fun toolLabel(tool: String): Int? = when (tool) {
+        "notes.add" -> R.string.notes_tool_add
+        "notes.search" -> R.string.notes_tool_search
+        else -> null
+    }
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {

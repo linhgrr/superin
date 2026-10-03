@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.superin.platform.sdk.AppRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,7 +54,10 @@ class AppEntryConformanceTest {
         // _entry_violations documents for its own deliberate hole.
         val resources = ApplicationProvider.getApplicationContext<android.app.Application>().resources
         AppRegistry.load().forEach { entry ->
-            listOf(entry.titleRes, entry.iconRes, entry.descriptionRes).forEach { id ->
+            val ids = listOf(entry.titleRes, entry.iconRes, entry.descriptionRes) +
+                entry.abilities + entry.prompts.map { it.textRes } + entry.dataUse +
+                toolNames(entry.appId).mapNotNull(entry::toolLabel)
+            ids.forEach { id ->
                 val name = resources.getResourceEntryName(id)
                 assertTrue(
                     "${entry.appId} points at resource '$name', which is not ${entry.appId}_*",
@@ -61,5 +65,38 @@ class AppEntryConformanceTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `every entry says what it lets Superin do`() {
+        // The Store, the chat's suggestions and the apps sheet are built from these;
+        // an entry without them would render as an empty card.
+        AppRegistry.load().forEach { entry ->
+            assertTrue("${entry.appId}: needs at least 2 abilities", entry.abilities.size >= 2)
+            assertTrue("${entry.appId}: needs at least 2 prompts", entry.prompts.size >= 2)
+            assertTrue("${entry.appId}: needs at least 1 data-use line", entry.dataUse.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `every tool a plugin's backend registers has a label`() {
+        // The chat's step list and Activity show this label instead of the raw tool
+        // name; a tool added to tools.py without one would surface as "Used Todo".
+        AppRegistry.load().forEach { entry ->
+            val tools = toolNames(entry.appId)
+            assertTrue("${entry.appId}: found no @tool in tools.py — has the decorator changed?", tools.isNotEmpty())
+            tools.forEach { tool ->
+                assertNotNull("${entry.appId}: no toolLabel for $tool", entry.toolLabel(tool))
+            }
+        }
+    }
+
+    // The backend is the source of truth for which tools exist; reading the file keeps
+    // this test from agreeing with a hand-copied list while tools.py moves on.
+    private fun toolNames(appId: String): List<String> {
+        val root = System.getProperty("superin.repoRoot").orEmpty()
+        assertFalse("superin.repoRoot is not set; run this test through Gradle", root.isEmpty())
+        val source = java.io.File(root, "apps/$appId/service/tools.py").readText()
+        return Regex("""@tool\(\s*"([a-z0-9_]+\.[a-z0-9_]+)"""").findAll(source).map { it.groupValues[1] }.toList()
     }
 }

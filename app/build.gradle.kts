@@ -138,6 +138,9 @@ val bundledAppIds: List<String> = rootDir.resolve("apps").listFiles()
 
 tasks.withType<Test>().configureEach {
     systemProperty("superin.bundledAppIds", bundledAppIds.joinToString(","))
+    // AppEntryConformanceTest reads each bundled plugin's tools.py to check every tool
+    // has a user-facing label; the test's working directory is app/, not the repo root.
+    systemProperty("superin.repoRoot", rootDir.absolutePath)
 }
 
 dependencies {

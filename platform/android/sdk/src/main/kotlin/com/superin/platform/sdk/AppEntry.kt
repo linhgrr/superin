@@ -14,6 +14,22 @@ data class AppNotification(
 )
 
 /**
+ * Which of the palette's three tonal pairs an app wears: its tile, its chat-card glyph
+ * and its suggestion chips. One of three on purpose — the `*Fixed` pairs are already
+ * checked for WCAG AA by `ColorSchemeContrastTest` and are the same in light and dark,
+ * so an app picks an identity without adding a colour anyone has to verify.
+ */
+enum class AppAccent { Primary, Secondary, Tertiary }
+
+/**
+ * A sentence a user might say to Superin that this app answers, shown as a tappable
+ * example. [sendNow] for a prompt that is complete as written ("What should I focus on
+ * today?"); false for one the user will want to finish ("Remind me to … at 9am"), which
+ * fills the composer instead of sending.
+ */
+data class AppPrompt(@StringRes val textRes: Int, val sendNow: Boolean = false)
+
+/**
  * A plugin's UI entry point.
  *
  * Deliberately does NOT receive a NavGraphBuilder. Route strings in
@@ -76,6 +92,30 @@ interface AppEntry {
      */
     @get:StringRes
     val descriptionRes: Int
+
+    /** See [AppAccent]. */
+    val accent: AppAccent get() = AppAccent.Primary
+
+    /**
+     * What this app lets Superin do, one short line each ("Add tasks with due dates"),
+     * for the Store's detail sheet. Defaults to empty so a test fake need not care;
+     * every *bundled* app must declare at least two (AppEntryConformanceTest).
+     */
+    val abilities: List<Int> get() = emptyList()
+
+    /** Example requests, first two shown in the apps sheet and as chat suggestions. At least two. */
+    val prompts: List<AppPrompt> get() = emptyList()
+
+    /** What this app stores or sends, one line each, for the Store's detail sheet. At least one. */
+    val dataUse: List<Int> get() = emptyList()
+
+    /**
+     * The past-tense label a user reads for one of this app's backend tools ("Added a
+     * task" for `todo.add`), in the chat's step list and in Activity. `null` for a tool
+     * this app does not know; every tool in the plugin's `tools.py` must have one.
+     */
+    @StringRes
+    fun toolLabel(tool: String): Int? = null
 
     /** Resolves this plugin's machine-readable push payload into local resources and route params. */
     fun notification(data: Map<String, String>): AppNotification? = null

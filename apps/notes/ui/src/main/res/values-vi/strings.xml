@@ -18,4 +18,11 @@
     <string name="notes_field_tags_help">Các thẻ cách nhau bằng dấu phẩy</string>
     <string name="notes_store_description">Ghi lại rồi tìm lại được: tìm theo nội dung, gom bằng thẻ, hoặc chỉ cần nói với trợ lý.</string>
     <string name="notes_note_not_found">Ghi chú này không còn nữa.</string>
+    <string name="notes_ability_save">Lưu ghi chú và nhóm chúng bằng thẻ</string>
+    <string name="notes_ability_find">Tìm lại bất kỳ ghi chú nào theo nội dung</string>
+    <string name="notes_prompt_save">Ghi lại ý tưởng cho chuyến đi cuối tuần</string>
+    <string name="notes_prompt_find">Tìm các ghi chú về dự án</string>
+    <string name="notes_data_items">Ghi chú và thẻ của bạn, lưu trong tài khoản Superin</string>
+    <string name="notes_tool_add">Đã lưu ghi chú</string>
+    <string name="notes_tool_search">Đã tìm trong ghi chú</string>
 </resources>

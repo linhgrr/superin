@@ -24,4 +24,14 @@
     <string name="todo_task_not_found">Task này không còn nữa.</string>
     <string name="todo_push_due_title">Đến hạn</string>
     <string name="todo_push_due_body">“%1$s” đã đến hạn</string>
+    <string name="todo_ability_add">Thêm việc cần làm, kèm hạn chót nếu bạn muốn</string>
+    <string name="todo_ability_review">Cho bạn biết việc nào còn dang dở</string>
+    <string name="todo_ability_complete">Đánh dấu xong hoặc sửa việc</string>
+    <string name="todo_prompt_add">Thêm “hoàn thành báo cáo” vào danh sách, hạn thứ Sáu</string>
+    <string name="todo_prompt_focus">Hôm nay mình nên tập trung vào việc gì?</string>
+    <string name="todo_data_tasks">Các việc và hạn chót của bạn, lưu trong tài khoản Superin</string>
+    <string name="todo_data_push">Thông báo khi một việc đến hạn</string>
+    <string name="todo_tool_add">Đã thêm việc</string>
+    <string name="todo_tool_list">Đã xem danh sách việc</string>
+    <string name="todo_tool_update">Đã cập nhật việc</string>
 </resources>

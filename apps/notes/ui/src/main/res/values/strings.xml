@@ -25,4 +25,11 @@
          maps only its own codes, so this string is what stops it rendering as a
          bare token. tools/lint/check_isolation.py fails if it goes missing. -->
     <string name="notes_note_not_found">That note no longer exists.</string>
+    <string name="notes_ability_save">Save notes and group them with tags</string>
+    <string name="notes_ability_find">Find any note by what is in it</string>
+    <string name="notes_prompt_save">Note down my ideas for the weekend trip</string>
+    <string name="notes_prompt_find">Find my notes about the project</string>
+    <string name="notes_data_items">Your notes and tags, stored in your Superin account</string>
+    <string name="notes_tool_add">Saved a note</string>
+    <string name="notes_tool_search">Searched your notes</string>
 </resources>

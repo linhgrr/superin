@@ -38,4 +38,15 @@
     <string name="reminders_decrease">Decrease</string>
     <string name="reminders_deleted">Reminder deleted</string>
     <string name="reminders_undo">Undo</string>
+    <string name="reminders_ability_once">Remind you at the time you choose</string>
+    <string name="reminders_ability_repeat">Repeat every day, week or month</string>
+    <string name="reminders_ability_manage">List or cancel your reminders</string>
+    <string name="reminders_prompt_once">Remind me to pay the electricity bill tomorrow at 9am</string>
+    <string name="reminders_prompt_repeat">Remind me to drink water every day at 3pm</string>
+    <string name="reminders_prompt_list">What reminders do I have?</string>
+    <string name="reminders_data_items">Your reminders and their times, stored in your Superin account</string>
+    <string name="reminders_data_push">Notifications at the times you set</string>
+    <string name="reminders_tool_add">Set a reminder</string>
+    <string name="reminders_tool_list">Checked your reminders</string>
+    <string name="reminders_tool_delete">Deleted a reminder</string>
 </resources>

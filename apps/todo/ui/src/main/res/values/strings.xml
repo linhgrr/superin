@@ -25,4 +25,14 @@
     <string name="todo_task_not_found">That task no longer exists.</string>
     <string name="todo_push_due_title">Task due</string>
     <string name="todo_push_due_body">“%1$s” is due now</string>
+    <string name="todo_ability_add">Add tasks, with due dates if you want</string>
+    <string name="todo_ability_review">Tell you what is still open</string>
+    <string name="todo_ability_complete">Tick tasks off or change them</string>
+    <string name="todo_prompt_add">Add “finish my report” to my list, due Friday</string>
+    <string name="todo_prompt_focus">What should I focus on today?</string>
+    <string name="todo_data_tasks">Your tasks and due dates, stored in your Superin account</string>
+    <string name="todo_data_push">A notification when a task is due</string>
+    <string name="todo_tool_add">Added a task</string>
+    <string name="todo_tool_list">Checked your tasks</string>
+    <string name="todo_tool_update">Updated a task</string>
 </resources>
