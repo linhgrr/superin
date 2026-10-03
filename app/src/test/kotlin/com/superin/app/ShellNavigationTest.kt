@@ -3,6 +3,7 @@ package com.superin.app
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -384,6 +385,39 @@ class ShellNavigationTest {
         tap(R.string.store_installed_try)
 
         compose.onNode(hasSetTextAction() and hasText(prompt)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `installing from the detail sheet shows no banner behind its scrim`() {
+        // The sheet is its own window, so the Shell's snackbar would draw under it and time out unseen;
+        // the sheet's own Try saying chips do the banner's job.
+        premium = true
+        start()
+        tap(R.string.tab_store)
+        compose.onNodeWithText("Ghi chu").performScrollTo().performClick()
+        compose.waitForIdle()
+        val abilities = hasText(string(R.string.store_detail_abilities))
+        compose.onNode(abilities).assertIsDisplayed()
+
+        compose.onNode(hasText(string(R.string.action_install)) and hasAnySibling(abilities)).performClick()
+        compose.waitForIdle()
+
+        // The install ran, so the missing banner is the rule and not an install that never happened.
+        assertEquals(listOf(HttpStatusCode.NoContent), notesInstalls)
+        compose.onNodeWithText(string(R.string.store_installed_try)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `switching to Chat takes the install banner with it`() {
+        premium = true
+        start()
+        tap(R.string.tab_store)
+        scrollAndTap(R.string.action_install)
+        compose.onNodeWithText(string(R.string.store_installed_try)).assertIsDisplayed()
+
+        tap(R.string.tab_chat)
+
+        compose.onNodeWithText(string(R.string.store_installed_try)).assertDoesNotExist()
     }
 
     @Test

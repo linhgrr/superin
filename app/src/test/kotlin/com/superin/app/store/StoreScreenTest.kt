@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
@@ -443,6 +444,33 @@ class StoreScreenTest {
         compose.waitForIdle()
 
         assertEquals(3, loadCount)
+    }
+
+    @Test
+    fun `a card's tap is named Details for TalkBack`() {
+        val vm = mixedViewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        val card = compose.onNode(hasText("Notes") and hasClickAction()).fetchSemanticsNode()
+
+        assertEquals(string(R.string.apps_action_details), card.config[SemanticsActions.OnClick].label)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text, or the label is narrower than the spinner
+    fun `a busy card action keeps the width its label gave it`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        val before = installButtons()[0].getUnclippedBoundsInRoot().let { it.right - it.left }
+
+        vm.install("todo")
+        compose.waitForIdle()
+
+        assertEquals(before, installButtons()[0].getUnclippedBoundsInRoot().let { it.right - it.left })
     }
 
     @Test

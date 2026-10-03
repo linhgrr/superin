@@ -25,9 +25,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -366,24 +368,33 @@ internal fun Shell(
     // from Chat. Skipped on Chat itself, whose own card already says it.
     val snackbarHostState = remember { SnackbarHostState() }
     val onChatTab by rememberUpdatedState(selectedTab == "chat")
-    // Arriving on Chat takes a banner that is still up with it: Chat's own card says the same.
+    // Arriving on Chat takes a banner that is still up with it: the user went where the banner
+    // would have sent them.
     LaunchedEffect(onChatTab) { if (onChatTab) snackbarHostState.currentSnackbarData?.dismiss() }
+    // The app whose detail sheet is open, reported by the Store and My apps routes. The sheet is
+    // its own window, so a banner would draw under its scrim and time out unseen -- and its own
+    // *Try saying* chips already do the banner's job.
+    var sheetFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         storeViewModel.installed.collect { id ->
             val app = storeViewModel.state.value.apps.firstOrNull { it.id == id } ?: return@collect
             if (app.notifications == true) askNotificationPermission()
             val entry = bundled[id] ?: return@collect
-            if (onChatTab) return@collect
+            if (onChatTab || sheetFor == id) return@collect
             val prompt = entry.prompts.firstOrNull() ?: return@collect
             val promptText = context.getString(prompt.textRes)
-            val result = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.store_installed_banner, app.name, promptText),
-                actionLabel = context.getString(R.string.store_installed_try),
-                duration = SnackbarDuration.Long,
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                navController.openTab("chat")
-                chatViewModel.requestPrompt(promptText, prompt.sendNow)
+            // Its own coroutine: showSnackbar suspends until the banner goes (10 s or more), and the
+            // next install's permission ask must not wait behind it. The host queues the banners.
+            launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = context.getString(R.string.store_installed_banner, app.name, promptText),
+                    actionLabel = context.getString(R.string.store_installed_try),
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    navController.openTab("chat")
+                    chatViewModel.requestPrompt(promptText, prompt.sendNow)
+                }
             }
         }
     }
@@ -494,6 +505,7 @@ internal fun Shell(
                                 chatViewModel.requestPrompt(text, sendNow)
                             },
                             onToggleNotifications = onToggleNotifications,
+                            onSheetShown = { sheetFor = it },
                         )
                     }
                     composable("apps") {
@@ -510,6 +522,7 @@ internal fun Shell(
                                 chatViewModel.requestPrompt(text, sendNow)
                             },
                             onToggleNotifications = onToggleNotifications,
+                            onSheetShown = { sheetFor = it },
                         )
                     }
                     composable("profile") {

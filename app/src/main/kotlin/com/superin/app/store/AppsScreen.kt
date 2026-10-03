@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,7 @@ import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
 
 /**
  * The Apps tab's integration half. Same shape as [StoreRoute], and over the same
@@ -82,6 +84,7 @@ fun AppsRoute(
     onBrowseStore: () -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
+    onSheetShown: (appId: String?) -> Unit = {},
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
     val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
@@ -128,6 +131,7 @@ fun AppsRoute(
         onPrompt = onPrompt,
         popping = null,
         onPopped = {},
+        onSheetShown = onSheetShown,
         onDismiss = { detailsFor = null },
     )
 }
@@ -369,10 +373,12 @@ private fun InstalledAppCard(
         }
     }
     if (onClick != null) {
+        // The tap opens the app, or the paywall when locked; say which, for TalkBack.
+        val clickLabel = stringResource(storeAction(app, bundled = true)?.labelRes ?: R.string.action_open)
         OutlinedCard(
             onClick = onClick,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { semanticsOnClick(label = clickLabel, action = null) },
             shape = MaterialTheme.shapes.large,
             colors = colors,
             border = border,

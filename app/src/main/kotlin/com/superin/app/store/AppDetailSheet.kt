@@ -16,11 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,8 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
@@ -51,14 +47,17 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.launch
 import com.superin.platform.sdk.R as SdkR
 
 /**
  * What an app lets Superin do, with the one action to take. Shared by the Store and My apps
  * so both answer "what do I get?" the same way; the caller supplies the effects.
+ *
+ * Open, a prompt and Uninstall each leave the sheet: the effect runs, the sheet slides away
+ * through its own state (the M3-documented `hide()`), and only then is [onDismiss] called.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,13 +74,32 @@ internal fun AppDetailSheet(
     popKey: String? = null,
     onPopped: () -> Unit = {},
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // invokeOnCompletion also runs if the sheet leaves the composition mid-slide (Open navigates
+    // away), so the caller's state is cleared either way.
+    val slideAway = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+        Unit
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         AppDetailContent(
-            app, entry, busy, notificationsEnabled, onAction, onPrompt, onToggleNotifications, onUninstall,
-            popKey, onPopped,
+            app, entry, busy, notificationsEnabled,
+            onAction = { action ->
+                onAction(action)
+                if (action == StoreAction.Open) slideAway()
+            },
+            onPrompt = { text, sendNow ->
+                onPrompt(text, sendNow)
+                slideAway()
+            },
+            onToggleNotifications = onToggleNotifications,
+            onUninstall = {
+                onUninstall()
+                slideAway()
+            },
+            popKey = popKey,
+            onPopped = onPopped,
         )
     }
 }
@@ -130,7 +148,9 @@ private fun AppDetailContent(
         }
 
         // This sheet only opens for an app the build bundles, so the rule never returns null here.
-        storeAction(app, bundled = true)?.let { PrimaryAction(it, busy, onAction) }
+        storeAction(app, bundled = true)?.let {
+            StoreActionButton(it, busy, onAction, Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp))
+        }
 
         SectionHeader(stringResource(R.string.store_detail_abilities))
         entry.abilities.forEach { ability ->
@@ -200,30 +220,6 @@ private fun AppDetailContent(
             },
             onDismiss = { confirmUninstall = false },
         )
-    }
-}
-
-@Composable
-private fun PrimaryAction(action: StoreAction, busy: Boolean, onAction: (StoreAction) -> Unit) {
-    val name = stringResource(
-        when (action) {
-            StoreAction.Install -> R.string.action_install
-            StoreAction.Open -> R.string.action_open
-            StoreAction.Upgrade -> R.string.action_upgrade
-        },
-    )
-    // While busy only a spinner is drawn, so the button keeps its name for TalkBack.
-    val modifier = Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp)
-        .semantics { if (busy) contentDescription = name }
-    val label: @Composable () -> Unit = {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(name)
-    }
-    if (action == StoreAction.Open) {
-        FilledTonalButton(onClick = {
-            onAction(action)
-        }, enabled = !busy, shape = PillShape, modifier = modifier) { label() }
-    } else {
-        Button(onClick = { onAction(action) }, enabled = !busy, shape = PillShape, modifier = modifier) { label() }
     }
 }
 

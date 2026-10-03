@@ -83,7 +83,7 @@ enum class StatusTone { Neutral, Positive, Attention }
 /**
  * A small capsule naming a state. Three uses: [StatusTone.Neutral] for a plain fact
  * ("Not installed"), [StatusTone.Positive] for a good or earned state ("Active", "Premium"),
- * [StatusTone.Attention] for one the user should act on ("Needs update").
+ * [StatusTone.Attention] for one the user should act on ("Premium ended").
  */
 @Composable
 fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
@@ -97,6 +97,7 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
         text,
         maxLines = 1,
         softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.labelSmall,
         color = content,
         modifier = modifier
@@ -146,7 +147,7 @@ private fun ComponentsPreview() {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 StatusPill("Not installed", StatusTone.Neutral)
                 StatusPill("Active", StatusTone.Positive)
-                StatusPill("Needs update", StatusTone.Attention)
+                StatusPill("Premium ended", StatusTone.Attention)
             }
         }
     }

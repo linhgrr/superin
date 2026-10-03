@@ -1,8 +1,35 @@
 package com.superin.app.store
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.superin.app.R
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.theme.PillShape
 
 internal enum class StoreAction { Install, Open, Upgrade }
+
+/** The button label, and the click label TalkBack reads for a card whose tap does the same. */
+@get:StringRes
+internal val StoreAction.labelRes: Int
+    get() = when (this) {
+        StoreAction.Install -> R.string.action_install
+        StoreAction.Open -> R.string.action_open
+        StoreAction.Upgrade -> R.string.action_upgrade
+    }
 
 /**
  * The one rule the Store card, the detail sheet and the chat suggestion card share for
@@ -14,4 +41,40 @@ internal fun storeAction(app: StoreAppOut, bundled: Boolean): StoreAction? = whe
     app.installed && app.entitled == true -> StoreAction.Open
     app.installed -> StoreAction.Upgrade
     else -> StoreAction.Install
+}
+
+/**
+ * The Store card's and the detail sheet's primary button: the same label, busy state and
+ * shape, differing only in the [modifier] each lays it out with.
+ *
+ * While busy a spinner is drawn over the label, which stays laid out (invisible, and out of the
+ * semantics) so the button keeps its width; the button keeps the name for TalkBack instead.
+ */
+@Composable
+internal fun StoreActionButton(
+    action: StoreAction,
+    busy: Boolean,
+    onAction: (StoreAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val name = stringResource(action.labelRes)
+    val buttonModifier = modifier.semantics { if (busy) contentDescription = name }
+    val label: @Composable () -> Unit = {
+        Box(contentAlignment = Alignment.Center) {
+            Text(name, if (busy) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+    }
+    if (action == StoreAction.Open) {
+        FilledTonalButton(
+            onClick = { onAction(action) },
+            enabled = !busy,
+            shape = PillShape,
+            modifier = buttonModifier,
+        ) { label() }
+    } else {
+        Button(onClick = {
+            onAction(action)
+        }, enabled = !busy, shape = PillShape, modifier = buttonModifier) { label() }
+    }
 }

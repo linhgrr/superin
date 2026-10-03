@@ -1,6 +1,7 @@
 package com.superin.app.store
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -18,6 +20,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
@@ -543,6 +547,54 @@ class AppsScreenTest {
 
         assertEquals("/v1/notifications/prefs/todo" to false, notificationUpdate)
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout, see StoreScreenTest's badge tests
+    @Config(qualifiers = "vi-w360dp-h740dp")
+    fun `at 360dp the Vietnamese lapsed pill ellipsizes on one line instead of clipping`() {
+        // Measured at 360dp: the half-width card offers the pill's text 110px and "Premium da het han" needs
+        // 118.5px, so it cannot be whole here (it is at 393dp, tested below). It must degrade to an
+        // ellipsis on one line -- not wrap, not be cut mid-glyph -- and type stays at labelSmall.
+        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(string(R.string.apps_status_premium_ended), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue("clipped rather than ellipsized", layouts.single().isLineEllipsized(0))
+    }
+
+    @Test
+    fun `Open in the detail sheet opens the app and the sheet goes`() {
+        show(viewModel())
+        openOptions("Todo")
+        compose.onNodeWithText(string(R.string.apps_action_details)).performClick()
+        compose.waitForIdle()
+        val abilities = hasText(string(R.string.store_detail_abilities))
+        compose.onNode(abilities).assertIsDisplayed()
+
+        // Scoped to the sheet by its sibling header, like the dialog's confirm button above.
+        compose.onNode(hasText(string(R.string.action_open)) and hasAnySibling(abilities)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("todo"), opened)
+        compose.onNode(abilities).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a card's tap is named Open for TalkBack`() {
+        show(viewModel())
+        assertEquals(string(R.string.action_open), clickLabelOf("Todo"))
+    }
+
+    @Test
+    fun `a locked card's tap is named Upgrade for TalkBack`() {
+        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+        assertEquals(string(R.string.action_upgrade), clickLabelOf("Notes"))
+    }
+
+    private fun clickLabelOf(name: String) = compose.onNode(hasText(name) and hasClickAction())
+        .fetchSemanticsNode().config[SemanticsActions.OnClick].label
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout, see StoreScreenTest's badge tests

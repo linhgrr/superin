@@ -103,7 +103,8 @@ class InstallMomentTest {
         assertEquals(1, popped)
     }
 
-    // The hidden static the system's "remove animations" setting ends up in.
+    // The hidden static the system's "remove animations" setting ends up in. Reflective, so a
+    // Robolectric bump may break it; the pure `shouldPlay` test backstops the rule if it does.
     private fun setDurationScale(scale: Float) {
         ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
     }

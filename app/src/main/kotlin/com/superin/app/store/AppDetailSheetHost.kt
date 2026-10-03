@@ -1,6 +1,7 @@
 package com.superin.app.store
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 
@@ -12,7 +13,10 @@ import com.superin.platform.sdk.generated.StoreAppOut
  * @param detailsFor the app whose sheet is open, or null for none. Held by the Route, which
  *   saves it across rotation.
  * @param popping the app just installed, whose hero tile pops while its sheet is open.
- * @param onPrompt called after the sheet has been dismissed -- the prompt leaves for Chat.
+ * @param onPrompt the prompt leaves for Chat; the sheet slides away behind it.
+ * @param onSheetShown the app whose sheet is on screen, or null when none is. The sheet is its own
+ *   window, so the Shell's snackbar would draw under its scrim; the Shell skips the install banner
+ *   for that app instead, as the sheet's own *Try saying* chips already do its job.
  */
 @Composable
 internal fun AppDetailSheetHost(
@@ -28,11 +32,17 @@ internal fun AppDetailSheetHost(
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     popping: String?,
     onPopped: () -> Unit,
+    onSheetShown: (appId: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
     val app = apps.firstOrNull { it.id == detailsFor }
     val entry = detailsFor?.let(bundled::get)
+    val shown = detailsFor.takeIf { app != null && entry != null }
+    DisposableEffect(shown) {
+        onSheetShown(shown)
+        onDispose { onSheetShown(null) }
+    }
     if (app == null || entry == null) return
     AppDetailSheet(
         app = app,
@@ -40,17 +50,11 @@ internal fun AppDetailSheetHost(
         busy = app.id in pending,
         notificationsEnabled = prefs[app.id],
         onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id) },
-        onPrompt = { text, sendNow ->
-            onDismiss()
-            onPrompt(text, sendNow)
-        },
+        onPrompt = onPrompt,
         onToggleNotifications = { onToggleNotifications(app.id, it) },
         popKey = popping.takeIf { it == app.id },
         onPopped = onPopped,
-        onUninstall = {
-            onUninstall(app.id)
-            onDismiss()
-        },
+        onUninstall = { onUninstall(app.id) },
         onDismiss = onDismiss,
     )
 }

@@ -118,6 +118,10 @@ internal fun AppSuggestionCard(
  * The suggested apps whose card will draw: not waved off, and an app this build can offer
  * (it has an entry to draw and to open, and the catalogue knows it). The one rule for both
  * the transcript filter and the bubble, so a turn is never kept for a card that is not drawn.
+ *
+ * Needs the catalogue ([apps]) loaded: while the Store is loading or failing, a reopened conversation
+ * shows no suggestion cards, and a turn holding only suggestions draws no row. Deliberate -- there is
+ * no app name to show until the catalogue arrives.
  */
 internal fun shownSuggestions(
     message: ChatMessage,

@@ -10,14 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -34,7 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +48,6 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.isRefreshing
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -76,6 +71,7 @@ fun StoreRoute(
     onOpenApp: (appId: String) -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
+    onSheetShown: (appId: String?) -> Unit = {},
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
     // The app whose tile pops: the last one installed, kept until the next install so a
@@ -109,6 +105,7 @@ fun StoreRoute(
         onPrompt = onPrompt,
         popping = popping,
         onPopped = { popping = null },
+        onSheetShown = onSheetShown,
         onDismiss = { detailsFor = null },
     )
 }
@@ -315,15 +312,17 @@ private fun StoreAppCard(
             }
             storeAction(app, bundled = entry != null)?.let { action ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    CardAction(action, busy, onAction)
+                    StoreActionButton(action, busy, onAction, Modifier.height(48.dp))
                 }
             }
         }
     }
     if (entry != null) {
+        // The tap opens Details; say so, so TalkBack does not just announce "double tap to activate".
+        val detailsLabel = stringResource(R.string.apps_action_details)
         OutlinedCard(
             onClick = onOpenDetails,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { onClick(label = detailsLabel, action = null) },
             shape = MaterialTheme.shapes.large,
             colors = colors,
             border = border,
@@ -337,29 +336,6 @@ private fun StoreAppCard(
             border = border,
             content = { content() },
         )
-    }
-}
-
-@Composable
-private fun CardAction(action: StoreAction, busy: Boolean, onAction: (StoreAction) -> Unit) {
-    val name = stringResource(
-        when (action) {
-            StoreAction.Install -> R.string.action_install
-            StoreAction.Open -> R.string.action_open
-            StoreAction.Upgrade -> R.string.action_upgrade
-        },
-    )
-    // While busy only a spinner is drawn, so the button keeps its name for TalkBack.
-    val modifier = Modifier.height(48.dp).semantics { if (busy) contentDescription = name }
-    val label: @Composable () -> Unit = {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(name)
-    }
-    if (action == StoreAction.Open) {
-        FilledTonalButton(onClick = { onAction(action) }, enabled = !busy, shape = PillShape, modifier = modifier) {
-            label()
-        }
-    } else {
-        Button(onClick = { onAction(action) }, enabled = !busy, shape = PillShape, modifier = modifier) { label() }
     }
 }
 
