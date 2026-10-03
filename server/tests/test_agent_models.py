@@ -77,7 +77,7 @@ async def test_created_at_is_utc_aware(agent_db):
     assert conversation.created_at.tzinfo is not None
 
 
-async def test_a_message_stored_before_cards_existed_reads_with_none(agent_db):
+async def test_a_message_stored_before_cards_existed_reads_with_no_cards(agent_db):
     await Message.get_motor_collection().insert_one(
         {
             "user_id": "u1",
