@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +23,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -312,19 +316,31 @@ internal fun ChatComposer(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.extraLarge,
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        // One line: everything centred in the pill. Taller: the buttons ride the last line.
+        // The field's shortest height seen is its one-line height: taller than that = wrapped.
+        var oneLinePx by remember { mutableIntStateOf(Int.MAX_VALUE) }
+        var multiline by remember { mutableStateOf(false) }
+        Row(verticalAlignment = if (multiline) Alignment.Bottom else Alignment.CenterVertically) {
             // Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
-            IconButton(onClick = onOpenApps, enabled = !streaming && appsKnown, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
-                    contentDescription = stringResource(R.string.cd_open_apps),
-                )
+            // Each button sits in a 56dp box: that is the last-line row it stays centred in once
+            // the field grows past one line.
+            Box(Modifier.height(56.dp).padding(start = Spacing.xs), contentAlignment = Alignment.Center) {
+                IconButton(onClick = onOpenApps, enabled = !streaming && appsKnown) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
+                        contentDescription = stringResource(R.string.cd_open_apps),
+                    )
+                }
             }
             TextField(
                 value = draft,
                 onValueChange = onDraftChange,
                 modifier = Modifier
                     .weight(1f)
+                    .onSizeChanged {
+                        oneLinePx = minOf(oneLinePx, it.height)
+                        multiline = it.height > oneLinePx
+                    }
                     .focusRequester(focusRequester)
                     // Hardware Enter sends; Shift+Enter falls through and inserts a newline.
                     .onPreviewKeyEvent { e ->
@@ -350,20 +366,20 @@ internal fun ChatComposer(
                 // only an in-flight turn disables the input.
                 enabled = !streaming,
             )
-            FilledIconButton(
-                onClick = onSend,
-                enabled = canSend,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                ),
-                // 40dp is the visual size; minimumInteractiveComponentSize() makes the
-                // target 48dp without stretching the button.
-                modifier = Modifier.padding(end = Spacing.xs).size(40.dp).minimumInteractiveComponentSize(),
-            ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
-                    contentDescription = stringResource(R.string.cd_send),
-                )
+            Box(Modifier.height(56.dp).padding(end = Spacing.xs), contentAlignment = Alignment.Center) {
+                // M3's default: a 40dp circle inside a 48dp touch target.
+                FilledIconButton(
+                    onClick = onSend,
+                    enabled = canSend,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Icon(
+                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
+                        contentDescription = stringResource(R.string.cd_send),
+                    )
+                }
             }
         }
     }

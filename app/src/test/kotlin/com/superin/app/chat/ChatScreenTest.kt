@@ -502,6 +502,17 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `a one-line composer centres the plus, the text and send on the pill's midline`() {
+        renderScreen(ChatUiState(), entitlement = null, entitledAppIds = setOf("todo"))
+
+        fun centreY(node: androidx.compose.ui.test.SemanticsNodeInteraction) =
+            node.getBoundsInRoot().let { (it.top + it.bottom).value / 2 }
+        val field = centreY(compose.onNode(hasSetTextAction()))
+        assertEquals(field, centreY(compose.onNodeWithContentDescription(string(R.string.cd_send))), 1f)
+        assertEquals(field, centreY(compose.onNodeWithContentDescription(string(R.string.cd_open_apps))), 1f)
+    }
+
+    @Test
     fun `the plus button opens the apps sheet with each app's prompts`() {
         var browsed = 0
         val (bundled, apps) = promptApp(sendNow = false)

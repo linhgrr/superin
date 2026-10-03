@@ -27,7 +27,6 @@ import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -78,18 +77,14 @@ private fun UserBubble(message: ChatMessage) {
     )
 }
 
-/** A pending turn: the avatar thinking and the dots, before any reply event has arrived. */
+/** A pending turn: just the dots, before any reply event has arrived. */
 @Composable
 internal fun PendingTurn() {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AgentAvatar(thinking = true, size = 24.dp, contentDescription = null)
-        Spacer(Modifier.width(Spacing.sm))
-        ThinkingDots()
-    }
+    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { ThinkingDots() }
 }
 
 /**
- * An agent turn: no bubble, full width, opened by the avatar. Trimmed text, not raw: a model
+ * An agent turn: no bubble, full width. Trimmed text, not raw: a model
  * round usually ends in a newline, which Markdown parses as a top-level EOL node and charges
  * another block spacer for; trimming also collapses a card-only turn to just its cards.
  */
@@ -103,37 +98,31 @@ private fun AgentTurn(
     thinking: Boolean,
 ) {
     val body = message.text.trim()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        // The default "Superin" description, on the turn avatar only: it is what tells a screen
-        // reader who is speaking. The top bar's, the pending turn's and the cards' stay silent.
-        AgentAvatar(thinking = thinking, size = 24.dp)
-        Spacer(Modifier.width(Spacing.sm))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            if (message.steps.isNotEmpty()) {
-                ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty())
-            }
-            if (body.isNotEmpty()) {
-                // Per turn rather than one container over the transcript: a SelectionContainer
-                // around the LazyColumn would also swallow the taps that open a ChatCardItem.
-                SelectionContainer { MarkdownBubbleText(body) }
-            }
-            if (thinking) ThinkingDots()
-            if (message.cards.size >= 2) {
-                val n = message.cards.size
-                SectionHeader(pluralStringResource(R.plurals.chat_cards_done, n, n))
-            }
-            message.cards.forEach { card ->
-                ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), bundled, apps, onOpen)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    timeOf(message.at),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // Only where there is prose to copy: a button that copies "" is a lie.
-                if (body.isNotEmpty()) CopyReplyButton(body)
-            }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (message.steps.isNotEmpty()) {
+            ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty())
+        }
+        if (body.isNotEmpty()) {
+            // Per turn rather than one container over the transcript: a SelectionContainer
+            // around the LazyColumn would also swallow the taps that open a ChatCardItem.
+            SelectionContainer { MarkdownBubbleText(body) }
+        }
+        if (thinking) ThinkingDots()
+        if (message.cards.size >= 2) {
+            val n = message.cards.size
+            SectionHeader(pluralStringResource(R.plurals.chat_cards_done, n, n))
+        }
+        message.cards.forEach { card ->
+            ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), bundled, apps, onOpen)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                timeOf(message.at),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // Only where there is prose to copy: a button that copies "" is a lie.
+            if (body.isNotEmpty()) CopyReplyButton(body)
         }
     }
 }
