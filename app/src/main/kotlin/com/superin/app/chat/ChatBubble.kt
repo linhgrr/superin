@@ -138,20 +138,15 @@ private fun AgentTurn(
         message.cards.forEach { card ->
             ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), platform, bundled, apps, onOpen)
         }
-        message.suggestedApps.forEach { id ->
-            // No card for an app this build cannot offer: it has no entry to draw or to open.
-            val entry = bundled[id]
-            val app = apps.firstOrNull { it.id == id }
-            if (id !in dismissed && entry != null && app != null) {
-                AppSuggestionCard(
-                    app,
-                    entry,
-                    installing = id in pendingInstalls,
-                    onInstall = { onInstall(id) },
-                    onNotNow = { onDismissSuggestion(id) },
-                    onTryAgain = retry,
-                )
-            }
+        shownSuggestions(message, bundled, apps, dismissed).forEach { app ->
+            AppSuggestionCard(
+                app,
+                bundled.getValue(app.id),
+                installing = app.id in pendingInstalls,
+                onInstall = { onInstall(app.id) },
+                onNotNow = { onDismissSuggestion(app.id) },
+                onTryAgain = retry,
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

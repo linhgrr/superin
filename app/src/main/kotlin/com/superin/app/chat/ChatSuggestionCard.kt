@@ -114,6 +114,20 @@ internal fun AppSuggestionCard(
     }
 }
 
+/**
+ * The suggested apps whose card will draw: not waved off, and an app this build can offer
+ * (it has an entry to draw and to open, and the catalogue knows it). The one rule for both
+ * the transcript filter and the bubble, so a turn is never kept for a card that is not drawn.
+ */
+internal fun shownSuggestions(
+    message: ChatMessage,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    dismissed: Set<String>,
+): List<StoreAppOut> = message.suggestedApps.mapNotNull { id ->
+    apps.firstOrNull { it.id == id }?.takeIf { id !in dismissed && id in bundled }
+}
+
 private val PREVIEW_APP =
     StoreAppOut(id = "todo", name = "Todo", icon = "✅", premium = true, installed = false, entitled = false)
 

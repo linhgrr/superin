@@ -287,11 +287,36 @@ class ChatScreenTest {
             .assertDoesNotExist()
     }
 
+    // The agent's turn is stamped a few hours after the user's so its time text is its own.
+    private val agentAt = 1_800_000_000_000L
+    private fun suggestionAt(vararg ids: String) = suggestion(*ids).let { s ->
+        s.copy(messages = listOf(s.messages[0].copy(at = agentAt - 5 * 3_600_000L), s.messages[1].copy(at = agentAt)))
+    }
+
     @Test
-    fun `a suggestion for an app this build does not bundle shows no card`() {
-        renderScreen(suggestion("notes"), null, apps = listOf(notesApp(installed = false)))
+    fun `a suggestion-only turn for an app this build does not bundle draws no row at all`() {
+        renderScreen(suggestionAt("notes"), null, apps = listOf(notesApp(installed = false)))
         compose.onNodeWithText(string(R.string.chat_suggest_question, "Notes"), useUnmergedTree = true)
             .assertDoesNotExist()
+        compose.onAllNodesWithText(timeText(agentAt)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `waving off a suggestion-only turn removes its whole row`() {
+        val state = mutableStateOf(suggestionAt("notes"))
+        renderScreen(
+            state,
+            mutableStateOf(null),
+            bundled = mapOf("notes" to TestAppEntry("notes")),
+            apps = listOf(notesApp(installed = false)),
+            onDismissSuggestion = { state.value = state.value.copy(dismissedSuggestions = setOf(it)) },
+        )
+        compose.onAllNodesWithText(timeText(agentAt)).assertCountEquals(1)
+
+        compose.onNodeWithText(string(R.string.chat_suggest_not_now)).performClick()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(timeText(agentAt)).assertCountEquals(0)
     }
 
     @Test

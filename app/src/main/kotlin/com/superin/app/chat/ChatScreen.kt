@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -208,12 +207,29 @@ fun ChatScreen(
     // steps-only for the whole time the call is running -- exactly the window the
     // spinner exists to fill. Remembered because the draft TextField recomposes
     // this whole screen on every keystroke.
-    val visible = remember(state.messages) {
+    val visible = remember(state.messages, bundled, apps, state.dismissedSuggestions) {
         state.messages.filter {
             it.text.isNotBlank() ||
                 it.cards.isNotEmpty() ||
                 it.steps.isNotEmpty() ||
-                it.suggestedApps.isNotEmpty()
+                shownSuggestions(it, bundled, apps, state.dismissedSuggestions).isNotEmpty()
+        }
+    }
+
+    // What "Try again" re-sends, per turn that has a suggestion: the user message before it.
+    // One pass, not a scan per row.
+    val retryText = remember(visible) {
+        var lastAsked: String? = null
+        buildMap {
+            visible.forEach { m ->
+                if (m.fromUser) {
+                    lastAsked = m.text
+                } else {
+                    lastAsked?.let {
+                        if (m.suggestedApps.isNotEmpty()) put(m.displayKey, it)
+                    }
+                }
+            }
         }
     }
 
@@ -280,10 +296,8 @@ fun ChatScreen(
                     item { SuperinLoadMoreRow(onLoadOlderMessages) }
                 }
                 item { DateDivider(visible.first().at) }
-                itemsIndexed(visible, key = { _, it -> it.displayKey }) { index, message ->
-                    // The user message that led to a suggestion is what "Try again" re-sends.
-                    val asked = visible.subList(0, index).lastOrNull { it.fromUser }?.text
-                    val retry = asked?.let { { sendPrompt(it, state.streaming, onSend) } }
+                items(visible, key = { it.displayKey }) { message ->
+                    val retry = retryText[message.displayKey]?.let { { sendPrompt(it, state.streaming, onSend) } }
                     // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
                     // Removals are instant: a fading-out pending turn lingered as a ghost under the reply.
                     Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) {
