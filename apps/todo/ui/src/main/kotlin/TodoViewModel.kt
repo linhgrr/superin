@@ -24,13 +24,13 @@ import kotlinx.coroutines.launch
  */
 data class TodoContent(val tasks: List<TodoTaskOut>, val hasMore: Boolean = false)
 
-class TodoViewModel(private val api: TodoApi) : ViewModel() {
-    // Todo's own error codes and their messages. The platform SDK maps only its own
-    // vocabulary; a plugin's codes carry its id as a prefix and it renders them itself.
-    // tools/lint/check_isolation.py checks that every code the service raises has a string
-    // of the same name in this module's res/values.
-    private val messages = mapOf("todo_task_not_found" to UserMessage(R.string.todo_task_not_found))
+// Todo's own error codes and their messages. The platform SDK maps only its own
+// vocabulary; a plugin's codes carry its id as a prefix and it renders them itself.
+// tools/lint/check_isolation.py checks that every code the service raises has a string
+// of the same name in this module's res/values.
+internal val TODO_MESSAGES = mapOf("todo_task_not_found" to UserMessage(R.string.todo_task_not_found))
 
+class TodoViewModel(private val api: TodoApi) : ViewModel() {
     private val _state = MutableStateFlow<ScreenState<TodoContent>>(ScreenState.Loading)
     val state: StateFlow<ScreenState<TodoContent>> = _state
 
@@ -64,7 +64,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
             // already on screen -- must not blank it. Only a failure with nothing yet
             // loaded (state is still Loading) becomes Error, which is exactly the
             // transition failing() encodes.
-            _state.update { it.failing(e.toUserMessage(messages)) }
+            _state.update { it.failing(e.toUserMessage(TODO_MESSAGES)) }
         }
     }
 

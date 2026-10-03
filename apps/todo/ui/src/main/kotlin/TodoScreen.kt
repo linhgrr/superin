@@ -448,7 +448,7 @@ private fun TodoDeadlineRow(task: TodoTaskOut, onEdit: () -> Unit, onClear: () -
 }
 
 @Composable
-private fun formattedDeadline(dueMillis: Long): String {
+internal fun formattedDeadline(dueMillis: Long): String {
     val context = LocalContext.current
     val formatted = remember(context, dueMillis) {
         DateUtils.formatDateTime(

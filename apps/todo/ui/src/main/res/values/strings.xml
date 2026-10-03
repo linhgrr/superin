@@ -35,4 +35,7 @@
     <string name="todo_tool_add">Added a task</string>
     <string name="todo_tool_list">Checked your tasks</string>
     <string name="todo_tool_update">Updated a task</string>
+    <string name="todo_card_added">Task added</string>
+    <string name="todo_card_completed">Task completed</string>
+    <string name="todo_card_reopened">Task reopened</string>
 </resources>
