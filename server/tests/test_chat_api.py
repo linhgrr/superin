@@ -121,7 +121,29 @@ async def test_only_installed_apps_tools_are_offered(clean_db):
     app.state.model = FunctionModel(record)
     async for c in _client(app):
         await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("d1"))
-    assert seen["tools"] == []  # nothing installed for this device yet
+    # Nothing installed for this device yet: only the platform's own suggest tool,
+    # which can name nothing but an app that is not installed.
+    assert [t for t in seen["tools"] if t != "apps__suggest"] == []
+    assert "apps__suggest" in seen["tools"]
+
+
+async def test_with_every_app_installed_nothing_is_suggested(clean_db):
+    seen = {}
+
+    def record(messages, info):
+        seen["tools"] = [t.name for t in info.function_tools]
+        seen["prompt"] = messages[0].parts[0].content
+        return ModelResponse(parts=[TextPart("ok")])
+
+    app = _app()
+    app.state.model = FunctionModel(record)
+    async for c in _client(app):
+        headers = auth_headers("d-all")
+        for app_id in app.state.registry.apps:
+            assert (await c.post(f"/v1/store/apps/{app_id}/install", headers=headers)).status_code == 204
+        await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
+    assert "apps__suggest" not in seen["tools"]
+    assert "Apps the user can install" not in seen["prompt"]
 
 
 async def test_uninstalling_mid_conversation_takes_effect_on_the_next_turn(clean_db):
@@ -168,8 +190,10 @@ async def test_uninstalling_mid_conversation_takes_effect_on_the_next_turn(clean
         )
         assert second.status_code == 200
 
-    assert seen["tools"] == []
-    assert "Demo" not in seen["prompt"]
+    # Uninstalled, demo is merely installable again: only the platform suggest tool remains,
+    # and it is named under the installable section, never as installed.
+    assert seen["tools"] == ["apps__suggest"]
+    assert "Demo" not in seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
 
 
 async def test_conversations_are_listed_newest_first_and_paginated(clean_db):
@@ -411,7 +435,8 @@ async def test_the_prompt_names_the_mini_apps_the_user_has_installed(clean_db):
     # "minimal" is in the registry and NOT installed. This is the assertion that
     # separates "the installed list" from "the catalogue": telling the user about
     # a mini-app they never installed is the same class of mistake as the bug.
-    assert "Minimal" not in seen["prompt"]
+    installed_line = seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
+    assert "Minimal" not in installed_line
 
 
 async def test_the_prompt_says_outright_when_nothing_is_installed(clean_db):

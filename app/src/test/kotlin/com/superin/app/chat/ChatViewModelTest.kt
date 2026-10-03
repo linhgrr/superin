@@ -194,6 +194,15 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `an app suggestion lands on the reply once, however often it repeats`() = runTest(dispatcher) {
+        val suggestion = ChatEvent(type = ChatEvent.Type.app_suggestion, appId = "notes")
+        val vm = ChatViewModel(FakeChatApi(listOf(suggestion, suggestion, text("Notes can do that."), done("m", "c"))))
+        vm.send("save this idea")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("notes"), vm.state.value.messages.last().suggestedApps)
+    }
+
+    @Test
     fun `an exhausted quota sets the paywall flag rather than a generic error`() = runTest(dispatcher) {
         val vm = ChatViewModel(
             FakeChatApi(emptyList(), ApiException(ApiError("quota_exceeded"), 429)),
@@ -565,6 +574,7 @@ class ChatViewModelTest {
                             cards = listOf(
                                 ChatCard(appId = "todo", title = "Mua sữa", params = mapOf("taskId" to "t1")),
                             ),
+                            suggestedApps = listOf("notes"),
                         ),
                     ),
                 ),
@@ -578,6 +588,7 @@ class ChatViewModelTest {
         val reply = vm.state.value.messages.last()
         assertEquals(listOf(ToolStep("todo.add", ok = true)), reply.steps)
         assertEquals("Mua sữa", reply.cards.single().title)
+        assertEquals(listOf("notes"), reply.suggestedApps)
     }
 
     @Test

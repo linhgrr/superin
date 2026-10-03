@@ -23,6 +23,7 @@ from starlette.background import BackgroundTask
 from server.agent.loop import run_turn
 from server.agent.memory import FactMemory, NoopMemory
 from server.agent.models import Conversation, Message
+from server.agent.platform_tools import first_sentence, suggest_tool
 from server.agent.protocol import (
     ChatEvent,
     ChatRequest,
@@ -34,6 +35,7 @@ from server.agent.protocol import (
 from server.agent.quota import chat_quota
 from server.errors import AppError
 from server.loader import LoadedApp
+from server.models import UserApp
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
 from server.sdk import AppContext, get_app_context
 
@@ -111,6 +113,19 @@ async def chat(
     settings = request.app.state.settings
     model = request.app.state.model
     apps = await _live_apps(request, ctx)
+    registry = request.app.state.registry
+    # The raw install set, not `apps`: a lapsed-premium app is installed, so it is never
+    # offered for install (refinement R4-2).
+    # ponytail: a second UserApp read beside entitled_apps'; fold them if chat latency matters.
+    installed_ids = {row.app_id for row in await UserApp.find(UserApp.user_id == ctx.user_id).to_list()}
+    installable = {
+        app_id: [first_sentence(t.description) for t in loaded.tools]
+        for app_id, loaded in registry.apps.items()
+        if app_id not in installed_ids
+    }
+    tool_defs = [tool_def for loaded in apps for tool_def in loaded.tools]
+    if installable:
+        tool_defs.append(suggest_tool(installable.keys()))
     memory = (
         FactMemory(model=model, settings=settings) if settings.memory_enabled and model is not None else NoopMemory()
     )
@@ -120,10 +135,11 @@ async def chat(
     events = run_turn(
         replace(ctx, timezone=body.timezone),
         body,
-        [tool_def for loaded in apps for tool_def in loaded.tools],
+        tool_defs,
         settings,
         memory,
         installed_apps=[loaded.manifest.name for loaded in apps],
+        installable_apps=installable,
         model=model,
     )
 

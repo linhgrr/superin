@@ -29,6 +29,7 @@ import kotlinx.serialization.Contextual
  * @param icon 
  * @param premium 
  * @param installed 
+ * @param notifications 
  * @param entitled Whether this installed app is currently usable by the caller
  */
 @Serializable
@@ -49,6 +50,9 @@ data class StoreAppOut (
 
     @SerialName(value = "installed")
     val installed: kotlin.Boolean,
+
+    @SerialName(value = "notifications")
+    val notifications: kotlin.Boolean? = false,
 
     /* Whether this installed app is currently usable by the caller */
     @SerialName(value = "entitled")

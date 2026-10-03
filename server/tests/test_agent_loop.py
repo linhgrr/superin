@@ -16,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from server.agent.loop import run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, Conversation, Message
+from server.agent.platform_tools import first_sentence, suggest_tool
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
@@ -595,3 +596,66 @@ async def test_history_survives_one_message_larger_than_the_whole_budget(agent_d
 
     assert events[-1].type == "done"
     assert "Recent conversation" not in seen["prompt"]
+
+
+async def test_a_suggestion_becomes_an_event_and_is_kept_with_the_turn(agent_db):
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "notes"})]),
+        ModelResponse(parts=[TextPart("Notes can do that.")]),
+    )
+    events = await _collect(
+        run_turn(
+            CTX, ChatRequest(message="save this idea"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model
+        )
+    )
+
+    assert [e.app_id for e in events if e.type == "app_suggestion"] == ["notes"]
+    assistant = await CTX.repo(Message).find(Message.role == "assistant").first_or_none()
+    assert assistant.suggested_apps == ["notes"]
+
+
+async def test_a_suggestion_for_an_app_that_is_not_installable_is_refused(agent_db):
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "todo"})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="x"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model)
+    )
+
+    assert not [e for e in events if e.type == "app_suggestion"]
+    assert [(e.tool, e.ok) for e in events if e.type == "tool_finished"] == [("apps.suggest", False)]
+
+
+async def test_the_prompt_lists_the_apps_the_user_can_install(agent_db):
+    seen: dict = {}
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="x"),
+            [],
+            Settings(),
+            NoopMemory(),
+            installable_apps={"notes": ["Save a new note.", "Search the user's notes."]},
+            model=capture_system_prompt(seen),
+        )
+    )
+    assert "Apps the user can install" in seen["prompt"]
+    assert "- notes: Save a new note. Search the user's notes." in seen["prompt"]
+    assert seen["prompt"].isascii()
+
+
+async def test_with_nothing_left_to_install_the_prompt_has_no_such_section(agent_db):
+    seen: dict = {}
+    await _collect(
+        run_turn(CTX, ChatRequest(message="x"), [], Settings(), NoopMemory(), model=capture_system_prompt(seen))
+    )
+    assert "Apps the user can install" not in seen["prompt"]
+
+
+def test_first_sentence_keeps_its_full_stop_and_drops_the_rest():
+    assert (
+        first_sentence("Add a new task to the user's to-do list. Due dates are local.")
+        == "Add a new task to the user's to-do list."
+    )
+    assert first_sentence("No full stop here") == "No full stop here"

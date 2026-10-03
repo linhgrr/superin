@@ -27,6 +27,8 @@ class StoreAppOut(BaseModel):
     icon: str
     premium: bool
     installed: bool
+    # The app posts pushes (manifest); the client keys its notification status and permission ask on it.
+    notifications: bool = False
     entitled: bool = Field(
         default=False,
         description="Whether this installed app is currently usable by the caller",
@@ -51,6 +53,7 @@ async def catalog(request: Request, ctx: AppContext = Depends(get_app_context)) 
             icon=a.manifest.icon,
             premium=a.manifest.premium,
             installed=a.manifest.id in installed,
+            notifications=a.manifest.notifications,
             entitled=a.manifest.id in installed and (not a.manifest.premium or premium_active),
         )
         for a in registry.apps.values()

@@ -12,8 +12,15 @@ async def test_catalog_lists_demo(demo_client):
         "icon": "🧪",
         "premium": False,
         "installed": False,
+        "notifications": True,
         "entitled": False,
     }
+
+
+async def test_catalog_reports_whether_an_app_posts_notifications(demo_client):
+    apps = {a["id"]: a for a in (await demo_client.get("/v1/store/apps")).json()}
+    assert apps["demo"]["notifications"] is True
+    assert apps["minimal"]["notifications"] is False
 
 
 async def test_install_flow(demo_client):

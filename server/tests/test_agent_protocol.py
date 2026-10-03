@@ -50,6 +50,7 @@ def test_every_event_type_is_constructible_and_flat():
         ChatEvent.tool_started("todo.add"),
         ChatEvent.tool_finished("todo.add", ok=True),
         ChatEvent.card_event(ChatCard(app_id="todo", title="t")),
+        ChatEvent.app_suggestion("notes"),
         ChatEvent.done(message_id="m", conversation_id="c"),
         ChatEvent.error("internal_error"),
     ):
@@ -118,3 +119,9 @@ def test_message_out_carries_the_turns_cards_and_steps():
     assert [(c.tool, c.ok) for c in out.tool_calls] == [("todo.add", True)]
     assert out.cards[0].title == "Mua sữa"
     assert out.cards[0].params == {"taskId": "t1"}
+
+
+def test_message_out_carries_the_apps_the_turn_suggested():
+    message = Message(user_id="u1", conversation_id="c1", role="assistant", suggested_apps=["notes"])
+
+    assert to_message_out(message).suggested_apps == ["notes"]

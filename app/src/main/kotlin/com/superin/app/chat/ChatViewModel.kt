@@ -88,6 +88,8 @@ data class ChatMessage(
     val displayKey: String = id ?: UUID.randomUUID().toString(),
     val cards: List<ChatCard> = emptyList(),
     val steps: List<ToolStep> = emptyList(),
+    /** Ids of apps the agent proposed installing in this turn (§2.7). */
+    val suggestedApps: List<String> = emptyList(),
     /**
      * When this bubble happened.
      *
@@ -130,6 +132,7 @@ internal fun MessageOut.toChatMessage(): ChatMessage = ChatMessage(
     at = serverTimeMillis(createdAt),
     cards = cards.orEmpty(),
     steps = toolCalls.orEmpty().map { ToolStep(it.tool, it.ok) },
+    suggestedApps = suggestedApps.orEmpty(),
 )
 
 /**
@@ -324,6 +327,11 @@ class ChatViewModel(
                             val card = event.card ?: return@collect
                             updateReply(ensureReplyBubble(replyKey).also { replyKey = it }) { m ->
                                 m.copy(cards = m.cards + card)
+                            }
+                        }
+                        ChatEvent.Type.app_suggestion -> event.appId?.let { id ->
+                            updateReply(ensureReplyBubble(replyKey).also { replyKey = it }) { m ->
+                                if (id in m.suggestedApps) m else m.copy(suggestedApps = m.suggestedApps + id)
                             }
                         }
                         ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId

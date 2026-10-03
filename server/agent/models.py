@@ -96,6 +96,9 @@ class Message(Document):
     # The turn's result cards, as streamed (spec §8.2): reopening a conversation shows what
     # each tool did, not only the prose. Their state is the state at creation (spec §3).
     cards: list[ChatCard] = Field(default_factory=list)
+    # Apps the agent proposed installing in this turn (spec §2.7, §8.2): reopening a
+    # conversation shows the suggestion card again.
+    suggested_apps: list[str] = Field(default_factory=list)
     created_at: UtcMillis = Field(default_factory=utc_now)
 
     class Settings:

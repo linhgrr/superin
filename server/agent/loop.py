@@ -27,7 +27,7 @@ swallowed and reported as a normal completion.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
 from datetime import UTC
 from typing import Any
@@ -47,6 +47,7 @@ from pydantic_ai.usage import UsageLimits
 
 from server.agent.memory import MemoryProvider
 from server.agent.models import ChatCard, Conversation, Message, ToolCallRecord
+from server.agent.platform_tools import SUGGEST_TOOL
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import build_toolset
 from server.config import Settings
@@ -149,6 +150,7 @@ async def run_turn(
     settings: Settings,
     memory: MemoryProvider,
     installed_apps: Sequence[str] = (),
+    installable_apps: Mapping[str, Sequence[str]] | None = None,
     model: Model | str | None = None,
 ) -> AsyncIterator[ChatEvent]:
     # Setup raises too: a Mongo hiccup resolving the conversation, or a
@@ -198,6 +200,12 @@ async def run_turn(
             if installed_apps
             else "Mini-apps installed: none yet. The user can install some from Superin's Store."
         )
+        if installable_apps:
+            lines = "\n".join(f"- {app_id}: {' '.join(sentences)}" for app_id, sentences in installable_apps.items())
+            prompt_parts.append(
+                "Apps the user can install (not installed yet). When the user asks for something one of "
+                f"these does, call {SUGGEST_TOOL} with its id instead of saying you cannot:\n{lines}"
+            )
         prompt_parts.append(_current_time_prompt(request.timezone))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
@@ -217,6 +225,7 @@ async def run_turn(
     reply_chunks: list[str] = []
     tool_records: list[ToolCallRecord] = []
     cards: list[ChatCard] = []
+    suggested: list[str] = []
     error_code: str | None = None
 
     # Same invariant as above: nothing may escape as a raw exception.
@@ -232,6 +241,8 @@ async def run_turn(
                     reply_chunks.append(event.text)
                 elif event.type == "card" and event.card is not None:
                     cards.append(event.card)
+                elif event.type == "app_suggestion" and event.app_id and event.app_id not in suggested:
+                    suggested.append(event.app_id)
                 yield event
     except UsageLimitExceeded:
         # The round cap tripped: the model never stopped calling tools on
@@ -261,6 +272,7 @@ async def run_turn(
             content=reply,
             tool_calls=tool_records,
             cards=cards,
+            suggested_apps=suggested,
         )
         fields = {"updated_at": utc_now()}
         if conversation.title is None:
@@ -439,4 +451,7 @@ async def _tool_finished(
     )
     if card is not None:
         yield ChatEvent.card_event(card)
+    app_id = args.get("app_id")
+    if ok and name == SUGGEST_TOOL and isinstance(app_id, str):
+        yield ChatEvent.app_suggestion(app_id)
     yield ChatEvent.tool_finished(name, ok)

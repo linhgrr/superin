@@ -92,3 +92,4 @@ async def test_a_message_stored_before_cards_existed_reads_with_no_cards(agent_d
     stored = await AppContext(user_id="u1").repo(Message).find().to_list()
 
     assert stored[0].cards == []
+    assert stored[0].suggested_apps == []

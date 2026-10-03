@@ -32,6 +32,7 @@ import kotlinx.serialization.Contextual
  * @param messageId 
  * @param conversationId 
  * @param errorCode 
+ * @param appId 
  */
 @Serializable
 
@@ -59,14 +60,17 @@ data class ChatEvent (
     val conversationId: kotlin.String? = null,
 
     @SerialName(value = "error_code")
-    val errorCode: kotlin.String? = null
+    val errorCode: kotlin.String? = null,
+
+    @SerialName(value = "app_id")
+    val appId: kotlin.String? = null
 
 ) {
 
     /**
      * 
      *
-     * Values: text,tool_started,tool_finished,card,done,error
+     * Values: text,tool_started,tool_finished,card,app_suggestion,done,error
      */
     @Serializable
     enum class Type(val value: kotlin.String) {
@@ -74,6 +78,7 @@ data class ChatEvent (
         @SerialName(value = "tool_started") tool_started("tool_started"),
         @SerialName(value = "tool_finished") tool_finished("tool_finished"),
         @SerialName(value = "card") card("card"),
+        @SerialName(value = "app_suggestion") app_suggestion("app_suggestion"),
         @SerialName(value = "done") done("done"),
         @SerialName(value = "error") error("error");
     }
