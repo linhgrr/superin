@@ -133,7 +133,7 @@ time; long-press → *Delete conversation* with a confirm dialog (§8.5). Loadin
 - **Errors:** today's inline error row, restyled.
 - **Quota exhausted:** today's rules for *when* (refusal reset time in the future, or
   `remaining == 0`) and the low-quota line stay. The exhausted state becomes a card
-  above the composer: `mascot-oops` (small), *You've used this month's messages* + reset
+  above the composer: `mascot-oops` (small), *You've used all your messages for this plan* + reset
   time, *Your apps still work:* followed by one chip per installed app (glyph + name,
   tap opens the app), and *Upgrade* unless Premium.
 
@@ -157,7 +157,7 @@ Top to bottom, centred column, scrollable:
 1. `mascot-listen` art (120 dp) — `mascot-present` when no app is installed.
 2. *Good morning, Linh* / *Chào buổi sáng, Linh* (`headlineMedium`). Parts of day:
    05–11 morning, 12–17 afternoon, 18–04 evening. Name: the given name parsed from the
-   stored Google identity; without a name, *Good morning*.
+   stored Google identity (Google's `givenName`, stored at sign-in — never parsed from the display name, whose order varies by culture); without a name, *Good morning*.
 3. *What can I help with?* (`bodyLarge`, `onSurfaceVariant`).
 4. **Suggestions** — up to four `SuggestionCard`s in a 2-column grid:
    - one cross-app prompt when ≥ 2 apps are installed (shell resources:
@@ -373,10 +373,10 @@ next starts. Each §9 component is built in the phase that first renders it
 | Phase | Delivers |
 |---|---|
 | **R1 Foundation** | Rounded icons; mascot WebP + launcher icon; `MascotArt`/`AgentAvatar`, app identity (`AppGlyph`, accents) moved to the SDK; `AppAccent`/`AppPrompt` + `AppEntry` members implemented by Todo, Reminders, Notes (strings en/vi); conformance test; `new_app.py` update |
-| **R2 Shell + Chat** | Restyled bar/rail, plugin-screen chrome with *Ask Superin*; Chat tab (§2.1–2.6) incl. history sheet with delete UI, apps sheet, quota card; shell and chat tests migrated |
+| **R2 Shell + Chat** | Restyled bar/rail, plugin-screen chrome with *Ask Superin*; Chat tab (§2.1–2.6) incl. history sheet with delete UI, apps sheet, quota card; shell and chat tests migrated; `DELETE /v1/conversations/{id}` (§8.5, minus activity rows) |
 | **R3 Cards** | Backend §8.1–8.2 + codegen; plugin `ChatCard`s (§3); history renders cards and steps |
 | **R4 Store + My apps** | §4 (Store, detail sheet, install moment, My apps grid); backend §8.4 + suggestion card (§2.7) |
-| **R5 Activity** | Backend §8.3, §8.5, §8.6 + Activity screen and My apps strip (§5, §4.2) |
+| **R5 Activity** | Backend §8.3, §8.5's activity-row deletion, §8.6 + Activity screen and My apps strip (§5, §4.2) |
 | **R6 Onboarding** | Intro pager, sign-in page, pick-first-apps (§6) |
 | **R7 Polish** | Todo/Reminders/Notes screens restyled onto the components, Profile + Appearance, paywall restyle, tablet pass, reduced-motion and TalkBack pass |
 
