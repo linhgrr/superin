@@ -1,0 +1,5 @@
+# Raw generations, rejected concepts and third-party reference screenshots stay local:
+# they are large, reproducible from the generation thread, or not ours to redistribute.
+mascot/source/
+mascot/concepts/
+reference/
