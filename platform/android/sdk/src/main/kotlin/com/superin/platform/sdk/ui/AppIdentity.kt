@@ -1,15 +1,21 @@
 package com.superin.platform.sdk.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.R
@@ -88,5 +94,26 @@ fun AppGlyph(icon: AppIcon, tint: Color, style: TextStyle, modifier: Modifier = 
     when (icon) {
         is AppIcon.Drawable -> Icon(painterResource(icon.res), contentDescription = null, modifier, tint = tint)
         is AppIcon.Emoji -> Text(icon.text, modifier, style = style)
+    }
+}
+
+/**
+ * An app's rounded accent tile: a drawable glyph at 60% of the tile, an emoji at half its
+ * height in sp, so both scale with [size] rather than with the text scale.
+ */
+@Composable
+fun AppTile(icon: AppIcon, accent: AppAccent, size: Dp, modifier: Modifier = Modifier) {
+    val colors = accent.colors()
+    val emojiSize = with(LocalDensity.current) { (size * 0.5f).toSp() }
+    Box(
+        modifier.size(size).background(colors.container, MaterialTheme.shapes.medium),
+        contentAlignment = Alignment.Center,
+    ) {
+        AppGlyph(
+            icon,
+            colors.onContainer,
+            MaterialTheme.typography.labelLarge.copy(fontSize = emojiSize),
+            Modifier.size(size * 0.6f),
+        )
     }
 }

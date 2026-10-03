@@ -3,6 +3,10 @@ package com.superin.platform.sdk
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.DefaultChatCard
 
 class PlatformContext(val http: PlatformHttp)
 
@@ -119,6 +123,21 @@ interface AppEntry {
 
     /** Resolves this plugin's machine-readable push payload into local resources and route params. */
     fun notification(data: Map<String, String>): AppNotification? = null
+
+    /**
+     * This app's card for one of its results in chat (spec §3), built on
+     * [com.superin.platform.sdk.ui.ActionCard]. The default is the generic card; an app overrides
+     * it to show its own state and actions. May create a small ViewModel with
+     * `viewModel(key = …)` for in-place actions.
+     *
+     * @param card what the app's tool emitted: the plugin's own `params` keys, never prose.
+     * @param onOpen opens the thing in this app, or null when the user cannot open it (not
+     *   installed). An app with nothing to open shows no Open.
+     */
+    @Composable
+    fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
+        DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
+    }
 
     /**
      * @param platform the process-wide services a plugin may use.

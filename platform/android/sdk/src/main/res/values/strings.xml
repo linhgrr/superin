@@ -37,5 +37,6 @@
     <string name="superin_discard_title">Discard changes?</string>
     <string name="superin_action_discard">Discard</string>
     <string name="superin_action_keep_editing">Keep editing</string>
+    <string name="superin_action_open">Open</string>
     <string name="superin_agent_name" translatable="false">Superin</string>
 </resources>
