@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -103,6 +104,19 @@ private class ScriptedChatApi(
     }
 
     override suspend fun deleteConversation(conversationId: String) = Unit
+}
+
+/** A plugin that labels `todo.add`, with any string that exists. */
+private object LabelledEntry : AppEntry {
+    override val appId = "todo"
+    override val titleRes = R.string.app_name
+    override val iconRes = SdkR.drawable.superin_ic_extension
+    override val descriptionRes = R.string.store_intro_body
+
+    override fun toolLabel(tool: String): Int? = if (tool == "todo.add") R.string.action_open else null
+
+    @androidx.compose.runtime.Composable
+    override fun Content(platform: com.superin.platform.sdk.PlatformContext, params: Map<String, String>) = Unit
 }
 
 /** The catalogue entry the trace header derives "Viec can lam" from, via the `todo_` tool prefix. */
@@ -302,7 +316,8 @@ class ChatScreenTest {
         val vm = runningToolViewModel()
         show(vm, apps = listOf(todoApp))
 
-        compose.onNodeWithText(string(R.string.chat_status_using, "Viec can lam")).assertIsDisplayed()
+        // The top bar comes first in the tree; the running step reads the same.
+        compose.onAllNodesWithText(string(R.string.chat_status_using, "Viec can lam")).onFirst().assertIsDisplayed()
     }
 
     @Test
@@ -393,38 +408,33 @@ class ChatScreenTest {
 
         // The reply bubble holds a step and nothing else -- the backend emits a
         // round's text after that round's tool events, so a first-round tool call
-        // has no text to carry the bubble.
-        compose.onNodeWithText(string(R.string.chat_tool_running, "todo.add")).assertIsDisplayed()
+        // has no text to carry the bubble. Two nodes read the same: the top bar's
+        // status and the running step.
+        compose.onAllNodesWithText(string(R.string.chat_status_using, "todo.add")).assertCountEquals(2)
     }
 
     @Test
-    fun `the trace header names the app, not the tool`() {
-        // The point of the derivation: `todo.add` is an identifier the server chose,
-        // "Viec can lam" is what the user installed, and the catalogue this screen
-        // already receives is the only place the second name exists.
+    fun `the apps row names the app, not the tool`() {
+        // `todo.add` is an identifier the server chose, "Viec can lam" is what the user
+        // installed, and the catalogue this screen receives is the only place the second
+        // name exists.
         val vm = runningToolViewModel()
         show(vm, apps = listOf(todoApp))
 
-        // Pending form: nothing has resolved, so the elapsed clause is absent rather
-        // than rendered as "0 ms".
-        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "Viec can lam")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_apps_used, "Viec can lam")).assertIsDisplayed()
     }
 
     @Test
-    fun `the trace header falls back to the tool name when no app claims it`() {
+    fun `the apps row falls back to the tool name when no app claims it`() {
         // Same screen, empty catalogue -- the state a first composition is genuinely
         // in while the Store request is still in flight.
         val vm = runningToolViewModel()
         show(vm)
 
-        compose.onNodeWithText(string(R.string.chat_trace_header_pending, "todo.add")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_apps_used, "todo.add")).assertIsDisplayed()
     }
 
-    /**
-     * A turn that calls one tool, gets an answer, and replies -- the ordinary shape, and
-     * the only one where the trace is collapsible. The clock is pinned so the header's
-     * elapsed clause is a number the test can name.
-     */
+    /** A turn that calls one tool, gets an answer, and replies -- the only shape where the steps collapse. */
     private fun finishedTraceViewModel() = ChatViewModel(
         ScriptedChatApi(
             listOf(
@@ -437,42 +447,35 @@ class ChatScreenTest {
         now = { 0L },
     )
 
-    private val finishedHeader: String
-        get() = string(R.string.chat_trace_header, "todo.add", 0)
+    private val finishedRow: String
+        get() = string(R.string.chat_apps_used, "todo.add")
 
     @Test
-    fun `a finished trace keeps its identifiers behind the header`() {
-        // The header says the readable thing; `todo.add` is an identifier the server
-        // chose, and §9 rules out inventing a sentence for it -- so it is ranked below
-        // the header rather than reworded.
+    fun `a finished turn collapses its steps behind the apps row`() {
         val vm = finishedTraceViewModel()
         show(vm)
 
-        compose.onNodeWithText(finishedHeader).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.chat_tool_done)).assertDoesNotExist()
+        // One node: the apps row. The step (labelled the same, with no plugin label)
+        // is hidden.
+        compose.onAllNodesWithText(finishedRow).assertCountEquals(1)
     }
 
     @Test
-    fun `tapping the header brings the steps back`() {
-        // Nothing is hidden, only ranked: one tap and the identifiers are all there.
+    fun `tapping the apps row brings the steps back`() {
         val vm = finishedTraceViewModel()
         show(vm)
 
-        compose.onNodeWithText(finishedHeader).performClick()
+        compose.onNodeWithText(finishedRow).performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText(string(R.string.chat_tool_done)).assertIsDisplayed()
-        compose.onNodeWithText("todo.add").assertIsDisplayed()
+        compose.onAllNodesWithText(finishedRow).assertCountEquals(2)
     }
 
     @Test
     fun `a failure a later call recovered does not shout`() {
-        // The user's own transcript: complete failed, list succeeded, complete
-        // succeeded. The turn finished the job, and the red row used to sit at the same
-        // weight as the successes -- so the screen read "broken" where the truth was
-        // "retried, then fine". Ranking, not relabelling: the header is a neutral
-        // factual summary, and nothing here calls the second call a retry, because
-        // (tool, ok, elapsedMs) cannot tell one from two independent completes.
+        // complete failed, list succeeded, complete succeeded: the turn finished the job,
+        // so the failure stays behind the apps row instead of sitting at the weight of the
+        // successes.
         val vm = ChatViewModel(
             ScriptedChatApi(
                 listOf(
@@ -490,17 +493,15 @@ class ChatScreenTest {
         )
         show(vm, apps = listOf(todoApp))
 
-        compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).assertIsDisplayed()
-        // How much it is holding, so the collapse hides no quantity either.
-        compose.onNodeWithText(pluralString(R.plurals.chat_trace_steps, 3, 3)).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertDoesNotExist()
+        val row = string(R.string.chat_apps_used, "Viec can lam")
+        compose.onNodeWithText(row).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_step_failed, "Viec can lam")).assertDoesNotExist()
 
-        compose.onNodeWithText(string(R.string.chat_trace_header, "Viec can lam", 0)).performClick()
+        compose.onNodeWithText(row).performClick()
         compose.waitForIdle()
 
-        // Ranked below the header, never removed: the failure is still there for
-        // anyone who looks.
-        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
+        // Ranked below the row, never removed.
+        compose.onNodeWithText(string(R.string.chat_step_failed, "Viec can lam")).assertIsDisplayed()
     }
 
     @Test
@@ -517,12 +518,44 @@ class ChatScreenTest {
         )
         show(vm)
 
-        // No tap needed: the bubble carries no prose, so the trace is the only account
-        // of the turn there is and stays open (ToolTraceCard.pinnedOpen).
-        compose.onNodeWithText(string(R.string.chat_tool_failed)).assertIsDisplayed()
-        // Named, not anonymous: a dropped stream mid-multi-tool-turn otherwise
-        // leaves a stack of identical "Lỗi" rows with nothing to tell them apart.
-        compose.onNodeWithText("todo.add").assertIsDisplayed()
+        // No tap needed: the bubble carries no prose, so the steps are the only account
+        // of the turn there is and stay open. Named, not anonymous.
+        compose.onNodeWithText(string(R.string.chat_step_failed, "todo.add")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a step reads the plugin's own label once its call succeeds`() {
+        val vm = finishedTraceViewModel()
+        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to LabelledEntry))
+
+        compose.onNodeWithText(string(R.string.chat_apps_used, "Viec can lam")).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.action_open)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a turn with two cards groups them under done`() {
+        val vm = ChatViewModel(
+            ScriptedChatApi(
+                listOf(
+                    ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Một")),
+                    ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Hai")),
+                    ChatEvent(type = ChatEvent.Type.done),
+                ),
+            ),
+        )
+        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to TestAppEntry("todo")))
+
+        compose.onNodeWithText(pluralString(R.plurals.chat_cards_done, 2, 2)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `before the first reply event, Superin is shown thinking`() {
+        val vm = ChatViewModel(ScriptedChatApi(hang = toolNeverFinishes))
+        show(vm)
+
+        compose.onNodeWithContentDescription(string(R.string.cd_superin_thinking)).assertIsDisplayed()
     }
 
     @Test

@@ -394,6 +394,7 @@ private fun BubblePreview(vararg messages: ChatMessage) {
                         // faking one.
                         apps = emptyList(),
                         onOpen = {},
+                        thinking = false,
                     )
                 }
             }
@@ -547,9 +548,8 @@ private fun DegradationPreview() = BubblePreview(
 )
 
 /**
- * The tool trace in all three states at once: a call still running, one that
- * succeeded with an elapsed time, and one that failed -- Task 7's addition to
- * [ChatBubble].
+ * A turn's steps in all three states at once: a call still running, one that
+ * succeeded and one that failed.
  */
 @Preview(name = "Tool trace", showBackground = true, widthDp = 360)
 @Preview(name = "Tool trace, dark", showBackground = true, widthDp = 360, uiMode = UI_MODE_NIGHT_YES)
@@ -559,8 +559,8 @@ private fun ToolTracePreview() = BubblePreview(
         text = "Mình đã thêm **Mua sữa** vào danh sách.",
         fromUser = false,
         steps = listOf(
-            ToolStep("todo_add", ok = true, elapsedMs = 120),
-            ToolStep("todo_list", ok = false, elapsedMs = 40),
+            ToolStep("todo_add", ok = true),
+            ToolStep("todo_list", ok = false),
             ToolStep("todo_sync"),
         ),
     ),

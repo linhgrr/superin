@@ -10,7 +10,6 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
-import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
@@ -30,19 +29,13 @@ import java.util.UUID
  *
  * `ok == null` means the call is still running: the stream sends `tool_started`
  * and `tool_finished` as a pair, and everything between them is time the user is
- * watching. [elapsedMs] is the client's own measurement of that gap — the server
- * sends no timing, so nothing here claims to be a server-side duration.
+ * watching.
  *
- * [tool] is the raw tool name (`todo_add`). The stream sends an identifier and
- * this app has no catalogue of prose names for tools, so the screen frames the
- * identifier rather than inventing a sentence for it.
+ * [tool] is the raw tool name (`todo_add`); the screen labels it through [stepLabel],
+ * so the user reads their own language, not the identifier.
  */
 @Immutable
-data class ToolStep(
-    val tool: String,
-    val ok: Boolean? = null,
-    val elapsedMs: Long? = null,
-)
+data class ToolStep(val tool: String, val ok: Boolean? = null)
 
 /**
  * Resolves the oldest still-running call of [tool], leaving every other step alone.
@@ -52,11 +45,11 @@ data class ToolStep(
  * Pure and top-level for the same reason as [joinReplyChunk]: it is the kind of
  * rule that is easy to get subtly wrong and impossible to see going wrong.
  */
-fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean, elapsedMs: Long?): List<ToolStep> {
+fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean): List<ToolStep> {
     val index = steps.indexOfFirst { it.tool == tool && it.ok == null }
     if (index < 0) return steps
     return steps.mapIndexed { i, step ->
-        if (i == index) step.copy(ok = ok, elapsedMs = elapsedMs) else step
+        if (i == index) step.copy(ok = ok) else step
     }
 }
 
@@ -69,35 +62,6 @@ fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean, elapsedMs: Lon
  */
 fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
     steps.map { if (it.ok == null) it.copy(ok = false) else it }
-
-/**
- * The display name of the app a tool belongs to, or the raw tool name when no app claims it.
- *
- * A plugin's tool is named `<app_id>.<verb>` (README "Tên tool không được chứa dấu chấm trên
- * wire"), so the prefix names the app and the Store catalogue the chat screen already receives
- * supplies its name. Both spellings are matched because both reach this function: the readable
- * `todo.list` is what `_tool_name` resolves for a tool it can find, and the wire form
- * `todo__list` is what it falls back to for one it cannot.
- *
- * Matched with `startsWith("<id><sep>")` rather than `substringBefore('.')`: an app id may
- * itself contain the separator, and the prefix test stays right when it does. It also keeps
- * `todolist.add` from being read as the `todo` app's.
- *
- * Falling back to the identifier is the honest answer, not a placeholder: a shell tool belongs
- * to no app at all, and a catalogue that has not loaded yet knows no names.
- */
-fun appNameForTool(tool: String, apps: List<StoreAppOut>): String =
-    apps.firstOrNull { tool.startsWith("${it.id}.") || tool.startsWith("${it.id}__") }?.name ?: tool
-
-/**
- * The client-measured time a trace's resolved calls took, or null while none has resolved.
- *
- * Null rather than 0: "nothing has come back yet" and "the calls took no time" are different
- * facts, and the trace header omits its elapsed clause entirely for the first rather than
- * printing `0 ms`. A step the turn abandoned ([failUnresolvedSteps]) resolves without an
- * elapsed time and so contributes nothing here, which is the same rule.
- */
-fun elapsedTotalMs(steps: List<ToolStep>): Long? = steps.mapNotNull { it.elapsedMs }.takeIf { it.isNotEmpty() }?.sum()
 
 /**
  * One bubble in the chat transcript.
@@ -279,8 +243,7 @@ data class ChatUiState(
 
 class ChatViewModel(
     private val api: ChatApi,
-    // Injected so a test can pin both the message stamp and a tool's elapsed
-    // time; production always passes the real clock.
+    // Injected so a test can pin the message stamp; production always passes the real clock.
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
@@ -326,9 +289,6 @@ class ChatViewModel(
             // somebody else's message. An identity the list cannot renumber is the fix;
             // it also survives any other prepend the transcript grows later.
             var replyKey: String? = null
-            // Belongs to the turn, not the ViewModel: one start time per tool
-            // name, keyed by name because tool_finished carries no call id.
-            val startedAt = mutableMapOf<String, Long>()
             try {
                 api.send(text.trim(), conversationId).collect { event ->
                     // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
@@ -357,21 +317,13 @@ class ChatViewModel(
                         ChatEvent.Type.tool_started -> {
                             val tool = event.tool ?: return@collect
                             val key = ensureReplyBubble(replyKey).also { replyKey = it }
-                            // ponytail: one start time per tool name, so two
-                            // overlapping calls to the SAME tool would collide.
-                            // The agent loop calls tools one at a time
-                            // (server/agent/loop.py), so today they cannot
-                            // overlap; make this a per-call id if it ever runs
-                            // them in parallel.
-                            startedAt[tool] = now()
                             updateReply(key) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
                         }
                         ChatEvent.Type.tool_finished -> {
                             val tool = event.tool ?: return@collect
                             val key = replyKey ?: return@collect
-                            val elapsed = startedAt.remove(tool)?.let { now() - it }
                             updateReply(key) { m ->
-                                m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false, elapsed))
+                                m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false))
                             }
                         }
                     }

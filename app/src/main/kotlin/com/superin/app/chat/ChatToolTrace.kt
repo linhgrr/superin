@@ -1,17 +1,26 @@
 package com.superin.app.chat
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
+import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,86 +30,104 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.accentOf
+import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.R as SdkR
 
-/** The tool-call trace: a header naming the app, then one row per [ToolStep] in stream order. */
+private const val MAX_TILES = 3
+
+/**
+ * What a turn did with the apps: a "Used Reminders · Todo" row that toggles one labelled
+ * row per [ToolStep] (spec 2.3). Open while a call is still running or the turn has no
+ * prose -- the steps are then the only account of the turn there is -- and togglable
+ * otherwise. A step says what happened, never how long it took.
+ */
 @Composable
-internal fun ToolTraceCard(steps: List<ToolStep>, apps: List<StoreAppOut>, noReplyText: Boolean) {
+internal fun ToolTrace(
+    steps: List<ToolStep>,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    noReplyText: Boolean,
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    // Both facts the data states, never a guess at intent: a call still running (the
-    // spinner is the whole reason to show a trace live), and a bubble with no prose.
     val pinnedOpen = noReplyText || steps.any { it.ok == null }
     val showSteps = pinnedOpen || expanded
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    val appIds = bundled.keys + apps.map { it.id }
 
-    Card(
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        // No spacedBy on this Column: AnimatedVisibility keeps a zero-size node while it
-        // is hidden, and an arrangement would still charge a gap for it -- leaving a
-        // collapsed card padded as though something were under the header.
-        Column(Modifier.padding(Spacing.md)) {
-            ToolTraceHeader(
-                steps = steps,
-                apps = apps,
-                showSteps = showSteps,
-                onToggle = if (pinnedOpen) null else ({ expanded = !expanded }),
-            )
-            AnimatedVisibility(visible = showSteps) {
-                Column(
-                    Modifier.padding(top = Spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    steps.forEach { step -> ToolStepRow(step) }
-                }
+    // No spacedBy: AnimatedVisibility keeps a zero-size node while hidden, and an
+    // arrangement would still charge a gap for it.
+    Column {
+        AppsRow(
+            subjects = appsUsed(steps, appIds),
+            appIds = appIds,
+            bundled = bundled,
+            apps = apps,
+            showSteps = showSteps,
+            animate = animate,
+            onToggle = if (pinnedOpen) null else ({ expanded = !expanded }),
+        )
+        AnimatedVisibility(
+            visible = showSteps,
+            enter = if (animate) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animate) fadeOut() + shrinkVertically() else ExitTransition.None,
+        ) {
+            Column(
+                Modifier.padding(bottom = Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                steps.forEach { StepRow(it, bundled, apps, appIds) }
             }
         }
     }
 }
 
+/** An app's display name: the catalogue's, else its entry's title, else [subject] itself (a raw tool). */
+@Composable
+private fun nameOf(subject: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
+    apps.firstOrNull { it.id == subject }?.name
+        ?: bundled[subject]?.let { stringResource(it.titleRes) }
+        ?: subject
+
 /**
- * The one-line summary above the steps: which app was called, how long its finished
- * calls took by the client's own measurement, and -- when there is more than one -- how
- * many steps are behind it, so a collapsed trace still says how much it is holding.
- *
- * Named from the *first* step, not from every step: the header is one sentence and a turn's
- * calls in practice come from the app the request was about. [appNameForTool] falls back to
- * the raw tool name when the catalogue cannot name it, so nothing here invents a name.
- *
- * The elapsed clause is dropped entirely while [elapsedTotalMs] is null rather than rendered
- * as `0 ms` -- a zero would claim a measurement that has not been taken.
- *
- * A null [onToggle] means there is nothing to toggle, because the steps are pinned open.
- * The row is then not clickable and grows no chevron, rather than offering a tap that
- * would do nothing visible.
+ * A null [onToggle] means the steps are pinned open: the row is then not clickable and
+ * grows no chevron, rather than offering a tap that would do nothing.
  */
 @Composable
-private fun ToolTraceHeader(
-    steps: List<ToolStep>,
+private fun AppsRow(
+    subjects: List<String>,
+    appIds: Collection<String>,
+    bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     showSteps: Boolean,
+    animate: Boolean,
     onToggle: (() -> Unit)?,
 ) {
-    val name = appNameForTool(steps.first().tool, apps)
-    val elapsed = elapsedTotalMs(steps)
-    // The whole row is the control, so it is the row that carries the state TalkBack
-    // reads; the chevron is decorative and takes no description of its own.
+    // The whole row is the control, so it carries the state TalkBack reads.
     val state = stringResource(
         if (showSteps) R.string.chat_trace_steps_shown else R.string.chat_trace_steps_hidden,
     )
-    val chevron by animateFloatAsState(if (showSteps) 180f else 0f, label = "trace-chevron")
+    val chevron by animateFloatAsState(
+        if (showSteps) 180f else 0f,
+        animationSpec = if (animate) tween() else snap(),
+        label = "trace-chevron",
+    )
+    val names = subjects.map { nameOf(it, bundled, apps) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -108,45 +135,38 @@ private fun ToolTraceHeader(
                 if (onToggle == null) {
                     Modifier
                 } else {
-                    // heightIn, not padding: this row is the affordance's touch target
-                    // and has to clear 48dp on its own (§10).
-                    Modifier
-                        .clickable(role = Role.Button, onClick = onToggle)
-                        .semantics { stateDescription = state }
-                        .heightIn(min = 48.dp)
+                    Modifier.clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = state }
                 },
-            ),
+            )
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Icon(
-            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_sync),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.spinning(steps.any { it.ok == null }),
-        )
+        subjects.filter { it in appIds }.take(MAX_TILES).forEach { id ->
+            val accent = accentOf(id, bundled).colors()
+            Box(
+                Modifier.size(20.dp).background(accent.container, MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center,
+            ) {
+                // The glyph is a 24 dp icon; scaled into the 20 dp tile rather than overflowing it.
+                Box(Modifier.scale(0.7f)) {
+                    AppGlyph(
+                        appIconOf(id, bundled, apps.firstOrNull { it.id == id }?.icon),
+                        tint = accent.onContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
         Text(
-            if (elapsed == null) {
-                stringResource(R.string.chat_trace_header_pending, name)
-            } else {
-                stringResource(R.string.chat_trace_header, name, elapsed)
-            },
-            style = MaterialTheme.typography.labelMedium,
+            stringResource(R.string.chat_apps_used, names.joinToString(" · ")),
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        if (steps.size > 1) {
-            Text(
-                // A plural although the guard above means English never selects `one`: the
-                // `one` class covers 21, 31, ... elsewhere, so the form has to exist to translate.
-                pluralStringResource(R.plurals.chat_trace_steps, steps.size, steps.size),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         if (onToggle != null) {
             Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_expand_more),
+                painterResource(SdkR.drawable.superin_ic_expand_more),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.rotate(chevron),
@@ -156,106 +176,58 @@ private fun ToolTraceHeader(
 }
 
 @Composable
-private fun ToolStepRow(step: ToolStep) {
-    when (step.ok) {
-        null -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_progress_activity),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.spinning(true),
-            )
-            // tool is the raw tool name the stream sent (e.g. "todo_add"); this
-            // app has no catalogue of prose names for tools, so the identifier
-            // is framed rather than prettified -- see ToolStep's own doc.
-            Text(
-                stringResource(R.string.chat_tool_running, step.tool),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        true -> ResolvedStepRow(
-            step,
-            icon = com.superin.platform.sdk.R.drawable.superin_ic_check_circle,
-            accent = MaterialTheme.colorScheme.tertiary,
-            container = MaterialTheme.colorScheme.tertiaryFixed,
-            onContainer = MaterialTheme.colorScheme.onTertiaryFixed,
-            label = R.string.chat_tool_done,
-        )
-
-        false -> ResolvedStepRow(
-            step,
-            icon = com.superin.platform.sdk.R.drawable.superin_ic_error,
-            accent = MaterialTheme.colorScheme.error,
-            container = MaterialTheme.colorScheme.errorContainer,
-            onContainer = MaterialTheme.colorScheme.onErrorContainer,
-            label = R.string.chat_tool_failed,
-        )
-    }
-}
-
-/**
- * A call that finished, whichever way it went: the same row, the same fields, one
- * colour role apart.
- *
- * Written once rather than twice because the failed row had drifted into showing
- * only the word "Lỗi" -- no tool name, no timing -- which turns a dropped stream
- * mid-multi-tool-turn into a stack of identical anonymous rows. A shared body makes
- * that divergence impossible rather than merely fixed.
- *
- * [step] carries no elapsed time when the turn ended without resolving it
- * (failUnresolvedSteps), so the timing is omitted rather than invented.
- */
-@Composable
-private fun ResolvedStepRow(
+private fun StepRow(
     step: ToolStep,
-    @DrawableRes icon: Int,
-    accent: Color,
-    container: Color,
-    onContainer: Color,
-    @StringRes label: Int,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    appIds: Collection<String>,
 ) {
+    val subject = appIdOfTool(step.tool, appIds) ?: step.tool
+    val colors = MaterialTheme.colorScheme
+    val tint = when (step.ok) {
+        null -> colors.primary
+        true -> colors.tertiary
+        false -> colors.error
+    }
+    val icon = when (step.ok) {
+        null -> SdkR.drawable.superin_ic_progress_activity
+        true -> SdkR.drawable.superin_ic_check_circle
+        false -> SdkR.drawable.superin_ic_error
+    }
+    val text = when (step.ok) {
+        null -> stringResource(R.string.chat_status_using, nameOf(subject, bundled, apps))
+        false -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
+        true -> when (val label = stepLabel(step.tool, bundled, appIds)) {
+            is StepLabel.Known -> stringResource(label.res)
+            is StepLabel.UsedApp -> stringResource(R.string.chat_apps_used, nameOf(label.appId, bundled, apps))
+            is StepLabel.Raw -> stringResource(R.string.chat_apps_used, label.tool)
+        }
+    }
     Row(
-        Modifier
-            .fillMaxWidth()
-            .background(container.copy(alpha = 0.2f), MaterialTheme.shapes.small)
-            .padding(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = accent)
-        Text(step.tool, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        step.elapsedMs?.let { elapsed ->
-            Text(
-                stringResource(R.string.chat_tool_elapsed, elapsed),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp).spinning(step.ok == null),
+        )
         Text(
-            stringResource(label),
-            style = MaterialTheme.typography.labelSmall,
-            color = onContainer,
-            modifier = Modifier
-                .background(container, PillShape)
-                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (step.ok == false) colors.error else colors.onSurface,
         )
     }
 }
 
 /**
- * Turns the icon it is applied to while [spinning], and leaves it still when it is not.
- *
- * The `if` is what stops a resolved trace animating forever: the transition is only
- * remembered inside the taken branch, so it is discarded — not merely ignored — the moment
- * the last call comes back.
+ * Turns the icon while [spinning], and leaves it still when it is not or when animators
+ * are off (reduced motion): the transition is only remembered inside the taken branch.
  */
 @Composable
 private fun Modifier.spinning(spinning: Boolean): Modifier {
-    if (!spinning) return this
+    if (!spinning || !ValueAnimator.areAnimatorsEnabled()) return this
     val transition = rememberInfiniteTransition(label = "tool-spin")
     val angle by transition.animateFloat(
         initialValue = 0f,
@@ -264,4 +236,38 @@ private fun Modifier.spinning(spinning: Boolean): Modifier {
         label = "tool-angle",
     )
     return graphicsLayer { rotationZ = angle }
+}
+
+/**
+ * Three dots whose alpha cycles in sequence while Superin has nothing to show yet. Still
+ * dots when animators are off.
+ */
+@Composable
+internal fun ThinkingDots(modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.cd_superin_thinking)
+    val transition = if (ValueAnimator.areAnimatorsEnabled()) rememberInfiniteTransition(label = "dots") else null
+    Row(
+        modifier.heightIn(min = 24.dp).semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        repeat(3) { i ->
+            val dotAlpha = transition?.animateFloat(
+                initialValue = 0.3f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    tween(450, easing = LinearEasing),
+                    RepeatMode.Reverse,
+                    initialStartOffset = StartOffset(i * 150),
+                ),
+                label = "dot$i",
+            )
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .graphicsLayer { alpha = dotAlpha?.value ?: 1f }
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+            )
+        }
+    }
 }

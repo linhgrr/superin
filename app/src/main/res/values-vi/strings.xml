@@ -42,14 +42,11 @@
     <string name="chat_status_ready_plain">Sẵn sàng</string>
     <string name="chat_status_using">Đang dùng %1$s…</string>
     <string name="chat_quota_apps_still_work">Các app của bạn vẫn dùng được:</string>
-    <string name="chat_tool_running">Đang gọi %1$s…</string>
-    <string name="chat_tool_done">Hoàn tất</string>
-    <string name="chat_tool_failed">Lỗi</string>
-    <string name="chat_tool_elapsed">%1$d ms</string>
-    <string name="chat_trace_header">Đã gọi %1$s (%2$d ms)</string>
-    <string name="chat_trace_header_pending">Đã gọi %1$s</string>
-    <plurals name="chat_trace_steps">
-        <item quantity="other">%1$d bước</item>
+    <string name="chat_apps_used">Đã dùng %1$s</string>
+    <string name="chat_step_failed">Chưa hoàn tất · %1$s</string>
+    <string name="cd_superin_thinking">Superin đang nghĩ</string>
+    <plurals name="chat_cards_done">
+        <item quantity="other">Xong · %d thao tác</item>
     </plurals>
     <string name="chat_trace_steps_shown">Đang hiện các bước</string>
     <string name="chat_trace_steps_hidden">Đang ẩn các bước</string>

@@ -10,7 +10,6 @@ import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
-import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -455,7 +454,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a finished tool resolves its step and records the elapsed time`() = runTest(dispatcher) {
+    fun `a finished tool resolves its step`() = runTest(dispatcher) {
         val api = FakeChatApi(
             listOf(
                 ChatEvent(ChatEvent.Type.tool_started, tool = "todo.add"),
@@ -464,16 +463,13 @@ class ChatViewModelTest {
                 ChatEvent(ChatEvent.Type.done),
             ),
         )
-        // 1000, 1120, 1240, ... — one tick per call, so the gap is knowable.
-        var tick = 1000L
-        val vm = ChatViewModel(api) { tick.also { tick += 120 } }
+        val vm = ChatViewModel(api)
 
         vm.send("thêm việc")
         advanceUntilIdle()
 
         val step = vm.state.value.messages.last().steps.single()
         assertEquals(true, step.ok)
-        assertEquals(120L, step.elapsedMs)
     }
 
     @Test
@@ -497,17 +493,17 @@ class ChatViewModelTest {
     fun `the same tool called twice resolves the calls in order`() {
         val steps = listOf(ToolStep("todo.add"), ToolStep("todo.add"))
 
-        val first = resolveStep(steps, "todo.add", ok = true, elapsedMs = 10)
+        val first = resolveStep(steps, "todo.add", ok = true)
 
         assertEquals(listOf(true, null), first.map { it.ok })
-        assertEquals(listOf(true, false), resolveStep(first, "todo.add", ok = false, elapsedMs = 20).map { it.ok })
+        assertEquals(listOf(true, false), resolveStep(first, "todo.add", ok = false).map { it.ok })
     }
 
     @Test
     fun `resolving an unknown tool changes nothing`() {
-        val steps = listOf(ToolStep("todo.add", ok = true, elapsedMs = 10))
+        val steps = listOf(ToolStep("todo.add", ok = true))
 
-        assertEquals(steps, resolveStep(steps, "notes_add", ok = true, elapsedMs = 5))
+        assertEquals(steps, resolveStep(steps, "notes_add", ok = true))
     }
 
     @Test
@@ -956,77 +952,6 @@ class ServerTimeMillisTest {
         // UtcMillis truncates to BSON's millisecond precision, so this is the finest
         // the wire ever carries -- and it must not be rounded away.
         assertEquals(1767579300250L, serverTimeMillis("2026-01-05T02:15:00.250+00:00"))
-    }
-}
-
-/**
- * The two pure rules behind the tool-trace header. Both are read by a composable, so a
- * plain unit test is where a wrong answer is cheapest to see -- a Robolectric screen test
- * would prove the same thing an order of magnitude slower.
- */
-class ToolTraceHeaderTest {
-    private fun app(id: String, name: String) = StoreAppOut(
-        id = id,
-        name = name,
-        icon = "",
-        premium = false,
-        installed = true,
-    )
-
-    @Test
-    fun `a plugin tool is named by its app, not by its identifier`() {
-        // A plugin's tool is named `<app_id>.<verb>` -- the real todo plugin declares
-        // `todo.add`, `todo.list`, `todo.complete`. That prefix is the whole basis of
-        // this derivation, and this is the spelling that actually arrives on the wire.
-        assertEquals("Viec can lam", appNameForTool("todo.add", listOf(app("todo", "Viec can lam"))))
-    }
-
-    @Test
-    fun `the wire spelling of a tool name matches too`() {
-        // A provider rejects dots, so the platform sends `todo__add` as the wire name
-        // (README). `_tool_name` maps it back for a tool it can find and falls through
-        // to the wire form for one it cannot -- so both spellings reach this function.
-        assertEquals("Viec can lam", appNameForTool("todo__add", listOf(app("todo", "Viec can lam"))))
-    }
-
-    @Test
-    fun `a tool no app claims keeps its raw name`() {
-        // Two ways to get here: a shell tool that belongs to no app, and a catalogue
-        // that has not loaded yet. Inventing a name for either would be a lie.
-        assertEquals("web_search", appNameForTool("web_search", listOf(app("todo", "Viec can lam"))))
-        assertEquals("todo.add", appNameForTool("todo.add", emptyList()))
-    }
-
-    @Test
-    fun `an app id containing the separator still matches its own tools`() {
-        // substringBefore('.') would read the app id as "my" and fall back; the
-        // startsWith test is what keeps this right.
-        assertEquals("Ghi chu", appNameForTool("my.notes.add", listOf(app("my.notes", "Ghi chu"))))
-    }
-
-    @Test
-    fun `a prefix that is not a whole app id does not match`() {
-        assertEquals("todolist.add", appNameForTool("todolist.add", listOf(app("todo", "Viec can lam"))))
-    }
-
-    @Test
-    fun `elapsed is null until something has come back`() {
-        // Null, not 0: the header drops its "(N ms)" clause entirely rather than
-        // claim a measurement nobody has taken.
-        assertNull(elapsedTotalMs(listOf(ToolStep("todo.add"))))
-    }
-
-    @Test
-    fun `elapsed sums only the calls that reported a time`() {
-        // The abandoned step (failUnresolvedSteps) resolved without a time, so it
-        // contributes nothing rather than a zero.
-        val steps = listOf(
-            ToolStep("todo.add", ok = true, elapsedMs = 120),
-            ToolStep("todo.list", ok = true, elapsedMs = 40),
-            ToolStep("todo_sync", ok = false),
-        )
-
-        assertEquals(160L, elapsedTotalMs(steps))
     }
 }
 

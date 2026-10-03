@@ -1,5 +1,6 @@
 package com.superin.app.chat
 
+import android.animation.ValueAnimator
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -56,6 +56,7 @@ import com.superin.app.store.PreviewAppEntry
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
@@ -228,6 +229,7 @@ fun ChatScreen(
             // already typed (the empty state can be on screen with a non-blank draft).
             ChatEmptyState(onPrefill = { if (draft.isBlank()) draft = it }, modifier = Modifier.weight(1f))
         } else {
+            val animateItems = ValueAnimator.areAnimatorsEnabled()
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
@@ -239,10 +241,23 @@ fun ChatScreen(
                 }
                 item { DateDivider(visible.first().at) }
                 items(visible, key = { it.displayKey }) { message ->
-                    ChatBubble(message, entitledAppIds, bundled, apps, onOpen)
+                    // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
+                    Box(if (animateItems) Modifier.animateItem() else Modifier) {
+                        ChatBubble(
+                            message,
+                            entitledAppIds,
+                            bundled,
+                            apps,
+                            onOpen,
+                            thinking = state.streaming && message === visible.last() && message.text.isBlank(),
+                        )
+                    }
                 }
-                if (state.streaming) {
-                    item { TypingIndicator() }
+                // No reply bubble yet: the user's own is the last visible message.
+                if (state.streaming && visible.last().fromUser) {
+                    item(key = "pending") {
+                        Box(if (animateItems) Modifier.animateItem() else Modifier) { PendingTurn() }
+                    }
                 }
             }
         }
@@ -740,31 +755,6 @@ private fun ChatComposer(
     }
 }
 
-@Composable
-private fun TypingIndicator() {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-        Card(
-            shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Row(
-                Modifier.padding(Spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(
-                    stringResource(R.string.chat_thinking),
-                    modifier = Modifier.padding(start = Spacing.sm),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-    }
-}
-
 private val PREVIEW_MESSAGES = listOf(
     ChatMessage("Nhắc tôi mua sữa chiều nay", fromUser = true),
     ChatMessage("Đã thêm **Mua sữa** vào danh sách của bạn.", fromUser = false),
@@ -788,15 +778,95 @@ private fun ChatPreview() = ChatScreenPreview(ChatUiState(messages = PREVIEW_MES
 private fun ChatEmptyPreview() = ChatScreenPreview(ChatUiState())
 
 /**
- * A turn in flight: the typing indicator under the transcript, and both top-bar actions
- * disabled -- switching or discarding a conversation mid-turn would strand the stream.
- * Only the user's own bubble is in `visible`, because the reply bubble is appended empty
- * and filtered out until the first delta lands.
+ * A turn in flight: the pending turn (thinking avatar and dots) under the user's bubble, and
+ * both top-bar actions disabled -- switching or discarding a conversation mid-turn would
+ * strand the stream. Only the user's own bubble is in `visible`, because the reply bubble is
+ * appended empty and filtered out until the first event lands.
  */
 @Preview(name = "Chat, streaming", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun ChatStreamingPreview() = ChatScreenPreview(
     ChatUiState(messages = PREVIEW_MESSAGES.take(1), streaming = true),
+)
+
+private val PREVIEW_CARDS = listOf(
+    ChatCard(appId = "todo", title = "Mua sữa"),
+    ChatCard(appId = "todo", title = "Gọi cho mẹ"),
+)
+
+/** A turn mid-call: the running step stays open under the apps row, with thinking dots. */
+@Preview(name = "Chat, running step", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(
+    name = "Chat, running step, dark",
+    showBackground = true,
+    widthDp = 360,
+    heightDp = 640,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ChatRunningStepPreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES.take(1) + ChatMessage(
+            "",
+            fromUser = false,
+            steps = listOf(ToolStep("todo.add", ok = true), ToolStep("reminders.add")),
+        ),
+        streaming = true,
+    ),
+    apps = listOf(
+        StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = true, entitled = true),
+        StoreAppOut(
+            id = "reminders",
+            name = "Reminders",
+            icon = "",
+            premium = false,
+            installed = true,
+            entitled = true,
+        ),
+    ),
+    bundled = mapOf("todo" to PreviewAppEntry, "reminders" to PreviewAppEntry),
+)
+
+/** A finished turn: collapsed apps row, prose, and two results grouped under "Done". */
+@Preview(name = "Chat, finished with two cards", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(
+    name = "Chat, finished with two cards, dark",
+    showBackground = true,
+    widthDp = 360,
+    heightDp = 640,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ChatTwoCardsPreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES.take(1) + ChatMessage(
+            "Đã thêm hai việc.",
+            fromUser = false,
+            steps = listOf(ToolStep("todo.add", ok = true), ToolStep("todo.add", ok = true)),
+            cards = PREVIEW_CARDS,
+        ),
+    ),
+    apps = listOf(
+        StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = true, entitled = true),
+    ),
+    bundled = mapOf("todo" to PreviewAppEntry),
+)
+
+/** A step the stream abandoned: pinned open, in the error colour. */
+@Preview(name = "Chat, failed step", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun ChatFailedStepPreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES.take(1) + ChatMessage(
+            "",
+            fromUser = false,
+            steps = listOf(ToolStep("todo.add", ok = false)),
+        ),
+    ),
+    apps = listOf(
+        StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = true, entitled = true),
+    ),
+    bundled = mapOf("todo" to PreviewAppEntry),
 )
 
 /**

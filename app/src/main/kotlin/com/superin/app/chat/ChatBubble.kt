@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,9 @@ import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.colors
@@ -37,8 +40,7 @@ import kotlinx.coroutines.launch
 import java.util.Date
 
 // internal, not private: ChatMarkdown.kt's previews render this rather than
-// MarkdownBubbleText, so that the card colour and padding are part of what
-// they check.
+// MarkdownBubbleText, so that the surface and padding are part of what they check.
 @Composable
 internal fun ChatBubble(
     message: ChatMessage,
@@ -46,36 +48,26 @@ internal fun ChatBubble(
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
+    thinking: Boolean,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start,
-    ) {
-        Column(
-            Modifier.fillMaxWidth(0.85f),
-            horizontalAlignment = if (message.fromUser) Alignment.End else Alignment.Start,
-        ) {
-            if (message.fromUser) {
-                UserBubble(message)
-            } else {
-                AssistantBlock(message, entitledAppIds, bundled, apps, onOpen)
-            }
+    if (message.fromUser) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Column(Modifier.fillMaxWidth(0.85f), horizontalAlignment = Alignment.End) { UserBubble(message) }
         }
+    } else {
+        AgentTurn(message, entitledAppIds, bundled, apps, onOpen, thinking)
     }
 }
 
 @Composable
 private fun UserBubble(message: ChatMessage) {
     Card(
-        shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryFixed,
             contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
         ),
     ) {
-        // Copying a reply is the single most common thing anyone does with
-        // one; the user's own bubble gets the same SelectionContainer for
-        // consistency even though copying what you just typed is rarer.
         SelectionContainer {
             // The user's own message stays literal. Rendering it as Markdown
             // would silently rewrite what they see themselves having sent.
@@ -90,66 +82,61 @@ private fun UserBubble(message: ChatMessage) {
     )
 }
 
+/** A pending turn: the avatar thinking and the dots, before any reply event has arrived. */
 @Composable
-private fun AssistantBlock(
+internal fun PendingTurn() {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        AgentAvatar(thinking = true, size = 24.dp, contentDescription = null)
+        Spacer(Modifier.width(Spacing.sm))
+        ThinkingDots()
+    }
+}
+
+/**
+ * An agent turn: no bubble, full width, opened by the avatar. Trimmed text, not raw: a model
+ * round usually ends in a newline, which Markdown parses as a top-level EOL node and charges
+ * another block spacer for; trimming also collapses a card-only turn to just its cards.
+ */
+@Composable
+private fun AgentTurn(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
+    thinking: Boolean,
 ) {
-    // Trimmed, not raw: a model round usually ends in a newline, which
-    // Markdown parses as a top-level EOL node and charges another block
-    // spacer for at the bottom of the bubble. Trimming also collapses
-    // the card-only message (a `card` event before any `text` event) to
-    // just its cards instead of an empty 24.dp-tall card.
     val body = message.text.trim()
-
-    // No identity badge above the block (spec §4.2, revised): this is a 1:1
-    // conversation with one assistant whose name and avatar are already in the top
-    // bar, and the bubble's side and colour say who is speaking. `spacedBy` rather
-    // than a Spacer in front of each part, which with the badge gone would have left
-    // whichever part comes first indented from the bubble above it.
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        if (message.steps.isNotEmpty()) {
-            // Pinned open when the bubble has no prose: the steps are then the only
-            // account of the turn there is -- see ToolTraceCard.
-            ToolTraceCard(message.steps, apps, noReplyText = body.isEmpty())
-        }
-
-        if (body.isNotEmpty()) {
-            Card(
-                shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            ) {
-                // Copying a reply is the single most common thing anyone
-                // does with one. Per bubble rather than one container over
-                // the transcript: a SelectionContainer around the LazyColumn
-                // would also swallow the taps that open a ChatCardItem.
-                SelectionContainer {
-                    MarkdownBubbleText(body)
-                }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        AgentAvatar(thinking = thinking, size = 24.dp, contentDescription = null)
+        Spacer(Modifier.width(Spacing.sm))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            if (message.steps.isNotEmpty()) {
+                ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty())
+            }
+            if (body.isNotEmpty()) {
+                // Per turn rather than one container over the transcript: a SelectionContainer
+                // around the LazyColumn would also swallow the taps that open a ChatCardItem.
+                SelectionContainer { MarkdownBubbleText(body) }
+            }
+            if (thinking) ThinkingDots()
+            if (message.cards.size >= 2) {
+                val n = message.cards.size
+                SectionHeader(pluralStringResource(R.plurals.chat_cards_done, n, n))
+            }
+            message.cards.forEach { card ->
+                ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), bundled, apps, onOpen)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    timeOf(message.at),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // Only where there is prose to copy: a button that copies "" is a lie.
+                if (body.isNotEmpty()) CopyReplyButton(body)
             }
         }
-
-        message.cards.forEach { card ->
-            ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), bundled, apps, onOpen)
-        }
-    }
-
-    Spacer(Modifier.height(Spacing.xs))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            timeOf(message.at),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        // Only where there is prose to copy: a card-only or steps-only bubble has
-        // nothing the clipboard could carry, and a button that copies "" is a lie.
-        if (body.isNotEmpty()) CopyReplyButton(body)
     }
 }
 
