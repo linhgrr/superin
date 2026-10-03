@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
@@ -174,7 +176,7 @@ private fun AppDetailContent(
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(stringResource(R.string.action_uninstall)) }
         }
-        Spacer(Modifier.height(Spacing.xl).navigationBarsPadding())
+        Spacer(Modifier.navigationBarsPadding().height(Spacing.xl))
     }
 
     if (confirmUninstall) {
@@ -191,21 +193,18 @@ private fun AppDetailContent(
 
 @Composable
 private fun PrimaryAction(action: StoreAction, busy: Boolean, onAction: (StoreAction) -> Unit) {
+    val name = stringResource(
+        when (action) {
+            StoreAction.Install -> R.string.action_install
+            StoreAction.Open -> R.string.action_open
+            StoreAction.Upgrade -> R.string.action_upgrade
+        },
+    )
+    // While busy only a spinner is drawn, so the button keeps its name for TalkBack.
     val modifier = Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp)
+        .semantics { if (busy) contentDescription = name }
     val label: @Composable () -> Unit = {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        } else {
-            Text(
-                stringResource(
-                    when (action) {
-                        StoreAction.Install -> R.string.action_install
-                        StoreAction.Open -> R.string.action_open
-                        StoreAction.Upgrade -> R.string.action_upgrade
-                    },
-                ),
-            )
-        }
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(name)
     }
     if (action == StoreAction.Open) {
         FilledTonalButton(onClick = {
@@ -216,7 +215,8 @@ private fun PrimaryAction(action: StoreAction, busy: Boolean, onAction: (StoreAc
     }
 }
 
-private object PreviewEntry : AppEntry {
+/** Also the test fake: one app with two abilities, two prompts and one data-use line. */
+internal object PreviewEntry : AppEntry {
     override val appId = "todo"
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension

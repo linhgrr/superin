@@ -4,8 +4,11 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,9 +16,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.superin.app.R
-import com.superin.platform.sdk.AppEntry
-import com.superin.platform.sdk.AppPrompt
-import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -26,21 +26,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import com.superin.platform.sdk.R as SdkR
-
-private class DetailEntry : AppEntry {
-    override val appId = "todo"
-    override val titleRes = R.string.app_name
-    override val iconRes = SdkR.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_title
-    override val abilities = listOf(R.string.apps_title, R.string.apps_section_active)
-    override val prompts =
-        listOf(AppPrompt(R.string.apps_action_open, sendNow = true), AppPrompt(R.string.apps_action_browse_store))
-    override val dataUse = listOf(R.string.apps_uninstall_body)
-
-    @androidx.compose.runtime.Composable
-    override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
@@ -65,7 +50,7 @@ class AppDetailSheetTest {
             SuperinTheme {
                 AppDetailSheet(
                     app = app,
-                    entry = DetailEntry(),
+                    entry = PreviewEntry,
                     busy = busy,
                     notificationsEnabled = notifications,
                     onAction = { calls.actions += it },
@@ -125,6 +110,7 @@ class AppDetailSheetTest {
         compose.onAllNodesWithText(str(R.string.action_install)).assertCountEquals(0)
         val button = hasClickAction() and hasAnyDescendant(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
         compose.onNode(button).assertIsNotEnabled()
+        compose.onNode(hasContentDescription(str(R.string.action_install))).assertExists()
         assertTrue(calls.actions.isEmpty())
     }
 
@@ -148,8 +134,9 @@ class AppDetailSheetTest {
         compose.onNodeWithText(str(R.string.action_uninstall)).performScrollTo().performClick()
         compose.onNodeWithText(str(R.string.apps_uninstall_title, "Todo")).assertExists()
         assertEquals(0, calls.uninstalls)
-        // The sheet's own Remove and the dialog's confirm share a label; the dialog's is last.
-        compose.onAllNodesWithText(str(R.string.action_uninstall))[1].performClick()
+        compose.onNode(
+            hasText(str(R.string.action_uninstall)) and hasAnySibling(hasText(str(R.string.action_cancel))),
+        ).performClick()
         assertEquals(1, calls.uninstalls)
         compose.onAllNodesWithText(str(R.string.apps_uninstall_title, "Todo")).assertCountEquals(0)
     }
