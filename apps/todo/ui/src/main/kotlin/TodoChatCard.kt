@@ -105,6 +105,9 @@ internal class TodoCardViewModel(
 @Composable
 internal fun TodoChatCardRoute(card: TodoCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
     // Per card and event, not per task: an "added" and a later "completed" card are two states.
+    // ponytail: a later card for the same task and event (the agent re-completes a task the
+    // user unticked here) inherits this card's in-session state until tapped; key by the
+    // message's server id once live turns carry one, or show live state by id.
     val vm = viewModel(key = "todo-card:${card.taskId}:${card.event}") {
         TodoCardViewModel(TodoApi(platform.http), card.taskId, card.done)
     }
