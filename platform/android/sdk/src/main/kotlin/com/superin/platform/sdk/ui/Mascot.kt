@@ -64,6 +64,8 @@ fun MascotArt(pose: MascotPose, modifier: Modifier = Modifier, contentDescriptio
  * The agent's face beside its turns in chat. While [thinking] it bobs +/-2 dp, unless
  * [animate] is off (reduced motion, previews, tests), in which case the still art is drawn.
  * The bob's value is read inside `graphicsLayer`, so it moves the layer without recomposing.
+ * Pass a null [contentDescription] when a visible label beside it already says "Superin", or
+ * when the enclosing button supplies the name.
  */
 @Composable
 fun AgentAvatar(
@@ -71,6 +73,7 @@ fun AgentAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 32.dp,
     animate: Boolean = ValueAnimator.areAnimatorsEnabled(),
+    contentDescription: String? = stringResource(R.string.superin_agent_name),
 ) {
     val bob = if (thinking && animate) {
         rememberInfiniteTransition(label = "avatarBob").animateFloat(
@@ -92,7 +95,7 @@ fun AgentAvatar(
             painterResource(
                 if (isThinking) R.drawable.superin_mascot_avatar_think else R.drawable.superin_mascot_avatar,
             ),
-            contentDescription = stringResource(R.string.superin_agent_name),
+            contentDescription = contentDescription,
             modifier = Modifier.size(size).graphicsLayer { translationY = (bob?.value ?: 0f) * density },
             contentScale = ContentScale.Fit,
         )

@@ -1,0 +1,68 @@
+package com.superin.platform.sdk.ui
+
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ComponentsTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun `an illustrated state shows its title, body and action`() {
+        var tapped = false
+        compose.setContent {
+            SuperinTheme {
+                IllustratedState(
+                    pose = MascotPose.Rest,
+                    title = "Nothing yet",
+                    body = "Ask Superin to do something",
+                    action = { TextButton(onClick = { tapped = true }) { Text("Go") } },
+                )
+            }
+        }
+        compose.onNodeWithText("Nothing yet").assertIsDisplayed()
+        compose.onNodeWithText("Ask Superin to do something").assertIsDisplayed()
+        compose.onNodeWithText("Go").performClick()
+        assertTrue(tapped)
+    }
+
+    @Test
+    fun `a section header is announced as a heading`() {
+        compose.setContent { SuperinTheme { SectionHeader("Today") } }
+        compose.onNodeWithText("Today").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun `a suggestion card is one button that reads its text`() {
+        var tapped = false
+        compose.setContent { SuperinTheme { SuggestionCard("Plan my day tomorrow", onClick = { tapped = true }) } }
+        compose.onNodeWithText("Plan my day tomorrow").performClick()
+        assertTrue(tapped)
+        compose.onNode(hasClickAction() and hasText("Plan my day tomorrow")).assertExists()
+    }
+
+    @Test
+    fun `an avatar beside its own label can be made silent`() {
+        compose.setContent {
+            SuperinTheme { AgentAvatar(thinking = false, animate = false, contentDescription = null) }
+        }
+        compose.onAllNodesWithContentDescription("Superin").assertCountEquals(0)
+    }
+}
