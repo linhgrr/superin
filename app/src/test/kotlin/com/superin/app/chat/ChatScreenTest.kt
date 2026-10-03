@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -227,6 +229,23 @@ class ChatScreenTest {
         render(vm, apps, bundled)
         vm.send("thêm việc")
         compose.waitForIdle()
+    }
+
+    @Test
+    fun `a page of older messages leaves the reader where they were`() {
+        val page = (0 until 30).map { ChatMessage("m$it", fromUser = true, id = "m$it") }
+        val state = mutableStateOf(ChatUiState(messages = page, messageCursor = "c1"))
+        renderScreen(state, mutableStateOf(null))
+        // Rows: load-more, date divider, then the messages -- index 5 is "m3".
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+        compose.onNodeWithText("m3").assertIsDisplayed()
+
+        val older = (0 until 10).map { ChatMessage("o$it", fromUser = true, id = "o$it") }
+        state.value = state.value.copy(messages = older + page, messageCursor = "c2")
+        compose.waitForIdle()
+
+        // Scrolling to the newest message here would carry "m3" off screen.
+        compose.onNodeWithText("m3").assertIsDisplayed()
     }
 
     /** The Screen from a state literal: the quota row is a pure function of state and plan. */

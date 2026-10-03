@@ -200,9 +200,10 @@ fun ChatScreen(
 
     // Keep the newest row in view as the reply streams in. The index counts what the LazyColumn
     // below emits -- optional load-more, the date divider, the messages, the pending turn -- not
-    // the transcript, so it is right before the list has laid anything out.
+    // the transcript, so it is right before the list has laid anything out. Not a key: a page
+    // of older messages moves it too, and that must not yank the reader to the bottom.
     val lastRow = (if (state.messageCursor != null) 1 else 0) + 1 + visible.size + (if (pendingTurn) 1 else 0) - 1
-    LaunchedEffect(visible.lastOrNull(), state.streaming, lastRow) {
+    LaunchedEffect(visible.lastOrNull(), state.streaming) {
         if (visible.isNotEmpty()) listState.animateScrollToItem(lastRow)
     }
 

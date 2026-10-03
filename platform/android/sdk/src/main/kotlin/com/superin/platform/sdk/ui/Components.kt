@@ -66,12 +66,10 @@ fun IllustratedState(
 
 /** A small group label in a list; announced as a heading. */
 @Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier.padding(top = Spacing.base, bottom = Spacing.sm).semantics { heading() },
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

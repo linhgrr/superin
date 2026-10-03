@@ -151,7 +151,7 @@ internal fun ChatEmptyState(
                 }
             }
             if (installed != null && installable.isNotEmpty()) {
-                SectionHeader(stringResource(R.string.chat_can_also), Modifier.fillMaxWidth(), maxLines = 2)
+                SectionHeader(stringResource(R.string.chat_can_also), Modifier.fillMaxWidth())
                 installable.forEach { app ->
                     InstallableRow(app, bundled, apps, installing = app.id in pendingInstalls, onInstall)
                 }
@@ -192,6 +192,8 @@ private fun InstallableRow(
                 stringResource(bundled.getValue(app.id).descriptionRes),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (installing) {
