@@ -286,7 +286,9 @@ _APP_ENTRY = """package com.superin.apps.__APP_ID__
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
 
 class __ID__AppEntry : AppEntry {
@@ -297,6 +299,26 @@ class __ID__AppEntry : AppEntry {
     override val iconRes = R.drawable.__APP_ID___ic_app
 
     override val descriptionRes = R.string.__APP_ID___store_description
+
+    override val accent = AppAccent.Primary
+
+    override val abilities = listOf(
+        R.string.__APP_ID___ability_list,
+        R.string.__APP_ID___ability_more,
+    )
+
+    override val prompts = listOf(
+        AppPrompt(R.string.__APP_ID___prompt_list, sendNow = true),
+        AppPrompt(R.string.__APP_ID___prompt_more),
+    )
+
+    override val dataUse = listOf(R.string.__APP_ID___data_items)
+
+    // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
+    override fun toolLabel(tool: String): Int? = when (tool) {
+        "__APP_ID__.list" -> R.string.__APP_ID___tool_list
+        else -> null
+    }
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
@@ -693,6 +715,14 @@ _STRINGS_EN = """<?xml version="1.0" encoding="utf-8"?>
     <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
          in values-vi/, before anyone can install this plugin. -->
     <string name="__APP_ID___store_description">One line about what __NAME_XML__ does.</string>
+    <!-- Placeholders, like the description above: what this app lets Superin do, two
+         example requests, what it stores, and the label for each tool. -->
+    <string name="__APP_ID___ability_list">Show your __NAME_XML__ items</string>
+    <string name="__APP_ID___ability_more">One more thing __NAME_XML__ lets Superin do</string>
+    <string name="__APP_ID___prompt_list">What is in my __NAME_XML__?</string>
+    <string name="__APP_ID___prompt_more">An example request for __NAME_XML__</string>
+    <string name="__APP_ID___data_items">Your __NAME_XML__ items, stored in your Superin account</string>
+    <string name="__APP_ID___tool_list">Checked your __NAME_XML__</string>
 </resources>
 """
 
@@ -702,6 +732,13 @@ _STRINGS_VI = """<?xml version="1.0" encoding="utf-8"?>
     <string name="__APP_ID___empty">Chưa có gì ở đây</string>
     <!-- Placeholder: xem values/strings.xml. -->
     <string name="__APP_ID___store_description">Một dòng mô tả __NAME_XML__.</string>
+    <!-- Placeholder: xem values/strings.xml. -->
+    <string name="__APP_ID___ability_list">Hiện các mục __NAME_XML__ của bạn</string>
+    <string name="__APP_ID___ability_more">Một việc nữa __NAME_XML__ giúp Superin làm</string>
+    <string name="__APP_ID___prompt_list">Trong __NAME_XML__ của mình có gì?</string>
+    <string name="__APP_ID___prompt_more">Một câu ví dụ cho __NAME_XML__</string>
+    <string name="__APP_ID___data_items">Các mục __NAME_XML__ của bạn, lưu trong tài khoản Superin</string>
+    <string name="__APP_ID___tool_list">Đã xem __NAME_XML__</string>
 </resources>
 """
 
