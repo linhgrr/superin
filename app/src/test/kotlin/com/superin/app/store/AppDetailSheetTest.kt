@@ -76,16 +76,20 @@ class AppDetailSheetTest {
     }
 
     @Test
-    fun `tapping a prompt hands back its text and whether to send it`() {
+    fun `tapping a prompt hands back its text and whether to send it, and the sheet leaves after the first`() {
         val calls = show(app(installed = false))
         compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_browse_store)))
             .performScrollTo().performClick()
-        compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_details)))
-            .performScrollTo().performClick()
-        assertEquals(
-            listOf(str(R.string.apps_action_browse_store) to false, str(R.string.apps_action_details) to true),
-            calls.prompts,
-        )
+        assertEquals(listOf(str(R.string.apps_action_browse_store) to false), calls.prompts)
+    }
+
+    @Test
+    fun `a second tap while the sheet slides away does nothing`() {
+        val calls = show(app(installed = false))
+        val chip = compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_details)))
+        chip.performScrollTo().performClick()
+        chip.performClick()
+        assertEquals(listOf(str(R.string.apps_action_details) to true), calls.prompts)
     }
 
     @Test

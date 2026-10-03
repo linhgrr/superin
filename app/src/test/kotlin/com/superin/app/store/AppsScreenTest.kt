@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -20,8 +21,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
@@ -602,6 +601,25 @@ class AppsScreenTest {
     fun `a locked card's tap is named Upgrade for TalkBack`() {
         show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
         assertEquals(string(R.string.action_upgrade), clickLabelOf("Notes"))
+    }
+
+    @Test
+    fun `a busy card advertises no click`() {
+        val apps = """[{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true}]"""
+        val gate = CompletableDeferred<Unit>()
+        val vm = storeViewModel(
+            platformHttp(dispatcher) { request ->
+                if (request.method == HttpMethod.Delete) gate.await()
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            },
+        )
+        show(vm)
+        vm.uninstall("todo")
+        compose.waitForIdle()
+
+        // A disabled clickable still carries an OnClick, so "no click" is: disabled, and no label offered.
+        compose.onNode(hasText("Todo") and hasClickAction()).assertIsNotEnabled()
+        assertEquals(null, clickLabelOf("Todo"))
     }
 
     private fun clickLabelOf(name: String) = compose.onNode(hasText(name) and hasClickAction())

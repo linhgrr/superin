@@ -421,6 +421,22 @@ class ShellNavigationTest {
     }
 
     @Test
+    fun `a banner still queued behind another does not surface on Chat`() {
+        premium = true
+        start()
+        tap(R.string.tab_store)
+        scrollAndTap(R.string.action_install)
+        compose.onNodeWithText(string(R.string.store_installed_try)).assertIsDisplayed()
+        // A second install lands while the first banner is still up, so its banner is queued.
+        storeViewModel.install("notes")
+        compose.waitForIdle()
+
+        tap(R.string.tab_chat)
+
+        compose.onNodeWithText(string(R.string.store_installed_try)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a paywall opened from Profile installs nothing`() {
         // Plain "billing", with no installAppId: it must still resolve to the paywall, and a
         // purchase made there installs nothing.

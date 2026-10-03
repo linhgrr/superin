@@ -378,7 +378,10 @@ private fun InstalledAppCard(
         OutlinedCard(
             onClick = onClick,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth().semantics { semanticsOnClick(label = clickLabel, action = null) },
+            // Busy, the card is disabled and must not advertise a click either.
+            modifier = Modifier.fillMaxWidth().then(
+                if (busy) Modifier else Modifier.semantics { semanticsOnClick(label = clickLabel, action = null) },
+            ),
             shape = MaterialTheme.shapes.large,
             colors = colors,
             border = border,

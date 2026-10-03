@@ -69,6 +69,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.superin.platform.sdk.R as SdkR
 
@@ -370,7 +371,15 @@ internal fun Shell(
     val onChatTab by rememberUpdatedState(selectedTab == "chat")
     // Arriving on Chat takes a banner that is still up with it: the user went where the banner
     // would have sent them.
-    LaunchedEffect(onChatTab) { if (onChatTab) snackbarHostState.currentSnackbarData?.dismiss() }
+    // Every banner, the queued ones too: cancelling a suspended showSnackbar drops its queue entry,
+    // where dismissing only the current one would let the next surface on Chat.
+    val banners = remember { mutableListOf<Job>() }
+    LaunchedEffect(onChatTab) {
+        if (onChatTab) {
+            banners.toList().forEach { it.cancel() }
+            snackbarHostState.currentSnackbarData?.dismiss()
+        }
+    }
     // The app whose detail sheet is open, reported by the Store and My apps routes. The sheet is
     // its own window, so a banner would draw under its scrim and time out unseen -- and its own
     // *Try saying* chips already do the banner's job.
@@ -385,7 +394,7 @@ internal fun Shell(
             val promptText = context.getString(prompt.textRes)
             // Its own coroutine: showSnackbar suspends until the banner goes (10 s or more), and the
             // next install's permission ask must not wait behind it. The host queues the banners.
-            launch {
+            val banner = launch {
                 val result = snackbarHostState.showSnackbar(
                     message = context.getString(R.string.store_installed_banner, app.name, promptText),
                     actionLabel = context.getString(R.string.store_installed_try),
@@ -396,6 +405,8 @@ internal fun Shell(
                     chatViewModel.requestPrompt(promptText, prompt.sendNow)
                 }
             }
+            banners += banner
+            banner.invokeOnCompletion { banners -= banner }
         }
     }
 

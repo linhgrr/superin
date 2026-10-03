@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -78,26 +79,27 @@ internal fun AppDetailSheet(
     val scope = rememberCoroutineScope()
     // invokeOnCompletion also runs if the sheet leaves the composition mid-slide (Open navigates
     // away), so the caller's state is cleared either way.
-    val slideAway = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+    //
+    // The sheet stays tappable while it slides, so once it is leaving a second tap is a no-op: it
+    // must not send a prompt twice or navigate twice.
+    var leaving by remember { mutableStateOf(false) }
+    val slideAway = { effect: () -> Unit ->
+        if (!leaving) {
+            leaving = true
+            effect()
+            scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+        }
         Unit
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         AppDetailContent(
             app, entry, busy, notificationsEnabled,
             onAction = { action ->
-                onAction(action)
-                if (action == StoreAction.Open) slideAway()
+                if (action == StoreAction.Open) slideAway { onAction(action) } else onAction(action)
             },
-            onPrompt = { text, sendNow ->
-                onPrompt(text, sendNow)
-                slideAway()
-            },
+            onPrompt = { text, sendNow -> slideAway { onPrompt(text, sendNow) } },
             onToggleNotifications = onToggleNotifications,
-            onUninstall = {
-                onUninstall()
-                slideAway()
-            },
+            onUninstall = { slideAway(onUninstall) },
             popKey = popKey,
             onPopped = onPopped,
         )
