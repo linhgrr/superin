@@ -132,7 +132,9 @@ interface AppEntry {
      *
      * @param card what the app's tool emitted: the plugin's own `params` keys, never prose.
      * @param onOpen opens the thing in this app, or null when the user cannot open it (not
-     *   installed). An app with nothing to open shows no Open.
+     *   installed). An app with nothing to open shows no Open. Null means the card cannot
+     *   navigate, not that it cannot act: in-place actions stay enabled, and the server's
+     *   entitlement gate is what refuses a user who lost access.
      */
     @Composable
     fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
