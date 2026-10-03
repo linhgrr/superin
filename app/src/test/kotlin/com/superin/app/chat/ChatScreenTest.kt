@@ -210,6 +210,7 @@ class ChatScreenTest {
                     onLoadMoreHistory = {},
                     onLoadOlderMessages = {},
                     onNewConversation = {},
+                    onComposerFocused = {},
                 )
             }
         }

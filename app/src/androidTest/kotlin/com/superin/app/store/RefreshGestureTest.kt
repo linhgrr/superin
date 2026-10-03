@@ -46,6 +46,7 @@ private fun TestPluginHost(entry: AppEntry, http: PlatformHttp) {
             platform = PlatformContext(http),
             storeState = { ScreenState.Loading },
             onBack = {},
+            onAskSuperin = {},
         )
     }
 }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="cd_ask_superin">Hỏi Superin</string>
     <string name="tab_chat">Trò chuyện</string>
     <string name="tab_store">Cửa hàng</string>
     <string name="tab_apps">App của tôi</string>

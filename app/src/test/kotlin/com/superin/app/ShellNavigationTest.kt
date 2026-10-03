@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -262,6 +263,30 @@ class ShellNavigationTest {
         compose.onNodeWithText("Viec can lam").assertIsDisplayed()
 
         compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
+    }
+
+    @Test
+    fun `Ask Superin on a plugin screen switches to the Chat tab`() {
+        start()
+        tap(R.string.tab_apps)
+        tap(R.string.apps_action_open)
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.tab_chat)).assertIsSelected()
+        compose.onNodeWithText(string(R.string.chat_input_placeholder)).assertIsDisplayed()
+        // The chat screen consumed the request, so a later return to Chat stays quiet.
+        assertFalse(chatViewModel.state.value.focusComposer)
+    }
+
+    @Test
+    fun `a plugin screen's top bar names the app`() {
+        start()
+        openTodoFromTheStore()
+
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
     }
 
     @Test

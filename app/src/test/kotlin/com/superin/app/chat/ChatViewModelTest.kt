@@ -149,6 +149,18 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a composer focus request stays up until it is handled`() {
+        val vm = ChatViewModel(FakeChatApi(emptyList()))
+        assertFalse(vm.state.value.focusComposer)
+
+        vm.requestComposerFocus()
+        assertTrue(vm.state.value.focusComposer)
+
+        vm.composerFocusHandled()
+        assertFalse(vm.state.value.focusComposer)
+    }
+
+    @Test
     fun `streaming is true during the turn and false after`() = runTest(dispatcher) {
         val vm = ChatViewModel(FakeChatApi(listOf(text("a"), done("m", "c"))))
         vm.send("hi")

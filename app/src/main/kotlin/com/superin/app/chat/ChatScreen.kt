@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -112,6 +114,7 @@ fun ChatRoute(
         onLoadMoreHistory = vm::loadMoreHistory,
         onLoadOlderMessages = vm::loadOlderMessages,
         onNewConversation = vm::newConversation,
+        onComposerFocused = vm::composerFocusHandled,
     )
 }
 
@@ -141,8 +144,17 @@ fun ChatScreen(
     onLoadMoreHistory: () -> Unit,
     onLoadOlderMessages: () -> Unit,
     onNewConversation: () -> Unit,
+    /** The composer took the focus [ChatUiState.focusComposer] asked for. */
+    onComposerFocused: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
+    val composerFocus = remember { FocusRequester() }
+    LaunchedEffect(state.focusComposer) {
+        if (state.focusComposer) {
+            composerFocus.requestFocus()
+            onComposerFocused()
+        }
+    }
     val listState = rememberLazyListState()
     val premium = entitlement?.premiumActive == true
 
@@ -270,6 +282,7 @@ fun ChatScreen(
         }
 
         ChatComposer(
+            focusRequester = composerFocus,
             draft = draft,
             onDraftChange = { draft = it },
             streaming = state.streaming,
@@ -547,7 +560,13 @@ private fun QuotaRow(line: QuotaLine, premium: Boolean, onUpgrade: () -> Unit) {
 }
 
 @Composable
-private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streaming: Boolean, onSend: () -> Unit) {
+private fun ChatComposer(
+    focusRequester: FocusRequester,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    streaming: Boolean,
+    onSend: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(Spacing.screenMargin),
         verticalAlignment = Alignment.CenterVertically,
@@ -561,7 +580,7 @@ private fun ChatComposer(draft: String, onDraftChange: (String) -> Unit, streami
             TextField(
                 value = draft,
                 onValueChange = onDraftChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
@@ -730,6 +749,7 @@ private fun ChatScreenPreview(state: ChatUiState, entitlement: EntitlementOut? =
                 onLoadMoreHistory = {},
                 onLoadOlderMessages = {},
                 onNewConversation = {},
+                onComposerFocused = {},
             )
         }
     }

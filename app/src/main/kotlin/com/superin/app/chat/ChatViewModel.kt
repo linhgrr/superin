@@ -273,6 +273,8 @@ data class ChatUiState(
     /** Cursor for older messages in the active transcript. */
     val messageCursor: String? = null,
     val loadingOlderMessages: Boolean = false,
+    /** Set when another screen asks for the composer's focus; the chat screen clears it once it has. */
+    val focusComposer: Boolean = false,
 )
 
 class ChatViewModel(
@@ -634,6 +636,14 @@ class ChatViewModel(
      * Cleared, not re-asked: the next send asks the server, and a wrong clear costs that one
      * round trip, the same cache rule [send] follows.
      */
+    fun requestComposerFocus() {
+        _state.update { it.copy(focusComposer = true) }
+    }
+
+    fun composerFocusHandled() {
+        _state.update { it.copy(focusComposer = false) }
+    }
+
     fun clearQuota() {
         _state.update { it.copy(quotaExhausted = false, quotaResetsAt = null) }
     }

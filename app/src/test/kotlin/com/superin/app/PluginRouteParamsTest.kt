@@ -88,6 +88,7 @@ class PluginRouteParamsTest {
                     // do. appTitleForRoute's own branches are CardRoutingTest's.
                     storeState = { ScreenState.Loading },
                     onBack = {},
+                    onAskSuperin = {},
                 )
             }
             // In a LaunchedEffect, not in the composition body: navigating is an

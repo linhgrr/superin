@@ -13,9 +13,12 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,9 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -58,11 +64,13 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
+import com.superin.platform.sdk.R as SdkR
 
 private data class Tab(
     val route: String,
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
+    @DrawableRes val selectedIcon: Int,
 )
 
 /**
@@ -71,11 +79,21 @@ private data class Tab(
  */
 private const val INSTALL_APP_ID_ARG = "installAppId"
 
+@Composable
+private fun TabIcon(tab: Tab, selected: Boolean) {
+    Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null)
+}
+
 private val TABS = listOf(
-    Tab("chat", R.string.tab_chat, com.superin.platform.sdk.R.drawable.superin_ic_chat),
-    Tab("store", R.string.tab_store, com.superin.platform.sdk.R.drawable.superin_ic_storefront),
-    Tab("apps", R.string.tab_apps, com.superin.platform.sdk.R.drawable.superin_ic_apps),
-    Tab("profile", R.string.tab_profile, com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
+    Tab("chat", R.string.tab_chat, SdkR.drawable.superin_ic_chat, SdkR.drawable.superin_ic_chat_filled),
+    Tab("store", R.string.tab_store, SdkR.drawable.superin_ic_storefront, SdkR.drawable.superin_ic_storefront_filled),
+    Tab("apps", R.string.tab_apps, SdkR.drawable.superin_ic_apps, SdkR.drawable.superin_ic_apps_filled),
+    Tab(
+        "profile",
+        R.string.tab_profile,
+        SdkR.drawable.superin_ic_account_circle,
+        SdkR.drawable.superin_ic_account_circle_filled,
+    ),
 )
 
 class MainActivity : AppCompatActivity() {
@@ -361,17 +379,22 @@ internal fun Shell(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // One breakpoint, no adaptive-layout library: from 600 dp the bottom bar becomes a rail.
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            NavigationBar {
-                TABS.forEach { tab ->
-                    NavigationBarItem(
-                        selected = tab.route == selectedTab,
-                        onClick = { navController.openTab(tab.route) },
-                        icon = { Icon(painterResource(tab.icon), contentDescription = null) },
-                        label = { Text(stringResource(tab.label)) },
-                    )
+            if (!wide) {
+                NavigationBar {
+                    TABS.forEach { tab ->
+                        val selected = tab.route == selectedTab
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navController.openTab(tab.route) },
+                            icon = { TabIcon(tab, selected) },
+                            label = { Text(stringResource(tab.label)) },
+                        )
+                    }
                 }
             }
         },
@@ -381,90 +404,114 @@ internal fun Shell(
         // consume that padding counts the bottom bar's height twice and leaves a
         // nav-bar-sized gap between the keyboard and the field. The NavigationBar
         // itself deliberately stays put behind the keyboard.
-        Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-            // The first tab, named once: openTab()'s pop target, the selected-tab
-            // fallback above and this all mean "the tab the stack is rooted in".
-            NavHost(navController, startDestination = TABS.first().route) {
-                composable("chat") {
-                    ChatRoute(
-                        chatViewModel,
-                        entitledAppIds = entitledAppIds,
-                        bundled = bundled,
-                        apps = storeState.apps,
-                        // A null entitlement is unknown, treated as free -- the same reading
-                        // the Profile route below gives it.
-                        entitlement = billingState.entitlement,
-                        onOpen = { route -> navController.navigate(route) },
-                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
-                    )
-                }
-                composable("store") {
-                    StoreRoute(storeViewModel, bundled) { appId ->
-                        navController.navigate(AppRegistry.routeOf(appId))
+        Row {
+            if (wide) {
+                NavigationRail {
+                    TABS.forEach { tab ->
+                        val selected = tab.route == selectedTab
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { navController.openTab(tab.route) },
+                            icon = { TabIcon(tab, selected) },
+                            label = { Text(stringResource(tab.label)) },
+                        )
                     }
                 }
-                composable("apps") {
-                    AppsRoute(
-                        storeViewModel,
-                        notificationsViewModel,
-                        bundled,
-                        onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
-                        // The same tap the bar's Store button performs, through the same
-                        // function: two ways to reach one tab must not drift apart.
-                        onBrowseStore = { navController.openTab("store") },
-                    )
-                }
-                composable("profile") {
-                    ProfileRoute(
-                        vm = profileViewModel,
-                        onSignOut = { shellScope.launch { graph.authService.logout() } },
-                        entitlement = billingState.entitlement,
-                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
-                    )
-                }
-                // A pushed detail, like a plugin route, not a fifth tab -- see TABS.
-                //
-                // installAppId is set only when an Install on a premium row opened the
-                // paywall (the openBilling collector above). With it, that install runs the
-                // moment the purchase verifies -- the user finishes the action they started
-                // instead of being dropped back on the Store to find the row and tap Install
-                // again. Collected here rather than on the success CTA, so the app is
-                // installed whether or not they tap through. Profile's and Chat's Upgrade
-                // navigate to plain "billing", which the nullable query argument still
-                // matches, so they arrive with null and install nothing.
-                //
-                // Scoped to this back-stack entry: leaving the paywall before the verify
-                // ends it. A second collector of `purchased` beside BillingRoute's is fine --
-                // it has no replay, so neither sees an earlier visit's purchase.
-                // onEntitlementChanged refreshes the catalogue just before `purchased`
-                // emits, and StoreViewModel.install re-asks a refresh still in flight.
-                composable(
-                    "billing?$INSTALL_APP_ID_ARG={$INSTALL_APP_ID_ARG}",
-                    arguments = listOf(
-                        navArgument(INSTALL_APP_ID_ARG) {
-                            type = NavType.StringType
-                            nullable = true
-                        },
-                    ),
-                ) { entry ->
-                    val installAppId = entry.arguments?.getString(INSTALL_APP_ID_ARG)
-                    if (installAppId != null) {
-                        LaunchedEffect(installAppId) {
-                            billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
+            }
+            Box(Modifier.weight(1f).padding(padding).consumeWindowInsets(padding)) {
+                // The first tab, named once: openTab()'s pop target, the selected-tab
+                // fallback above and this all mean "the tab the stack is rooted in".
+                NavHost(navController, startDestination = TABS.first().route) {
+                    composable("chat") {
+                        // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.widthIn(max = 720.dp)) {
+                                ChatRoute(
+                                    chatViewModel,
+                                    entitledAppIds = entitledAppIds,
+                                    bundled = bundled,
+                                    apps = storeState.apps,
+                                    // A null entitlement is unknown, treated as free -- the same reading
+                                    // the Profile route below gives it.
+                                    entitlement = billingState.entitlement,
+                                    onOpen = { route -> navController.navigate(route) },
+                                    onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                                )
+                            }
                         }
                     }
-                    BillingRoute(
-                        billingViewModel,
-                        onClose = { navController.popBackStack() },
-                        onPurchased = { navController.popBackStack() },
+                    composable("store") {
+                        StoreRoute(storeViewModel, bundled) { appId ->
+                            navController.navigate(AppRegistry.routeOf(appId))
+                        }
+                    }
+                    composable("apps") {
+                        AppsRoute(
+                            storeViewModel,
+                            notificationsViewModel,
+                            bundled,
+                            onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                            // The same tap the bar's Store button performs, through the same
+                            // function: two ways to reach one tab must not drift apart.
+                            onBrowseStore = { navController.openTab("store") },
+                        )
+                    }
+                    composable("profile") {
+                        ProfileRoute(
+                            vm = profileViewModel,
+                            onSignOut = { shellScope.launch { graph.authService.logout() } },
+                            entitlement = billingState.entitlement,
+                            onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                        )
+                    }
+                    // A pushed detail, like a plugin route, not a fifth tab -- see TABS.
+                    //
+                    // installAppId is set only when an Install on a premium row opened the
+                    // paywall (the openBilling collector above). With it, that install runs the
+                    // moment the purchase verifies -- the user finishes the action they started
+                    // instead of being dropped back on the Store to find the row and tap Install
+                    // again. Collected here rather than on the success CTA, so the app is
+                    // installed whether or not they tap through. Profile's and Chat's Upgrade
+                    // navigate to plain "billing", which the nullable query argument still
+                    // matches, so they arrive with null and install nothing.
+                    //
+                    // Scoped to this back-stack entry: leaving the paywall before the verify
+                    // ends it. A second collector of `purchased` beside BillingRoute's is fine --
+                    // it has no replay, so neither sees an earlier visit's purchase.
+                    // onEntitlementChanged refreshes the catalogue just before `purchased`
+                    // emits, and StoreViewModel.install re-asks a refresh still in flight.
+                    composable(
+                        "billing?$INSTALL_APP_ID_ARG={$INSTALL_APP_ID_ARG}",
+                        arguments = listOf(
+                            navArgument(INSTALL_APP_ID_ARG) {
+                                type = NavType.StringType
+                                nullable = true
+                            },
+                        ),
+                    ) { entry ->
+                        val installAppId = entry.arguments?.getString(INSTALL_APP_ID_ARG)
+                        if (installAppId != null) {
+                            LaunchedEffect(installAppId) {
+                                billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
+                            }
+                        }
+                        BillingRoute(
+                            billingViewModel,
+                            onClose = { navController.popBackStack() },
+                            onPurchased = { navController.popBackStack() },
+                        )
+                    }
+                    pluginDestinations(
+                        entries = entries,
+                        platform = graph.platformContext,
+                        storeState = { storeState },
+                        onBack = { navController.popBackStack() },
+                        onAskSuperin = {
+                            navController.openTab("chat")
+                            chatViewModel.requestComposerFocus()
+                        },
                     )
                 }
-                pluginDestinations(
-                    entries = entries,
-                    platform = graph.platformContext,
-                    storeState = { storeState },
-                    onBack = { navController.popBackStack() },
-                )
             }
         }
     }

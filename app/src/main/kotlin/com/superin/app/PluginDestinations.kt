@@ -1,21 +1,36 @@
 package com.superin.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.superin.app.store.StoreContent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.ui.AgentAvatar
+import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.colors
+import com.superin.platform.sdk.ui.theme.Spacing
 
 /**
  * Registers one navigation destination per bundled plugin: the shell's chrome, and
@@ -46,6 +61,8 @@ import com.superin.platform.sdk.ui.ScreenState
  *   catches the value-parameter version.
  * @param onBack what the back arrow does. A lambda rather than the NavController,
  *   because "pop the plugin off the stack" is the only thing this needs from it.
+ * @param onAskSuperin what the top bar's Superin button does: the shell switches to Chat
+ *   and asks the composer for focus.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun NavGraphBuilder.pluginDestinations(
@@ -53,6 +70,7 @@ internal fun NavGraphBuilder.pluginDestinations(
     platform: PlatformContext,
     storeState: () -> ScreenState<StoreContent>,
     onBack: () -> Unit,
+    onAskSuperin: () -> Unit,
 ) {
     entries.forEach { entry ->
         // routePatternOf, not routeOf: the pattern declares the optional params
@@ -75,10 +93,33 @@ internal fun NavGraphBuilder.pluginDestinations(
                         // wins so the title matches the Store listing; the entry's
                         // own title covers the catalogue not having loaded, or
                         // never loading because the request failed.
-                        Text(
-                            appTitleForRoute(AppRegistry.routeOf(entry.appId), storeState())
-                                ?: stringResource(entry.titleRes),
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val accent = entry.accent.colors()
+                            Box(
+                                Modifier.size(32.dp).background(accent.container, MaterialTheme.shapes.medium),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AppGlyph(
+                                    AppIcon.Drawable(entry.iconRes),
+                                    tint = accent.onContainer,
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                            Spacer(Modifier.width(Spacing.sm))
+                            Text(
+                                appTitleForRoute(AppRegistry.routeOf(entry.appId), storeState())
+                                    ?: stringResource(entry.titleRes),
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onAskSuperin) {
+                            AgentAvatar(
+                                thinking = false,
+                                size = 32.dp,
+                                contentDescription = stringResource(R.string.cd_ask_superin),
+                            )
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = onBack) {

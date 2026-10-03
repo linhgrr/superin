@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Superin</string>
+    <string name="cd_ask_superin">Ask Superin</string>
     <string name="tab_chat">Chat</string>
     <string name="tab_store">Store</string>
     <string name="tab_apps">My apps</string>

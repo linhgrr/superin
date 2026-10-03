@@ -21,7 +21,11 @@ SDK = ROOT / "platform/android/sdk/src/main"
 
 FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-{w}.ttf"
 LICENSE_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/OFL.txt"
-SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/{n}/default/24px.svg"
+SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/{n}/{style}/24px.svg"
+
+# The four tab icons' selected state (spec §9: filled when selected), written beside
+# their outlined twins as superin_ic_<name>_filled.
+FILLED = ["chat", "storefront", "apps", "account_circle"]
 
 WEIGHTS = {"Regular": "regular", "Medium": "medium", "SemiBold": "semibold"}
 
@@ -100,8 +104,8 @@ def fetch_fonts() -> None:
     print("font  BeVietnamPro-OFL.txt")
 
 
-def write_vector(target: Path, name: str) -> None:
-    svg = get(SYMBOL_URL.format(n=name)).decode()
+def write_vector(target: Path, name: str, style: str = "default") -> None:
+    svg = get(SYMBOL_URL.format(n=name, style=style)).decode()
     box = re.search(r'viewBox="([^"]+)"', svg).group(1)
     if box != "0 -960 960 960":
         raise SystemExit(f"{name}: unexpected viewBox {box!r} — check the converter")
@@ -120,6 +124,8 @@ def write_vector(target: Path, name: str) -> None:
 def fetch_icons() -> None:
     for name in ICONS:
         write_vector(SDK / "res/drawable" / f"superin_ic_{name}.xml", name)
+    for name in FILLED:
+        write_vector(SDK / "res/drawable" / f"superin_ic_{name}_filled.xml", name, style="fill1")
     for path, name in PLUGIN_ICONS.items():
         write_vector(ROOT / path, name)
 
