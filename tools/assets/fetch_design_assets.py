@@ -1,4 +1,4 @@
-"""Fetch the design's licensed assets: Be Vietnam Pro, and the Material Symbols
+"""Fetch the design's licensed assets: Be Vietnam Pro, and the Material Symbols Rounded
 the screens use, converted to Android VectorDrawables.
 
 Kept in the repo rather than run once and forgotten: the fonts are OFL-licensed,
@@ -21,7 +21,7 @@ SDK = ROOT / "platform/android/sdk/src/main"
 
 FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-{w}.ttf"
 LICENSE_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/OFL.txt"
-SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/{n}/default/24px.svg"
+SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/{n}/default/24px.svg"
 
 WEIGHTS = {"Regular": "regular", "Medium": "medium", "SemiBold": "semibold"}
 
@@ -58,6 +58,7 @@ ICONS = [
 PLUGIN_ICONS = {
     "apps/todo/ui/src/main/res/drawable/todo_ic_app.xml": "task_alt",
     "apps/reminders/ui/src/main/res/drawable/reminders_ic_app.xml": "alarm",
+    "apps/notes/ui/src/main/res/drawable/notes_ic_app.xml": "sticky_note_2",
 }
 
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL
