@@ -1,11 +1,15 @@
 package com.superin.apps.notes
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.DefaultChatCard
 
 class NotesAppEntry : AppEntry {
     override val appId = "notes"
@@ -31,6 +35,16 @@ class NotesAppEntry : AppEntry {
         "notes.add" -> R.string.notes_tool_add
         "notes.search" -> R.string.notes_tool_search
         else -> null
+    }
+
+    @Composable
+    override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
+        val note = noteCardOf(card)
+        if (note == null) {
+            DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
+        } else {
+            NoteChatCard(note, onOpen)
+        }
     }
 
     @Composable

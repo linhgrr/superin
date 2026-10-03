@@ -6,6 +6,7 @@
     <string name="notes_empty_tag">Không có gì mang thẻ “%1$s”</string>
     <string name="notes_search_placeholder">Tìm trong ghi chú</string>
     <string name="notes_filter_all">Tất cả</string>
+    <string name="notes_card_saved">Đã lưu ghi chú</string>
     <string name="notes_tags_more">+%1$d</string>
     <string name="notes_action_new">Ghi chú mới</string>
     <string name="notes_action_save">Lưu</string>

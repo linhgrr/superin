@@ -434,21 +434,24 @@ private fun NoteCard(note: NoteRow, highlighted: Boolean, onOpen: () -> Unit) {
                 )
             }
 
-            if (note.tags.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    // fill = false, so short tags stay short and only a long one is capped
-                    // at its share of the row and ellipsized.
-                    note.tags.take(CARD_TAGS).forEach { NoteTagPill(it, Modifier.weight(1f, fill = false)) }
-                    if (note.tags.size > CARD_TAGS) {
-                        Text(
-                            stringResource(R.string.notes_tags_more, note.tags.size - CARD_TAGS),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                        )
-                    }
-                }
-            }
+            if (note.tags.isNotEmpty()) NoteTagRow(note.tags)
+        }
+    }
+}
+
+@Composable
+internal fun NoteTagRow(tags: List<String>, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        // fill = false, so short tags stay short and only a long one is capped
+        // at its share of the row and ellipsized.
+        tags.take(CARD_TAGS).forEach { NoteTagPill(it, Modifier.weight(1f, fill = false)) }
+        if (tags.size > CARD_TAGS) {
+            Text(
+                stringResource(R.string.notes_tags_more, tags.size - CARD_TAGS),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
         }
     }
 }
