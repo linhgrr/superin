@@ -26,10 +26,13 @@ class ActivityViewModel(private val api: ActivityApi) : ViewModel() {
     private val _state = MutableStateFlow<ScreenState<ActivityContent>>(ScreenState.Loading)
     val state: StateFlow<ScreenState<ActivityContent>> = _state.asStateFlow()
     private var refreshJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     /** The first page. Over standing rows it refreshes in place, so the strip never blinks. */
     fun refresh() {
         refreshJob?.cancel()
+        // A page fetched for the old cursor must not land on the fresh list.
+        loadMoreJob?.cancel()
         _state.update { it.refreshing() }
         refreshJob = viewModelScope.launch {
             try {
@@ -45,8 +48,9 @@ class ActivityViewModel(private val api: ActivityApi) : ViewModel() {
 
     /** The next page, de-duplicated by id as ChatViewModel.loadMoreHistory does it. */
     fun loadMore() {
+        if (loadMoreJob?.isActive == true) return
         val cursor = (_state.value as? ScreenState.Data)?.value?.nextCursor ?: return
-        viewModelScope.launch {
+        loadMoreJob = viewModelScope.launch {
             try {
                 val page = api.activity(cursor = cursor)
                 _state.update { state ->
@@ -70,6 +74,7 @@ class ActivityViewModel(private val api: ActivityApi) : ViewModel() {
     fun signOut() {
         viewModelScope.coroutineContext.cancelChildren()
         refreshJob = null
+        loadMoreJob = null
         _state.value = ScreenState.Loading
     }
 }

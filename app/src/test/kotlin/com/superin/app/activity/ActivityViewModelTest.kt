@@ -93,20 +93,8 @@ class ActivityViewModelTest {
             val cursor = request.url.parameters["cursor"]
             cursors += cursor
             if (cursor != null) gate.await()
-            respond(
-                page(
-                    if (cursor ==
-                        null
-                    ) {
-                        "a1"
-                    } else {
-                        "a2"
-                    },
-                    if (cursor == null) "n1" else null,
-                ),
-                HttpStatusCode.OK,
-                JSON_HEADERS,
-            )
+            val first = cursor == null
+            respond(page(if (first) "a1" else "a2", if (first) "n1" else null), HttpStatusCode.OK, JSON_HEADERS)
         }
         vm.refresh()
         dispatcher.scheduler.advanceUntilIdle()
@@ -117,7 +105,30 @@ class ActivityViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
         assertEquals(listOf("a1", "a2"), vm.data().value.items.map { it.id })
         assertEquals(null, vm.data().value.nextCursor)
-        assertEquals("n1", cursors[1])
+        assertEquals(listOf(null, "n1"), cursors)
+    }
+
+    @Test fun `a loadMore in flight when refresh lands is dropped`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        var firstPages = 0
+        val vm = vm { request ->
+            if (request.url.parameters["cursor"] != null) {
+                gate.await()
+                respond(page("stale", "stale-cursor"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond(page("fresh${++firstPages}", "n$firstPages"), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        gate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("fresh2"), vm.data().value.items.map { it.id })
+        assertEquals("n2", vm.data().value.nextCursor)
     }
 
     @Test fun `loadMore with no cursor sends no request`() = runTest(dispatcher) {
