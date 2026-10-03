@@ -25,9 +25,15 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
+import com.superin.app.activity.ActivityApi
+import com.superin.app.activity.ActivityTarget
+import com.superin.app.activity.ActivityViewModel
+import com.superin.app.activity.activityTarget
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
+import com.superin.platform.sdk.generated.ActivityOut
+import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -39,6 +45,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
@@ -91,6 +98,35 @@ class AppsScreenTest {
 
     private var browseCount = 0
 
+    private var seeAllCount = 0
+
+    private val activityTargets = mutableListOf<ActivityTarget>()
+
+    private val activityRequests = mutableListOf<String>()
+
+    private fun activityRow(n: Int) = ActivityOut(
+        id = "a$n",
+        appId = "todo",
+        tool = "todo.add",
+        card = ChatCard(appId = "todo", title = "Task $n", params = mapOf("taskId" to "t$n")),
+        conversationId = "c$n",
+        createdAt = "2026-10-04T0$n:00:00Z",
+    )
+
+    private fun activityPage(rows: List<ActivityOut>) = """{"items":${Json.encodeToString(rows)},"next_cursor":null}"""
+
+    private fun activityViewModel(
+        body: String = activityPage(emptyList()),
+        status: HttpStatusCode = HttpStatusCode.OK,
+    ) = ActivityViewModel(
+        ActivityApi(
+            platformHttp(dispatcher) { request ->
+                activityRequests += request.url.encodedPath
+                respond(body, status, JSON_HEADERS)
+            },
+        ),
+    )
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -122,6 +158,7 @@ class AppsScreenTest {
         vm: StoreViewModel,
         prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""",
         bundled: Map<String, com.superin.platform.sdk.AppEntry> = mapOf("todo" to TestAppEntry("todo")),
+        activity: ActivityViewModel = activityViewModel(),
     ) {
         val notifications = notificationsViewModel(
             platformHttp(dispatcher) { request ->
@@ -139,11 +176,14 @@ class AppsScreenTest {
                 AppsRoute(
                     vm,
                     notifications,
+                    activity,
                     bundled = bundled,
                     onOpenApp = { opened += it },
                     onBrowseStore = { browseCount++ },
                     onPrompt = { _, _ -> },
                     onToggleNotifications = notifications::setEnabled,
+                    onOpenActivity = { seeAllCount++ },
+                    onOpenActivityTarget = { activityTargets += it },
                 )
             }
         }
@@ -194,6 +234,65 @@ class AppsScreenTest {
             }
         }
         return storeViewModel(http)
+    }
+
+    private val fourRows = (1..4).map(::activityRow)
+
+    @Test
+    fun `the strip shows the three newest rows and a way to see all`() {
+        show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
+
+        compose.onNodeWithText(string(R.string.apps_recent_activity)).assertIsDisplayed()
+        for (n in 1..3) compose.onNodeWithText("Task $n", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Task 4", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.apps_see_all_activity)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `See all activity opens the timeline`() {
+        show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
+
+        compose.onNodeWithText(string(R.string.apps_see_all_activity)).performClick()
+
+        assertEquals(1, seeAllCount)
+    }
+
+    @Test
+    fun `a strip row routes by activityTarget`() {
+        val vm = viewModel()
+        show(vm, activity = activityViewModel(activityPage(fourRows)))
+
+        compose.onNodeWithText("Task 2", useUnmergedTree = true).performClick()
+
+        val expected = activityTarget(fourRows[1], vm.entitledAppIds.value, setOf("todo"))
+        assertTrue(expected is ActivityTarget.Route)
+        assertEquals(listOf(expected), activityTargets)
+    }
+
+    @Test
+    fun `no activity means no strip`() {
+        show(viewModel())
+
+        compose.onNodeWithText(string(R.string.apps_recent_activity)).assertDoesNotExist()
+        compose.onNodeWithText("Todo").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failing activity feed shows no strip and no error`() {
+        show(viewModel(), activity = activityViewModel("not json", HttpStatusCode.InternalServerError))
+
+        compose.onNodeWithText(string(R.string.apps_recent_activity)).assertDoesNotExist()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
+        compose.onNodeWithText("Todo").assertIsDisplayed()
+    }
+
+    @Test
+    fun `entering My apps loads the activity`() {
+        // The pull gesture is not driven in this suite, so pull-to-refresh's `activity.refresh()`
+        // is covered by reading, not by a request count.
+        show(viewModel())
+
+        assertEquals(listOf("/v1/activity"), activityRequests)
     }
 
     @Test

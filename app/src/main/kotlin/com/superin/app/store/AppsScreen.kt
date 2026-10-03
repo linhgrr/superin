@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,9 +49,15 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
+import com.superin.app.activity.ActivityRow
+import com.superin.app.activity.ActivityTarget
+import com.superin.app.activity.ActivityViewModel
+import com.superin.app.activity.activityTarget
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.ActivityOut
+import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.IllustratedState
@@ -79,16 +86,25 @@ import androidx.compose.ui.semantics.onClick as semanticsOnClick
 fun AppsRoute(
     vm: StoreViewModel,
     notifications: NotificationsViewModel,
+    activity: ActivityViewModel,
     bundled: Map<String, AppEntry>,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
+    onOpenActivity: () -> Unit,
+    onOpenActivityTarget: (ActivityTarget) -> Unit,
     onSheetShown: (appId: String?) -> Unit = {},
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
     val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { notifications.refreshIfUnloaded() }
+    // Fresh on every entry (R5-5). The strip is optional (R5-6): only Data with rows shows it,
+    // so a failed or empty feed leaves the tab exactly as it was.
+    val activityState by activity.state.collectAsStateWithLifecycle()
+    val entitledAppIds by vm.entitledAppIds.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { activity.refresh() }
+    val recent = (activityState as? ScreenState.Data)?.value?.items.orEmpty().take(RECENT_ACTIVITY_ROWS)
     // The OS switch is the user's to flip in Settings, so it is re-read on every resume.
     val context = LocalContext.current
     val osNotifications = remember(context) { NotificationManagerCompat.from(context) }
@@ -103,7 +119,13 @@ fun AppsRoute(
         bundled = bundled,
         notificationPrefs = notificationPrefs,
         osNotificationsAllowed = osAllowed,
-        onRefresh = vm::refresh,
+        recentActivity = recent,
+        onSeeAllActivity = onOpenActivity,
+        onActivityRow = { row -> onOpenActivityTarget(activityTarget(row, entitledAppIds, bundled.keys)) },
+        onRefresh = {
+            vm.refresh()
+            activity.refresh()
+        },
         onUninstall = vm::uninstall,
         // Install, on a row that is already installed. Not a mislabelled call: the server
         // re-checks entitlement on every install (`server/store.py` ->
@@ -160,6 +182,9 @@ fun AppsScreen(
     onBrowseStore: () -> Unit,
     onUpgrade: (appId: String) -> Unit,
     onDetails: (appId: String) -> Unit,
+    recentActivity: List<ActivityOut>,
+    onSeeAllActivity: () -> Unit,
+    onActivityRow: (ActivityOut) -> Unit,
 ) {
     ScreenContent(
         state,
@@ -187,6 +212,9 @@ fun AppsScreen(
             onBrowseStore = onBrowseStore,
             onUpgrade = onUpgrade,
             onDetails = onDetails,
+            recentActivity = recentActivity,
+            onSeeAllActivity = onSeeAllActivity,
+            onActivityRow = onActivityRow,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -208,6 +236,9 @@ private fun AppsData(
     onBrowseStore: () -> Unit,
     onUpgrade: (appId: String) -> Unit,
     onDetails: (appId: String) -> Unit,
+    recentActivity: List<ActivityOut>,
+    onSeeAllActivity: () -> Unit,
+    onActivityRow: (ActivityOut) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Every installed app, locked ones included -- this tab owns Uninstall, and an app
@@ -259,6 +290,17 @@ private fun AppsData(
                     verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) { AppsHeader(installed.size) }
+                    if (recentActivity.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            RecentActivityCard(
+                                recentActivity,
+                                bundled,
+                                content.apps,
+                                onRow = onActivityRow,
+                                onSeeAll = onSeeAllActivity,
+                            )
+                        }
+                    }
                     items(installed, key = { it.id }) { app ->
                         // Ask routeForApp rather than testing the map directly: the bundled
                         // precondition stays named in exactly one place, and the card is
@@ -288,6 +330,36 @@ private fun AppsData(
                     }
                 }
             }
+        }
+    }
+}
+
+/** The strip shows the latest few; the rest is one tap away on the Activity screen. */
+private const val RECENT_ACTIVITY_ROWS = 3
+
+/** Same border and container as [InstalledAppCard], so the strip reads as one of the tab's own cards. */
+@Composable
+private fun RecentActivityCard(
+    rows: List<ActivityOut>,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    onRow: (ActivityOut) -> Unit,
+    onSeeAll: () -> Unit,
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Text(
+            stringResource(R.string.apps_recent_activity),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(Spacing.base),
+        )
+        rows.forEach { row -> ActivityRow(row, bundled, apps, onClick = { onRow(row) }) }
+        TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.apps_see_all_activity))
         }
     }
 }
@@ -478,11 +550,11 @@ private val PREVIEW_INSTALLED_APPS = listOf(
 
 @Preview(name = "Apps, light", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun AppsScreenPreviewLight() = AppsScreenPreview(darkTheme = false)
+private fun AppsScreenPreviewLight() = AppsScreenPreview(darkTheme = false, recentActivity = PREVIEW_ACTIVITY)
 
 @Preview(name = "Apps, dark", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun AppsScreenPreviewDark() = AppsScreenPreview(darkTheme = true)
+private fun AppsScreenPreviewDark() = AppsScreenPreview(darkTheme = true, recentActivity = PREVIEW_ACTIVITY)
 
 /** A failed uninstall over the grid it failed on -- the state `mutate`'s error arm produces. */
 @Preview(name = "Apps, error over content", showBackground = true, widthDp = 360, heightDp = 640)
@@ -504,11 +576,23 @@ private fun AppsScreenPreviewEmptyLight() = AppsScreenPreview(darkTheme = false,
 @Composable
 private fun AppsScreenPreviewEmptyDark() = AppsScreenPreview(darkTheme = true, apps = emptyList())
 
+private val PREVIEW_ACTIVITY = (1..2).map {
+    ActivityOut(
+        id = "a$it",
+        appId = "todo",
+        tool = "todo.add",
+        card = ChatCard(appId = "todo", title = "Task $it"),
+        conversationId = "c$it",
+        createdAt = "2026-10-04T0$it:00:00Z",
+    )
+}
+
 @Composable
 private fun AppsScreenPreview(
     darkTheme: Boolean,
     apps: List<StoreAppOut> = PREVIEW_INSTALLED_APPS,
     error: UserMessage? = null,
+    recentActivity: List<ActivityOut> = emptyList(),
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         AppsScreen(
@@ -523,6 +607,9 @@ private fun AppsScreenPreview(
             onBrowseStore = {},
             onUpgrade = {},
             onDetails = {},
+            recentActivity = recentActivity,
+            onSeeAllActivity = {},
+            onActivityRow = {},
         )
     }
 }

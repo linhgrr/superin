@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,6 +42,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +64,15 @@ private const val CATALOGUE = """
      {"id":"notes","name":"Ghi chu","description":"d","icon":"x","premium":true,"installed":false,"entitled":false}]
 """
 
+/** One row whose card opens the bundled plugin, and one with no card, so only its conversation is left. */
+private const val ACTIVITY = """
+    {"items":[
+      {"id":"a1","app_id":"todo","tool":"todo.add","conversation_id":"c1","created_at":"2026-10-04T08:00:00Z",
+       "card":{"app_id":"todo","title":"Buy milk","params":{}}},
+      {"id":"a2","app_id":"todo","tool":"todo.add","conversation_id":"c9","created_at":"2026-10-04T07:00:00Z","card":null}
+    ],"next_cursor":null}
+"""
+
 /** What `server/entitlements.py`'s `require_app_entitlement` answers an unentitled install with. */
 private const val PREMIUM_REQUIRED = """{"error":{"code":"premium_required"}}"""
 
@@ -81,13 +92,19 @@ private class PromptingEntry(id: String) : AppEntry by TestAppEntry(id) {
     override val prompts = listOf(AppPrompt(R.string.billing_title, sendNow = false))
 }
 
+/** Gives `todo.add` a label that exists, so an Activity row's text is knowable. */
+private class LabelledEntry(id: String) : AppEntry by TestAppEntry(id) {
+    override fun toolLabel(tool: String): Int? = if (tool == "todo.add") R.string.store_installed_try else null
+}
+
 /**
  * Answers one turn and nothing else: this test needs a bubble in the transcript, not a
  * chat feature. The history endpoints are unreachable from what it drives.
  *
+ * @param history answers `messages`, which Activity's "open the conversation" reaches.
  * @param beforeReply suspends the reply, so a test can look at a turn still in flight.
  */
-private class OneReplyChatApi(private val beforeReply: suspend () -> Unit) : ChatApi {
+private class OneReplyChatApi(private val history: ChatApi, private val beforeReply: suspend () -> Unit) : ChatApi {
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         beforeReply()
         emit(ChatEvent(type = ChatEvent.Type.text, text = "da them"))
@@ -97,8 +114,9 @@ private class OneReplyChatApi(private val beforeReply: suspend () -> Unit) : Cha
     override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage =
         throw NotImplementedError("history is not part of this test")
 
+    // Real, so a test can see the request on the mock engine; the other history endpoints stay unreachable.
     override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage =
-        throw NotImplementedError("history is not part of this test")
+        history.messages(conversationId, cursor, limit)
 
     override suspend fun deleteConversation(conversationId: String) = Unit
 }
@@ -135,15 +153,22 @@ class ShellNavigationTest {
     /** Every status the Notes install endpoint answered, in order. */
     private val notesInstalls = mutableListOf<HttpStatusCode>()
 
+    /** Every path the engine was asked for, in order. */
+    private val requested = mutableListOf<String>()
+
     /** How many times the shell has asked for the plan. */
     private var entitlementReads = 0
 
     private val graph = AppGraph(
         tokenStore = InMemoryTokenStore(TokenPair("test-access", "test-refresh")),
         http = platformHttp(dispatcher) { request ->
+            requested += request.url.encodedPath
             when (request.url.encodedPath) {
                 "/v1/store/apps" -> respond(CATALOGUE, HttpStatusCode.OK, JSON_HEADERS)
                 // The test plugin's own first request. Nothing here asserts on its data.
+                "/v1/activity" -> respond(ACTIVITY, HttpStatusCode.OK, JSON_HEADERS)
+                "/v1/conversations/c9/messages" ->
+                    respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
                 "/test-app/items" -> respond("", HttpStatusCode.OK, JSON_HEADERS)
                 "/v1/store/apps/notes/install" -> if (premium) {
                     notesInstalls += HttpStatusCode.NoContent
@@ -176,7 +201,7 @@ class ShellNavigationTest {
     /** Set to hold the next reply back; null answers at once. */
     private var replyGate: CompletableDeferred<Unit>? = null
 
-    private val chatViewModel = ChatViewModel(OneReplyChatApi { replyGate?.await() })
+    private val chatViewModel = ChatViewModel(OneReplyChatApi(graph.chatApi) { replyGate?.await() })
 
     private val storeViewModel = StoreViewModel(graph.storeApi, graph.http.entitlementRejected)
 
@@ -212,7 +237,7 @@ class ShellNavigationTest {
                     notificationsViewModel,
                     profileViewModel,
                     activityViewModel,
-                    entries = listOf(TestAppEntry("todo"), PromptingEntry("notes")),
+                    entries = listOf(LabelledEntry("todo"), PromptingEntry("notes")),
                     identityStore = UserIdentityStore(RuntimeEnvironment.getApplication()),
                     deepLinkRoute = deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,
@@ -307,6 +332,52 @@ class ShellNavigationTest {
         assertFalse(chatViewModel.state.value.focusComposer)
         // And the flag was not vacuous: the field really holds the focus.
         compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    /** My apps, then the strip's real button -- never a direct `navigate("activity")`. */
+    private fun openActivityFromMyApps() {
+        tap(R.string.tab_apps)
+        tap(R.string.apps_see_all_activity)
+        compose.onNodeWithText(string(R.string.activity_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Activity keeps the My apps tab selected`() {
+        start()
+
+        openActivityFromMyApps()
+
+        compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
+    }
+
+    @Test
+    fun `a plugin opened from an Activity row keeps My apps lit and backs out to Activity`() {
+        start()
+        openActivityFromMyApps()
+
+        // The Activity screen's own row, not the strip's: the strip is behind it.
+        compose.onNodeWithText("Buy milk", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
+
+        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.activity_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a row with no routable card selects Chat and loads its conversation`() {
+        start()
+        openActivityFromMyApps()
+
+        // Both rows carry the same tool label; the card-less one is second.
+        compose.onAllNodesWithText(string(R.string.store_installed_try))[1].performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.tab_chat)).assertIsSelected()
+        assertTrue("/v1/conversations/c9/messages" in requested)
     }
 
     @Test

@@ -551,8 +551,11 @@ internal fun Shell(
                         AppsRoute(
                             storeViewModel,
                             notificationsViewModel,
+                            activityViewModel,
                             bundled,
                             onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                            onOpenActivity = { navController.navigate("activity") },
+                            onOpenActivityTarget = openActivityTarget,
                             // The same tap the bar's Store button performs, through the same
                             // function: two ways to reach one tab must not drift apart.
                             onBrowseStore = { navController.openTab("store") },
