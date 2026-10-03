@@ -610,8 +610,11 @@ async def test_a_suggestion_becomes_an_event_and_is_kept_with_the_turn(agent_db)
     )
 
     assert [e.app_id for e in events if e.type == "app_suggestion"] == ["notes"]
+    # Not a step: the client would print the platform's wire name as one.
+    assert not [e for e in events if e.type in ("tool_started", "tool_finished")]
     assistant = await CTX.repo(Message).find(Message.role == "assistant").first_or_none()
     assert assistant.suggested_apps == ["notes"]
+    assert assistant.tool_calls == []
 
 
 async def test_a_suggestion_for_an_app_that_is_not_installable_is_refused(agent_db):
@@ -623,8 +626,8 @@ async def test_a_suggestion_for_an_app_that_is_not_installable_is_refused(agent_
         run_turn(CTX, ChatRequest(message="x"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model)
     )
 
-    assert not [e for e in events if e.type == "app_suggestion"]
-    assert [(e.tool, e.ok) for e in events if e.type == "tool_finished"] == [("apps.suggest", False)]
+    assert not [e for e in events if e.type in ("app_suggestion", "tool_started", "tool_finished")]
+    assert events[-1].type == "done"
 
 
 async def test_the_prompt_lists_the_apps_the_user_can_install(agent_db):

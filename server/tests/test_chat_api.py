@@ -193,7 +193,9 @@ async def test_uninstalling_mid_conversation_takes_effect_on_the_next_turn(clean
     # Uninstalled, demo is merely installable again: only the platform suggest tool remains,
     # and it is named under the installable section, never as installed.
     assert seen["tools"] == ["apps__suggest"]
-    assert "Demo" not in seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
+    installed_line = seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
+    assert installed_line.strip(), "the installed line is missing, so the next assert would pass vacuously"
+    assert "Demo" not in installed_line
 
 
 async def test_conversations_are_listed_newest_first_and_paginated(clean_db):
@@ -436,6 +438,7 @@ async def test_the_prompt_names_the_mini_apps_the_user_has_installed(clean_db):
     # separates "the installed list" from "the catalogue": telling the user about
     # a mini-app they never installed is the same class of mistake as the bug.
     installed_line = seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
+    assert installed_line.strip(), "the installed line is missing, so the next assert would pass vacuously"
     assert "Minimal" not in installed_line
 
 
@@ -482,6 +485,8 @@ async def test_a_mini_app_whose_entitlement_lapsed_is_not_named_either(clean_db)
         assert await UserApp.find(UserApp.user_id == "u-lapsed").count() == 1
 
     assert "Demo" not in seen["prompt"]
+    # Installed, so never offered either (refinement R4-2): the install set is the raw rows.
+    assert "- demo:" not in seen["prompt"]
 
 
 async def test_deleting_a_conversation_removes_it_and_its_messages(clean_db):

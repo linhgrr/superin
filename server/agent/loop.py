@@ -369,7 +369,10 @@ async def _stream(
                         async for event in handle_stream:
                             if isinstance(event, FunctionToolCallEvent):
                                 calls_by_id[event.part.tool_call_id] = event.part
-                                await queue.put(ChatEvent.tool_started(_tool_name(by_wire, event.part.tool_name)))
+                                name = _tool_name(by_wire, event.part.tool_name)
+                                # Offering an app is not a step an app takes; it shows as its own card.
+                                if name != SUGGEST_TOOL:
+                                    await queue.put(ChatEvent.tool_started(name))
                             elif isinstance(event, FunctionToolResultEvent):
                                 async for chat_event in _tool_finished(event, calls_by_id, by_wire, tool_records):
                                     await queue.put(chat_event)
@@ -446,12 +449,17 @@ async def _tool_finished(
         ok = False
         card = None
 
+    if name == SUGGEST_TOOL:
+        # No step and no record: the client would show the platform's wire name as a step
+        # ("Used apps.suggest"), live and from history. The suggestion card is the whole trace.
+        app_id = args.get("app_id")
+        if ok and isinstance(app_id, str):
+            yield ChatEvent.app_suggestion(app_id)
+        return
+
     tool_records.append(
         ToolCallRecord(tool=name, args=args, ok=ok, result_summary=str(part.content)[:_RECORD_FIELD_CHARS])
     )
     if card is not None:
         yield ChatEvent.card_event(card)
-    app_id = args.get("app_id")
-    if ok and name == SUGGEST_TOOL and isinstance(app_id, str):
-        yield ChatEvent.app_suggestion(app_id)
     yield ChatEvent.tool_finished(name, ok)
