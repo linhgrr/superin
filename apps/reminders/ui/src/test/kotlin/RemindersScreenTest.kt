@@ -69,6 +69,7 @@ private fun onceReminder(id: String, text: String) = ReminderOut(
 private fun RemindersScreenUnderTest(
     items: List<ReminderOut>,
     error: UserMessage? = null,
+    editReminderId: String? = null,
     onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (String, () -> Unit) -> Unit = { _, _ -> },
@@ -80,6 +81,7 @@ private fun RemindersScreenUnderTest(
             onCreate = onCreate,
             onUpdate = onUpdate,
             onDelete = onDelete,
+            editReminderId = editReminderId,
         )
     }
 }
@@ -118,6 +120,13 @@ class RemindersScreenTest {
 
     private fun string(@StringRes id: Int, vararg args: Any): String =
         RuntimeEnvironment.getApplication().getString(id, *args)
+
+    @Test
+    fun `opening Reminders from a card's reminder opens its editor`() {
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("r1", "Stretch")), editReminderId = "r1") }
+
+        compose.onNodeWithText(string(R.string.reminders_save)).assertIsDisplayed()
+    }
 
     @Test
     fun `a first load in flight is a spinner, not an empty list`() {

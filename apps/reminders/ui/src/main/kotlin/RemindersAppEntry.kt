@@ -1,12 +1,16 @@
 package com.superin.apps.reminders
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppNotification
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.DefaultChatCard
 
 class RemindersAppEntry : AppEntry {
     override val appId = "reminders"
@@ -52,16 +56,28 @@ class RemindersAppEntry : AppEntry {
     }
 
     @Composable
+    override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
+        val reminder = reminderCardOf(card)
+        if (reminder == null) {
+            DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
+        } else {
+            ReminderChatCardRoute(reminder, platform, onOpen)
+        }
+    }
+
+    @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
-        // `params` are this plugin's own keys, carried uninterpreted from whatever
-        // ChatCard the user tapped. Unused until this plugin emits a card that points
-        // at something; read them in a LaunchedEffect(params), never on every
-        // recomposition.
+        // `reminderId` is Reminders' own key, set by the reminders.add tool's card
+        // (apps/reminders/service/tools.py): it opens that reminder's editor. The platform
+        // never reads it.
         // The Route, not the Screen: the Screen is a pure function of state (see
         // RemindersScreen.kt), so it is the Route that owns the ViewModel. `viewModel { }`
         // scopes it to this plugin's NavBackStackEntry, which is right for a plugin --
         // the shell's own ViewModels are Activity-scoped for a navigation reason of
         // their own, see MainActivity.openTab.
-        RemindersRoute(viewModel { RemindersViewModel(RemindersApi(platform.http)) })
+        RemindersRoute(
+            viewModel { RemindersViewModel(RemindersApi(platform.http)) },
+            editReminderId = params["reminderId"],
+        )
     }
 }

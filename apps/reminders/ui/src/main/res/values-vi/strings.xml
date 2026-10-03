@@ -49,4 +49,7 @@
     <string name="reminders_tool_add">Đã đặt lời nhắc</string>
     <string name="reminders_tool_list">Đã xem các lời nhắc</string>
     <string name="reminders_tool_delete">Đã xoá lời nhắc</string>
+    <string name="reminders_card_set">Đã đặt lời nhắc</string>
+    <string name="reminders_card_edit">Sửa</string>
+    <string name="reminders_card_delete">Xoá</string>
 </resources>

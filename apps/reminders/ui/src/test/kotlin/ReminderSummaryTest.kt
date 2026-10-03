@@ -89,6 +89,23 @@ class ReminderSummaryTest {
     }
 
     @Test
+    fun `repeatSummary says what the list row says`() {
+        val repeat = Repeat(
+            every = Repeat.Every.week,
+            time = "07:00",
+            start = "2026-09-24",
+            tz = zone.id,
+            interval = 2,
+            weekdays = listOf(0, 2),
+        )
+
+        assertEquals(
+            reminder(repeat).summary(resources, zone, Locale.US),
+            repeatSummary(resources, Repeat.Every.week, 2, listOf(0, 2), null, "07:00", Locale.US),
+        )
+    }
+
+    @Test
     fun `a one-shot reminder starts with Once`() {
         val summary = reminder(repeat = null, at = "2026-09-25T00:00:00Z").summary(resources, zone, Locale.US)
 

@@ -24,7 +24,7 @@ data class RemindersContent(val items: List<ReminderOut>)
 // vocabulary; a plugin's codes carry its id as a prefix and it renders them itself.
 // tools/lint/check_isolation.py checks that every code the service raises has a string
 // of the same name in this module's res/values.
-private val pluginMessages = mapOf("reminders_not_found" to UserMessage(R.string.reminders_not_found))
+internal val REMINDERS_MESSAGES = mapOf("reminders_not_found" to UserMessage(R.string.reminders_not_found))
 
 private fun List<ReminderOut>.soonestFirst(): List<ReminderOut> = sortedBy { serverInstant(it.nextFireAt) }
 
@@ -56,7 +56,7 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
             // what is already on screen -- must not blank it. Only a failure with
             // nothing loaded yet becomes Error, which is the transition failing()
             // encodes.
-            _state.update { it.failing(e.toUserMessage(pluginMessages)) }
+            _state.update { it.failing(e.toUserMessage(REMINDERS_MESSAGES)) }
         }
     }
 

@@ -86,7 +86,7 @@ private val FabClearance = 56.dp + Spacing.screenMargin * 2
  * real screen, from a state literal, with no API and no transport.
  */
 @Composable
-fun RemindersRoute(vm: RemindersViewModel) {
+fun RemindersRoute(vm: RemindersViewModel, editReminderId: String? = null) {
     // Here and not in the Screen: asking for a load is integration, and a Screen that
     // fired it could not be previewed or driven from a state literal. Keyed on Unit, so
     // it runs once per entry into this destination -- see RemindersViewModel.refreshIfUnloaded
@@ -98,6 +98,7 @@ fun RemindersRoute(vm: RemindersViewModel) {
         onCreate = vm::create,
         onUpdate = vm::update,
         onDelete = vm::delete,
+        editReminderId = editReminderId,
     )
 }
 
@@ -112,6 +113,7 @@ fun RemindersScreen(
     onCreate: (ReminderIn, () -> Unit) -> Unit,
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
+    editReminderId: String? = null,
 ) {
     // One zone and one locale for the whole screen, so a row's summary, its next-fire
     // line and a freshly opened draft all agree with each other. LocalConfiguration
@@ -126,7 +128,7 @@ fun RemindersScreen(
     // same reminder. The draft below is only the editor's seed, recomputed from what the
     // ViewModel still has loaded; what was typed since survives in ReminderEditor, which
     // saves its own draft.
-    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    var target by rememberSaveable { mutableStateOf(editReminderId) }
 
     // Whether this editor has tried a save -- the payload's `error` is whatever last
     // failed, including a refresh from before the sheet was even open, and showing that
