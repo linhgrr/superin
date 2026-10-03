@@ -726,6 +726,49 @@ async def test_an_action_without_a_card_is_logged_without_one(agent_db):
     assert [(r.tool, r.card) for r in rows] == [("todo.slow", None)]
 
 
+async def test_each_action_keeps_its_own_card_and_a_failure_carries_none_forward(agent_db):
+    # A failing call between two carded ones: the pairing resets at every tool_finished, so the
+    # failure logs nothing and the next success is paired with its own card, not the last one.
+    model = _replies(
+        ModelResponse(
+            parts=[
+                ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"}),
+                ToolCallPart(wire_name("todo.boom"), {}),
+                ToolCallPart(wire_name("todo.add"), {"title": "Gọi mẹ"}),
+            ]
+        ),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="x"),
+            [todo_add.__tool__, todo_boom.__tool__],
+            Settings(),
+            NoopMemory(),
+            model=model,
+        )
+    )
+    rows = await CTX.repo(AgentAction).find().sort("created_at", "_id").to_list()
+    assert sorted((r.tool, r.card.title if r.card else None) for r in rows) == [
+        ("todo.add", "Gọi mẹ"),
+        ("todo.add", "Mua sữa"),
+    ]
+
+
+async def test_an_action_is_logged_even_when_the_turn_ends_on_the_round_cap(agent_db):
+    # The data changed before the cap tripped, so the log keeps it (the persist block runs on
+    # every exit, and the activity write follows it).
+    model = _replies(ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]))
+    events = await _collect(
+        run_turn(
+            CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(agent_max_rounds=2), NoopMemory(), model=model
+        )
+    )
+    assert events[-1].type == "error"
+    assert await CTX.repo(AgentAction).find().count() >= 1
+
+
 async def test_a_failed_activity_write_does_not_fail_the_turn(agent_db, monkeypatch):
     async def boom(self, **fields):
         if self._model is AgentAction:

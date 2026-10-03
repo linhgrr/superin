@@ -244,8 +244,9 @@ async def delete_conversation(conversation_id: str, ctx: AppContext = Depends(ge
         raise AppError("conversation_not_found", status_code=404)
     # Messages and activity first: a failure part-way leaves a conversation the user can
     # still see and delete again, never rows no conversation points at.
-    # ponytail: a turn still streaming into this conversation can persist its reply
-    # after the delete; the sheet cannot open mid-turn, so only another device races it.
+    # ponytail: a turn still streaming into this conversation can persist its reply (and its
+    # activity rows) after the delete; the sheet cannot open mid-turn, so only another device
+    # races it, and such a row's tap answers conversation_not_found.
     await ctx.repo(Message).find(Message.conversation_id == conversation_id).delete()
     # ponytail: no conversation_id index on agent_actions; the user_id prefix bounds this scan.
     await ctx.repo(AgentAction).find(AgentAction.conversation_id == conversation_id).delete()

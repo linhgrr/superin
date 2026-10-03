@@ -51,6 +51,7 @@ from server.agent.platform_tools import SUGGEST_TOOL
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import build_toolset
 from server.config import Settings
+from server.errors import AppError
 from server.logging_config import get_logger
 from server.sdk import AppContext, ToolDef, utc_now
 
@@ -299,6 +300,8 @@ async def run_turn(
         yield ChatEvent.error("turn_persist_failed")
         return
 
+    # ponytail: one insert per action before `done` (each also re-checks the account), a few
+    # Mongo round trips on a tool-heavy turn; one insert_many on the collection if that shows.
     try:
         for tool_name, card in actions:
             await ctx.repo(AgentAction).insert(
@@ -308,6 +311,9 @@ async def run_turn(
                 tool=tool_name,
                 card=card,
             )
+    except AppError:
+        # The account is being deleted (ScopedRepo.insert refuses): expected, not a fault.
+        logger.info("activity_persist_skipped")
     except Exception:
         # A log of the turn, not the turn: the user's data already changed and the reply is
         # stored, so a lost row must not turn a finished turn into an error.

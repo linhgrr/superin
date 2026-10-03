@@ -17,6 +17,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
+import com.superin.app.activity.ActivityApi
+import com.superin.app.activity.ActivityViewModel
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.pluginDestinations
@@ -133,10 +135,29 @@ class RefreshGestureTest {
         val notifications = notificationsViewModel(
             platformHttp(Dispatchers.IO) { respond("""{"prefs":[]}""", HttpStatusCode.OK, JSON_HEADERS) },
         )
+        // Its own client, so the activity reads the tab makes on entry and on pull never count
+        // as the catalogue reload this test waits for.
+        val activity = ActivityViewModel(
+            ActivityApi(
+                platformHttp(Dispatchers.IO) {
+                    respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+                },
+            ),
+        )
         compose.setContent {
             SuperinTheme {
-                AppsRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {
-                }, onBrowseStore = {}, onPrompt = { _, _ -> }, onToggleNotifications = { _, _ -> })
+                AppsRoute(
+                    vm,
+                    notifications,
+                    activity,
+                    bundled = emptyMap(),
+                    onOpenApp = {},
+                    onBrowseStore = {},
+                    onPrompt = { _, _ -> },
+                    onToggleNotifications = { _, _ -> },
+                    onOpenActivity = {},
+                    onOpenActivityTarget = {},
+                )
             }
         }
         vm.refresh()
