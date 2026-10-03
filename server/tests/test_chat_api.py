@@ -10,6 +10,7 @@ from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
 from server.agent.api import chat
+from server.agent.models import Message
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
@@ -468,7 +469,11 @@ async def test_deleting_a_conversation_removes_it_and_its_messages(clean_db):
         resp = await c.delete(f"/v1/conversations/{conversation_id}", headers=headers)
         listed = (await c.get("/v1/conversations", headers=headers)).json()["items"]
         messages = await c.get(f"/v1/conversations/{conversation_id}/messages", headers=headers)
+        # The 404 below is raised by the conversation lookup; this is the cascade itself. Read
+        # inside the loop: leaving it closes the database client.
+        left = await Message.find(Message.conversation_id == conversation_id).count()
     assert resp.status_code == 204
+    assert left == 0
     assert conversation_id not in [item["id"] for item in listed]
     assert len(listed) == 1
     assert messages.status_code == 404

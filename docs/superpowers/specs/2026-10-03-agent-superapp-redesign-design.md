@@ -316,7 +316,8 @@ when a screen uses them. Tab icons switch to the filled variant when selected.
 
 **Motion:** `MaterialTheme.motionScheme` where the BOM's Material 3 provides it, else
 Compose spring defaults; no bespoke motion object. Uses: thinking, message entry
-(fade + 8 dp rise), card completion, install moment, tab/screen transitions. Every
+(fade + placement, no 8 dp rise -- an R2 refinement; removals are instant so a pending
+turn never lingers as a ghost), card completion, install moment, tab/screen transitions. Every
 animation checks `ValueAnimator.areAnimatorsEnabled()` (the pattern `SuperinSkeleton`
 already uses).
 
