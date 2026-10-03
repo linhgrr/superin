@@ -175,6 +175,10 @@ glyph, *Install Notes to do this?* / *Cài Ghi chú để làm việc này?*, ta
 plus `[Try again]`, which re-sends the user message that triggered it. *Not now*
 collapses the card for this conversation.
 
+*R4 refinements:* the suggestion is its own card and never a step: `apps.suggest` emits no
+`tool_started`/`tool_finished` and leaves no `tool_calls` record, so the platform's tool name
+never reaches the status line, the trace or history.
+
 ## §3 Chat cards
 
 A card is rendered by its **plugin**: `AppEntry.ChatCard(card, platform, onOpen)`, the
@@ -230,6 +234,10 @@ users report confusion.
   it; the permission ask covers every app whose manifest says it notifies
   (`StoreAppOut.notifications`), right after install and when a notification switch is
   turned on; the App detail sheet is one `ModalBottomSheet` shared by Store and My apps.
+  The banner is also skipped while the detail sheet is open for the app just installed --
+  the sheet is its own window, so a snackbar would draw under its scrim, and its *Try
+  saying…* chips already are the banner. The pop uses hand-picked springs; R7 moves it onto
+  `MaterialTheme.motionScheme` if the BOM exposes one that matches.
 
 ### §4.2 My apps
 - **Header:** *My apps* (`headlineSmall`) + count.
