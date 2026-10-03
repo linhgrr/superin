@@ -42,6 +42,8 @@ import com.superin.app.R
 import com.superin.app.legalUrl
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.MascotArt
+import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -163,20 +165,10 @@ private fun ConsentLine(modifier: Modifier = Modifier) {
     )
 }
 
-/** The 64dp app mark: the chat top bar's primary circle + auto_awesome, scaled up and squared. */
+/** The Pocket bot, full height, as the app's mark. */
 @Composable
 private fun BrandMark() {
-    Box(
-        Modifier.size(64.dp).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(32.dp),
-        )
-    }
+    MascotArt(MascotPose.Idle, Modifier.size(112.dp))
 }
 
 /** An icon in a soft primary-tinted square + a label -- one value-prop line. */
