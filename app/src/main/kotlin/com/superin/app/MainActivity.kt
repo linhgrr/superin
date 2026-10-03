@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -384,6 +385,9 @@ internal fun Shell(
     // its own window, so a banner would draw under its scrim and time out unseen -- and its own
     // *Try saying* chips already do the banner's job.
     var sheetFor by remember { mutableStateOf<String?>(null) }
+    // Read through LocalResources, not the context: a configuration change (the language dialog)
+    // must word the next banner in the new locale, and this collector outlives compositions.
+    val resources by rememberUpdatedState(LocalResources.current)
     LaunchedEffect(Unit) {
         storeViewModel.installed.collect { id ->
             val app = storeViewModel.state.value.apps.firstOrNull { it.id == id } ?: return@collect
@@ -391,13 +395,13 @@ internal fun Shell(
             val entry = bundled[id] ?: return@collect
             if (onChatTab || sheetFor == id) return@collect
             val prompt = entry.prompts.firstOrNull() ?: return@collect
-            val promptText = context.getString(prompt.textRes)
+            val promptText = resources.getString(prompt.textRes)
             // Its own coroutine: showSnackbar suspends until the banner goes (10 s or more), and the
             // next install's permission ask must not wait behind it. The host queues the banners.
             val banner = launch {
                 val result = snackbarHostState.showSnackbar(
-                    message = context.getString(R.string.store_installed_banner, app.name, promptText),
-                    actionLabel = context.getString(R.string.store_installed_try),
+                    message = resources.getString(R.string.store_installed_banner, app.name, promptText),
+                    actionLabel = resources.getString(R.string.store_installed_try),
                     duration = SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) {
