@@ -550,18 +550,29 @@ class AppsScreenTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout, see StoreScreenTest's badge tests
-    @Config(qualifiers = "vi-w360dp-h740dp")
-    fun `at 360dp the Vietnamese lapsed pill ellipsizes on one line instead of clipping`() {
-        // Measured at 360dp: the half-width card offers the pill's text 110px and "Premium da het han" needs
-        // 118.5px, so it cannot be whole here (it is at 393dp, tested below). It must degrade to an
-        // ellipsis on one line -- not wrap, not be cut mid-glyph -- and type stays at labelSmall.
-        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+    @Config(qualifiers = "vi-w360dp-h900dp")
+    fun `at 360dp every Vietnamese status pill is whole on one line`() {
+        // The smallest phone the grid keeps two columns on: the half-width card offers a pill's text
+        // about 110px. The copy is written to fit it -- the ellipsis is a backstop, not the design.
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true,"notifications":true},
+             {"id":"wallet","name":"Wallet","icon":"x","premium":false,"installed":true,"entitled":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+        """.trimIndent()
+        val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
+        show(
+            vm,
+            prefsBody = """{"prefs":[{"app_id":"todo","enabled":false}]}""",
+            bundled = listOf("todo", "wallet", "notes").associateWith { TestAppEntry(it) },
+        )
 
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(string(R.string.apps_status_premium_ended), useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(1, layouts.single().lineCount)
-        assertTrue("clipped rather than ellipsized", layouts.single().isLineEllipsized(0))
+        for (status in listOf(
+            R.string.apps_status_notifications_off,
+            R.string.apps_status_active,
+            R.string.apps_status_premium_ended,
+        )) {
+            compose.onNodeWithText(string(status), useUnmergedTree = true).assertOneWholeLine()
+        }
     }
 
     @Test

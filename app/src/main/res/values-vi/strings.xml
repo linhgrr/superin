@@ -13,8 +13,8 @@
         <item quantity="other">%d app</item>
     </plurals>
     <string name="apps_status_active">Đang dùng</string>
-    <string name="apps_status_notifications_off">Thông báo đang tắt</string>
-    <string name="apps_status_premium_ended">Premium đã hết hạn</string>
+    <string name="apps_status_notifications_off">Đã tắt thông báo</string>
+    <string name="apps_status_premium_ended">Premium hết hạn</string>
     <string name="apps_action_details">Chi tiết</string>
     <string name="apps_empty_title">Chưa có app nào</string>
     <string name="apps_empty_body">Mỗi app bạn cài cho Superin thêm một khả năng</string>
