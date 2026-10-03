@@ -470,6 +470,10 @@ internal fun Shell(
                             // The same tap the bar's Store button performs, through the same
                             // function: two ways to reach one tab must not drift apart.
                             onBrowseStore = { navController.openTab("store") },
+                            onPrompt = { text, sendNow ->
+                                navController.openTab("chat")
+                                chatViewModel.requestPrompt(text, sendNow)
+                            },
                         )
                     }
                     composable("profile") {

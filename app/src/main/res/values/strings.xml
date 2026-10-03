@@ -10,8 +10,16 @@
     <string name="action_install">Install</string>
     <string name="action_uninstall">Remove</string>
     <string name="apps_title">My apps</string>
-    <string name="apps_section_active">Active</string>
-    <string name="apps_action_open">Open app</string>
+    <plurals name="apps_count">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+    <string name="apps_status_active">Active</string>
+    <string name="apps_status_notifications_off">Notifications off</string>
+    <string name="apps_status_premium_ended">Premium ended</string>
+    <string name="apps_action_details">Details</string>
+    <string name="apps_empty_title">No apps yet</string>
+    <string name="apps_empty_body">Each app you install gives Superin a new ability</string>
     <string name="apps_proactive_notifications">Proactive notifications</string>
     <string name="apps_action_browse_store">Browse the Store</string>
     <string name="apps_uninstall_title">Remove %1$s?</string>
@@ -28,7 +36,6 @@
     <string name="store_prompt_quoted" translatable="false">“%1$s”</string>
     <string name="action_open">Open</string>
     <string name="action_upgrade">Upgrade</string>
-    <string name="apps_empty">No apps yet — open the Store to install one</string>
     <string name="chat_input_placeholder">Ask Superin anything…</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_quota_exhausted">You\'ve used all your messages for this plan.</string>

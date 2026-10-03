@@ -132,7 +132,8 @@ class RefreshGestureTest {
         )
         compose.setContent {
             SuperinTheme {
-                AppsRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {}, onBrowseStore = {})
+                AppsRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {
+                }, onBrowseStore = {}, onPrompt = { _, _ -> })
             }
         }
         vm.refresh()
@@ -145,7 +146,7 @@ class RefreshGestureTest {
         // structurally in task 4. Touch dispatches up the tree, so a swipe starting on
         // this Text still reaches the parent's verticalScroll and the box's nested-scroll
         // connection, which is the behaviour this test exists to prove.
-        compose.onNode(hasText(string(R.string.apps_empty))).performPullDown()
+        compose.onNode(hasText(string(R.string.apps_empty_title))).performPullDown()
         compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 
@@ -182,7 +183,7 @@ class RefreshGestureTest {
         // Same reasoning as the Apps empty case: select by the empty-state text, not by
         // hasScrollAction(), so a dropped verticalScroll kills this test at the refresh
         // that never arrives, not at a node lookup that finds nothing.
-        compose.onNode(hasText(string(R.string.apps_empty))).performPullDown()
+        compose.onNode(hasText(string(R.string.apps_empty_title))).performPullDown()
         compose.waitUntil(WAIT_MS) { requests.get() >= 2 }
     }
 }

@@ -88,6 +88,10 @@ fun entitledApps(state: ScreenState<StoreContent>): List<StoreAppOut>? = (state 
 val ScreenState<StoreContent>.apps: List<StoreAppOut>
     get() = (this as? ScreenState.Data)?.value?.apps.orEmpty()
 
+/** The ids with an install or uninstall in flight; empty off [ScreenState.Data]. */
+val ScreenState<StoreContent>.pending: Set<String>
+    get() = (this as? ScreenState.Data)?.value?.pending.orEmpty()
+
 /**
  * The catalogue with one row's entitlement replaced by what a mutation just confirmed --
  * the local half of "apply the result rather than re-read it".

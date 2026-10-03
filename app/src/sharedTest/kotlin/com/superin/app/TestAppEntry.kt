@@ -91,7 +91,7 @@ private fun TestAppScreen(state: TestAppState, onRefresh: () -> Unit) {
             // fails without it is RefreshGestureTest's empty case, and no Gradle gate runs
             // instrumented tests -- only compiles them -- so nothing else would catch it.
             Text(
-                text = stringResource(R.string.apps_empty),
+                text = stringResource(R.string.apps_empty_title),
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             )
         } else {

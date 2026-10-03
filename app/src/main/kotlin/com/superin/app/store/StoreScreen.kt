@@ -89,29 +89,19 @@ fun StoreRoute(
         onOpenDetails = { detailsFor = it },
     )
 
-    // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
-    val id = detailsFor
-    val app = state.apps.firstOrNull { it.id == id }
-    val entry = id?.let(bundled::get)
-    if (app != null && entry != null) {
-        AppDetailSheet(
-            app = app,
-            entry = entry,
-            busy = app.id in (state as? ScreenState.Data)?.value?.pending.orEmpty(),
-            notificationsEnabled = notificationPrefs[app.id],
-            onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else vm.install(app.id) },
-            onPrompt = { text, sendNow ->
-                detailsFor = null
-                onPrompt(text, sendNow)
-            },
-            onToggleNotifications = { notifications.setEnabled(app.id, it) },
-            onUninstall = {
-                vm.uninstall(app.id)
-                detailsFor = null
-            },
-            onDismiss = { detailsFor = null },
-        )
-    }
+    AppDetailSheetHost(
+        detailsFor = detailsFor,
+        apps = state.apps,
+        pending = state.pending,
+        bundled = bundled,
+        prefs = notificationPrefs,
+        onOpenApp = onOpenApp,
+        onInstall = vm::install,
+        onUninstall = vm::uninstall,
+        onToggleNotifications = notifications::setEnabled,
+        onPrompt = onPrompt,
+        onDismiss = { detailsFor = null },
+    )
 }
 
 /**

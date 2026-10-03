@@ -1,21 +1,20 @@
 package com.superin.app.store
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -87,6 +86,8 @@ class AppsScreenTest {
 
     private var notificationUpdate: Pair<String, Boolean>? = null
 
+    private var browseCount = 0
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -98,7 +99,7 @@ class AppsScreenTest {
     // discovered independently (server/loader.py vs settings.gradle.kts).
     private fun viewModel(): StoreViewModel {
         val apps = """
-            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true},
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true,"notifications":true},
              {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":true,"entitled":true}]
         """.trimIndent()
         val http = platformHttp(dispatcher) { request ->
@@ -137,7 +138,8 @@ class AppsScreenTest {
                     notifications,
                     bundled = bundled,
                     onOpenApp = { opened += it },
-                    onBrowseStore = {},
+                    onBrowseStore = { browseCount++ },
+                    onPrompt = { _, _ -> },
                 )
             }
         }
@@ -156,8 +158,11 @@ class AppsScreenTest {
         compose.waitForIdle()
     }
 
-    // Scoped to the dialog: its confirm button reads "Remove", the same as the menu item.
-    private fun dialogButton(id: Int) = compose.onNode(hasText(string(id)) and hasAnyAncestor(isDialog()))
+    // Scoped to the AlertDialog by its Cancel sibling: its confirm button reads "Remove", the
+    // same as the menu item, and isDialog() would also match a ModalBottomSheet.
+    private fun confirmButton() = compose.onNode(
+        hasText(string(R.string.action_uninstall)) and hasAnySibling(hasText(string(R.string.action_cancel))),
+    )
 
     // Installed, premium, entitlement expired -- the `UserApp` row is still there and the
     // server says it may not be used. The one state that used to disappear from this tab
@@ -197,22 +202,20 @@ class AppsScreenTest {
 
         compose.onNodeWithText("Notes").assertIsDisplayed()
         removeFromMenu("Notes")
-        dialogButton(R.string.action_uninstall).performClick()
+        confirmButton().performClick()
         compose.waitForIdle()
 
         assertEquals("/v1/store/apps/notes/install", deleted)
     }
 
     @Test
-    fun `a lapsed premium install cannot be opened and offers the upgrade instead`() {
+    fun `tapping a lapsed premium card goes to the paywall and never opens the app`() {
         // The routing half. `entitled` is the server's answer and this only agrees with
-        // it -- the Open affordance is dropped rather than disabled, and the row says what
-        // to do instead. Bundled deliberately, so the missing button is about entitlement
-        // and not about the build having no code for the app.
+        // it. Bundled deliberately, so the paywall is about entitlement and not about the
+        // build having no code for the app.
         show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
 
-        compose.onAllNodesWithText(string(R.string.apps_action_open)).assertCountEquals(0)
-        compose.onNodeWithText(string(R.string.action_upgrade)).performClick()
+        compose.onNodeWithText("Notes").performClick()
         compose.waitForIdle()
 
         // The same call Install makes, so the backend stays the only authority on
@@ -237,7 +240,7 @@ class AppsScreenTest {
         show(viewModel())
         removeFromMenu("Todo")
 
-        dialogButton(R.string.action_uninstall).performClick()
+        confirmButton().performClick()
         compose.waitForIdle()
 
         assertEquals(1, deleteCount)
@@ -249,7 +252,7 @@ class AppsScreenTest {
         show(viewModel())
         removeFromMenu("Todo")
 
-        dialogButton(R.string.action_cancel).performClick()
+        compose.onNodeWithText(string(R.string.action_cancel)).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText(string(R.string.apps_uninstall_title, "Todo")).assertDoesNotExist()
@@ -260,45 +263,77 @@ class AppsScreenTest {
     fun `tapping a bundled app opens it`() {
         show(viewModel())
 
-        compose.onNodeWithText(string(R.string.apps_action_open)).performClick()
+        compose.onNodeWithText("Todo").performClick()
 
         assertEquals(listOf("todo"), opened)
     }
 
     @Test
-    fun `an installed app this build does not bundle has nothing to open`() {
-        // Master asserted this by tapping the row, because every row was tappable then.
-        // The redesign puts the affordance on a button, so the row *losing* the button
-        // is what "the tap does not navigate" now means -- a stronger statement, and one
-        // that still fails loudly if the gate goes: two rows would then offer two
-        // buttons. Which app keeps its button is the previous test's business.
+    fun `an installed app this build does not bundle is inert and says so`() {
         show(viewModel())
 
-        compose.onAllNodesWithText(string(R.string.apps_action_open)).assertCountEquals(1)
+        compose.onNodeWithText("Notes").assertHasNoClickAction()
+        compose.onNodeWithText(string(R.string.store_needs_update), useUnmergedTree = true).assertExists()
     }
 
     @Test
-    fun `an app this build does not bundle says so instead of describing itself`() {
+    fun `the header names the screen and counts the apps`() {
         show(viewModel())
 
-        compose.onNodeWithText(string(R.string.chat_apps_empty_body)).assertExists()
-        compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
+        val count = RuntimeEnvironment.getApplication().resources.getQuantityString(R.plurals.apps_count, 2, 2)
+        compose.onNodeWithText(string(R.string.apps_title)).assertIsDisplayed()
+        compose.onNodeWithText(count).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp") // tall enough that the lazy grid composes all three cards
+    fun `each card shows the status it is in`() {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true,"notifications":true},
+             {"id":"wallet","name":"Wallet","icon":"x","premium":false,"installed":true,"entitled":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":true,"installed":true,"entitled":false}]
+        """.trimIndent()
+        val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
+        show(
+            vm,
+            prefsBody = """{"prefs":[{"app_id":"todo","enabled":false}]}""",
+            bundled = listOf("todo", "wallet", "notes").associateWith { TestAppEntry(it) },
+        )
+
+        // Unmerged: each card merges its texts into one node, so name and pill share it.
+        for (status in listOf(
+            R.string.apps_status_notifications_off,
+            R.string.apps_status_active,
+            R.string.apps_status_premium_ended,
+        )) {
+            compose.onNodeWithText(string(status), useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `Details in the menu opens the detail sheet`() {
+        show(viewModel())
+
+        openOptions("Todo")
+        compose.onNodeWithText(string(R.string.apps_action_details)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
     }
 
     /**
-     * The first touch-target assertion on this branch, and it is here because a
-     * `.height(48.dp).padding(top = ...)` ordering measured the button at 32dp --
-     * a clipped label and a target under the 48dp minimum, with every other test
-     * on the screen still green because the button was still there and still
-     * clickable.
+     * The 48dp minimum, asserted because a `.height(48.dp).padding(top = ...)` ordering once
+     * measured a button at 32dp -- every other test stayed green because it was still there
+     * and still clickable. The menu button is the one hand-sized target left on the card; its
+     * 40dp glyph is padded out to 48dp of touch bounds, which is what is asserted.
      */
     @Test
-    fun `the open button is a 48dp touch target`() {
+    fun `the options button is a 48dp touch target`() {
         show(viewModel())
 
-        // The Button merges its label's semantics, so the text matcher lands on
-        // the button node itself -- which is the node whose height matters.
-        compose.onNodeWithText(string(R.string.apps_action_open)).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription(string(R.string.cd_app_options, "Todo"))
+            .assertTouchHeightIsEqualTo(48.dp)
+            .assertTouchWidthIsEqualTo(48.dp)
     }
 
     @Test
@@ -377,8 +412,19 @@ class AppsScreenTest {
         // scrollable node in the tree, so a coincidental scroll action elsewhere in the
         // composition -- e.g. inside a text field -- can't make this pass for the wrong
         // reason.
-        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.apps_empty)))))
+        compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.apps_empty_title)))))
             .assertExists()
+    }
+
+    @Test
+    fun `an empty list offers the Store`() {
+        val http = platformHttp(dispatcher) { respond("[]", HttpStatusCode.OK, JSON_HEADERS) }
+        show(storeViewModel(http))
+
+        compose.onNodeWithText(string(R.string.apps_empty_body)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.apps_action_browse_store)).performClick()
+
+        assertEquals(1, browseCount)
     }
 
     @Test
@@ -452,20 +498,20 @@ class AppsScreenTest {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE) // see StoreScreenTest's badge tests
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout, see StoreScreenTest's badge tests
     @Config(qualifiers = "vi-w393dp-h851dp")
-    fun `a locked row too long to share its line puts the badge on the next one, whole`() {
-        // F-B2 and F-Q2, the Store row's twin: the same badge on a locked row, the same fix. A
-        // long name, because this row has no wide button: "Notes" and the badge fit its ~200dp
-        // column however the two are laid out, so a short name could never fail here.
+    fun `a name too long for its card wraps and leaves the status pill whole below it`() {
+        // F-B2 and F-Q2's successor: the badge that squeezed beside the name is gone, but a
+        // long name must still wrap rather than crush the one thing the card tells the user.
         val name = "Ghi chu cuoc hop cua nhom thiet ke"
         show(lockedViewModel(name), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
 
-        val badge = compose.onNodeWithText(string(R.string.store_badge_premium))
-        badge.assertOneWholeLine()
+        val pill = compose.onNodeWithText(string(R.string.apps_status_premium_ended), useUnmergedTree = true)
+        pill.assertOneWholeLine()
         assertTrue(
-            "the badge is squeezed in beside the name",
-            badge.getUnclippedBoundsInRoot().top >= compose.onNodeWithText(name).getUnclippedBoundsInRoot().bottom,
+            "the pill is squeezed in beside the name",
+            pill.getUnclippedBoundsInRoot().top >=
+                compose.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot().bottom,
         )
     }
 }

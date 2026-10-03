@@ -252,8 +252,8 @@ class ShellNavigationTest {
 
         tap(R.string.tab_apps)
 
-        // Not apps_title: the tab's own label is the same string, so it matches twice.
-        compose.onNodeWithText(string(R.string.apps_section_active)).assertIsDisplayed()
+        // The installed app's card, not apps_title: the tab's own label is the same string.
+        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
     }
 
     @Test
@@ -272,7 +272,8 @@ class ShellNavigationTest {
         // from My apps must light My apps, which is the whole claim.
         start()
         tap(R.string.tab_apps)
-        tap(R.string.apps_action_open)
+        compose.onNodeWithText("Viec can lam").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Viec can lam").assertIsDisplayed()
 
         compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
@@ -282,7 +283,8 @@ class ShellNavigationTest {
     fun `Ask Superin on a plugin screen switches to the Chat tab`() {
         start()
         tap(R.string.tab_apps)
-        tap(R.string.apps_action_open)
+        compose.onNodeWithText("Viec can lam").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Viec can lam").assertIsDisplayed()
 
         compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).performClick()

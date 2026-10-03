@@ -69,8 +69,8 @@ class AppDetailSheetTest {
         show(app(installed = false))
         compose.onNodeWithText("Todo").assertExists()
         compose.onNodeWithText(str(R.string.apps_title)).assertExists()
-        compose.onNodeWithText(str(R.string.apps_section_active)).assertExists()
-        compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_open))).assertExists()
+        compose.onNodeWithText(str(R.string.apps_status_active)).assertExists()
+        compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_details))).assertExists()
         compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_browse_store))).assertExists()
         compose.onNodeWithText(str(R.string.apps_uninstall_body)).assertExists()
     }
@@ -80,10 +80,10 @@ class AppDetailSheetTest {
         val calls = show(app(installed = false))
         compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_browse_store)))
             .performScrollTo().performClick()
-        compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_open)))
+        compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_details)))
             .performScrollTo().performClick()
         assertEquals(
-            listOf(str(R.string.apps_action_browse_store) to false, str(R.string.apps_action_open) to true),
+            listOf(str(R.string.apps_action_browse_store) to false, str(R.string.apps_action_details) to true),
             calls.prompts,
         )
     }

@@ -228,7 +228,7 @@ class StoreScreenTest {
         vm.refresh()
         compose.waitForIdle()
 
-        compose.onAllNodesWithText(quoted(R.string.apps_action_open), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText(quoted(R.string.apps_action_details), useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodesWithText(quoted(R.string.apps_action_browse_store), useUnmergedTree = true)
             .assertCountEquals(1)
     }
@@ -259,11 +259,11 @@ class StoreScreenTest {
         compose.onNodeWithText("Todo").performClick()
         compose.waitForIdle()
 
-        compose.onNode(hasText(quoted(R.string.apps_action_open)) and hasAnyAncestor(isDialog()))
+        compose.onNode(hasText(quoted(R.string.apps_action_details)) and hasAnyAncestor(isDialog()))
             .performScrollTo().performClick()
         compose.waitForIdle()
 
-        assertEquals(listOf(string(R.string.apps_action_open) to true), prompts)
+        assertEquals(listOf(string(R.string.apps_action_details) to true), prompts)
         compose.onAllNodesWithText(string(R.string.store_detail_abilities)).assertCountEquals(0)
     }
 

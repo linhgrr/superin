@@ -9,8 +9,15 @@
     <string name="action_install">Cài đặt</string>
     <string name="action_uninstall">Gỡ bỏ</string>
     <string name="apps_title">App của tôi</string>
-    <string name="apps_section_active">Đã kích hoạt</string>
-    <string name="apps_action_open">Mở ứng dụng</string>
+    <plurals name="apps_count">
+        <item quantity="other">%d app</item>
+    </plurals>
+    <string name="apps_status_active">Đang dùng</string>
+    <string name="apps_status_notifications_off">Thông báo đang tắt</string>
+    <string name="apps_status_premium_ended">Premium đã hết hạn</string>
+    <string name="apps_action_details">Chi tiết</string>
+    <string name="apps_empty_title">Chưa có app nào</string>
+    <string name="apps_empty_body">Mỗi app bạn cài cho Superin thêm một khả năng</string>
     <string name="apps_proactive_notifications">Thông báo chủ động</string>
     <string name="apps_action_browse_store">Vào Cửa hàng</string>
     <string name="apps_uninstall_title">Gỡ %1$s?</string>
@@ -26,7 +33,6 @@
     <string name="store_detail_data">Dữ liệu app dùng</string>
     <string name="action_open">Mở</string>
     <string name="action_upgrade">Nâng cấp</string>
-    <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>
     <string name="chat_input_placeholder">Hỏi Superin bất cứ điều gì…</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
