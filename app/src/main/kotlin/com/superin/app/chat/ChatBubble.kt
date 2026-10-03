@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -56,11 +57,15 @@ internal fun ChatBubble(
 
 @Composable
 private fun UserBubble(message: ChatMessage) {
+    // Brand-tinted in both themes, as Google Messages does: the light lavender, and in dark the
+    // deep indigo container -- primaryFixed stays light in dark mode and glares on a black transcript.
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
     Card(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryFixed,
-            contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
+            containerColor = if (dark) scheme.primaryContainer else scheme.primaryFixed,
+            contentColor = if (dark) scheme.onPrimaryContainer else scheme.onPrimaryFixed,
         ),
     ) {
         SelectionContainer {

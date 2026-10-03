@@ -113,7 +113,7 @@ time; long-press → *Delete conversation* with a confirm dialog (§8.5). Loadin
 (`mascot-rest` small + today's copy), error and load-more states keep their behaviour.
 
 ### §2.3 A turn
-- **User message:** right-aligned bubble, `primaryFixed`/`onPrimaryFixed`, corners
+- **User message:** right-aligned bubble, `primaryFixed`/`onPrimaryFixed` in light and `primaryContainer`/`onPrimaryContainer` in dark (`primaryFixed` stays light and glares on a dark transcript; tinted in both, as Google Messages does), corners
   20/20/6/20, max width 85%, selectable, timestamp below (existing formatter).
 - **Agent turn:** no bubble (ChatGPT-style). A 24 dp `AgentAvatar` opens the turn;
   content flows full width:
