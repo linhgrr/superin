@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError, Repeat, Schedule, tool, utc_now
+from server.sdk import AppContext, AppError, Repeat, Schedule, as_utc, tool, utc_now
 
 from .models import REMINDER_TYPE, ReminderText, to_out
 
@@ -28,6 +28,25 @@ def _result(ctx: AppContext, schedule: Schedule) -> dict:
         local = schedule.next_fire_at.astimezone(ZoneInfo(ctx.timezone))
         out["next_fire_local"] = local.isoformat(timespec="minutes")
     return out
+
+
+def _card(text: str, schedule: Schedule) -> dict:
+    # Reminders' own keys for its ChatCard (apps/reminders/ui): which reminder, when it next
+    # fires, and the repeat as data so the client can word it in the user's language.
+    params = {
+        "reminderId": schedule.key,
+        "nextFireAt": str(int(as_utc(schedule.next_fire_at).timestamp() * 1000)),
+    }
+    repeat = schedule.repeat
+    if repeat is not None:
+        params["every"] = repeat.every
+        params["interval"] = str(repeat.interval)
+        params["time"] = repeat.time
+        if repeat.weekdays:
+            params["weekdays"] = ",".join(str(day) for day in repeat.weekdays)
+        if repeat.month_day is not None:
+            params["monthDay"] = str(repeat.month_day)
+    return {"app_id": "reminders", "title": text, "params": params}
 
 
 @tool("reminders.add", _ADD)
@@ -75,7 +94,7 @@ async def reminders_add(
         raise
     out = _result(ctx, schedule)
     # A card, not a sentence: the backend emits no prose (AGENTS.md).
-    out["display"] = {"app_id": "reminders", "title": text, "params": {}}
+    out["display"] = _card(text, schedule)
     return out
 
 

@@ -95,4 +95,4 @@ async def test_a_chat_turn_creates_a_real_task_through_the_plugin(chat_client):
     # And the card points at that row rather than at Todo's list. `taskId` is
     # Todo's own key; the platform carries it without reading it, and
     # TodoAppEntry is what turns it back into a highlighted task.
-    assert cards[0]["params"] == {"taskId": listed["items"][0]["id"]}
+    assert cards[0]["params"]["taskId"] == listed["items"][0]["id"]

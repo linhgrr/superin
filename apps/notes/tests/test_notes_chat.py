@@ -111,7 +111,7 @@ async def test_a_chat_turn_creates_a_real_note_through_the_plugin(chat_client):
     # And the card points at that row rather than at Notes' list. `noteId` is
     # notes' own key; the platform carries it without reading it, and
     # NotesAppEntry is what turns it back into a highlighted note.
-    assert cards[0]["params"] == {"noteId": listed["items"][0]["id"]}
+    assert cards[0]["params"]["noteId"] == listed["items"][0]["id"]
 
 
 async def test_a_lapsed_subscription_takes_the_notes_tools_away(chat_client):

@@ -396,7 +396,7 @@ async def test_notes_add_tool_returns_the_whole_body_and_a_card(notes_client, no
     assert added["display"] == {
         "app_id": "notes",
         "title": "từ chat",
-        "params": {"noteId": added["id"]},
+        "params": {"noteId": added["id"], "excerpt": "nội dung đầy đủ"},
     }
 
 
@@ -471,3 +471,24 @@ async def test_a_note_the_tool_created_also_reports_equal_timestamps(notes_clien
     # left it to the clock, and it forecloses the same future edit the REST comment names.
     added = await _tools().notes_add(AppContext(user_id=notes_user), "từ chat")
     assert added["created_at"] == added["updated_at"]
+
+
+async def test_the_add_card_carries_an_excerpt_and_tags_within_the_param_cap(notes_client, notes_user):
+    body = "x" * 500
+    tags = [f"tag{i:02d}" + "y" * 30 for i in range(10)]  # 10 tags of 35 chars
+
+    added = await _tools().notes_add(AppContext(user_id=notes_user), title="Ý tưởng", body=body, tags=tags)
+
+    params = added["display"]["params"]
+    assert params["noteId"] == added["id"]
+    assert len(params["excerpt"]) == 200
+    assert params["excerpt"].endswith("…")
+    assert len(params["tags"]) <= 200
+    # Whole tags only: the cut drops a tag rather than splitting one.
+    assert all(tag in tags for tag in params["tags"].split(","))
+
+
+async def test_an_empty_note_card_has_no_excerpt_or_tags(notes_client, notes_user):
+    added = await _tools().notes_add(AppContext(user_id=notes_user), title="Trống")
+
+    assert added["display"]["params"] == {"noteId": added["id"]}

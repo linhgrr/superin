@@ -335,3 +335,39 @@ async def test_limit_is_clamped(todo_client):
     resp = await todo_client.get("/v1/apps/todo/tasks", params={"limit": 10_000})
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "validation_error"
+
+
+async def test_todo_add_card_carries_the_task_and_what_happened(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    due_at = datetime(2026, 9, 13, 9, 30, tzinfo=UTC)
+
+    added = await tools_mod.todo_add(AppContext(user_id="dev-todo"), "Mua sữa", due_at)
+
+    assert added["display"] == {
+        "app_id": "todo",
+        "title": "Mua sữa",
+        "params": {"taskId": added["id"], "done": "false", "event": "added", "dueAt": "1789291800000"},
+    }
+
+
+async def test_todo_add_card_has_no_due_key_without_a_deadline(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+
+    added = await tools_mod.todo_add(AppContext(user_id="dev-todo"), "Mua sữa")
+
+    assert "dueAt" not in added["display"]["params"]
+
+
+async def test_todo_update_emits_a_card_only_when_done_changes(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    ctx = AppContext(user_id="dev-todo")
+    added = await tools_mod.todo_add(ctx, "Mua sữa")
+
+    completed = await tools_mod.todo_update(ctx, added["id"], done=True)
+    reopened = await tools_mod.todo_update(ctx, added["id"], done=False)
+    renamed = await tools_mod.todo_update(ctx, added["id"], title="Mua bánh")
+
+    assert completed["display"]["params"] == {"taskId": added["id"], "done": "true", "event": "completed"}
+    assert reopened["display"]["params"]["event"] == "reopened"
+    assert reopened["display"]["params"]["done"] == "false"
+    assert "display" not in renamed

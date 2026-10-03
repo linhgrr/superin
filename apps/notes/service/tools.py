@@ -18,6 +18,27 @@ EXCERPT_CHARS = 200
 SEARCH_LIMIT = 5
 
 
+# ChatCard.params values are capped at 200 characters (server/agent/protocol.py); a card
+# that breaks the cap is dropped whole, so cut here rather than lose the card.
+CARD_PARAM_CHARS = 200
+
+
+def _card_excerpt(body: str) -> str:
+    return body if len(body) <= CARD_PARAM_CHARS else body[: CARD_PARAM_CHARS - 1] + "…"
+
+
+def _card_tags(tags: list[str]) -> str:
+    # ponytail: comma-joined, so a tag that itself contains a comma reads as two on the card;
+    # switch to a JSON list if a user ever reports it.
+    joined = ""
+    for tag in tags:
+        candidate = f"{joined},{tag}" if joined else tag
+        if len(candidate) > CARD_PARAM_CHARS:
+            break
+        joined = candidate
+    return joined
+
+
 def _excerpt(body: str) -> str:
     return body if len(body) <= EXCERPT_CHARS else body[:EXCERPT_CHARS] + "…"
 
@@ -45,7 +66,12 @@ async def notes_add(
     # `display` is stripped by the platform before the model sees this and rendered as a
     # card in chat; tapping it opens the Notes screen on this note. No `subtitle`: a
     # subtitle must carry data, never a sentence the backend wrote in one language.
-    out["display"] = {"app_id": "notes", "title": note.title, "params": {"noteId": str(note.id)}}
+    params = {"noteId": str(note.id)}
+    if note.body:
+        params["excerpt"] = _card_excerpt(note.body)
+    if note.tags:
+        params["tags"] = _card_tags(note.tags)
+    out["display"] = {"app_id": "notes", "title": note.title, "params": params}
     # The whole row, body included, unlike search below: the user just dictated this body
     # through the model, so it is already in context and the platform's truncation is only
     # a backstop for a pathological case.

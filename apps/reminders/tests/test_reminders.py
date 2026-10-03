@@ -85,7 +85,7 @@ async def test_the_tool_adds_a_daily_reminder_in_the_users_timezone(reminders_ap
     assert result["text"] == "Đi tắm"
     assert result["timezone"] == TZ
     assert result["next_fire_local"].endswith("07:00+07:00")
-    assert result["display"] == {"app_id": "reminders", "title": "Đi tắm", "params": {}}
+    assert (result["display"]["app_id"], result["display"]["title"]) == ("reminders", "Đi tắm")
     row = await ScheduledJob.find_one(ScheduledJob.key == result["id"])
     assert (row.type, row.params, row.deliver_late) == ("reminder", {"text": "Đi tắm"}, False)
 
@@ -141,3 +141,34 @@ async def test_a_due_reminder_is_pushed_with_its_text(reminders_client, reminder
     assert reminders_app.state.push.calls == [
         ("r1", {"text": "Uống thuốc", "type": "reminder", "app_id": "reminders"}, True)
     ]
+
+
+async def test_the_tool_card_names_the_reminder_and_its_repeat(reminders_app):
+    result = await _tools().reminders_add(_ctx(), text="Đi tắm", time="07:00", every="week", weekdays=[0, 2])
+
+    params = result["display"]["params"]
+    assert result["display"]["title"] == "Đi tắm"
+    assert params["reminderId"] == result["id"]
+    assert params["every"] == "week"
+    assert params["interval"] == "1"
+    assert params["time"] == "07:00"
+    assert params["weekdays"] == "0,2"
+    assert "monthDay" not in params
+    next_fire = datetime.fromisoformat(result["next_fire_at"])
+    assert int(params["nextFireAt"]) == int(next_fire.timestamp() * 1000)
+
+
+async def test_a_one_shot_card_carries_only_its_id_and_moment(reminders_app):
+    tomorrow = (datetime.now(ZoneInfo(TZ)) + timedelta(days=1)).date()
+
+    result = await _tools().reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", date=tomorrow)
+
+    assert set(result["display"]["params"]) == {"reminderId", "nextFireAt"}
+
+
+async def test_a_monthly_card_carries_its_day(reminders_app):
+    result = await _tools().reminders_add(_ctx(), text="Đóng tiền nhà", time="08:00", every="month", month_day=5)
+
+    params = result["display"]["params"]
+    assert params["monthDay"] == "5"
+    assert "weekdays" not in params

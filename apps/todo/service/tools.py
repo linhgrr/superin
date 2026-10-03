@@ -1,6 +1,6 @@
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, UtcMillis, tool
+from server.sdk import AppContext, UtcMillis, as_utc, tool
 
 from .models import TaskTitle, TodoTask, to_out
 from .schedule import sync_due_schedule
@@ -17,6 +17,15 @@ def _out(ctx: AppContext, task: TodoTask) -> dict:
     return out
 
 
+def _card(task: TodoTask, event: str) -> dict:
+    # Plugin-owned keys, read only by Todo's own ChatCard (apps/todo/ui): the task, its
+    # state and what just happened to it as a code -- the client words it (spec §8.1).
+    params = {"taskId": str(task.id), "done": "true" if task.done else "false", "event": event}
+    if task.due_at is not None:
+        params["dueAt"] = str(int(as_utc(task.due_at).timestamp() * 1000))
+    return {"app_id": "todo", "title": task.title, "params": params}
+
+
 @tool("todo.add", "Add a new task to the user's to-do list." + _DUE)
 async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None = None) -> dict:
     task = await ctx.repo(TodoTask).insert(title=title, due_at=due_at)
@@ -31,7 +40,7 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
     # data (a date, a count, the user's own text), never a sentence the
     # backend wrote.
     # `params` says which task, so the card opens on it rather than on the list.
-    out["display"] = {"app_id": "todo", "title": task.title, "params": {"taskId": str(task.id)}}
+    out["display"] = _card(task, "added")
     return out
 
 
@@ -75,7 +84,12 @@ async def todo_update(
     if task is None:
         raise LookupError(f"no such task: {task_id}")
     await sync_due_schedule(ctx, task)
-    return _out(ctx, task)
+    out = _out(ctx, task)
+    # A card only when the call (un)did the task: a rename or a new deadline is not an
+    # event worth a card (spec §8.1, refinement R3-8).
+    if done is not None:
+        out["display"] = _card(task, "completed" if task.done else "reopened")
+    return out
 
 
 TOOLS = [todo_add, todo_list, todo_update]
