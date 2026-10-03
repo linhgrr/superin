@@ -15,7 +15,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from server.agent.loop import run_turn
 from server.agent.memory import NoopMemory
-from server.agent.models import AGENT_DOCUMENTS, Conversation, Message
+from server.agent.models import AGENT_DOCUMENTS, AgentAction, Conversation, Message
 from server.agent.platform_tools import first_sentence, suggest_tool
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
@@ -45,6 +45,11 @@ async def todo_slow(ctx: AppContext, title: str) -> dict:
     # test_cancelling_while_the_producer_drains_still_propagates.
     await asyncio.sleep(0.05)
     return {"id": "t1", "title": title}
+
+
+@tool("todo.list", "list tasks", read_only=True)
+async def todo_list(ctx: AppContext) -> list:
+    return []
 
 
 @pytest.fixture
@@ -662,3 +667,80 @@ def test_first_sentence_keeps_its_full_stop_and_drops_the_rest():
         == "Add a new task to the user's to-do list."
     )
     assert first_sentence("No full stop here") == "No full stop here"
+
+
+async def test_a_successful_action_is_logged_with_its_card(agent_db):
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})]),
+        ModelResponse(parts=[TextPart("Đã thêm")]),
+    )
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="thêm mua sữa"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    rows = await CTX.repo(AgentAction).find().to_list()
+    assert [(r.app_id, r.tool, r.card.title if r.card else None) for r in rows] == [("todo", "todo.add", "Mua sữa")]
+    assert rows[0].conversation_id == events[-1].conversation_id
+
+
+async def test_reads_and_failures_are_not_activity(agent_db):
+    model = _replies(
+        ModelResponse(
+            parts=[
+                ToolCallPart(wire_name("todo.list"), {}),
+                ToolCallPart(wire_name("todo.boom"), {}),
+            ]
+        ),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="x"),
+            [todo_list.__tool__, todo_boom.__tool__],
+            Settings(),
+            NoopMemory(),
+            model=model,
+        )
+    )
+    assert await CTX.repo(AgentAction).find().count() == 0
+
+
+async def test_an_app_suggestion_is_not_activity(agent_db):
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "notes"})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    await _collect(
+        run_turn(CTX, ChatRequest(message="x"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model)
+    )
+    assert await CTX.repo(AgentAction).find().count() == 0
+
+
+async def test_an_action_without_a_card_is_logged_without_one(agent_db):
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.slow"), {"title": "x"})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    await _collect(run_turn(CTX, ChatRequest(message="x"), [todo_slow.__tool__], Settings(), NoopMemory(), model=model))
+    rows = await CTX.repo(AgentAction).find().to_list()
+    assert [(r.tool, r.card) for r in rows] == [("todo.slow", None)]
+
+
+async def test_a_failed_activity_write_does_not_fail_the_turn(agent_db, monkeypatch):
+    async def boom(self, **fields):
+        if self._model is AgentAction:
+            raise RuntimeError("mongo hiccup")
+        return await original(self, **fields)
+
+    from server.sdk.context import ScopedRepo
+
+    original = ScopedRepo.insert
+    monkeypatch.setattr(ScopedRepo, "insert", boom)
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    assert events[-1].type == "done"

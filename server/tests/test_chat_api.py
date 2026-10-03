@@ -10,7 +10,7 @@ from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
 from server.agent.api import chat
-from server.agent.models import Message
+from server.agent.models import AgentAction, Message
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
@@ -525,3 +525,63 @@ async def test_deleting_a_missing_conversation_is_not_found(clean_db):
         resp = await c.delete("/v1/conversations/000000000000000000000000", headers=auth_headers("d1"))
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "conversation_not_found"
+
+
+async def _act(user_id: str, conversation_id: str, tool: str = "todo.add", title: str | None = "Mua sữa"):
+    card = {"app_id": tool.partition(".")[0], "title": title} if title else None
+    return await AgentAction(
+        user_id=user_id, conversation_id=conversation_id, app_id=tool.partition(".")[0], tool=tool, card=card
+    ).insert()
+
+
+async def test_activity_is_listed_newest_first_and_paginated(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        turn = await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
+        conversation_id = sse_events(turn.text)[-1]["conversation_id"]
+        owner = (await Message.find(Message.conversation_id == conversation_id).first_or_none()).user_id
+        for title in ("one", "two", "three"):
+            await _act(owner, conversation_id, title=title)
+        first = (await c.get("/v1/activity", params={"limit": 2}, headers=headers)).json()
+        second = (
+            await c.get("/v1/activity", params={"limit": 2, "cursor": first["next_cursor"]}, headers=headers)
+        ).json()
+    assert [i["card"]["title"] for i in first["items"]] == ["three", "two"]
+    assert [i["card"]["title"] for i in second["items"]] == ["one"]
+    assert second["next_cursor"] is None
+    item = first["items"][0]
+    assert set(item) == {"id", "app_id", "tool", "card", "conversation_id", "created_at"}
+    assert item["conversation_id"] == conversation_id
+    assert datetime.fromisoformat(item["created_at"]).tzinfo is not None  # an ISO instant, as MessageOut
+
+
+async def test_another_users_activity_is_not_listed(clean_db):
+    async for c in _client(_app()):
+        turn = await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("d1"))
+        conversation_id = sse_events(turn.text)[-1]["conversation_id"]
+        owner = (await Message.find(Message.conversation_id == conversation_id).first_or_none()).user_id
+        await _act(owner, conversation_id)
+        theirs = (await c.get("/v1/activity", headers=auth_headers("d2"))).json()
+    assert theirs["items"] == []
+
+
+async def test_a_crafted_activity_cursor_is_a_400(clean_db):
+    async for c in _client(_app()):
+        resp = await c.get("/v1/activity", params={"cursor": "not-a-cursor"}, headers=auth_headers("d1"))
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "invalid_cursor"
+
+
+async def test_deleting_a_conversation_removes_its_activity(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        first = await c.post("/v1/chat", json={"message": "one"}, headers=headers)
+        gone = sse_events(first.text)[-1]["conversation_id"]
+        second = await c.post("/v1/chat", json={"message": "two"}, headers=headers)
+        kept = sse_events(second.text)[-1]["conversation_id"]
+        owner = (await Message.find(Message.conversation_id == gone).first_or_none()).user_id
+        await _act(owner, gone)
+        await _act(owner, kept)
+        await c.delete(f"/v1/conversations/{gone}", headers=headers)
+        left = [a.conversation_id for a in await AgentAction.find().to_list()]
+    assert left == [kept]

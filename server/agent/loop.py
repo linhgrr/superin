@@ -46,7 +46,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
 from server.agent.memory import MemoryProvider
-from server.agent.models import ChatCard, Conversation, Message, ToolCallRecord
+from server.agent.models import AgentAction, ChatCard, Conversation, Message, ToolCallRecord
 from server.agent.platform_tools import SUGGEST_TOOL
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import build_toolset
@@ -226,6 +226,11 @@ async def run_turn(
     tool_records: list[ToolCallRecord] = []
     cards: list[ChatCard] = []
     suggested: list[str] = []
+    actions: list[tuple[str, ChatCard | None]] = []
+    # `_tool_finished` yields a call's card immediately before that call's `tool_finished`,
+    # from the one producer, so the card held here is always the finishing call's own.
+    call_card: ChatCard | None = None
+    defs = {tool_def.name: tool_def for tool_def in tool_defs}
     error_code: str | None = None
 
     # Same invariant as above: nothing may escape as a raw exception.
@@ -241,6 +246,13 @@ async def run_turn(
                     reply_chunks.append(event.text)
                 elif event.type == "card" and event.card is not None:
                     cards.append(event.card)
+                    call_card = event.card
+                elif event.type == "tool_finished":
+                    tool_def = defs.get(event.tool or "")
+                    # What the agent *did* (spec §5): reads and failures change nothing.
+                    if event.ok and tool_def is not None and not tool_def.read_only:
+                        actions.append((tool_def.name, call_card))
+                    call_card = None
                 elif event.type == "app_suggestion" and event.app_id and event.app_id not in suggested:
                     suggested.append(event.app_id)
                 yield event
@@ -286,6 +298,20 @@ async def run_turn(
         logger.exception("turn_persist_failed")
         yield ChatEvent.error("turn_persist_failed")
         return
+
+    try:
+        for tool_name, card in actions:
+            await ctx.repo(AgentAction).insert(
+                conversation_id=conversation_id,
+                # The loader guarantees the `<app>.<tool>` shape (dispatch._app_id).
+                app_id=tool_name.partition(".")[0],
+                tool=tool_name,
+                card=card,
+            )
+    except Exception:
+        # A log of the turn, not the turn: the user's data already changed and the reply is
+        # stored, so a lost row must not turn a finished turn into an error.
+        logger.exception("activity_persist_failed")
 
     try:
         await memory.remember(ctx, request.message, reply)

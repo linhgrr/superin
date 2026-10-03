@@ -17,7 +17,7 @@ from httpx import ASGITransport, AsyncClient
 
 from server import account
 from server.account import _CORE_OWNED, delete_user_data
-from server.agent.models import Conversation, Message
+from server.agent.models import AgentAction, Conversation, Message
 from server.billing_routes import get_play_verifier
 from server.main import create_app
 from server.models import (
@@ -62,6 +62,7 @@ async def _populate(client, user_id: str) -> None:
     await _demo_thing()(user_id=user_id, label="a note").insert()
     conversation = await Conversation(user_id=user_id, title=None).insert()
     await Message(user_id=user_id, conversation_id=str(conversation.id), role="user", content="hi").insert()
+    await AgentAction(user_id=user_id, conversation_id=str(conversation.id), app_id="demo", tool="demo.echo").insert()
     await Entitlement(user_id=user_id, premium_until=utc_now() + timedelta(days=30)).insert()
     await RateCounter(
         user_id=user_id,
@@ -100,6 +101,7 @@ async def test_deleting_an_account_reaches_a_plugins_own_collection(client):
     # through CORE_DOCUMENTS, and the first version of the endpoint left it behind.
     assert await Conversation.find(Conversation.user_id == user).count() == 0
     assert await Message.find(Message.user_id == user).count() == 0
+    assert await AgentAction.find(AgentAction.user_id == user).count() == 0
     assert await User.get(PydanticObjectId(user)) is None
 
 

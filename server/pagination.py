@@ -38,6 +38,13 @@ def encode_cursor(created_at: datetime, doc_id: str) -> str:
     return base64.urlsafe_b64encode(payload.encode()).decode()
 
 
+def older_than(field: str, cursor: str) -> dict:
+    """The keyset clause for "rows after this cursor" in a `-field, -_id` sort: strictly older,
+    with `_id` breaking ties on identical timestamps so no row is returned twice or skipped."""
+    at, doc_id = decode_cursor(cursor)
+    return {"$or": [{field: {"$lt": at}}, {field: at, "_id": {"$lt": PydanticObjectId(doc_id)}}]}
+
+
 def decode_cursor(cursor: str) -> tuple[datetime, str]:
     try:
         payload = json.loads(base64.urlsafe_b64decode(cursor.encode()))

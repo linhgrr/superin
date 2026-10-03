@@ -1,9 +1,11 @@
 import base64
 import json
+from datetime import UTC, datetime
 
 import pytest
+from beanie import PydanticObjectId
 
-from server.pagination import decode_cursor, encode_cursor
+from server.pagination import decode_cursor, encode_cursor, older_than
 from server.sdk.datetime_utils import utc_now
 
 
@@ -42,3 +44,15 @@ def test_cursor_with_a_non_string_timestamp_is_rejected():
     with pytest.raises(AppError) as excinfo:
         decode_cursor(crafted)
     assert excinfo.value.code == "invalid_cursor"
+
+
+def test_older_than_is_strictly_before_the_cursor_row():
+    at = datetime(2026, 10, 4, tzinfo=UTC)
+    doc_id = "0123456789abcdef01234567"
+    clause = older_than("created_at", encode_cursor(at, doc_id))
+    assert clause == {
+        "$or": [
+            {"created_at": {"$lt": at}},
+            {"created_at": at, "_id": {"$lt": PydanticObjectId(doc_id)}},
+        ]
+    }

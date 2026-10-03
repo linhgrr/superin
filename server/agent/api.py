@@ -15,20 +15,21 @@ turn as complete. Clients must ignore event `type`s they do not know.
 from contextlib import aclosing
 from dataclasses import replace
 
-from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
 from server.agent.loop import run_turn
 from server.agent.memory import FactMemory, NoopMemory
-from server.agent.models import Conversation, Message
+from server.agent.models import AgentAction, Conversation, Message
 from server.agent.platform_tools import first_sentence, suggest_tool
 from server.agent.protocol import (
+    ActivityOut,
     ChatEvent,
     ChatRequest,
     ConversationOut,
     MessageOut,
+    to_activity_out,
     to_conversation_out,
     to_message_out,
 )
@@ -36,7 +37,7 @@ from server.agent.quota import chat_quota
 from server.errors import AppError
 from server.loader import LoadedApp
 from server.models import UserApp
-from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
+from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, encode_cursor, older_than
 from server.sdk import AppContext, get_app_context
 
 router = APIRouter(prefix="/v1")
@@ -48,6 +49,10 @@ class ConversationPage(Page[ConversationOut]):
 
 class MessagePage(Page[MessageOut]):
     """A bounded, cursor-paginated slice of one conversation's transcript."""
+
+
+class ActivityPage(Page[ActivityOut]):
+    """Declared so codegen emits a Kotlin page type for the activity log."""
 
 
 async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
@@ -185,20 +190,7 @@ async def list_conversations(
     cursor: str | None = Query(default=None),
 ) -> ConversationPage:
     repo = ctx.repo(Conversation)
-    clauses = []
-    if cursor:
-        at, doc_id = decode_cursor(cursor)
-        # Strictly "older than the last row seen", with _id breaking ties on
-        # identical timestamps so no row is returned twice or skipped. Same
-        # clause as the todo plugin's list_tasks, on updated_at not created_at.
-        clauses.append(
-            {
-                "$or": [
-                    {"updated_at": {"$lt": at}},
-                    {"updated_at": at, "_id": {"$lt": PydanticObjectId(doc_id)}},
-                ]
-            }
-        )
+    clauses = [older_than("updated_at", cursor)] if cursor else []
     # Fetch one extra to learn whether another page exists without a count().
     rows = await repo.find(*clauses).sort("-updated_at", "-_id").limit(limit + 1).to_list()
     has_more = len(rows) > limit
@@ -221,15 +213,7 @@ async def list_messages(
         raise AppError("conversation_not_found", status_code=404)
     clauses: list[object] = [Message.conversation_id == conversation_id]
     if cursor:
-        at, doc_id = decode_cursor(cursor)
-        clauses.append(
-            {
-                "$or": [
-                    {"created_at": {"$lt": at}},
-                    {"created_at": at, "_id": {"$lt": PydanticObjectId(doc_id)}},
-                ]
-            }
-        )
+        clauses.append(older_than("created_at", cursor))
     # Read newest-first so the initial request stays bounded even for a very
     # long transcript, then return each page in display order for the client.
     rows = await ctx.repo(Message).find(*clauses).sort("-created_at", "-_id").limit(limit + 1).to_list()
@@ -239,15 +223,31 @@ async def list_messages(
     return MessagePage(items=[to_message_out(message) for message in reversed(rows)], next_cursor=next_cursor)
 
 
+@router.get("/activity", response_model=ActivityPage)
+async def list_activity(
+    ctx: AppContext = Depends(get_app_context),
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    cursor: str | None = Query(default=None),
+) -> ActivityPage:
+    clauses = [older_than("created_at", cursor)] if cursor else []
+    rows = await ctx.repo(AgentAction).find(*clauses).sort("-created_at", "-_id").limit(limit + 1).to_list()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if has_more and rows else None
+    return ActivityPage(items=[to_activity_out(a) for a in rows], next_cursor=next_cursor)
+
+
 @router.delete("/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: str, ctx: AppContext = Depends(get_app_context)) -> Response:
     if await ctx.repo(Conversation).get(conversation_id) is None:
         # Same answer for another user's id as for a missing one -- see list_messages.
         raise AppError("conversation_not_found", status_code=404)
-    # Messages first: a failure between the two leaves a conversation the user can
-    # still see and delete again, never messages no conversation points at.
+    # Messages and activity first: a failure part-way leaves a conversation the user can
+    # still see and delete again, never rows no conversation points at.
     # ponytail: a turn still streaming into this conversation can persist its reply
     # after the delete; the sheet cannot open mid-turn, so only another device races it.
     await ctx.repo(Message).find(Message.conversation_id == conversation_id).delete()
+    # ponytail: no conversation_id index on agent_actions; the user_id prefix bounds this scan.
+    await ctx.repo(AgentAction).find(AgentAction.conversation_id == conversation_id).delete()
     await ctx.repo(Conversation).delete(conversation_id)
     return Response(status_code=204)

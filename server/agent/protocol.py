@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 # ChatCard lives in models because Message stores it; re-exported here as the wire contract.
-from server.agent.models import ChatCard, Conversation, Message
+from server.agent.models import AgentAction, ChatCard, Conversation, Message
 from server.sdk import UtcMillis
 
 EventType = Literal["text", "tool_started", "tool_finished", "card", "app_suggestion", "done", "error"]
@@ -158,4 +158,26 @@ def to_conversation_out(conversation: Conversation) -> ConversationOut:
         title=conversation.title,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
+    )
+
+
+class ActivityOut(BaseModel):
+    """One row of the Activity timeline (spec §5). Excludes `user_id`, as MessageOut does."""
+
+    id: str
+    app_id: str
+    tool: str
+    card: ChatCard | None = None
+    conversation_id: str
+    created_at: UtcMillis
+
+
+def to_activity_out(action: AgentAction) -> ActivityOut:
+    return ActivityOut(
+        id=str(action.id),
+        app_id=action.app_id,
+        tool=action.tool,
+        card=action.card,
+        conversation_id=action.conversation_id,
+        created_at=action.created_at,
     )

@@ -108,4 +108,23 @@ class Message(Document):
         ]
 
 
-AGENT_DOCUMENTS = [Conversation, Message]
+class AgentAction(Document):
+    """One thing the agent did for the user (spec §5, §8.3): a successful, non-read-only tool
+    call, written once its turn is persisted. The card is the call's own, as streamed, so the
+    Activity row can open what it is about; its state is the state at creation."""
+
+    user_id: str
+    conversation_id: str
+    app_id: str
+    tool: str
+    card: ChatCard | None = None
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "agent_actions"
+        indexes = [
+            IndexModel([("user_id", 1), ("created_at", -1), ("_id", -1)]),
+        ]
+
+
+AGENT_DOCUMENTS = [Conversation, Message, AgentAction]
