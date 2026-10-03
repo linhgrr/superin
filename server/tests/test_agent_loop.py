@@ -134,6 +134,20 @@ async def test_the_round_cap_is_enforced(agent_db):
     assert events[-1].type in {"done", "error"}
 
 
+async def test_the_turns_cards_are_persisted_with_it(agent_db):
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})]),
+        ModelResponse(parts=[TextPart("Đã thêm")]),
+    )
+    await _collect(
+        run_turn(CTX, ChatRequest(message="thêm mua sữa"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
+    )
+
+    assistant = await CTX.repo(Message).find(Message.role == "assistant").first_or_none()
+    assert assistant is not None
+    assert [(card.app_id, card.title) for card in assistant.cards] == [("todo", "Mua sữa")]
+
+
 async def test_the_turn_is_persisted_with_its_tool_calls(agent_db):
     model = _replies(
         ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})]),

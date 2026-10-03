@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -73,3 +75,20 @@ async def test_tool_calls_are_stored_structurally_not_as_text(agent_db):
 async def test_created_at_is_utc_aware(agent_db):
     conversation = await AppContext(user_id="alice").repo(Conversation).insert(title=None)
     assert conversation.created_at.tzinfo is not None
+
+
+async def test_a_message_stored_before_cards_existed_reads_with_none(agent_db):
+    await Message.get_motor_collection().insert_one(
+        {
+            "user_id": "u1",
+            "conversation_id": "c1",
+            "role": "assistant",
+            "content": "x",
+            "tool_calls": [],
+            "created_at": datetime.now(UTC),
+        }
+    )
+
+    stored = await AppContext(user_id="u1").repo(Message).find().to_list()
+
+    assert stored[0].cards == []

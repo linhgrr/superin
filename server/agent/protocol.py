@@ -9,11 +9,12 @@ client's types" is a project rule with a CI gate behind it. A shape that
 generates cleanly wins over a shape that reads better in Python.
 """
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, field_validator
 
-from server.agent.models import Conversation, Message
+# ChatCard lives in models because Message stores it; re-exported here as the wire contract.
+from server.agent.models import ChatCard, Conversation, Message
 from server.sdk import UtcMillis
 
 EventType = Literal["text", "tool_started", "tool_finished", "card", "done", "error"]
@@ -38,49 +39,6 @@ class ChatRequest(BaseModel):
         from server.sdk.datetime_utils import known_timezone_or_none
 
         return known_timezone_or_none(value)
-
-
-class ChatCard(BaseModel):
-    """A tappable result in the chat stream.
-
-    Names an app rather than a URL: the client derives the destination with
-    AppRegistry.routeOf(app_id). The backend does not know the client's route
-    strings, and should not — a locale change rewrites them.
-
-    `title` and `subtitle` carry **data** — the user's own text, a date, a count —
-    and never a sentence the backend wrote: the backend emits codes, the client
-    renders prose, because only the client knows the locale. Todo's `todo.add`
-    once shipped `subtitle="Đã thêm"`, which put untranslated Vietnamese on
-    every user's screen; a plugin author reaching for a subtitle here should be
-    putting a value in it, not a message.
-    """
-
-    app_id: str
-    title: str
-    subtitle: str | None = None
-    # What the card is *about*, so tapping it can open that thing rather than
-    # just that app. Notes opening the note the user asked about, Expense the
-    # entry it just recorded -- without this a card can only ever land on a
-    # plugin's front page, and pinning the contract now is far cheaper than
-    # once three plugins depend on the current shape.
-    #
-    # Opaque to the platform: only the plugin knows what its keys mean, so the
-    # shell forwards them to `AppEntry.Content` uninterpreted. Values are
-    # strings because they travel through a navigation route, not because a
-    # plugin can only ever want strings -- anything richer belongs behind an id
-    # the plugin looks up itself.
-    #
-    # Bounded because of where it ends up: the client Base64-encodes this map into
-    # a navigation route, and that route string lives in the NavController back
-    # stack, which Android writes to saved instance state through a Binder
-    # transaction. A plugin passing a note body instead of a note id would crash
-    # the app with TransactionTooLargeException when the user backgrounds it --
-    # far from the tap, so it reads as an unrelated crash. An id is what belongs
-    # here, and 200 characters is generous for one.
-    params: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
-        default_factory=dict,
-        max_length=10,
-    )
 
 
 class ChatEvent(BaseModel):
@@ -162,6 +120,7 @@ class MessageOut(BaseModel):
     role: str
     content: str
     tool_calls: list[ToolCallOut] = Field(default_factory=list)
+    cards: list[ChatCard] = Field(default_factory=list)
     created_at: UtcMillis
 
 
@@ -171,6 +130,7 @@ def to_message_out(message: Message) -> MessageOut:
         role=message.role,
         content=message.content,
         tool_calls=[ToolCallOut(tool=t.tool, ok=t.ok) for t in message.tool_calls],
+        cards=message.cards,
         created_at=message.created_at,
     )
 

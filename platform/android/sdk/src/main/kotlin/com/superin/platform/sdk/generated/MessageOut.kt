@@ -29,6 +29,7 @@ import kotlinx.serialization.Contextual
  * @param content 
  * @param createdAt 
  * @param toolCalls 
+ * @param cards 
  */
 @Serializable
 
@@ -47,7 +48,10 @@ data class MessageOut (
     val createdAt: kotlin.String,
 
     @SerialName(value = "tool_calls")
-    val toolCalls: kotlin.collections.List<ToolCallOut>? = null
+    val toolCalls: kotlin.collections.List<ToolCallOut>? = null,
+
+    @SerialName(value = "cards")
+    val cards: kotlin.collections.List<ChatCard>? = null
 
 ) {
 

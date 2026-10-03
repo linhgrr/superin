@@ -3,7 +3,8 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from server.agent.protocol import ChatCard, ChatEvent, ChatRequest
+from server.agent.models import Message, ToolCallRecord
+from server.agent.protocol import ChatCard, ChatEvent, ChatRequest, to_message_out
 
 
 def test_a_text_event_carries_only_text():
@@ -100,3 +101,20 @@ def test_a_card_param_at_the_limit_is_accepted():
     # a compound key a plugin invents is still nowhere near 200.
     card = ChatCard(app_id="todo", title="t", params={"taskId": "x" * 200})
     assert len(card.params["taskId"]) == 200
+
+
+def test_message_out_carries_the_turns_cards_and_steps():
+    message = Message(
+        user_id="u1",
+        conversation_id="c1",
+        role="assistant",
+        content="Đã thêm",
+        tool_calls=[ToolCallRecord(tool="todo.add", args={"title": "x"}, ok=True, result_summary="{}")],
+        cards=[ChatCard(app_id="todo", title="Mua sữa", params={"taskId": "t1"})],
+    )
+
+    out = to_message_out(message)
+
+    assert [(c.tool, c.ok) for c in out.tool_calls] == [("todo.add", True)]
+    assert out.cards[0].title == "Mua sữa"
+    assert out.cards[0].params == {"taskId": "t1"}
