@@ -38,7 +38,7 @@ class AuthViewModel(
                 authService.signInWithGoogle(credential.idToken, deviceId)
                 // Only after the server accepted the token: a failed sign-in must not
                 // leave an identity on disk. The id token itself is never persisted.
-                saveIdentity(UserIdentity(credential.displayName, credential.email))
+                saveIdentity(UserIdentity(credential.displayName, credential.email, credential.givenName))
                 // On success the token store's isSignedIn flips true, which the
                 // app root observes to leave the sign-in screen.
                 _state.value = SignInUiState.Idle

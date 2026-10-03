@@ -8,17 +8,18 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
 /**
  * One Google sign-in credential: the id token the backend verifies, plus the display
- * name and email the sheet already returned alongside it.
+ * name, email and given name the sheet already returned alongside it.
  *
  * [idToken] is the secret the server checks; [displayName]/[email] are what the Profile
  * screen shows. They travel together only as far as [AuthViewModel] — the token is never
- * persisted here, only the name and email are (see [UserIdentityStore]). Both display
+ * persisted here, only the name, email and given name are (see [UserIdentityStore]). Both display
  * fields are nullable because the account may withhold either.
  */
 data class GoogleCredential(
     val idToken: String,
     val displayName: String?,
     val email: String?,
+    val givenName: String? = null,
 )
 
 /** Yields a Google sign-in credential. Behind an interface so [AuthViewModel] is testable
@@ -44,6 +45,7 @@ class CredentialManagerGoogleIdTokenProvider(private val context: Context, priva
             idToken = credential.idToken,
             displayName = credential.displayName,
             email = credential.id,
+            givenName = credential.givenName,
         )
     }
 }

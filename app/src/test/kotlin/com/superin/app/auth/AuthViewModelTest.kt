@@ -90,6 +90,23 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun `successful sign-in persists the given name`() = runTest(dispatcher) {
+        var saved: UserIdentity? = null
+        val vm = AuthViewModel(
+            provider = object : GoogleIdTokenProvider {
+                override suspend fun getCredential() =
+                    GoogleCredential("tok", "Ada Lovelace", "ada@example.com", givenName = "Linh")
+            },
+            authService = authService(InMemoryTokenStore()),
+            deviceId = "dev-1",
+            saveIdentity = { saved = it },
+        )
+        vm.signIn()
+        testScheduler.advanceUntilIdle()
+        assertEquals(UserIdentity("Ada Lovelace", "ada@example.com", givenName = "Linh"), saved)
+    }
+
+    @Test
     fun `a failed sign-in persists no identity`() = runTest(dispatcher) {
         val store = InMemoryTokenStore()
         var saved: UserIdentity? = null
