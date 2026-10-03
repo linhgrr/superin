@@ -96,6 +96,8 @@ private class ScriptedChatApi(
         messagesFail?.let { throw it }
         return MessagePage(transcripts.getValue(conversationId))
     }
+
+    override suspend fun deleteConversation(conversationId: String) = Unit
 }
 
 /** The catalogue entry the trace header derives "Viec can lam" from, via the `todo_` tool prefix. */

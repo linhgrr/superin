@@ -12,6 +12,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
@@ -153,6 +154,24 @@ class ChatApiTest {
 
         assertEquals("quota_exceeded", thrown.error.code)
         assertEquals(50, thrown.error.paramInt("limit"))
+    }
+
+    @Test
+    fun `deleting a conversation issues DELETE and a 404 envelope surfaces as an ApiException`() {
+        var seen: HttpRequestData? = null
+        val api = chatApi(
+            """{"error":{"code":"conversation_not_found"}}""",
+            HttpStatusCode.NotFound,
+            headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+        ) { seen = it }
+
+        val thrown = assertThrows(ApiException::class.java) {
+            runBlocking { api.deleteConversation("c1") }
+        }
+
+        assertEquals("conversation_not_found", thrown.error.code)
+        assertEquals(HttpMethod.Delete, seen?.method)
+        assertEquals("/v1/conversations/c1", seen?.url?.encodedPath)
     }
 
     @Test

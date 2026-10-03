@@ -456,3 +456,37 @@ async def test_a_mini_app_whose_entitlement_lapsed_is_not_named_either(clean_db)
         assert await UserApp.find(UserApp.user_id == "u-lapsed").count() == 1
 
     assert "Demo" not in seen["prompt"]
+
+
+async def test_deleting_a_conversation_removes_it_and_its_messages(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        first = await c.post("/v1/chat", json={"message": "one"}, headers=headers)
+        conversation_id = sse_events(first.text)[-1]["conversation_id"]
+        await c.post("/v1/chat", json={"message": "two"}, headers=headers)
+
+        resp = await c.delete(f"/v1/conversations/{conversation_id}", headers=headers)
+        listed = (await c.get("/v1/conversations", headers=headers)).json()["items"]
+        messages = await c.get(f"/v1/conversations/{conversation_id}/messages", headers=headers)
+    assert resp.status_code == 204
+    assert conversation_id not in [item["id"] for item in listed]
+    assert len(listed) == 1
+    assert messages.status_code == 404
+
+
+async def test_another_users_conversation_cannot_be_deleted(clean_db):
+    async for c in _client(_app()):
+        mine = await c.post("/v1/chat", json={"message": "x"}, headers=auth_headers("d1"))
+        conversation_id = sse_events(mine.text)[-1]["conversation_id"]
+        resp = await c.delete(f"/v1/conversations/{conversation_id}", headers=auth_headers("d2"))
+        still_there = await c.get(f"/v1/conversations/{conversation_id}/messages", headers=auth_headers("d1"))
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "conversation_not_found"
+    assert still_there.status_code == 200
+
+
+async def test_deleting_a_missing_conversation_is_not_found(clean_db):
+    async for c in _client(_app()):
+        resp = await c.delete("/v1/conversations/000000000000000000000000", headers=auth_headers("d1"))
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "conversation_not_found"

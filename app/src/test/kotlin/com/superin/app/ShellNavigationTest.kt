@@ -84,6 +84,8 @@ private class OneReplyChatApi(private val beforeReply: suspend () -> Unit) : Cha
 
     override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage =
         throw NotImplementedError("history is not part of this test")
+
+    override suspend fun deleteConversation(conversationId: String) = Unit
 }
 
 /**

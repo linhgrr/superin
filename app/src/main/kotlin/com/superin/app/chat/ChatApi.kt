@@ -8,6 +8,7 @@ import com.superin.platform.sdk.generated.MessagePage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.accept
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.preparePost
@@ -50,6 +51,8 @@ interface ChatApi {
     suspend fun conversations(cursor: String? = null, limit: Int? = null): ConversationPage
 
     suspend fun messages(conversationId: String, cursor: String? = null, limit: Int? = null): MessagePage
+
+    suspend fun deleteConversation(conversationId: String)
 }
 
 class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
@@ -132,4 +135,8 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
             cursor?.let { parameter("cursor", it) }
             limit?.let { parameter("limit", it) }
         }.body()
+
+    override suspend fun deleteConversation(conversationId: String) {
+        client.delete("/v1/conversations/$conversationId")
+    }
 }

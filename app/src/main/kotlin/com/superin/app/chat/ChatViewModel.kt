@@ -479,6 +479,41 @@ class ChatViewModel(
     }
 
     /**
+     * Deletes one conversation from the history sheet.
+     *
+     * Gone-elsewhere counts as done: the user wanted it gone and it is. The conversation on
+     * screen is forgotten when it is the one deleted, so the next turn cannot be sent into
+     * an id the server no longer has.
+     */
+    fun deleteConversation(id: String) {
+        viewModelScope.launch {
+            try {
+                api.deleteConversation(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!(e is ApiException && e.error.code == "conversation_not_found")) {
+                    showHistoryError(e)
+                    return@launch
+                }
+            }
+            _state.update { state ->
+                val data = state.history as? ScreenState.Data ?: return@update state
+                state.copy(
+                    history = data.copy(
+                        value = data.value.copy(
+                            items = data.value.items.filterNot {
+                                it.id == id
+                            },
+                        ),
+                    ),
+                )
+            }
+            if (conversationId == id) newConversation()
+        }
+    }
+
+    /**
      * Replaces the transcript with a stored conversation and adopts its id for the next turn.
      *
      * The adoption goes through the same [conversationId] the `done` event writes, so

@@ -27,6 +27,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -58,6 +59,8 @@ private class FakeChatApi(
     private val messagesFail: Throwable? = null,
     private val pendingMessages: Map<String, CompletableDeferred<MessagePage>> = emptyMap(),
     private val messagePages: Map<Pair<String, String?>, MessagePage> = emptyMap(),
+    // Thrown by every deleteConversation() call, after it is recorded.
+    private val deleteFail: Throwable? = null,
 ) : ChatApi {
     var lastConversationId: String? = null
         private set
@@ -66,6 +69,7 @@ private class FakeChatApi(
     var cursors = mutableListOf<String?>()
         private set
     val messageCursors = mutableListOf<String?>()
+    val deleted = mutableListOf<String>()
 
     private var page = 0
 
@@ -89,6 +93,11 @@ private class FakeChatApi(
         messagesFail?.let { throw it }
         messageCursors += cursor
         return messagePages[conversationId to cursor] ?: MessagePage(transcripts.getValue(conversationId))
+    }
+
+    override suspend fun deleteConversation(conversationId: String) {
+        deleted += conversationId
+        deleteFail?.let { throw it }
     }
 }
 
@@ -383,6 +392,8 @@ class ChatViewModelTest {
 
             override suspend fun messages(conversationId: String, cursor: String?, limit: Int?) =
                 throw NotImplementedError("not exercised by ChatViewModel")
+
+            override suspend fun deleteConversation(conversationId: String) = Unit
         }
         val vm = ChatViewModel(api)
         vm.send("one")
@@ -689,6 +700,81 @@ class ChatViewModelTest {
         assertEquals(UserMessage(R.string.chat_error_conversation_gone), history.error)
         // The list under the error survives too.
         assertEquals(listOf("c1"), history.value.items.map { it.id })
+    }
+
+    private fun twoRows() = listOf(
+        ConversationPage(items = listOf(conversation("c1"), conversation("c2")), nextCursor = null),
+    )
+
+    @Test
+    fun `deleting a conversation drops its row from the open sheet`() = runTest(dispatcher) {
+        val api = FakeChatApi(pages = twoRows())
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.deleteConversation("c1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("c1"), api.deleted)
+        val history = vm.state.value.history as ScreenState.Data
+        assertEquals(listOf("c2"), history.value.items.map { it.id })
+    }
+
+    @Test
+    fun `deleting the conversation on screen starts a fresh one`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            script = listOf(done("m", "c9")),
+            pages = twoRows(),
+            transcripts = mapOf("c1" to listOf(message("m1", "user", "hi", "2026-01-05T02:15:00+00:00"))),
+        )
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+        assertEquals(listOf("hi"), vm.state.value.messages.map { it.text })
+
+        vm.deleteConversation("c1")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.messages.isEmpty())
+
+        vm.send("next")
+        advanceUntilIdle()
+        assertNull(api.lastConversationId)
+    }
+
+    @Test
+    fun `a conversation already gone elsewhere still leaves the sheet`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            pages = twoRows(),
+            deleteFail = ApiException(ApiError("conversation_not_found"), 404),
+        )
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.deleteConversation("c1")
+        advanceUntilIdle()
+
+        val history = vm.state.value.history as ScreenState.Data
+        assertEquals(listOf("c2"), history.value.items.map { it.id })
+        assertNull(history.error)
+    }
+
+    @Test
+    fun `a failed delete keeps the row and says why`() = runTest(dispatcher) {
+        val api = FakeChatApi(pages = twoRows(), deleteFail = java.io.IOException("offline"))
+        val vm = ChatViewModel(api)
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.deleteConversation("c1")
+        advanceUntilIdle()
+
+        val history = vm.state.value.history as ScreenState.Data
+        assertEquals(listOf("c1", "c2"), history.value.items.map { it.id })
+        assertNotNull(history.error)
     }
 
     @Test

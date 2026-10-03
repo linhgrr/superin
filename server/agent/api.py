@@ -16,7 +16,7 @@ from contextlib import aclosing
 from dataclasses import replace
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
@@ -221,3 +221,17 @@ async def list_messages(
     rows = rows[:limit]
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if has_more and rows else None
     return MessagePage(items=[to_message_out(message) for message in reversed(rows)], next_cursor=next_cursor)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: str, ctx: AppContext = Depends(get_app_context)) -> Response:
+    if await ctx.repo(Conversation).get(conversation_id) is None:
+        # Same answer for another user's id as for a missing one -- see list_messages.
+        raise AppError("conversation_not_found", status_code=404)
+    # Messages first: a failure between the two leaves a conversation the user can
+    # still see and delete again, never messages no conversation points at.
+    # ponytail: a turn still streaming into this conversation can persist its reply
+    # after the delete; the sheet cannot open mid-turn, so only another device races it.
+    await ctx.repo(Message).find(Message.conversation_id == conversation_id).delete()
+    await ctx.repo(Conversation).delete(conversation_id)
+    return Response(status_code=204)
