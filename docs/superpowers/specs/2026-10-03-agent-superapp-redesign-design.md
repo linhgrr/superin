@@ -254,6 +254,8 @@ users report confusion.
 - *R4 refinements:* the Recent activity strip lands in R5 with the activity log; the grid is
   `GridCells.Adaptive(148 dp)` (two columns from 360 dp); a locked app this build does not
   bundle is inert (*needs update*), never a paywall for something it cannot open.
+- *R5 refinements:* the Recent activity strip is optional -- drawn only when the log has
+  rows; a failed activity read shows nothing in My apps, whose job is the apps.
 
 ## §5 Activity
 
@@ -263,6 +265,12 @@ calls — newest first, grouped by day (sticky day headers). Row: app glyph, lab
 routable, else the source conversation (Chat tab, conversation loaded). Empty:
 `mascot-rest` + *Nothing yet — ask Superin to do something*. Paged by cursor with the
 existing load-more row.
+
+*R5 refinements:* Activity is a detail pushed over My apps (route `activity`), not a fifth
+tab: the bar keeps My apps lit there and on a plugin opened from it, and back returns to the
+timeline. A row is an M3 list item -- the plugin's past-tense tool label (the chat step's
+rule), the card title, the time. Day headers read *Today* / *Yesterday*, then the weekday and
+date. A refresh over standing rows keeps them, so the My apps strip never blinks.
 
 ## §6 Onboarding and sign-in
 
@@ -309,6 +317,11 @@ restyled with the mascot and the new components.
    successful non-read-only tool call; index `(user_id, created_at desc)`.
    `GET /v1/activity?cursor&limit` → `{items: [{id, app_id, tool, card, conversation_id,
    created_at}], next_cursor}`. Deleted with the account and with its conversation.
+   *R5 refinements:* a call's card is paired with it from the turn's own event stream (the
+   card immediately precedes its `tool_finished`); the rows are written after the assistant
+   message persists, and a failed write is logged, never a failed turn -- the log records the
+   turn, it is not the turn. `created_at` is `UtcMillis` (ISO-8601 on the wire, like every
+   other timestamp). One `older_than(field, cursor)` keyset clause serves all three pagers.
 4. **App suggestions:** platform tool `apps.suggest(app_id)` — valid only for a
    catalogue app the user has not installed; emits `ChatEvent(type="app_suggestion",
    app_id)`. The system prompt gains *Apps the user can install* — each uninstalled
