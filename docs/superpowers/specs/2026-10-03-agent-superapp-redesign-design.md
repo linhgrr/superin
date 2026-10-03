@@ -189,6 +189,12 @@ title, subtitle, open button — today's card).
 most two actions (text/tonal buttons, 48 dp). Container `surfaceContainerLowest`, 1 dp
 `outlineVariant` border, `shapes.large`. Whole card clickable → `onOpen` when routable.
 
+*R3 refinements:* the header glyph sits on a 24 dp accent tile (the accents' `on*Fixed`
+tints vanish on a dark card); Todo's toggle is the Todo screen's own Checkbox; meta rows
+are text lines; Reminders' Edit opens Reminders on that reminder's editor (via
+`reminderId`), and Delete reads the reminder first so Undo restores it exactly; card
+ViewModels are keyed per card (app, id, event).
+
 | Plugin | Card shows | Actions |
 |---|---|---|
 | Todo (`todo.add`, `todo.update`) | check circle + title, due chip (*Fri, 09:00*), event *Task added* / *Task completed* | toggle done inline (PATCH, optimistic, reverts with an inline error); Open |
@@ -277,7 +283,8 @@ restyled with the mascot and the new components.
    - `reminders.add`: `reminderId`, `nextFireAt`, and the repeat fields `every`,
      `interval`, `weekdays` (comma list), `monthDay`, `time`, when present.
    - `notes.add`: `noteId`, `excerpt` (body, cut to 200), `tags` (comma list, cut).
-2. **Persisted cards and steps:** `Message.cards: list[ChatCard]` and
+2. **Persisted cards and steps** (R3 ships `cards`; `suggested_apps` lands in R4 with
+   `apps.suggest`): `Message.cards: list[ChatCard]` and
    `Message.suggested_apps: list[str]`; `MessageOut` exposes `cards`, `tool_calls`
    (already) and `suggested_apps`. The client maps all three when loading history.
 3. **Activity:** collection `agent_actions {user_id, conversation_id, app_id, tool,
@@ -375,8 +382,8 @@ next starts. Each §9 component is built in the phase that first renders it
 |---|---|
 | **R1 Foundation** | Rounded icons; mascot WebP + launcher icon; `MascotArt`/`AgentAvatar`, app identity (`AppGlyph`, accents) moved to the SDK; `AppAccent`/`AppPrompt` + `AppEntry` members implemented by Todo, Reminders, Notes (strings en/vi); conformance test; `new_app.py` update |
 | **R2 Shell + Chat** | Restyled bar/rail, plugin-screen chrome with *Ask Superin*; Chat tab (§2.1–2.6) incl. history sheet with delete UI, apps sheet, quota card; shell and chat tests migrated; `DELETE /v1/conversations/{id}` (§8.5, minus activity rows) |
-| **R3 Cards** | Backend §8.1–8.2 + codegen; plugin `ChatCard`s (§3); history renders cards and steps |
-| **R4 Store + My apps** | §4 (Store, detail sheet, install moment, My apps grid); backend §8.4 + suggestion card (§2.7) |
+| **R3 Cards** | Backend §8.1–8.2 + codegen; plugin `ChatCard`s (§3); history renders cards and steps; §8.2's `suggested_apps` moves to R4 with its producer |
+| **R4 Store + My apps** | §4 (Store, detail sheet, install moment, My apps grid); backend §8.4 + suggestion card (§2.7); `Message.suggested_apps` (§8.2) |
 | **R5 Activity** | Backend §8.3, §8.5's activity-row deletion, §8.6 + Activity screen and My apps strip (§5, §4.2) |
 | **R6 Onboarding** | Intro pager, sign-in page, pick-first-apps (§6) |
 | **R7 Polish** | Todo/Reminders/Notes screens restyled onto the components, Profile + Appearance, paywall restyle, tablet pass, reduced-motion and TalkBack pass |
