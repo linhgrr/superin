@@ -311,8 +311,13 @@ class ChatViewModel(
             // somebody else's message. An identity the list cannot renumber is the fix;
             // it also survives any other prepend the transcript grows later.
             var replyKey: String? = null
+            // Activity can load another conversation while this turn streams. A turn that
+            // outlived its conversation must write nothing into the one now on screen; the
+            // `finally` below is deliberately not gated, so `streaming` still clears when it ends.
+            val generation = conversationGeneration
             try {
                 api.send(text.trim(), conversationId).collect { event ->
+                    if (conversationGeneration != generation) return@collect
                     // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
                     // any event whose type this build's enum doesn't decode, so an unknown
                     // type never reaches here. A regenerated ChatEvent.Type with a new value
@@ -364,7 +369,9 @@ class ChatViewModel(
                 // nor a SerializationException, so toUserMessage() gives it
                 // the generic "connection error" message rather than
                 // conflating it with a genuine internal_error.
-                if (e is ApiException && e.error.code == "quota_exceeded") {
+                if (conversationGeneration != generation) {
+                    // stale turn: its failure belongs to a conversation the user left
+                } else if (e is ApiException && e.error.code == "quota_exceeded") {
                     val resetsAt = e.error.paramString("resets_at")?.let {
                         try {
                             serverTimeMillis(it)

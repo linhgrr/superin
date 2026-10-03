@@ -1,7 +1,13 @@
 package com.superin.app.activity
 
+import android.text.format.DateUtils
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -78,6 +84,34 @@ class ActivityScreenTest {
         compose.onNodeWithText("Buy milk", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Call mum", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.activity_title)).assertIsDisplayed()
+        // Both rows carry the tool's label.
+        compose.onAllNodesWithText(string(R.string.action_open), useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    @Test fun `an older day's header reads as a dated weekday`() {
+        val old = today.minusDays(5)
+        show(ScreenState.Data(ActivityContent(rows + row("a3", old, "Old task"), null)))
+
+        val label = DateUtils.formatDateTime(
+            RuntimeEnvironment.getApplication(),
+            old.atStartOfDay(zone).toInstant().toEpochMilli(),
+            DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE,
+        )
+        compose.onNodeWithText(label).assertIsDisplayed()
+    }
+
+    @Test fun `a day header is a heading for TalkBack`() {
+        show(data())
+
+        compose.onNodeWithText(string(R.string.chat_history_today))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test fun `an error over standing rows shows the error and the rows`() {
+        show(ScreenState.Data(ActivityContent(rows, null), error = UserMessage(R.string.billing_unavailable)))
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+        compose.onNodeWithText("Buy milk", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun `tapping a row hands it to onRow`() {

@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
@@ -65,6 +67,7 @@ fun ActivityRoute(
         bundled = bundled,
         apps = apps,
         zone = remember { ZoneId.systemDefault() },
+        // Once per visit: a screen left open across midnight keeps yesterday's labels until re-entry. Accepted.
         today = remember { LocalDate.now() },
         onBack = onBack,
         onRefresh = vm::refresh,
@@ -154,6 +157,7 @@ private fun ActivityList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
+                        .semantics { heading() }
                         .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
                 )
             }

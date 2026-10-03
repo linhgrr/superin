@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -355,7 +356,7 @@ private fun RecentActivityCard(
         Text(
             stringResource(R.string.apps_recent_activity),
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(Spacing.base),
+            modifier = Modifier.padding(Spacing.base).semantics { heading() },
         )
         rows.forEach { row -> ActivityRow(row, bundled, apps, onClick = { onRow(row) }) }
         TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.End)) {

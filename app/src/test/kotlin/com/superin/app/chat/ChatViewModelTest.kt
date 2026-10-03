@@ -127,6 +127,62 @@ class ChatViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun `a turn still streaming when another conversation loads does not move the next send`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val api = FakeChatApi(
+            hang = gate,
+            tail = listOf(done("m", "a")),
+            transcripts = mapOf("b" to emptyList()),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("first")
+        advanceUntilIdle()
+
+        vm.loadConversation("b")
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        vm.send("second")
+        advanceUntilIdle()
+
+        assertEquals("b", api.lastConversationId)
+    }
+
+    @Test
+    fun `a stale turn's reply does not land in the conversation switched to`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val api = FakeChatApi(
+            hang = gate,
+            tail = listOf(text("stale reply"), done("m", "a")),
+            transcripts = mapOf("b" to listOf(message("m1", "user", "hello b", "2026-01-05T02:15:00+00:00"))),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("first")
+        advanceUntilIdle()
+        vm.loadConversation("b")
+        advanceUntilIdle()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("hello b"), vm.state.value.messages.map { it.text })
+    }
+
+    @Test
+    fun `the composer is not left streaming after the switch`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val api = FakeChatApi(hang = gate, tail = listOf(done("m", "a")), transcripts = mapOf("b" to emptyList()))
+        val vm = ChatViewModel(api)
+        vm.send("first")
+        advanceUntilIdle()
+        vm.loadConversation("b")
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.streaming)
+    }
+
+    @Test
     fun `the user message appears immediately and the reply accumulates`() = runTest(dispatcher) {
         // Two COMPLETE chunks, not two halves of one word: the backend emits one
         // `text` event per model ROUND (server/agent/loop.py streams whole

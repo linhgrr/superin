@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -69,7 +68,7 @@ private const val ACTIVITY = """
     {"items":[
       {"id":"a1","app_id":"todo","tool":"todo.add","conversation_id":"c1","created_at":"2026-10-04T08:00:00Z",
        "card":{"app_id":"todo","title":"Buy milk","params":{}}},
-      {"id":"a2","app_id":"todo","tool":"todo.add","conversation_id":"c9","created_at":"2026-10-04T07:00:00Z","card":null}
+      {"id":"a2","app_id":"todo","tool":"todo.done","conversation_id":"c9","created_at":"2026-10-04T07:00:00Z","card":null}
     ],"next_cursor":null}
 """
 
@@ -94,7 +93,11 @@ private class PromptingEntry(id: String) : AppEntry by TestAppEntry(id) {
 
 /** Gives `todo.add` a label that exists, so an Activity row's text is knowable. */
 private class LabelledEntry(id: String) : AppEntry by TestAppEntry(id) {
-    override fun toolLabel(tool: String): Int? = if (tool == "todo.add") R.string.store_installed_try else null
+    override fun toolLabel(tool: String): Int? = when (tool) {
+        "todo.add" -> R.string.store_installed_try
+        "todo.done" -> R.string.action_install
+        else -> null
+    }
 }
 
 /**
@@ -372,8 +375,8 @@ class ShellNavigationTest {
         start()
         openActivityFromMyApps()
 
-        // Both rows carry the same tool label; the card-less one is second.
-        compose.onAllNodesWithText(string(R.string.store_installed_try))[1].performClick()
+        // The card-less row has its own tool label, so no row order is assumed.
+        compose.onNodeWithText(string(R.string.action_install), useUnmergedTree = true).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText(string(R.string.tab_chat)).assertIsSelected()

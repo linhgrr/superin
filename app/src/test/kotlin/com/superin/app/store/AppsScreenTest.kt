@@ -2,6 +2,9 @@ package com.superin.app.store
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -21,6 +24,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
@@ -246,6 +251,34 @@ class AppsScreenTest {
         for (n in 1..3) compose.onNodeWithText("Task $n", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Task 4", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.apps_see_all_activity)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the strip title is a heading for TalkBack`() {
+        show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
+
+        compose.onNodeWithText(string(R.string.apps_recent_activity))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun `pulling the grid refreshes the activity too`() {
+        show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
+        val before = activityRequests.size
+
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.waitForIdle()
+
+        assertEquals(before + 1, activityRequests.size)
+    }
+
+    @Test
+    fun `the empty state never shows the strip`() {
+        val vm = storeViewModel(platformHttp(dispatcher) { respond("[]", HttpStatusCode.OK, JSON_HEADERS) })
+        show(vm, activity = activityViewModel(activityPage(fourRows)))
+
+        compose.onNodeWithText(string(R.string.apps_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.apps_recent_activity)).assertDoesNotExist()
     }
 
     @Test
