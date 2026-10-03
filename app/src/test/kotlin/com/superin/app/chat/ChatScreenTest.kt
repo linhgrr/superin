@@ -207,13 +207,14 @@ class ChatScreenTest {
         apps: List<StoreAppOut> = emptyList(),
         bundled: Map<String, AppEntry> = emptyMap(),
         givenName: String? = null,
+        entitledAppIds: Set<String>? = bundled.keys,
     ) {
         compose.setContent {
             SuperinTheme {
                 ChatRoute(
                     vm,
                     platform = testPlatform,
-                    entitledAppIds = bundled.keys,
+                    entitledAppIds = entitledAppIds,
                     bundled = bundled,
                     apps = apps,
                     pendingInstalls = emptySet(),
@@ -244,8 +245,9 @@ class ChatScreenTest {
         vm: ChatViewModel,
         apps: List<StoreAppOut> = emptyList(),
         bundled: Map<String, AppEntry> = emptyMap(),
+        entitledAppIds: Set<String>? = bundled.keys,
     ) {
-        render(vm, apps, bundled)
+        render(vm, apps, bundled, entitledAppIds = entitledAppIds)
         vm.send("thêm việc")
         compose.waitForIdle()
     }
@@ -1011,21 +1013,31 @@ class ChatScreenTest {
 
         @androidx.compose.runtime.Composable
         override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
-            Text("custom ${card.title}")
+            Text(if (onOpen == null) "custom ${card.title} no-open" else "custom ${card.title} open")
         }
     }
 
-    @Test
-    fun `a bundled app draws its own card in place of the default`() {
+    private fun showCustomCard(entitledAppIds: Set<String>?) {
         val vm = ChatViewModel(
             ScriptedChatApi(
                 listOf(ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Một"))),
             ),
         )
-        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to CustomCardEntry))
+        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to CustomCardEntry), entitledAppIds = entitledAppIds)
+    }
 
-        compose.onNodeWithText("custom Một").assertIsDisplayed()
-        compose.onNodeWithText(string(SdkR.string.superin_action_open)).assertDoesNotExist()
+    @Test
+    fun `a bundled app draws its own card and is handed an open when entitled`() {
+        showCustomCard(entitledAppIds = setOf("todo"))
+
+        compose.onNodeWithText("custom Một open").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a bundled app's card is handed no open when the user is not entitled`() {
+        showCustomCard(entitledAppIds = emptySet())
+
+        compose.onNodeWithText("custom Một no-open").assertIsDisplayed()
     }
 
     @Test
