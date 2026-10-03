@@ -90,6 +90,43 @@ class TodoChatCardTest {
     }
 
     @Test
+    fun `tapping the toggle row toggles and does not open`() {
+        var toggled = 0
+        var opened = 0
+        compose.setContent {
+            SuperinTheme {
+                TodoChatCard(TodoCard("t1", "Mua sữa", false, null, TodoCardEvent.Added), TodoCardUi(done = false), {
+                    toggled++
+                }, onOpen = { opened++ })
+            }
+        }
+        compose.onNode(isToggleable()).performClick()
+        assertEquals(1, toggled)
+        assertEquals(0, opened)
+    }
+
+    @Test
+    fun `a second toggle while the patch is in flight is ignored`() = runTest(dispatcher) {
+        var requests = 0
+        val http = platformHttp(dispatcher) {
+            requests++
+            respond(
+                """{"id":"t1","title":"Mua sua","done":true,"due_at":null,"created_at":"now"}""",
+                HttpStatusCode.OK,
+                JSON_HEADERS,
+            )
+        }
+        val vm = TodoCardViewModel(TodoApi(http), "t1", initialDone = false)
+
+        vm.toggle()
+        vm.toggle()
+        advanceUntilIdle()
+
+        assertEquals(1, requests)
+        assertTrue(vm.state.value.done)
+    }
+
+    @Test
     fun `a toggle is optimistic and sends the patch`() = runTest(dispatcher) {
         var patched: String? = null
         val http = platformHttp(dispatcher) { request ->

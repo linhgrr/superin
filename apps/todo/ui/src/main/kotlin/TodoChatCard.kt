@@ -2,9 +2,11 @@ package com.superin.apps.todo
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
@@ -19,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -130,12 +133,14 @@ internal fun TodoChatCard(card: TodoCard, ui: TodoCardUi, onToggle: () -> Unit, 
         Row(
             Modifier
                 .fillMaxWidth()
-                .toggleable(value = ui.done, enabled = !ui.pending, role = Role.Checkbox, onValueChange = {
+                .heightIn(min = 48.dp)
+                .toggleable(value = ui.done, role = Role.Checkbox, onValueChange = {
                     onToggle()
                 }),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = ui.done, onCheckedChange = null, enabled = !ui.pending)
+            Checkbox(checked = ui.done, onCheckedChange = null)
             Text(
                 card.title,
                 style = MaterialTheme.typography.titleMedium,
