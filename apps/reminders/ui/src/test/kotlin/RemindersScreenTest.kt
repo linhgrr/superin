@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -126,6 +128,15 @@ class RemindersScreenTest {
         compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("r1", "Stretch")), editReminderId = "r1") }
 
         compose.onNodeWithText(string(R.string.reminders_save)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Stretch")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card's reminder that is not in the list opens no editor and the list still shows`() {
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("r1", "Stretch")), editReminderId = "gone") }
+
+        compose.onNodeWithText("Stretch").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_save)).assertDoesNotExist()
     }
 
     @Test

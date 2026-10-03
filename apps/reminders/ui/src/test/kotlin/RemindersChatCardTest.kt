@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -110,6 +111,26 @@ class RemindersChatCardTest {
     }
 
     @Test
+    fun `a moment already past shows its date, not a relative span`() {
+        val card = ReminderCard("r1", "Đi tắm", 1_789_291_800_000, null)
+        val now = card.nextFireAt + 3 * DateUtils.DAY_IN_MILLIS
+        compose.setContent {
+            SuperinTheme { ReminderChatCard(card, ReminderCardUi("r1"), now, onEdit = {}, onDelete = {}, onUndo = {}) }
+        }
+        val context = RuntimeEnvironment.getApplication()
+        val expectedWhen = context.getString(
+            R.string.reminders_card_when,
+            DateUtils.formatDateTime(
+                context,
+                card.nextFireAt,
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL,
+            ),
+            DateUtils.formatDateTime(context, card.nextFireAt, DateUtils.FORMAT_SHOW_TIME),
+        )
+        compose.onNodeWithText(expectedWhen, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `a deleted card offers Undo and nothing else`() {
         val card = ReminderCard("r1", "Đi tắm", 1_789_291_800_000, null)
         var undone = 0
@@ -178,5 +199,44 @@ class RemindersChatCardTest {
 
         assertTrue(vm.state.value.deleted)
         assertFalse(vm.state.value.canUndo)
+    }
+
+    @Test
+    fun `a failed delete leaves the card live with an error`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Get -> respond("""{"items":[$WEEKLY_R1]}""", HttpStatusCode.OK, JSON_HEADERS)
+                else -> respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = ReminderCardViewModel(RemindersApi(http), "r1")
+
+        vm.delete()
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.deleted)
+        assertFalse(vm.state.value.pending)
+        assertNotNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `a failed undo stays deleted and can be tried again`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Get -> respond("""{"items":[$WEEKLY_R1]}""", HttpStatusCode.OK, JSON_HEADERS)
+                HttpMethod.Delete -> respond("", HttpStatusCode.NoContent)
+                else -> respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = ReminderCardViewModel(RemindersApi(http), "r1")
+
+        vm.delete()
+        advanceUntilIdle()
+        vm.undo()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.deleted)
+        assertTrue(vm.state.value.canUndo)
+        assertNotNull(vm.state.value.error)
     }
 }

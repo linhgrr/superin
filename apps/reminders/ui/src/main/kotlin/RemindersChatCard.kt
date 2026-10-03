@@ -93,6 +93,8 @@ internal class ReminderCardViewModel(private val api: RemindersApi, reminderId: 
 
     fun delete() = launchGuarded {
         val id = _state.value.id
+        // The whole list: there is no GET-by-id, and the list is unpaginated by design, bounded by
+        // SCHEDULE_MAX_PER_APP server-side.
         val item = api.list().items.firstOrNull { it.id == id }
         if (item != null) api.delete(id)
         removed = item
@@ -130,7 +132,10 @@ internal fun ReminderChatCardRoute(card: ReminderCard, platform: PlatformContext
         ReminderCardViewModel(RemindersApi(platform.http), card.reminderId)
     }
     // ponytail: Edit opens the card's original reminderId; after an Undo that id is gone and
-    // Reminders opens on its list. Re-route with the new id if users trip on it.
+    // Reminders opens on its list. Re-route with the new id if users trip on it. Worse, after an
+    // Undo a reload (process death, or reopening the conversation) binds the card to the original,
+    // now-dead reminderId, so Delete then reports "deleted" with no Undo while the restored
+    // reminder lives on. The fix needs the new id persisted.
     ReminderChatCard(
         card,
         vm.state.collectAsStateWithLifecycle().value,
@@ -182,12 +187,22 @@ internal fun ReminderChatCard(
             CardLine(
                 stringResource(
                     R.string.reminders_card_when,
-                    DateUtils.getRelativeTimeSpanString(
-                        card.nextFireAt,
-                        now,
-                        DateUtils.DAY_IN_MILLIS,
-                        DateUtils.FORMAT_ABBREV_ALL,
-                    ),
+                    // A moment already past (a card reopened from history) reads as its date,
+                    // not as "3 days ago" under a label that says it is next.
+                    if (card.nextFireAt < now) {
+                        DateUtils.formatDateTime(
+                            context,
+                            card.nextFireAt,
+                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL,
+                        )
+                    } else {
+                        DateUtils.getRelativeTimeSpanString(
+                            card.nextFireAt,
+                            now,
+                            DateUtils.DAY_IN_MILLIS,
+                            DateUtils.FORMAT_ABBREV_ALL,
+                        )
+                    },
                     DateUtils.formatDateTime(context, card.nextFireAt, DateUtils.FORMAT_SHOW_TIME),
                 ),
             )
