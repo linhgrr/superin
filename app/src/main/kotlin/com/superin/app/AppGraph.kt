@@ -2,6 +2,7 @@ package com.superin.app
 
 import android.content.Context
 import com.google.firebase.messaging.FirebaseMessaging
+import com.superin.app.activity.ActivityApi
 import com.superin.app.auth.AuthService
 import com.superin.app.billing.BillingApi
 import com.superin.app.billing.BillingClient
@@ -91,6 +92,7 @@ class AppGraph(
     val platformContext = PlatformContext(http)
 
     val storeApi = StoreApi(http)
+    val activityApi = ActivityApi(http)
     val notificationApi = NotificationApi(http)
     val chatApi: ChatApi = ChatApiImpl(http)
 

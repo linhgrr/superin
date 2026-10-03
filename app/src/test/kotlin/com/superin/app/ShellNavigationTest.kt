@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
@@ -190,6 +191,7 @@ class ShellNavigationTest {
         onEntitlementChanged = { storeViewModel.refresh() },
     )
     private val profileViewModel = ProfileViewModel(deleteAccountRequest = {})
+    private val activityViewModel = ActivityViewModel(graph.activityApi)
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
@@ -209,6 +211,7 @@ class ShellNavigationTest {
                     billingViewModel,
                     notificationsViewModel,
                     profileViewModel,
+                    activityViewModel,
                     entries = listOf(TestAppEntry("todo"), PromptingEntry("notes")),
                     identityStore = UserIdentityStore(RuntimeEnvironment.getApplication()),
                     deepLinkRoute = deepLinkRoute,

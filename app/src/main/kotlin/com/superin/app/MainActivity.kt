@@ -52,6 +52,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.SignInRoute
@@ -142,6 +143,7 @@ class MainActivity : AppCompatActivity() {
                 val notificationsViewModel: NotificationsViewModel = viewModel {
                     NotificationsViewModel(graph.notificationApi)
                 }
+                val activityViewModel: ActivityViewModel = viewModel { ActivityViewModel(graph.activityApi) }
                 val profileViewModel: ProfileViewModel = viewModel {
                     ProfileViewModel(graph.authService::deleteAccount, identityStore::load)
                 }
@@ -169,6 +171,7 @@ class MainActivity : AppCompatActivity() {
                         storeViewModel.signOut()
                         notificationsViewModel.signOut()
                         profileViewModel.signOut()
+                        activityViewModel.signOut()
                         billingViewModel.signOut()
                         // The one place every session end routes through -- logout, account
                         // deletion, or a failed token refresh -- so the last user's name and
@@ -185,6 +188,7 @@ class MainActivity : AppCompatActivity() {
                         billingViewModel,
                         notificationsViewModel,
                         profileViewModel,
+                        activityViewModel,
                         entries,
                         identityStore,
                         deepLinkRoute = deepLinkRoute.value,
@@ -251,6 +255,7 @@ internal fun Shell(
     billingViewModel: BillingViewModel,
     notificationsViewModel: NotificationsViewModel,
     profileViewModel: ProfileViewModel,
+    activityViewModel: ActivityViewModel,
     entries: List<AppEntry>,
     identityStore: UserIdentityStore,
     deepLinkRoute: String?,

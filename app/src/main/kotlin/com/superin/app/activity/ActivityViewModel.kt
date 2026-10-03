@@ -1,0 +1,75 @@
+package com.superin.app.activity
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.superin.platform.sdk.generated.ActivityOut
+import com.superin.platform.sdk.toUserMessage
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.failing
+import com.superin.platform.sdk.ui.refreshing
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ActivityContent(val items: List<ActivityOut>, val nextCursor: String?)
+
+/**
+ * Activity-scoped, like StoreViewModel: My apps' strip and the Activity screen are two views of
+ * one log, and the strip must not reload from nothing every time the tab is recreated.
+ */
+class ActivityViewModel(private val api: ActivityApi) : ViewModel() {
+    private val _state = MutableStateFlow<ScreenState<ActivityContent>>(ScreenState.Loading)
+    val state: StateFlow<ScreenState<ActivityContent>> = _state.asStateFlow()
+    private var refreshJob: Job? = null
+
+    /** The first page. Over standing rows it refreshes in place, so the strip never blinks. */
+    fun refresh() {
+        refreshJob?.cancel()
+        _state.update { it.refreshing() }
+        refreshJob = viewModelScope.launch {
+            try {
+                val page = api.activity()
+                _state.value = ScreenState.Data(ActivityContent(page.items, page.nextCursor))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.failing(e.toUserMessage()) }
+            }
+        }
+    }
+
+    /** The next page, de-duplicated by id as ChatViewModel.loadMoreHistory does it. */
+    fun loadMore() {
+        val cursor = (_state.value as? ScreenState.Data)?.value?.nextCursor ?: return
+        viewModelScope.launch {
+            try {
+                val page = api.activity(cursor = cursor)
+                _state.update { state ->
+                    val data = state as? ScreenState.Data ?: return@update state
+                    val known = data.value.items.mapTo(mutableSetOf()) { it.id }
+                    data.copy(
+                        value = ActivityContent(
+                            data.value.items + page.items.filterNot { it.id in known },
+                            page.nextCursor,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.failing(e.toUserMessage()) }
+            }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.coroutineContext.cancelChildren()
+        refreshJob = null
+        _state.value = ScreenState.Loading
+    }
+}
