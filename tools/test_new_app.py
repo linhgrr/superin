@@ -169,12 +169,23 @@ def test_a_generated_app_describes_itself(tmp_path):
     # data-use line and a label for each tool; a fresh scaffold must already pass it.
     new_app.generate(apps_dir=tmp_path, app_id="pantry", name="Pantry", icon="🥫")
     entry = (tmp_path / "pantry/ui/src/main/kotlin/PantryAppEntry.kt").read_text(encoding="utf-8")
-    for member in ("override val accent", "override val abilities", "override val prompts",
-                   "override val dataUse", "override fun toolLabel"):
+    for member in (
+        "override val accent",
+        "override val abilities",
+        "override val prompts",
+        "override val dataUse",
+        "override fun toolLabel",
+    ):
         assert member in entry, member
     assert '"pantry.list" -> R.string.pantry_tool_list' in entry
     for locale in ("values", "values-vi"):
         strings = (tmp_path / f"pantry/ui/src/main/res/{locale}/strings.xml").read_text(encoding="utf-8")
-        for name in ("pantry_ability_list", "pantry_ability_more", "pantry_prompt_list",
-                     "pantry_prompt_more", "pantry_data_items", "pantry_tool_list"):
+        for name in (
+            "pantry_ability_list",
+            "pantry_ability_more",
+            "pantry_prompt_list",
+            "pantry_prompt_more",
+            "pantry_data_items",
+            "pantry_tool_list",
+        ):
             assert f'name="{name}"' in strings, (locale, name)
