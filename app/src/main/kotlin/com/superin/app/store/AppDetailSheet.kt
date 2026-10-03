@@ -73,12 +73,16 @@ internal fun AppDetailSheet(
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
     popKey: String? = null,
+    onPopped: () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        AppDetailContent(app, entry, busy, notificationsEnabled, onAction, onPrompt, onToggleNotifications, onUninstall, popKey)
+        AppDetailContent(
+            app, entry, busy, notificationsEnabled, onAction, onPrompt, onToggleNotifications, onUninstall,
+            popKey, onPopped,
+        )
     }
 }
 
@@ -94,6 +98,7 @@ private fun AppDetailContent(
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     popKey: String? = null,
+    onPopped: () -> Unit = {},
 ) {
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.base)) {
@@ -101,7 +106,13 @@ private fun AppDetailContent(
             horizontalArrangement = Arrangement.spacedBy(Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PoppingAppTile(appIconOf(app.id, mapOf(app.id to entry), app.icon), entry.accent, 72.dp, popKey)
+            PoppingAppTile(
+                appIconOf(app.id, mapOf(app.id to entry), app.icon),
+                entry.accent,
+                72.dp,
+                popKey,
+                onPopped = onPopped,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

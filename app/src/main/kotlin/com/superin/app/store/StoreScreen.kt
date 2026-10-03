@@ -93,6 +93,7 @@ fun StoreRoute(
         onOpenApp = onOpenApp,
         onOpenDetails = { detailsFor = it },
         popping = popping,
+        onPopped = { popping = null },
     )
 
     AppDetailSheetHost(
@@ -107,6 +108,7 @@ fun StoreRoute(
         onToggleNotifications = onToggleNotifications,
         onPrompt = onPrompt,
         popping = popping,
+        onPopped = { popping = null },
         onDismiss = { detailsFor = null },
     )
 }
@@ -129,6 +131,7 @@ fun StoreScreen(
     onOpenApp: (appId: String) -> Unit,
     onOpenDetails: (appId: String) -> Unit,
     popping: String? = null,
+    onPopped: () -> Unit = {},
 ) {
     ScreenContent(
         state,
@@ -150,6 +153,7 @@ fun StoreScreen(
             onOpenApp = onOpenApp,
             onOpenDetails = onOpenDetails,
             popping = popping,
+            onPopped = onPopped,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -167,6 +171,7 @@ private fun StoreData(
     onOpenApp: (appId: String) -> Unit,
     onOpenDetails: (appId: String) -> Unit,
     popping: String?,
+    onPopped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Saveable: a rotation must not silently drop the user back to "All".
@@ -230,6 +235,7 @@ private fun StoreData(
                         bundled = bundled,
                         busy = app.id in content.pending,
                         popKey = popping.takeIf { it == app.id },
+                        onPopped = onPopped,
                         onOpenDetails = { onOpenDetails(app.id) },
                         onAction = { action ->
                             if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id)
@@ -254,6 +260,7 @@ private fun StoreAppCard(
     bundled: Map<String, AppEntry>,
     busy: Boolean,
     popKey: String?,
+    onPopped: () -> Unit,
     onOpenDetails: () -> Unit,
     onAction: (StoreAction) -> Unit,
 ) {
@@ -262,7 +269,13 @@ private fun StoreAppCard(
     val content: @Composable () -> Unit = {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.base)) {
-                PoppingAppTile(appIconOf(app.id, bundled, app.icon), accentOf(app.id, bundled), 52.dp, popKey)
+                PoppingAppTile(
+                    appIconOf(app.id, bundled, app.icon),
+                    accentOf(app.id, bundled),
+                    52.dp,
+                    popKey,
+                    onPopped = onPopped,
+                )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     // Wrapping, not sharing: the name keeps the whole line and the badge drops under it
                     // when the two do not fit. Sharing broke one of them whichever gave way -- the badge to

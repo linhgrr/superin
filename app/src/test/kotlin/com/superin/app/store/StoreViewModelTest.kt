@@ -912,4 +912,30 @@ class StoreViewModelTest {
         assertEquals(emptyList<String>(), installed)
         assertEquals(listOf("todo"), billing)
     }
+
+    @Test
+    fun `installs in a row never wait on the installed collector`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(
+                    """[{"id":"a","name":"a","icon":"x","premium":false,"installed":false,"entitled":true},
+                       {"id":"b","name":"b","icon":"x","premium":false,"installed":false,"entitled":true},
+                       {"id":"c","name":"c","icon":"x","premium":false,"installed":false,"entitled":true}]""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = storeViewModel(http)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        listOf("a", "b", "c").forEach { vm.install(it) }
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.state.value as ScreenState.Data
+        assertEquals(emptySet<String>(), state.value.pending)
+        assertEquals(listOf(true, true, true), state.value.apps.map { it.installed })
+    }
 }

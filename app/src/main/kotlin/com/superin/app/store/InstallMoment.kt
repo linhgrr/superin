@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import com.superin.platform.sdk.AppAccent
@@ -38,17 +39,30 @@ private val BURST_ANGLES = listOf(-90.0, 30.0, 150.0)
  * animators off leave a plain tile. The sparkles are decorative and take no layout space.
  */
 @Composable
-internal fun PoppingAppTile(icon: AppIcon, accent: AppAccent, size: Dp, popKey: Any?, modifier: Modifier = Modifier) {
+internal fun PoppingAppTile(
+    icon: AppIcon,
+    accent: AppAccent,
+    size: Dp,
+    popKey: Any?,
+    modifier: Modifier = Modifier,
+    onPopped: () -> Unit = {},
+) {
     val scale = remember { Animatable(1f) }
     val burst = remember { Animatable(0f) }
     LaunchedEffect(popKey) {
-        if (!shouldPlay(ValueAnimator.areAnimatorsEnabled(), popKey)) return@LaunchedEffect
+        // Another tile for the same app (card and sheet hero) may finish first and clear the key
+        // under this one: settle at rest rather than freeze mid-pop.
+        scale.snapTo(1f)
+        burst.snapTo(0f)
+        if (popKey == null) return@LaunchedEffect
+        if (!shouldPlay(ValueAnimator.areAnimatorsEnabled(), popKey)) return@LaunchedEffect onPopped()
         burst.snapTo(0f)
         scale.snapTo(0.85f)
         // The burst rides alongside the pop; the pop owns this coroutine.
         launch { burst.animateTo(1f, tween(BURST_MILLIS)) }
         scale.animateTo(1.06f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
         scale.animateTo(1f, spring(stiffness = Spring.StiffnessMedium))
+        onPopped()
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         AppTile(
@@ -63,24 +77,29 @@ internal fun PoppingAppTile(icon: AppIcon, accent: AppAccent, size: Dp, popKey: 
         val progress = burst.value
         if (progress > 0f && progress < 1f) {
             val tint = accent.colors().onContainer
-            BURST_ANGLES.forEach { degrees ->
-                val radians = Math.toRadians(degrees)
-                Icon(
-                    painterResource(SdkR.drawable.superin_ic_auto_awesome),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier
-                        .wrapContentSize(unbounded = true)
-                        .size(size * 0.3f)
-                        .offset(
-                            size * 0.6f * progress * cos(radians).toFloat(),
-                            size * 0.6f * progress * sin(radians).toFloat(),
-                        )
-                        .graphicsLayer { alpha = 1f - progress },
-                )
+            // The tag is the only handle on these decorative sparkles, which have no semantics.
+            Box(Modifier.testTag(SPARKLES_TAG)) {
+                BURST_ANGLES.forEach { degrees ->
+                    val radians = Math.toRadians(degrees)
+                    Icon(
+                        painterResource(SdkR.drawable.superin_ic_auto_awesome),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier
+                            .wrapContentSize(unbounded = true)
+                            .size(size * 0.3f)
+                            .offset(
+                                size * 0.6f * progress * cos(radians).toFloat(),
+                                size * 0.6f * progress * sin(radians).toFloat(),
+                            )
+                            .graphicsLayer { alpha = 1f - progress },
+                    )
+                }
             }
         }
     }
 }
+
+internal const val SPARKLES_TAG = "install_sparkles"
 
 private const val BURST_MILLIS = 500

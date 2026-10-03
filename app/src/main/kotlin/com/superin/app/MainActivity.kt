@@ -366,6 +366,8 @@ internal fun Shell(
     // from Chat. Skipped on Chat itself, whose own card already says it.
     val snackbarHostState = remember { SnackbarHostState() }
     val onChatTab by rememberUpdatedState(selectedTab == "chat")
+    // Arriving on Chat takes a banner that is still up with it: Chat's own card says the same.
+    LaunchedEffect(onChatTab) { if (onChatTab) snackbarHostState.currentSnackbarData?.dismiss() }
     LaunchedEffect(Unit) {
         storeViewModel.installed.collect { id ->
             val app = storeViewModel.state.value.apps.firstOrNull { it.id == id } ?: return@collect

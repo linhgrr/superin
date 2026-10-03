@@ -127,6 +127,7 @@ fun AppsRoute(
         onToggleNotifications = onToggleNotifications,
         onPrompt = onPrompt,
         popping = null,
+        onPopped = {},
         onDismiss = { detailsFor = null },
     )
 }

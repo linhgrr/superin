@@ -27,6 +27,7 @@ internal fun AppDetailSheetHost(
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     popping: String?,
+    onPopped: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
@@ -45,6 +46,7 @@ internal fun AppDetailSheetHost(
         },
         onToggleNotifications = { onToggleNotifications(app.id, it) },
         popKey = popping.takeIf { it == app.id },
+        onPopped = onPopped,
         onUninstall = {
             onUninstall(app.id)
             onDismiss()

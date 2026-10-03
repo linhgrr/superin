@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -213,10 +214,11 @@ class StoreViewModel(
 
     /**
      * The app id, once per successful install -- never an uninstall or a refused upgrade. What
-     * the shell hangs the "Superin can now use it" moment on. Buffered so the emit never waits
+     * the shell hangs the "Superin can now use it" moment on. Drop-oldest with `tryEmit`, so the emit never waits
      * on a collector: a missed banner is acceptable, a stuck mutation is not.
      */
-    private val _installed = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    private val _installed =
+        MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val installed: SharedFlow<String> = _installed.asSharedFlow()
 
     /**
@@ -365,7 +367,7 @@ class StoreViewModel(
                 // again rather than drop it: [refresh] cancels the stale load, and the pull
                 // was a request for current data, which this is.
                 if (refreshJob?.isActive == true) refresh()
-                if (installed) _installed.emit(appId)
+                if (installed) _installed.tryEmit(appId)
             } catch (e: CancellationException) {
                 // Rethrown before the Exception arm below: CancellationException IS an
                 // Exception and Kotlin takes the first matching clause.
