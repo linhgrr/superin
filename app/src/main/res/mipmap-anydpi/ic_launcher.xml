@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  In mipmap-anydpi with no version qualifier, no density-specific PNG fallbacks and no
-  `ic_launcher_round`: minSdk is 26, so every
-  device this ships to understands <adaptive-icon> and masks it itself. `android:roundIcon`
-  exists for API 25 launchers that wanted a pre-rounded bitmap, which none of ours are.
+  In mipmap-anydpi with no version qualifier and no `ic_launcher_round`: minSdk is 26, so
+  every device this ships to understands <adaptive-icon> and masks it itself.
 
-  <monochrome> reuses the foreground because the glyph is already a single-colour shape
-  with an alpha channel, which is exactly what the themed-icon pipeline (API 33+) wants.
+  The foreground is the Pocket bot's head (design/mascot/clean/avatar.png), exported per
+  density by design/mascot/process.py at 60% of the 108 dp canvas so it clears every
+  launcher mask. The background stays Iris primary (values/colors.xml). <monochrome> is a
+  separate white silhouette with the face screen cut out, because the themed-icon
+  pipeline (API 33+) tints a single alpha shape and the full-colour art would turn into a
+  blob.
 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>

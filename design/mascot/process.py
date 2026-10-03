@@ -5,6 +5,7 @@ Raw generations in source/ -> clean square PNGs in clean/ (transparent, trimmed,
 model adds despite the prompt; the character's own pixels are opaque.
 """
 import sys
+from pathlib import Path
 from PIL import Image
 
 CUT = 150  # ground shadows sit well below this alpha; the art itself is ~255
@@ -37,6 +38,44 @@ def grid(path: str, cols: int, rows: int, names: list[str | None]) -> None:
             print('wrote', name)
 
 
+ROOT = Path(__file__).resolve().parents[2]
+SDK_ART = ROOT / 'platform/android/sdk/src/main/res/drawable-nodpi'
+LAUNCHER = ROOT / 'app/src/main/res'
+HEROES = ['idle', 'listen', 'think', 'happy', 'present', 'oops', 'rest']
+AVATARS = ['avatar', 'avatar_think']
+# Adaptive-icon canvas is 108 dp; only the central 66 dp survives every mask, so the
+# head is drawn at 60% of the canvas width to clear circle, squircle and rounded square.
+DENSITIES = {'mdpi': 108, 'hdpi': 162, 'xhdpi': 216, 'xxhdpi': 324, 'xxxhdpi': 432}
+HEAD_SHARE = 0.60
+SCREEN_LUMA = 70  # the face screen is deep navy; anything darker than this is "screen"
+
+
+def webp(name: str, limit: int) -> None:
+    im = Image.open(f'clean/{name}.png').convert('RGBA')
+    im.thumbnail((limit, limit), Image.LANCZOS)
+    im.save(SDK_ART / f'superin_mascot_{name}.webp', 'WEBP', quality=90, method=6)
+    print('wrote', f'superin_mascot_{name}.webp', im.size)
+
+
+def launcher() -> None:
+    head = Image.open('clean/avatar.png').convert('RGBA')
+    for density, px in DENSITIES.items():
+        out = LAUNCHER / f'mipmap-{density}'
+        out.mkdir(parents=True, exist_ok=True)
+        side = int(px * HEAD_SHARE)
+        h = head.resize((side, side), Image.LANCZOS)
+        canvas = Image.new('RGBA', (px, px), (0, 0, 0, 0))
+        canvas.alpha_composite(h, ((px - side) // 2, (px - side) // 2))
+        canvas.save(out / 'ic_launcher_foreground.png')
+        # Themed icon: one white shape, the face screen cut out so the eyes read.
+        mono_alpha = canvas.split()[3]
+        mono_alpha.paste(0, mask=canvas.convert('L').point(lambda v: 255 if v < SCREEN_LUMA else 0))
+        mono = Image.new('RGBA', (px, px), (255, 255, 255, 0))
+        mono.putalpha(mono_alpha)
+        mono.save(out / 'ic_launcher_monochrome.png')
+        print('wrote launcher', density, px)
+
+
 if __name__ == '__main__':
     import os
     os.makedirs('clean', exist_ok=True)
@@ -59,3 +98,10 @@ if __name__ == '__main__':
         # crop stops at 64% so only the tip of the chin hand shows).
         head(Image.open('clean/idle.png'), 0.69).save('clean/avatar.png'); print('wrote avatar')
         head(Image.open('clean/think.png'), 0.64).save('clean/avatar_think.png'); print('wrote avatar_think')
+    elif job == 'export':
+        SDK_ART.mkdir(parents=True, exist_ok=True)
+        for name in HEROES:
+            webp(name, 720)
+        for name in AVATARS:
+            webp(name, 192)
+        launcher()
