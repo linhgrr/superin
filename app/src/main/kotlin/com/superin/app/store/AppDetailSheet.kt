@@ -1,0 +1,266 @@
+package com.superin.app.store
+
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.superin.app.R
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppPrompt
+import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AppTile
+import com.superin.platform.sdk.ui.SectionHeader
+import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.R as SdkR
+
+/**
+ * What an app lets Superin do, with the one action to take. Shared by the Store and My apps
+ * so both answer "what do I get?" the same way; the caller supplies the effects.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppDetailSheet(
+    app: StoreAppOut,
+    entry: AppEntry,
+    busy: Boolean,
+    notificationsEnabled: Boolean?,
+    onAction: (StoreAction) -> Unit,
+    onPrompt: (text: String, sendNow: Boolean) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onUninstall: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        AppDetailContent(app, entry, busy, notificationsEnabled, onAction, onPrompt, onToggleNotifications, onUninstall)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppDetailContent(
+    app: StoreAppOut,
+    entry: AppEntry,
+    busy: Boolean,
+    notificationsEnabled: Boolean?,
+    onAction: (StoreAction) -> Unit,
+    onPrompt: (text: String, sendNow: Boolean) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onUninstall: () -> Unit,
+) {
+    var confirmUninstall by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.base)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppTile(appIconOf(app.id, mapOf(app.id to entry), app.icon), entry.accent, 72.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(app.name, style = MaterialTheme.typography.titleLarge)
+                    if (app.premium) PremiumPill()
+                }
+                Text(
+                    stringResource(entry.descriptionRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // This sheet only opens for an app the build bundles, so the rule never returns null here.
+        storeAction(app, bundled = true)?.let { PrimaryAction(it, busy, onAction) }
+
+        SectionHeader(stringResource(R.string.store_detail_abilities))
+        entry.abilities.forEach { ability ->
+            Row(Modifier.padding(bottom = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Icon(
+                    painterResource(SdkR.drawable.superin_ic_check_circle),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(stringResource(ability), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
+        SectionHeader(stringResource(R.string.store_detail_prompts))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            entry.prompts.forEach { prompt ->
+                val text = stringResource(prompt.textRes)
+                SuggestionChip(
+                    onClick = { onPrompt(text, prompt.sendNow) },
+                    label = { Text(stringResource(R.string.store_prompt_quoted, text)) },
+                )
+            }
+        }
+
+        SectionHeader(stringResource(R.string.store_detail_data))
+        entry.dataUse.forEach { line ->
+            Text(
+                stringResource(line),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = Spacing.xs),
+            )
+        }
+
+        if (app.installed) {
+            if (notificationsEnabled != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(notificationsEnabled, role = Role.Switch, onValueChange = onToggleNotifications),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.apps_proactive_notifications),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(checked = notificationsEnabled, onCheckedChange = null)
+                }
+            }
+            TextButton(
+                onClick = { confirmUninstall = true },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.action_uninstall)) }
+        }
+        Spacer(Modifier.height(Spacing.xl).navigationBarsPadding())
+    }
+
+    if (confirmUninstall) {
+        UninstallConfirmDialog(
+            appName = app.name,
+            onConfirm = {
+                confirmUninstall = false
+                onUninstall()
+            },
+            onDismiss = { confirmUninstall = false },
+        )
+    }
+}
+
+@Composable
+private fun PrimaryAction(action: StoreAction, busy: Boolean, onAction: (StoreAction) -> Unit) {
+    val modifier = Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp)
+    val label: @Composable () -> Unit = {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            Text(
+                stringResource(
+                    when (action) {
+                        StoreAction.Install -> R.string.action_install
+                        StoreAction.Open -> R.string.action_open
+                        StoreAction.Upgrade -> R.string.action_upgrade
+                    },
+                ),
+            )
+        }
+    }
+    if (action == StoreAction.Open) {
+        FilledTonalButton(onClick = {
+            onAction(action)
+        }, enabled = !busy, shape = PillShape, modifier = modifier) { label() }
+    } else {
+        Button(onClick = { onAction(action) }, enabled = !busy, shape = PillShape, modifier = modifier) { label() }
+    }
+}
+
+private object PreviewEntry : AppEntry {
+    override val appId = "todo"
+    override val titleRes = R.string.app_name
+    override val iconRes = SdkR.drawable.superin_ic_extension
+    override val descriptionRes = R.string.store_intro_title
+    override val abilities = listOf(R.string.apps_title, R.string.apps_section_active)
+    override val prompts =
+        listOf(AppPrompt(R.string.apps_action_open, sendNow = true), AppPrompt(R.string.apps_action_browse_store))
+    override val dataUse = listOf(R.string.apps_uninstall_body)
+
+    @Composable
+    override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
+}
+
+private val PREVIEW_UNINSTALLED =
+    StoreAppOut(id = "todo", name = "Todo", icon = "✅", premium = true, installed = false, entitled = false)
+private val PREVIEW_INSTALLED = PREVIEW_UNINSTALLED.copy(installed = true, entitled = true)
+
+@Composable
+private fun DetailPreview(app: StoreAppOut, busy: Boolean = false, notifications: Boolean? = null, darkTheme: Boolean) {
+    SuperinTheme(darkTheme = darkTheme) {
+        Surface { AppDetailContent(app, PreviewEntry, busy, notifications, {}, { _, _ -> }, {}, {}) }
+    }
+}
+
+@Preview(name = "Detail uninstalled, light", showBackground = true)
+@Composable
+private fun DetailUninstalledLight() = DetailPreview(PREVIEW_UNINSTALLED, darkTheme = false)
+
+@Preview(name = "Detail uninstalled, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun DetailUninstalledDark() = DetailPreview(PREVIEW_UNINSTALLED, darkTheme = true)
+
+@Preview(name = "Detail installed, light", showBackground = true)
+@Composable
+private fun DetailInstalledLight() = DetailPreview(PREVIEW_INSTALLED, notifications = true, darkTheme = false)
+
+@Preview(name = "Detail installed, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun DetailInstalledDark() = DetailPreview(PREVIEW_INSTALLED, notifications = true, darkTheme = true)
+
+@Preview(name = "Detail busy, light", showBackground = true)
+@Composable
+private fun DetailBusyLight() = DetailPreview(PREVIEW_UNINSTALLED, busy = true, darkTheme = false)
+
+@Preview(name = "Detail busy, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun DetailBusyDark() = DetailPreview(PREVIEW_UNINSTALLED, busy = true, darkTheme = true)

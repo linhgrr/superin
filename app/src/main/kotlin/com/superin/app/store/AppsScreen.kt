@@ -17,9 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -31,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -452,24 +449,13 @@ private fun InstalledAppCard(
     }
 
     if (confirmUninstall) {
-        AlertDialog(
-            onDismissRequest = { confirmUninstall = false },
-            title = { Text(stringResource(R.string.apps_uninstall_title, app.name)) },
-            // True, not reassurance: the server's uninstall drops only the install row
-            // (`DELETE /v1/store/apps/{id}/install`), never the app's data.
-            text = { Text(stringResource(R.string.apps_uninstall_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmUninstall = false
-                        onUninstall()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(R.string.action_uninstall)) }
+        UninstallConfirmDialog(
+            appName = app.name,
+            onConfirm = {
+                confirmUninstall = false
+                onUninstall()
             },
-            dismissButton = {
-                TextButton(onClick = { confirmUninstall = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
+            onDismiss = { confirmUninstall = false },
         )
     }
 }

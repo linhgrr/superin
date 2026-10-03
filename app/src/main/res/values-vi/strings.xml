@@ -22,6 +22,9 @@
     <string name="store_filter_all">Tất cả (%1$d)</string>
     <string name="store_filter_installed">Đã cài (%1$d)</string>
     <string name="store_badge_premium">Premium</string>
+    <string name="store_detail_abilities">Với app này, Superin có thể…</string>
+    <string name="store_detail_prompts">Thử nói…</string>
+    <string name="store_detail_data">App này dùng gì</string>
     <string name="action_open">Mở</string>
     <string name="action_upgrade">Nâng cấp</string>
     <string name="apps_empty">Chưa có app nào — vào Cửa hàng để cài thêm</string>

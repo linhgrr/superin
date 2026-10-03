@@ -23,6 +23,10 @@
     <string name="store_filter_all">All (%1$d)</string>
     <string name="store_filter_installed">Installed (%1$d)</string>
     <string name="store_badge_premium">Premium</string>
+    <string name="store_detail_abilities">With this app, Superin can…</string>
+    <string name="store_detail_prompts">Try saying…</string>
+    <string name="store_detail_data">What it uses</string>
+    <string name="store_prompt_quoted" translatable="false">“%1$s”</string>
     <string name="action_open">Open</string>
     <string name="action_upgrade">Upgrade</string>
     <string name="apps_empty">No apps yet — open the Store to install one</string>

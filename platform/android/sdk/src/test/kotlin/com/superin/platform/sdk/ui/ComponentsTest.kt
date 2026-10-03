@@ -50,6 +50,12 @@ class ComponentsTest {
     }
 
     @Test
+    fun `a status pill shows its text`() {
+        compose.setContent { SuperinTheme { StatusPill("Active", StatusTone.Positive) } }
+        compose.onNodeWithText("Active").assertIsDisplayed()
+    }
+
+    @Test
     fun `a suggestion card is one button that reads its text`() {
         var tapped = false
         compose.setContent { SuperinTheme { SuggestionCard("Plan my day tomorrow", onClick = { tapped = true }) } }
