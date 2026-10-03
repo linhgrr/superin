@@ -11,5 +11,5 @@ Superin's agent identity (spec: `docs/superpowers/specs/2026-10-03-agent-superap
 - `concepts/` — rejected concepts and review sheets (local only, gitignored).
 
 Not generated (free image quota ran out; not needed): a dedicated waving hero (onboarding
-page 1 uses `idle`, the home greeting uses `listen`), the skills hero (built in Compose
-from the real skill glyphs), head-only renders (cropped from the full-body art).
+page 1 uses `idle`, the home greeting uses `listen`), the apps hero (built in Compose
+from the real app glyphs), head-only renders (cropped from the full-body art).
