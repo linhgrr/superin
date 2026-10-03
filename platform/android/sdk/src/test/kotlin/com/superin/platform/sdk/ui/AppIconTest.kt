@@ -1,4 +1,4 @@
-package com.superin.app
+package com.superin.platform.sdk.ui
 
 import androidx.compose.runtime.Composable
 import com.superin.platform.sdk.AppEntry
@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * [appIconOf]'s three branches.
  *
- * A plain unit test, in `:app`, over a stub entry: the resolver never needs to know
+ * A plain unit test, in `:platform-sdk` beside the resolver, over a stub entry: it never needs to know
  * that the todo plugin is the app that happens to ship a drawable today, and
  * `:platform-sdk`'s tests and `:apps-todo-ui`'s stay mutually ignorant. That the
  * todo plugin actually wires its `iconRes` is `AppEntryConformanceTest`'s business.

@@ -40,18 +40,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.superin.app.AppGlyph
-import com.superin.app.AppIcon
 import com.superin.app.R
-import com.superin.app.appAccentOf
-import com.superin.app.appIconOf
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.accentOf
+import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -204,6 +206,7 @@ private fun StoreData(
                     StoreAppCard(
                         app = app,
                         icon = appIconOf(app.id, bundled, app.icon),
+                        accent = accentOf(app.id, bundled),
                         // Absent from the map == this build has no code for the app.
                         descriptionRes = bundled[app.id]?.descriptionRes,
                         busy = app.id in content.pending,
@@ -227,6 +230,7 @@ private fun StoreData(
 private fun StoreAppCard(
     app: StoreAppOut,
     icon: AppIcon,
+    accent: AppAccent,
     @StringRes descriptionRes: Int?,
     busy: Boolean,
     onOpenApp: (appId: String) -> Unit,
@@ -241,14 +245,14 @@ private fun StoreAppCard(
             Modifier.padding(Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val accent = appAccentOf(app.id)
+            val colors = accent.colors()
             Box(
-                Modifier.size(52.dp).background(accent.container, MaterialTheme.shapes.large),
+                Modifier.size(52.dp).background(colors.container, MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center,
             ) {
                 AppGlyph(
                     icon,
-                    tint = accent.onContainer,
+                    tint = colors.onContainer,
                     style = MaterialTheme.typography.headlineSmall,
                 )
             }

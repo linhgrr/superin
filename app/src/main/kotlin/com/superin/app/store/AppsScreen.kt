@@ -49,19 +49,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.superin.app.AppGlyph
-import com.superin.app.AppIcon
 import com.superin.app.R
-import com.superin.app.appAccentOf
-import com.superin.app.appIconOf
 import com.superin.app.routeForApp
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.accentOf
+import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -251,6 +253,7 @@ private fun AppsData(
                         InstalledAppCard(
                             app = app,
                             icon = appIconOf(app.id, bundled, app.icon),
+                            accent = accentOf(app.id, bundled),
                             // Null == this build has no code for the app, so there is no
                             // description resource to read and nothing to open.
                             descriptionRes = bundled[app.id]?.descriptionRes,
@@ -292,6 +295,7 @@ private fun AppsData(
 private fun InstalledAppCard(
     app: StoreAppOut,
     icon: AppIcon,
+    accent: AppAccent,
     @StringRes descriptionRes: Int?,
     busy: Boolean,
     notificationsEnabled: Boolean?,
@@ -312,16 +316,16 @@ private fun InstalledAppCard(
     ) {
         Column(Modifier.padding(Spacing.base)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val accent = appAccentOf(app.id)
+                val colors = accent.colors()
                 Box(
                     Modifier.size(
                         48.dp,
-                    ).background(accent.container, MaterialTheme.shapes.large),
+                    ).background(colors.container, MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center,
                 ) {
                     AppGlyph(
                         icon,
-                        tint = accent.onContainer,
+                        tint = colors.onContainer,
                         style = MaterialTheme.typography.headlineSmall,
                     )
                 }

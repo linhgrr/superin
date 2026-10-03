@@ -1,4 +1,4 @@
-package com.superin.app
+package com.superin.platform.sdk.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.material3.Icon
@@ -9,7 +9,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.R
 
 /** What an app's tile draws: an asset this build ships, or the catalogue's emoji. */
 @Immutable
@@ -44,39 +46,33 @@ fun appIconOf(appId: String, bundled: Map<String, AppEntry>, emoji: String?): Ap
     return when {
         own != null -> AppIcon.Drawable(own)
         !emoji.isNullOrBlank() -> AppIcon.Emoji(emoji)
-        else -> AppIcon.Drawable(com.superin.platform.sdk.R.drawable.superin_ic_extension)
+        else -> AppIcon.Drawable(R.drawable.superin_ic_extension)
     }
 }
 
-/** A tile's accent: a container fill and the `on-` role that stays legible on it. */
+/** A tile's fill and the `on-` role that stays legible on it. */
 @Immutable
-data class AppAccent(val container: Color, val onContainer: Color)
+data class AccentColors(val container: Color, val onContainer: Color)
 
 /**
- * A stable 0..2 accent slot for an app, from its id alone.
- *
- * `String.hashCode()` is fixed by the language spec, so the same id lands on the same
- * slot on every screen and every launch. `floorMod`, not `%`: `%` keeps the dividend's
- * sign, so a negative hashCode would yield a negative index and blow the lookup.
- */
-internal fun appAccentIndex(appId: String): Int = Math.floorMod(appId.hashCode(), 3)
-
-/**
- * The accent for an app's tile: one of the three tonal *Fixed pairs, picked by
- * [appAccentIndex] so the same app shows the same colour at all three tile sites. Those
- * pairs are the ones `ColorSchemeContrastTest` already checks for WCAG AA and are equal
- * in light and dark by definition, so rotating among them adds no token and no contrast
- * risk. `error` is deliberately excluded — red belongs to real errors, not decoration.
+ * The tonal pair an [AppAccent] names. `*Fixed` roles: identical in light and dark by
+ * definition and already asserted at AA by `ColorSchemeContrastTest`.
  */
 @Composable
-fun appAccentOf(appId: String): AppAccent {
+fun AppAccent.colors(): AccentColors {
     val scheme = MaterialTheme.colorScheme
-    return when (appAccentIndex(appId)) {
-        0 -> AppAccent(scheme.primaryFixed, scheme.onPrimaryFixed)
-        1 -> AppAccent(scheme.secondaryFixed, scheme.onSecondaryFixed)
-        else -> AppAccent(scheme.tertiaryFixed, scheme.onTertiaryFixed)
+    return when (this) {
+        AppAccent.Primary -> AccentColors(scheme.primaryFixed, scheme.onPrimaryFixed)
+        AppAccent.Secondary -> AccentColors(scheme.secondaryFixed, scheme.onSecondaryFixed)
+        AppAccent.Tertiary -> AccentColors(scheme.tertiaryFixed, scheme.onTertiaryFixed)
     }
 }
+
+/**
+ * The accent an app wears: the one its [AppEntry] declares, or [AppAccent.Primary] for a
+ * catalogue app this build does not bundle. Pure, so every tile asks the same question.
+ */
+fun accentOf(appId: String, bundled: Map<String, AppEntry>): AppAccent = bundled[appId]?.accent ?: AppAccent.Primary
 
 /**
  * Draws an [AppIcon] inside the tile a caller has already sized and coloured.

@@ -41,7 +41,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.appIconOf
 import com.superin.app.billing.countText
 import com.superin.app.billing.messagesResetMillis
 import com.superin.app.routeForCard
@@ -123,7 +122,7 @@ fun ChatScreen(
     /**
      * The apps this build bundles: `appId` -> that plugin's [AppEntry]. Both facts a
      * card needs -- its keys are what [routeForCard] means by bundled, and an entry's
-     * `iconRes` is the first choice in [appIconOf]'s order.
+     * `iconRes` is the first choice in [com.superin.platform.sdk.ui.appIconOf]'s order.
      */
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
