@@ -86,6 +86,10 @@ class AppEntryConformanceTest {
             val tools = toolNames(entry.appId)
             assertTrue("${entry.appId}: found no @tool in tools.py — has the decorator changed?", tools.isNotEmpty())
             tools.forEach { tool ->
+                assertTrue(
+                    "${entry.appId}: tool $tool is not namespaced ${entry.appId}.*",
+                    tool.startsWith("${entry.appId}."),
+                )
                 assertNotNull("${entry.appId}: no toolLabel for $tool", entry.toolLabel(tool))
             }
         }
@@ -97,6 +101,13 @@ class AppEntryConformanceTest {
         val root = System.getProperty("superin.repoRoot").orEmpty()
         assertFalse("superin.repoRoot is not set; run this test through Gradle", root.isEmpty())
         val source = java.io.File(root, "apps/$appId/service/tools.py").readText()
-        return Regex("""@tool\(\s*"([a-z0-9_]+\.[a-z0-9_]+)"""").findAll(source).map { it.groupValues[1] }.toList()
+        val names = Regex("""@tool\(\s*"([a-z0-9_]+\.[a-z0-9_]+)"""").findAll(source).map { it.groupValues[1] }.toList()
+        // A decorator in another form (name=..., single quotes) would drop out of the regex silently.
+        assertEquals(
+            "$appId: an @tool( in tools.py was not parsed — has the decorator form changed?",
+            Regex("""@tool\(""").findAll(source).count(),
+            names.size,
+        )
+        return names
     }
 }

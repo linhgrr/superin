@@ -9,6 +9,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,7 +46,9 @@ enum class MascotPose(@DrawableRes val res: Int) {
 
 /**
  * A full-body pose for onboarding, empty and error states. Decorative by default; a caller
- * that shows the mascot as the screen's only content passes a [contentDescription].
+ * that shows the mascot as the screen's only content passes a [contentDescription]. Callers
+ * size it: with no size modifier it measures at the bitmap's intrinsic size (nodpi art,
+ * 345-626 px, so that many dp).
  */
 @Composable
 fun MascotArt(pose: MascotPose, modifier: Modifier = Modifier, contentDescription: String? = null) {
@@ -79,7 +82,12 @@ fun AgentAvatar(
     } else {
         null
     }
-    Crossfade(thinking, modifier.size(size), animationSpec = tween(FADE_MILLIS), label = "avatarThink") { isThinking ->
+    Crossfade(
+        thinking,
+        modifier.size(size),
+        animationSpec = if (animate) tween(FADE_MILLIS) else snap(),
+        label = "avatarThink",
+    ) { isThinking ->
         Image(
             painterResource(
                 if (isThinking) R.drawable.superin_mascot_avatar_think else R.drawable.superin_mascot_avatar,

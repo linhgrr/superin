@@ -40,13 +40,13 @@
     <string name="reminders_undo">Hoàn tác</string>
     <string name="reminders_ability_once">Nhắc bạn vào đúng giờ bạn chọn</string>
     <string name="reminders_ability_repeat">Lặp lại hằng ngày, hằng tuần hoặc hằng tháng</string>
-    <string name="reminders_ability_manage">Liệt kê hoặc huỷ các nhắc nhở</string>
+    <string name="reminders_ability_manage">Liệt kê hoặc huỷ lời nhắc</string>
     <string name="reminders_prompt_once">Nhắc mình trả tiền điện lúc 9 giờ sáng mai</string>
     <string name="reminders_prompt_repeat">Nhắc mình uống nước lúc 3 giờ chiều mỗi ngày</string>
-    <string name="reminders_prompt_list">Mình đang có những nhắc nhở nào?</string>
-    <string name="reminders_data_items">Các nhắc nhở và thời gian của chúng, lưu trong tài khoản Superin</string>
+    <string name="reminders_prompt_list">Mình đang có những lời nhắc nào?</string>
+    <string name="reminders_data_items">Các lời nhắc và thời gian của chúng, lưu trong tài khoản Superin</string>
     <string name="reminders_data_push">Thông báo vào đúng giờ bạn hẹn</string>
-    <string name="reminders_tool_add">Đã đặt nhắc nhở</string>
-    <string name="reminders_tool_list">Đã xem các nhắc nhở</string>
-    <string name="reminders_tool_delete">Đã xoá nhắc nhở</string>
+    <string name="reminders_tool_add">Đã đặt lời nhắc</string>
+    <string name="reminders_tool_list">Đã xem các lời nhắc</string>
+    <string name="reminders_tool_delete">Đã xoá lời nhắc</string>
 </resources>

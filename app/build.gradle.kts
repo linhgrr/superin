@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.PathSensitivity
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
@@ -141,6 +142,10 @@ tasks.withType<Test>().configureEach {
     // AppEntryConformanceTest reads each bundled plugin's tools.py to check every tool
     // has a user-facing label; the test's working directory is app/, not the repo root.
     systemProperty("superin.repoRoot", rootDir.absolutePath)
+    // Declared so a backend-only tools.py change reruns the test instead of leaving it UP-TO-DATE.
+    inputs.files(fileTree(rootDir.resolve("apps")) { include("*/service/tools.py") })
+        .withPropertyName("pluginTools")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencies {

@@ -46,7 +46,7 @@
     <string name="reminders_prompt_list">What reminders do I have?</string>
     <string name="reminders_data_items">Your reminders and their times, stored in your Superin account</string>
     <string name="reminders_data_push">Notifications at the times you set</string>
-    <string name="reminders_tool_add">Set a reminder</string>
+    <string name="reminders_tool_add">Scheduled a reminder</string>
     <string name="reminders_tool_list">Checked your reminders</string>
     <string name="reminders_tool_delete">Deleted a reminder</string>
 </resources>

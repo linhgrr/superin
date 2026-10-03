@@ -38,7 +38,8 @@ def grid(path: str, cols: int, rows: int, names: list[str | None]) -> None:
             print('wrote', name)
 
 
-ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 SDK_ART = ROOT / 'platform/android/sdk/src/main/res/drawable-nodpi'
 LAUNCHER = ROOT / 'app/src/main/res'
 HEROES = ['idle', 'listen', 'think', 'happy', 'present', 'oops', 'rest']
@@ -51,14 +52,14 @@ SCREEN_LUMA = 70  # the face screen is deep navy; anything darker than this is "
 
 
 def webp(name: str, limit: int) -> None:
-    im = Image.open(f'clean/{name}.png').convert('RGBA')
+    im = Image.open(HERE / 'clean' / f'{name}.png').convert('RGBA')
     im.thumbnail((limit, limit), Image.LANCZOS)
     im.save(SDK_ART / f'superin_mascot_{name}.webp', 'WEBP', quality=90, method=6)
     print('wrote', f'superin_mascot_{name}.webp', im.size)
 
 
 def launcher() -> None:
-    head = Image.open('clean/avatar.png').convert('RGBA')
+    head = Image.open(HERE / 'clean' / 'avatar.png').convert('RGBA')
     for density, px in DENSITIES.items():
         out = LAUNCHER / f'mipmap-{density}'
         out.mkdir(parents=True, exist_ok=True)
