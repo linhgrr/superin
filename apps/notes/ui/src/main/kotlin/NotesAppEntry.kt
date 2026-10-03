@@ -39,7 +39,7 @@ class NotesAppEntry : AppEntry {
 
     @Composable
     override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
-        val note = noteCardOf(card)
+        val note = chatNoteOf(card)
         if (note == null) {
             DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
         } else {

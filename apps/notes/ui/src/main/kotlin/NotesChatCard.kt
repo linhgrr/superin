@@ -20,21 +20,21 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.R as SdkR
 
 /** What notes.add puts in its card (apps/notes/service/tools.py). */
-internal data class NoteCard(
+internal data class ChatNote(
     val noteId: String,
     val title: String,
     val excerpt: String?,
     val tags: List<String>,
 )
 
-internal fun noteCardOf(card: ChatCard): NoteCard? {
+internal fun chatNoteOf(card: ChatCard): ChatNote? {
     val params = card.params.orEmpty()
     val id = params["noteId"] ?: return null
-    return NoteCard(id, card.title, params["excerpt"], params["tags"]?.split(",")?.filter { it.isNotBlank() }.orEmpty())
+    return ChatNote(id, card.title, params["excerpt"], params["tags"]?.split(",")?.filter { it.isNotBlank() }.orEmpty())
 }
 
 @Composable
-internal fun NoteChatCard(card: NoteCard, onOpen: (() -> Unit)?) {
+internal fun NoteChatCard(card: ChatNote, onOpen: (() -> Unit)?) {
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.notes_ic_app),
         accent = AppAccent.Primary,
@@ -71,8 +71,8 @@ private fun NoteChatCardDark() = NoteChatCardPreview()
 private fun NoteChatCardPreview() {
     SuperinTheme {
         Column(Modifier.padding(Spacing.base)) {
-            NoteChatCard(NoteCard("1", "Ideas", "Write the app", listOf("work", "ideas", "app", "later")), {})
-            NoteChatCard(NoteCard("2", "Empty", null, emptyList()), null)
+            NoteChatCard(ChatNote("1", "Ideas", "Write the app", listOf("work", "ideas", "app", "later")), {})
+            NoteChatCard(ChatNote("2", "Empty", null, emptyList()), null)
         }
     }
 }

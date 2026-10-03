@@ -8,8 +8,8 @@
     <string name="notes_empty_tag">Nothing tagged “%1$s”</string>
     <string name="notes_search_placeholder">Search your notes</string>
     <string name="notes_filter_all">All</string>
-    <!-- The tags a card has no room for, e.g. "+3". -->
     <string name="notes_card_saved">Note saved</string>
+    <!-- The tags a card has no room for, e.g. "+3". -->
     <string name="notes_tags_more">+%1$d</string>
     <string name="notes_action_new">New note</string>
     <string name="notes_action_save">Save</string>
