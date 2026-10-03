@@ -170,7 +170,7 @@ private fun AssistantBlock(
 private fun CopyReplyButton(text: String) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val label = stringResource(R.string.chat_title)
+    val label = stringResource(com.superin.platform.sdk.R.string.superin_agent_name)
     IconButton(
         onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text))) } },
         colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),

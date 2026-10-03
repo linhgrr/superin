@@ -26,7 +26,7 @@
     <string name="action_open">Open</string>
     <string name="action_upgrade">Upgrade</string>
     <string name="apps_empty">No apps yet — open the Store to install one</string>
-    <string name="chat_input_placeholder">Message the assistant…</string>
+    <string name="chat_input_placeholder">Ask Superin anything…</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_quota_exhausted">You\'ve used all your messages for this plan.</string>
     <string name="chat_quota_exhausted_until">You\'ve used all your messages for this plan. Available again: %1$s.</string>
@@ -38,8 +38,13 @@
     <string name="chat_error_conversation_gone">This conversation is no longer available.</string>
     <string name="chat_error_too_many_steps">The assistant took too many steps to finish and had to stop early.</string>
     <string name="chat_error_not_saved">This reply couldn\'t be saved — it won\'t be here next time you open this conversation.</string>
-    <string name="chat_title">SUPERIN Assistant</string>
-    <string name="chat_status_ready">Ready to help</string>
+    <plurals name="chat_status_ready">
+        <item quantity="one">%d app · Ready</item>
+        <item quantity="other">%d apps · Ready</item>
+    </plurals>
+    <string name="chat_status_ready_plain">Ready</string>
+    <string name="chat_status_using">Using %1$s…</string>
+    <string name="chat_quota_apps_still_work">Your apps still work:</string>
     <string name="chat_tool_running">Calling %1$s…</string>
     <string name="chat_tool_done">Done</string>
     <string name="chat_tool_failed">Failed</string>

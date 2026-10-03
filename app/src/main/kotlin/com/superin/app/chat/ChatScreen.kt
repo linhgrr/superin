@@ -11,12 +11,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -31,6 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -46,16 +52,26 @@ import com.superin.app.R
 import com.superin.app.billing.countText
 import com.superin.app.billing.messagesResetMillis
 import com.superin.app.routeForCard
+import com.superin.app.store.PreviewAppEntry
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AgentAvatar
+import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.MascotArt
+import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.accentOf
+import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.R as SdkR
 
 /**
  * The Chat tab's integration half: the ViewModel's state collected here, its six
@@ -157,6 +173,8 @@ fun ChatScreen(
     }
     val listState = rememberLazyListState()
     val premium = entitlement?.premiumActive == true
+    val installed = remember(entitledAppIds, bundled, apps) { installedEntries(entitledAppIds, bundled, apps) }
+    val status = chatStatus(state, installed?.size)
 
     // ChatViewModel appends the reply bubble empty and fills it as the events
     // arrive, so a turn briefly puts a message in this list with nothing in it at
@@ -195,6 +213,9 @@ fun ChatScreen(
     // and its send button above the keyboard instead of behind it.
     Column(Modifier.fillMaxSize().imePadding()) {
         ChatTopBar(
+            status = status,
+            bundled = bundled,
+            apps = apps,
             streaming = state.streaming,
             onHistory = onOpenHistory,
             onNewConversation = onNewConversation,
@@ -266,7 +287,11 @@ fun ChatScreen(
             },
             label = "quotaRow",
         ) { line ->
-            if (line != null) QuotaRow(line, premium, onUpgrade) else Spacer(Modifier.fillMaxWidth())
+            when {
+                line == null -> Spacer(Modifier.fillMaxWidth())
+                line.out -> QuotaCard(line, premium, installed.orEmpty(), bundled, apps, onOpen, onUpgrade)
+                else -> QuotaRow(line, premium, onUpgrade)
+            }
         }
         // A live region because nothing else reports a failed turn: the status line above
         // goes back to "ready" without announcing and the typing indicator simply stops, so
@@ -299,46 +324,37 @@ fun ChatScreen(
 }
 
 /**
- * Assistant identity strip: the avatar and the assistant's name -- since §4.2's
- * revision the only place either appears, the per-reply badge having gone -- a live
- * status line, and the two actions that switch or discard the conversation.
+ * Superin's identity strip: its avatar, its name, a live [status] line, and the two actions
+ * that switch or discard the conversation.
  *
- * Both actions are disabled while [streaming]. That is not decoration standing in
- * for a message: switching or discarding a conversation mid-turn would strand the
- * in-flight stream, and the turn ends on its own within seconds.
+ * Both actions are disabled while [streaming]: switching or discarding a conversation
+ * mid-turn would strand the in-flight stream, and the turn ends on its own within seconds.
  *
- * The status line is wired to [streaming] rather than reading "Sẵn sàng trợ giúp"
- * forever -- a status that never changes is decoration, not status.
+ * The status line is a polite live region: it is how a screen reader hears that Superin
+ * started or finished working, and Polite queues behind a reply being read.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatTopBar(streaming: Boolean, onHistory: () -> Unit, onNewConversation: () -> Unit) {
+private fun ChatTopBar(
+    status: ChatStatus,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    streaming: Boolean,
+    onHistory: () -> Unit,
+    onNewConversation: () -> Unit,
+) {
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
+                AgentAvatar(thinking = streaming, size = 32.dp, contentDescription = null)
                 Column(Modifier.padding(start = Spacing.sm)) {
-                    Text(stringResource(R.string.chat_title), style = MaterialTheme.typography.titleMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
-                        Text(
-                            stringResource(
-                                if (streaming) R.string.chat_thinking else R.string.chat_status_ready,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = Spacing.xs),
-                        )
-                    }
+                    Text(stringResource(SdkR.string.superin_agent_name), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        statusText(status, bundled, apps),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             }
         },
@@ -360,6 +376,26 @@ private fun ChatTopBar(streaming: Boolean, onHistory: () -> Unit, onNewConversat
         },
     )
 }
+
+/** The app's catalogue name, else its plugin's own [AppEntry.titleRes], else null when nothing claims [appId]. */
+@Composable
+private fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String? =
+    apps.firstOrNull { it.id == appId }?.name ?: bundled[appId]?.let { stringResource(it.titleRes) }
+
+@Composable
+private fun statusText(status: ChatStatus, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
+    when (status) {
+        is ChatStatus.Ready -> status.apps?.let { pluralStringResource(R.plurals.chat_status_ready, it, it) }
+            ?: stringResource(R.string.chat_status_ready_plain)
+        ChatStatus.Thinking -> stringResource(R.string.chat_thinking)
+        is ChatStatus.Using -> {
+            val appId = appIdOfTool(status.tool, bundled.keys + apps.map { it.id })
+            stringResource(
+                R.string.chat_status_using,
+                appId?.let { appLabel(it, bundled, apps) } ?: status.tool,
+            )
+        }
+    }
 
 /**
  * A 40dp top-bar icon button inside a 48dp touch target.
@@ -559,6 +595,85 @@ private fun QuotaRow(line: QuotaLine, premium: Boolean, onUpgrade: () -> Unit) {
     }
 }
 
+/**
+ * The paywall as a card: Superin looking sorry, when the allowance returns, one chip per
+ * installed app -- the apps keep working without Superin, so they stay one tap away -- and
+ * Upgrade unless the plan is already Premium. The line is the same polite live region the
+ * low row is, for the same reason: it is how a refused send reports itself.
+ */
+@Composable
+private fun QuotaCard(
+    line: QuotaLine,
+    premium: Boolean,
+    installed: List<AppEntry>,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    onOpen: (route: String) -> Unit,
+    onUpgrade: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.padding(Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            MascotArt(MascotPose.Oops, Modifier.size(56.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(
+                    line.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                if (installed.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.chat_quota_apps_still_work),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        installed.forEach { entry -> InstalledAppChip(entry, bundled, apps, onOpen) }
+                    }
+                }
+                if (!premium) {
+                    TextButton(onClick = onUpgrade, modifier = Modifier.align(Alignment.End)) {
+                        Text(stringResource(R.string.action_upgrade))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstalledAppChip(
+    entry: AppEntry,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    onOpen: (route: String) -> Unit,
+) {
+    val colors = accentOf(entry.appId, bundled).colors()
+    AssistChip(
+        onClick = { onOpen(AppRegistry.routeOf(entry.appId)) },
+        label = { Text(appLabel(entry.appId, bundled, apps) ?: stringResource(entry.titleRes)) },
+        leadingIcon = {
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                AppGlyph(
+                    appIconOf(entry.appId, bundled, apps.firstOrNull { it.id == entry.appId }?.icon),
+                    tint = colors.onContainer,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        },
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = colors.container,
+            labelColor = colors.onContainer,
+        ),
+        shape = PillShape,
+        modifier = Modifier.minimumInteractiveComponentSize(),
+    )
+}
+
 @Composable
 private fun ChatComposer(
     focusRequester: FocusRequester,
@@ -567,21 +682,32 @@ private fun ChatComposer(
     streaming: Boolean,
     onSend: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(Spacing.screenMargin),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    val canSend = !streaming && draft.isNotBlank()
+    // One pill: the field and its send button share a surface, the button riding the field's
+    // last line as it grows to six.
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = 56.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
     ) {
-        Surface(
-            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = MaterialTheme.shapes.extraLarge,
-        ) {
+        Row(verticalAlignment = Alignment.Bottom) {
             TextField(
                 value = draft,
                 onValueChange = onDraftChange,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester)
+                    // Hardware Enter sends; Shift+Enter falls through and inserts a newline.
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) {
+                            if (canSend) onSend()
+                            true
+                        } else {
+                            false
+                        }
+                    },
                 placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
+                maxLines = 6,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -595,21 +721,21 @@ private fun ChatComposer(
                 // only an in-flight turn disables the input.
                 enabled = !streaming,
             )
-        }
-        FilledIconButton(
-            onClick = onSend,
-            enabled = !streaming && draft.isNotBlank(),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
-            // The design draws this at 40dp -- that's the visual size, not the
-            // touch target. minimumInteractiveComponentSize() expands the target to
-            // 48dp without stretching the button itself, same treatment as the 32dp
-            // FilterChips in StoreScreen.
-            modifier = Modifier.size(40.dp).minimumInteractiveComponentSize(),
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
-                contentDescription = stringResource(R.string.cd_send),
-            )
+            FilledIconButton(
+                onClick = onSend,
+                enabled = canSend,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ),
+                // 40dp is the visual size; minimumInteractiveComponentSize() makes the
+                // target 48dp without stretching the button.
+                modifier = Modifier.padding(end = Spacing.xs).size(40.dp).minimumInteractiveComponentSize(),
+            ) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
+                    contentDescription = stringResource(R.string.cd_send),
+                )
+            }
         }
     }
 }
@@ -689,6 +815,29 @@ private fun ChatErrorPreview() = ChatScreenPreview(
     ),
 )
 
+/** The paywall card with two installed apps one tap away. */
+@Preview(name = "Chat, quota exhausted with apps", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(
+    name = "Chat, quota exhausted with apps, dark",
+    showBackground = true,
+    widthDp = 360,
+    heightDp = 640,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ChatQuotaAppsPreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES.take(1),
+        quotaExhausted = true,
+        quotaResetsAt = 4_070_908_800_000L, // 2099-01-01: far off, so the card never ages out
+    ),
+    apps = listOf(
+        StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = true, entitled = true),
+        StoreAppOut(id = "notes", name = "Notes", icon = "", premium = false, installed = true, entitled = true),
+    ),
+    bundled = mapOf("todo" to PreviewAppEntry, "notes" to PreviewAppEntry),
+)
+
 /** A free plan with a tenth of its allowance left: the quieter row, before any refusal. */
 @Preview(name = "Chat, allowance low", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
@@ -727,18 +876,22 @@ private fun ChatHistoryPreview() = ChatScreenPreview(
  * preview would otherwise draw dark-scheme content on white.
  */
 @Composable
-private fun ChatScreenPreview(state: ChatUiState, entitlement: EntitlementOut? = null) {
+private fun ChatScreenPreview(
+    state: ChatUiState,
+    entitlement: EntitlementOut? = null,
+    apps: List<StoreAppOut> = emptyList(),
+    bundled: Map<String, AppEntry> = emptyMap(),
+) {
     SuperinTheme {
         Surface {
             ChatScreen(
                 state = state,
-                entitledAppIds = emptySet(),
-                // Both empty, honestly, for the reason ChatMarkdown's BubblePreview gives:
-                // these previews have no catalogue, so they exercise a card's "app unknown"
-                // path rather than faking one -- and a card's own paths are that file's
-                // subject, not the screen's.
-                bundled = emptyMap(),
-                apps = emptyList(),
+                entitledAppIds = apps.map { it.id }.toSet(),
+                // Empty unless a preview is about the installed apps: the others exercise a
+                // card's "app unknown" path rather than faking a catalogue, as ChatMarkdown's
+                // BubblePreview does.
+                bundled = bundled,
+                apps = apps,
                 entitlement = entitlement,
                 onOpen = {},
                 onUpgrade = {},

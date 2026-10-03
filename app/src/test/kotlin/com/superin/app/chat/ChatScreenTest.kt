@@ -6,6 +6,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,12 +24,16 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.width
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
@@ -184,24 +189,43 @@ class ChatScreenTest {
     }
 
     /** The Screen from a state literal: the quota row is a pure function of state and plan. */
-    private fun renderScreen(state: ChatUiState, entitlement: EntitlementOut?, onUpgrade: () -> Unit = {}) =
-        renderScreen(mutableStateOf(state), mutableStateOf(entitlement), onUpgrade)
+    private fun renderScreen(
+        state: ChatUiState,
+        entitlement: EntitlementOut?,
+        onUpgrade: () -> Unit = {},
+        bundled: Map<String, AppEntry> = emptyMap(),
+        apps: List<StoreAppOut> = emptyList(),
+        entitledAppIds: Set<String>? = emptySet(),
+        onOpen: (String) -> Unit = {},
+    ) = renderScreen(
+        mutableStateOf(state),
+        mutableStateOf(entitlement),
+        onUpgrade,
+        bundled,
+        apps,
+        entitledAppIds,
+        onOpen,
+    )
 
     /** The same, with the state and the plan held where a test can change them mid-animation. */
     private fun renderScreen(
         state: State<ChatUiState>,
         entitlement: State<EntitlementOut?>,
         onUpgrade: () -> Unit = {},
+        bundled: Map<String, AppEntry> = emptyMap(),
+        apps: List<StoreAppOut> = emptyList(),
+        entitledAppIds: Set<String>? = emptySet(),
+        onOpen: (String) -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
                 ChatScreen(
                     state = state.value,
-                    entitledAppIds = emptySet(),
-                    bundled = emptyMap(),
-                    apps = emptyList(),
+                    entitledAppIds = entitledAppIds,
+                    bundled = bundled,
+                    apps = apps,
                     entitlement = entitlement.value,
-                    onOpen = {},
+                    onOpen = onOpen,
                     onUpgrade = onUpgrade,
                     onSend = {},
                     onOpenHistory = {},
@@ -247,6 +271,77 @@ class ChatScreenTest {
             hang = toolNeverFinishes,
         ),
     )
+
+    private val notesApp = todoApp.copy(id = "notes", name = "Ghi chu")
+
+    @Test
+    fun `the top bar names Superin and counts its apps when idle`() {
+        renderScreen(
+            ChatUiState(),
+            entitlement = null,
+            bundled = mapOf("todo" to TestAppEntry("todo"), "notes" to TestAppEntry("notes")),
+            apps = listOf(todoApp, notesApp),
+            entitledAppIds = setOf("todo", "notes"),
+        )
+
+        compose.onNodeWithText(string(SdkR.string.superin_agent_name)).assertIsDisplayed()
+        compose.onNodeWithText(pluralString(R.plurals.chat_status_ready, 2, 2))
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test
+    fun `an unknown app count shows plain Ready`() {
+        renderScreen(ChatUiState(), entitlement = null, entitledAppIds = null)
+
+        compose.onNodeWithText(string(R.string.chat_status_ready_plain)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a running tool shows which app Superin is using`() {
+        val vm = runningToolViewModel()
+        show(vm, apps = listOf(todoApp))
+
+        compose.onNodeWithText(string(R.string.chat_status_using, "Viec can lam")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `hardware Enter sends the draft`() {
+        render(ChatViewModel(ScriptedChatApi()))
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction()).performTextInput("hi")
+        compose.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("hi").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_empty_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an exhausted plan keeps the installed apps one tap away`() {
+        val resetsAt = Instant.parse("2099-10-25T12:00:00Z").toEpochMilli()
+        val opened = mutableListOf<String>()
+        renderScreen(
+            ChatUiState(quotaExhausted = true, quotaResetsAt = resetsAt),
+            entitlement = plan(),
+            bundled = mapOf("todo" to TestAppEntry("todo")),
+            apps = listOf(todoApp),
+            entitledAppIds = setOf("todo"),
+            onOpen = { opened += it },
+        )
+
+        compose.onNodeWithText(string(R.string.chat_quota_apps_still_work)).assertIsDisplayed()
+        compose.onNodeWithText("Viec can lam").performClick()
+        assertEquals(listOf(AppRegistry.routeOf("todo")), opened)
+    }
+
+    @Test
+    fun `an exhausted plan with no installed apps shows no apps line`() {
+        renderScreen(ChatUiState(quotaExhausted = true), entitlement = plan())
+
+        compose.onNodeWithText(string(R.string.chat_quota_apps_still_work)).assertDoesNotExist()
+    }
 
     @Test
     fun `an empty transcript gets the empty state`() {
