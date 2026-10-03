@@ -225,6 +225,12 @@ users report confusion.
   prompt. Reduced motion: no pop/burst, banner only. Reminders asks for
   `POST_NOTIFICATIONS` (API 33+) right after install, never at launch.
 
+  *R4 refinements:* the banner is a Shell snackbar (*Try it* → Chat with the app's first
+  prompt), not shown while the Chat tab is current, where the suggestion card already says
+  it; the permission ask covers every app whose manifest says it notifies
+  (`StoreAppOut.notifications`), right after install and when a notification switch is
+  turned on; the App detail sheet is one `ModalBottomSheet` shared by Store and My apps.
+
 ### §4.2 My apps
 - **Header:** *My apps* (`headlineSmall`) + count.
 - **Recent activity strip** (when there is any): the last three Activity rows (§5) in one
@@ -237,6 +243,9 @@ users report confusion.
   switch where one exists, *Uninstall* (confirm dialog).
 - **Empty:** `mascot-present` + *No apps yet* + *Browse Store* (switches tab;
   scrollable, today's rule).
+- *R4 refinements:* the Recent activity strip lands in R5 with the activity log; the grid is
+  `GridCells.Adaptive(148 dp)` (two columns from 360 dp); a locked app this build does not
+  bundle is inert (*needs update*), never a paywall for something it cannot open.
 
 ## §5 Activity
 
@@ -296,6 +305,10 @@ restyled with the mascot and the new components.
    catalogue app the user has not installed; emits `ChatEvent(type="app_suggestion",
    app_id)`. The system prompt gains *Apps the user can install* — each uninstalled
    app's id plus the first sentence of each of its tool descriptions (no new prose).
+   *R4 refinements:* the tool is built per request over the user's installable ids, read
+   from the raw `UserApp` set (a lapsed-premium app is installed, so never offered); a
+   successful call becomes the event in the loop, by tool name; `StoreAppOut` gains the
+   manifest's `notifications` flag.
 5. **`DELETE /v1/conversations/{id}`** — removes the conversation, its messages and its
    activity rows; `conversation_not_found` when absent.
 6. **Privacy page** (`server/legal/*.html`): add the activity log to the data list.
@@ -331,7 +344,7 @@ already uses).
 **Components in `:platform-sdk`** (usable by plugins): `AgentAvatar(thinking)`,
 `MascotArt(pose)`, `AppGlyph(icon, accent, size)`, `ActionCard`, `SuggestionCard`,
 `StatusPill`, `SectionHeader`, `SettingsRow`, `IllustratedState(pose, title, body,
-action)` (empty and full-screen error), plus the existing `ScreenContent`, skeleton,
+action)` (empty and full-screen error) — `StatusPill` tones (R4): *Neutral* `surfaceContainerHigh`, *Positive* `tertiaryFixed` (also the Premium badge), *Attention* `errorContainer`, plus the existing `ScreenContent`, skeleton,
 inline error, load-more and editor sheet. (`AppGlyph`/`appIconOf` move from `:app` to
 the SDK so plugins and the shell draw app identity the same way.)
 
