@@ -252,6 +252,89 @@ class ChatScreenTest {
         compose.waitForIdle()
     }
 
+    private fun notesApp(installed: Boolean) = StoreAppOut(
+        id = "notes",
+        name = "Notes",
+        icon = "",
+        premium = false,
+        installed = installed,
+        entitled = installed,
+    )
+
+    private fun suggestion(vararg ids: String) = ChatUiState(
+        messages = listOf(
+            ChatMessage("take a note", fromUser = true, id = "u1"),
+            ChatMessage("", fromUser = false, id = "a1", suggestedApps = ids.toList()),
+        ),
+    )
+
+    @Test
+    fun `a suggested app that can be installed shows its card, and not now hides it`() {
+        val state = mutableStateOf(suggestion("notes"))
+        renderScreen(
+            state,
+            mutableStateOf(null),
+            bundled = mapOf("notes" to TestAppEntry("notes")),
+            apps = listOf(notesApp(installed = false)),
+            onDismissSuggestion = { state.value = state.value.copy(dismissedSuggestions = setOf(it)) },
+        )
+        compose.onNodeWithText(string(R.string.chat_suggest_question, "Notes"), useUnmergedTree = true).assertExists()
+
+        compose.onNodeWithText(string(R.string.chat_suggest_not_now)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_suggest_question, "Notes"), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `a suggestion for an app this build does not bundle shows no card`() {
+        renderScreen(suggestion("notes"), null, apps = listOf(notesApp(installed = false)))
+        compose.onNodeWithText(string(R.string.chat_suggest_question, "Notes"), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `once the suggested app is installed, try again re-sends the message before it`() {
+        val sent = mutableListOf<String>()
+        val apps = mutableStateOf(listOf(notesApp(installed = false)))
+        compose.setContent {
+            SuperinTheme {
+                ChatScreen(
+                    state = suggestion("notes"),
+                    platform = testPlatform,
+                    entitledAppIds = setOf("notes"),
+                    bundled = mapOf("notes" to TestAppEntry("notes")),
+                    apps = apps.value,
+                    pendingInstalls = emptySet(),
+                    entitlement = null,
+                    givenName = null,
+                    onOpen = {},
+                    onUpgrade = {},
+                    onInstall = {},
+                    onBrowseStore = {},
+                    onSend = { sent += it },
+                    onOpenHistory = {},
+                    onCloseHistory = {},
+                    onSelectConversation = {},
+                    onDeleteConversation = {},
+                    onLoadMoreHistory = {},
+                    onLoadOlderMessages = {},
+                    onNewConversation = {},
+                    onComposerFocused = {},
+                    onPrefillConsumed = {},
+                    onDismissSuggestion = {},
+                )
+            }
+        }
+        apps.value = listOf(notesApp(installed = true))
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_suggest_installed, "Notes"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(string(R.string.chat_suggest_try_again)).performClick()
+        assertEquals(listOf("take a note"), sent)
+    }
+
     @Test
     fun `a page of older messages leaves the reader where they were`() {
         val page = (0 until 30).map { ChatMessage("m$it", fromUser = true, id = "m$it") }
@@ -281,6 +364,8 @@ class ChatScreenTest {
         onInstall: (String) -> Unit = {},
         onBrowseStore: () -> Unit = {},
         onPrefillConsumed: () -> Unit = {},
+        onSend: (String) -> Unit = {},
+        onDismissSuggestion: (String) -> Unit = {},
     ) = renderScreen(
         mutableStateOf(state),
         mutableStateOf(entitlement),
@@ -292,6 +377,8 @@ class ChatScreenTest {
         onInstall,
         onBrowseStore,
         onPrefillConsumed,
+        onSend,
+        onDismissSuggestion,
     )
 
     /** The same, with the state and the plan held where a test can change them mid-animation. */
@@ -306,6 +393,8 @@ class ChatScreenTest {
         onInstall: (String) -> Unit = {},
         onBrowseStore: () -> Unit = {},
         onPrefillConsumed: () -> Unit = {},
+        onSend: (String) -> Unit = {},
+        onDismissSuggestion: (String) -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
@@ -322,7 +411,7 @@ class ChatScreenTest {
                     onInstall = onInstall,
                     onBrowseStore = onBrowseStore,
                     onUpgrade = onUpgrade,
-                    onSend = {},
+                    onSend = onSend,
                     onOpenHistory = {},
                     onCloseHistory = {},
                     onSelectConversation = {},
@@ -332,6 +421,7 @@ class ChatScreenTest {
                     onNewConversation = {},
                     onComposerFocused = {},
                     onPrefillConsumed = onPrefillConsumed,
+                    onDismissSuggestion = onDismissSuggestion,
                 )
             }
         }

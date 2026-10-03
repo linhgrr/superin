@@ -37,6 +37,10 @@
     <string name="action_open">Open</string>
     <string name="action_upgrade">Upgrade</string>
     <string name="chat_input_placeholder">Ask Superin anything…</string>
+    <string name="chat_suggest_question">Install %1$s to do this?</string>
+    <string name="chat_suggest_installed">%1$s installed</string>
+    <string name="chat_suggest_not_now">Not now</string>
+    <string name="chat_suggest_try_again">Try again</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_quota_exhausted">You\'ve used all your messages for this plan.</string>
     <string name="chat_quota_exhausted_until">You\'ve used all your messages for this plan. Available again: %1$s.</string>

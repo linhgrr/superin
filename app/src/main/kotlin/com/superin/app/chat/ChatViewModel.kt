@@ -259,6 +259,8 @@ data class ChatUiState(
     val focusComposer: Boolean = false,
     /** A prompt another tab handed over, filled into an empty composer once (spec §4.1 *Try saying…*). */
     val prefill: String? = null,
+    /** Suggestion cards the user waved off ("Not now") in this transcript. */
+    val dismissedSuggestions: Set<String> = emptySet(),
 )
 
 class ChatViewModel(
@@ -514,6 +516,7 @@ class ChatViewModel(
                         history = null,
                         messageCursor = page.nextCursor,
                         loadingOlderMessages = false,
+                        dismissedSuggestions = emptySet(),
                     )
                 }
             } catch (e: CancellationException) {
@@ -571,8 +574,18 @@ class ChatViewModel(
         conversationGeneration++
         conversationId = null
         _state.update {
-            it.copy(messages = emptyList(), error = null, messageCursor = null, loadingOlderMessages = false)
+            it.copy(
+                messages = emptyList(),
+                error = null,
+                messageCursor = null,
+                loadingOlderMessages = false,
+                dismissedSuggestions = emptySet(),
+            )
         }
+    }
+
+    fun dismissSuggestion(appId: String) {
+        _state.update { it.copy(dismissedSuggestions = it.dismissedSuggestions + appId) }
     }
 
     /**

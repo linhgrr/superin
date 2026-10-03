@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -122,6 +123,7 @@ fun ChatRoute(
         onNewConversation = vm::newConversation,
         onComposerFocused = vm::composerFocusHandled,
         onPrefillConsumed = vm::consumePrefill,
+        onDismissSuggestion = vm::dismissSuggestion,
     )
 }
 
@@ -163,6 +165,7 @@ fun ChatScreen(
     onComposerFocused: () -> Unit,
     /** The composer took the [ChatUiState.prefill] handed over; the hand-over is spent. */
     onPrefillConsumed: () -> Unit,
+    onDismissSuggestion: (appId: String) -> Unit,
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -199,13 +202,19 @@ fun ChatScreen(
     // here rather than inside the bubble -- and the scroll target below has to be
     // an index into what is actually rendered, not into the transcript.
     //
+    // `suggestedApps` counts too: a turn can be nothing but an install offer.
     // `steps` counts: the backend emits a round's text AFTER that round's tool
     // events (server/agent/loop.py), so a first-round tool call leaves the bubble
     // steps-only for the whole time the call is running -- exactly the window the
     // spinner exists to fill. Remembered because the draft TextField recomposes
     // this whole screen on every keystroke.
     val visible = remember(state.messages) {
-        state.messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() || it.steps.isNotEmpty() }
+        state.messages.filter {
+            it.text.isNotBlank() ||
+                it.cards.isNotEmpty() ||
+                it.steps.isNotEmpty() ||
+                it.suggestedApps.isNotEmpty()
+        }
     }
 
     // No reply bubble yet: the user's own is the last visible message.
@@ -271,7 +280,10 @@ fun ChatScreen(
                     item { SuperinLoadMoreRow(onLoadOlderMessages) }
                 }
                 item { DateDivider(visible.first().at) }
-                items(visible, key = { it.displayKey }) { message ->
+                itemsIndexed(visible, key = { _, it -> it.displayKey }) { index, message ->
+                    // The user message that led to a suggestion is what "Try again" re-sends.
+                    val asked = visible.subList(0, index).lastOrNull { it.fromUser }?.text
+                    val retry = asked?.let { { sendPrompt(it, state.streaming, onSend) } }
                     // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
                     // Removals are instant: a fading-out pending turn lingered as a ghost under the reply.
                     Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) {
@@ -283,6 +295,11 @@ fun ChatScreen(
                             apps,
                             onOpen,
                             thinking = state.streaming && message === visible.last() && message.text.isBlank(),
+                            dismissed = state.dismissedSuggestions,
+                            pendingInstalls = pendingInstalls,
+                            onInstall = onInstall,
+                            onDismissSuggestion = onDismissSuggestion,
+                            retry = retry,
                         )
                     }
                 }
@@ -629,6 +646,7 @@ private fun ChatScreenPreview(
                 onNewConversation = {},
                 onComposerFocused = {},
                 onPrefillConsumed = {},
+                onDismissSuggestion = {},
             )
         }
     }

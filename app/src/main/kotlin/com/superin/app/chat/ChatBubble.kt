@@ -49,13 +49,21 @@ internal fun ChatBubble(
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
     thinking: Boolean,
+    dismissed: Set<String> = emptySet(),
+    pendingInstalls: Set<String> = emptySet(),
+    onInstall: (appId: String) -> Unit = {},
+    onDismissSuggestion: (appId: String) -> Unit = {},
+    retry: (() -> Unit)? = null,
 ) {
     if (message.fromUser) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Column(Modifier.fillMaxWidth(0.85f), horizontalAlignment = Alignment.End) { UserBubble(message) }
         }
     } else {
-        AgentTurn(message, entitledAppIds, bundled, platform, apps, onOpen, thinking)
+        AgentTurn(
+            message, entitledAppIds, bundled, platform, apps, onOpen, thinking,
+            dismissed, pendingInstalls, onInstall, onDismissSuggestion, retry,
+        )
     }
 }
 
@@ -106,6 +114,11 @@ private fun AgentTurn(
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
     thinking: Boolean,
+    dismissed: Set<String>,
+    pendingInstalls: Set<String>,
+    onInstall: (appId: String) -> Unit,
+    onDismissSuggestion: (appId: String) -> Unit,
+    retry: (() -> Unit)?,
 ) {
     val body = message.text.trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -124,6 +137,21 @@ private fun AgentTurn(
         }
         message.cards.forEach { card ->
             ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), platform, bundled, apps, onOpen)
+        }
+        message.suggestedApps.forEach { id ->
+            // No card for an app this build cannot offer: it has no entry to draw or to open.
+            val entry = bundled[id]
+            val app = apps.firstOrNull { it.id == id }
+            if (id !in dismissed && entry != null && app != null) {
+                AppSuggestionCard(
+                    app,
+                    entry,
+                    installing = id in pendingInstalls,
+                    onInstall = { onInstall(id) },
+                    onNotNow = { onDismissSuggestion(id) },
+                    onTryAgain = retry,
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

@@ -161,6 +161,27 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `dismissing a suggestion remembers it until the transcript is replaced`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            transcripts = mapOf("c1" to listOf(message("m1", "user", "x", "2026-01-05T02:15:00+00:00"))),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("hi")
+        advanceUntilIdle()
+
+        vm.dismissSuggestion("notes")
+        assertEquals(setOf("notes"), vm.state.value.dismissedSuggestions)
+
+        vm.newConversation()
+        assertTrue(vm.state.value.dismissedSuggestions.isEmpty())
+
+        vm.dismissSuggestion("notes")
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.dismissedSuggestions.isEmpty())
+    }
+
+    @Test
     fun `a prompt that is not sent now waits as a prefill until it is consumed`() = runTest(dispatcher) {
         val api = FakeChatApi()
         val vm = ChatViewModel(api)

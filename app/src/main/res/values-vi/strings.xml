@@ -34,6 +34,10 @@
     <string name="action_open">Mở</string>
     <string name="action_upgrade">Nâng cấp</string>
     <string name="chat_input_placeholder">Hỏi Superin bất cứ điều gì…</string>
+    <string name="chat_suggest_question">Cài %1$s để làm việc này?</string>
+    <string name="chat_suggest_installed">Đã cài %1$s</string>
+    <string name="chat_suggest_not_now">Để sau</string>
+    <string name="chat_suggest_try_again">Thử lại</string>
     <string name="chat_thinking">Đang suy nghĩ…</string>
     <string name="chat_quota_exhausted">Bạn đã dùng hết lượt nhắn tin của gói này.</string>
     <string name="chat_quota_exhausted_until">Bạn đã dùng hết lượt nhắn tin của gói này. Có lại lúc: %1$s.</string>
