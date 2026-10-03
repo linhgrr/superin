@@ -366,6 +366,7 @@ private fun BubblePreview(vararg messages: ChatMessage) {
                         message = message,
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
+                        platform = PreviewPlatform,
                         // Empty, honestly: this preview has no catalogue, so it
                         // exercises the card's "app unknown" path rather than
                         // faking one.

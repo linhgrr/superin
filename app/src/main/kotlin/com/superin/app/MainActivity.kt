@@ -432,6 +432,7 @@ internal fun Shell(
                             Box(Modifier.widthIn(max = 720.dp)) {
                                 ChatRoute(
                                     chatViewModel,
+                                    platform = graph.platformContext,
                                     entitledAppIds = entitledAppIds,
                                     bundled = bundled,
                                     apps = storeState.apps,

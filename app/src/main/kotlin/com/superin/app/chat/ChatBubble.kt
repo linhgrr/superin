@@ -2,7 +2,6 @@ package com.superin.app.chat
 
 import android.content.ClipData
 import android.text.format.DateFormat
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -21,16 +20,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.app.routeForCard
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.DefaultChatCard
 import com.superin.platform.sdk.ui.SectionHeader
+import com.superin.platform.sdk.ui.accentOf
+import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.colors
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -42,6 +45,7 @@ internal fun ChatBubble(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
+    platform: PlatformContext,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
     thinking: Boolean,
@@ -51,7 +55,7 @@ internal fun ChatBubble(
             Column(Modifier.fillMaxWidth(0.85f), horizontalAlignment = Alignment.End) { UserBubble(message) }
         }
     } else {
-        AgentTurn(message, entitledAppIds, bundled, apps, onOpen, thinking)
+        AgentTurn(message, entitledAppIds, bundled, platform, apps, onOpen, thinking)
     }
 }
 
@@ -98,6 +102,7 @@ private fun AgentTurn(
     message: ChatMessage,
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
+    platform: PlatformContext,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
     thinking: Boolean,
@@ -118,7 +123,7 @@ private fun AgentTurn(
             SectionHeader(pluralStringResource(R.plurals.chat_cards_done, n, n))
         }
         message.cards.forEach { card ->
-            ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), bundled, apps, onOpen)
+            ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), platform, bundled, apps, onOpen)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -165,92 +170,32 @@ private fun CopyReplyButton(text: String) {
 private fun ChatCardItem(
     card: ChatCard,
     route: String?,
+    platform: PlatformContext,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
-    val app = apps.firstOrNull { it.id == card.appId }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (route != null) Modifier.clickable { onOpen(route) } else Modifier),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        // Two rows, not one: the button sits under the text rather than beside it.
-        // Beside it, the button is the Row's unweighted child, so it measures at its
-        // intrinsic width FIRST and `Modifier.weight(1f)` hands the title whatever is
-        // left -- and "Open in <app>" grows with the app's name, so a long name squeezed
-        // the title down to a column of single characters. Its own line removes the
-        // competition rather than capping one side of it, and is what the design draws.
-        Column(Modifier.padding(Spacing.base)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Always a tile now, where an unknown app used to get none: appIconOf
-                // ends in a generic mini-app symbol, which claims nothing the screen does
-                // not know and still reads as a card rather than as a rendering fault.
-                AppTile(card.appId, bundled, apps, 48.dp)
-                Spacer(Modifier.width(Spacing.base))
-
-                Column(Modifier.weight(1f)) {
-                    app?.name?.uppercase()?.let { name ->
-                        Text(
-                            name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    // One line, ellipsised: a title is the user's own text and has no
-                    // length limit, and the design truncates rather than letting a long
-                    // one grow the card.
-                    Text(
-                        card.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    card.subtitle?.let { subtitle ->
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // No button, and the card above is not clickable, when route is
-            // null -- the rule routeForCard already enforces, now made visible.
-            if (route != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = Spacing.md),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    FilledTonalButton(
-                        onClick = { onOpen(route) },
-                        shape = PillShape,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryFixed,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
-                        ),
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
-                            contentDescription = null,
-                        )
-                        Text(
-                            if (app != null) {
-                                stringResource(R.string.chat_card_open, app.name)
-                            } else {
-                                stringResource(R.string.action_open)
-                            },
-                            modifier = Modifier.padding(start = Spacing.sm),
-                        )
-                    }
-                }
-            }
-        }
+    val open = route?.let { { onOpen(it) } }
+    val entry = bundled[card.appId]
+    if (entry != null) {
+        // The plugin draws its own result (spec §3); routeForCard still decides whether it may open.
+        entry.ChatCard(card, platform, open)
+    } else {
+        // An app this build does not bundle: no plugin to draw it and no route to it.
+        val app = apps.firstOrNull { it.id == card.appId }
+        DefaultChatCard(
+            appIconOf(card.appId, bundled, app?.icon),
+            accentOf(card.appId, bundled),
+            app?.name.orEmpty(),
+            card,
+            onOpen = null,
+        )
     }
+}
+
+// Previews never reach the network: a card there is the default card, which never touches it.
+internal val PreviewPlatform: PlatformContext by lazy {
+    PlatformContext(PlatformHttp("http://localhost", InMemoryTokenStore()))
 }
 
 /**

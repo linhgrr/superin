@@ -2,6 +2,7 @@ package com.superin.app.chat
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.material3.Text
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,9 @@ import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
@@ -51,6 +55,9 @@ import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -118,6 +125,17 @@ private class ScriptedChatApi(
         deleted += conversationId
     }
 }
+
+private val testPlatform =
+    PlatformContext(
+        PlatformHttp(
+            "http://localhost",
+            InMemoryTokenStore(),
+            MockEngine {
+                respondError(HttpStatusCode.NotFound)
+            },
+        ),
+    )
 
 /** A plugin that labels `todo.add`, with any string that exists. */
 private object LabelledEntry : AppEntry {
@@ -194,6 +212,7 @@ class ChatScreenTest {
             SuperinTheme {
                 ChatRoute(
                     vm,
+                    platform = testPlatform,
                     entitledAppIds = bundled.keys,
                     bundled = bundled,
                     apps = apps,
@@ -287,6 +306,7 @@ class ChatScreenTest {
             SuperinTheme {
                 ChatScreen(
                     state = state.value,
+                    platform = testPlatform,
                     entitledAppIds = entitledAppIds,
                     bundled = bundled,
                     apps = apps,
@@ -925,6 +945,7 @@ class ChatScreenTest {
                 if (onScreen) {
                     ChatRoute(
                         vm,
+                        platform = testPlatform,
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
                         apps = emptyList(),
@@ -976,50 +997,48 @@ class ChatScreenTest {
         ).assertIsDisplayed()
     }
 
-    /**
-     * The result card's button sits on its own line, under the title -- never beside it.
-     *
-     * Beside it, the button is the Row's unweighted child: it measures at its intrinsic
-     * width first and `Modifier.weight(1f)` hands the title the remainder. The label is
-     * `chat_card_open` formatted with the app's name, which the *server* supplies, so a
-     * long name squeezed the title to a column of single characters on a real device.
-     *
-     * **Asserted as geometry, not as a width.** The obvious test -- "the title keeps
-     * half the card" -- cannot work here: Robolectric's text measurement is a stub of
-     * roughly one pixel per character, so the title reports the same 35dp on both
-     * layouts and the button never wins the space it wins on a device. A width
-     * assertion passes on the broken layout, which is the trap this comment exists to
-     * stop someone falling into again. Where the button *is* relative to the title is
-     * real layout, measured the same way on either runtime.
-     *
-     * Nothing else on this screen can see the defect: the title is in the semantics
-     * tree at any width, so `assertIsDisplayed` and `onNodeWithText` stay green on a
-     * one-character column.
-     */
+    // The result card's layout rule (its Open button under the title, never beside it) lives in the SDK's ActionCardTest.
+
+    /** A bundled app that draws its own card, where the others take the default one. */
+    private object CustomCardEntry : AppEntry {
+        override val appId = "todo"
+        override val titleRes = R.string.app_name
+        override val iconRes = SdkR.drawable.superin_ic_extension
+        override val descriptionRes = R.string.store_intro_body
+
+        @androidx.compose.runtime.Composable
+        override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
+
+        @androidx.compose.runtime.Composable
+        override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
+            Text("custom ${card.title}")
+        }
+    }
+
     @Test
-    fun `a card's open button is on its own line, not beside the title`() {
-        val app = todoApp.copy(name = "Viec can lam cua nhom thiet ke")
-        val title = "Hop luc 3h chieu voi nhom thiet ke"
+    fun `a bundled app draws its own card in place of the default`() {
         val vm = ChatViewModel(
             ScriptedChatApi(
-                listOf(ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = title))),
+                listOf(ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Một"))),
             ),
         )
-        // Bundled and entitled, or routeForCard returns null, no button renders at all,
-        // and this would pass vacuously.
-        show(vm, apps = listOf(app), bundled = mapOf("todo" to TestAppEntry("todo")))
+        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to CustomCardEntry))
 
-        // The title only exists in the unmerged tree: the card is `clickable`, so the
-        // merged tree resolves its text to the whole card.
-        val titleBounds = compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val buttonBounds =
-            compose.onNodeWithText(string(R.string.chat_card_open, app.name)).getUnclippedBoundsInRoot()
+        compose.onNodeWithText("custom Một").assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_open)).assertDoesNotExist()
+    }
 
-        assertTrue(
-            "button top ${buttonBounds.top} is above title bottom ${titleBounds.bottom} -- " +
-                "it is sharing the title's row and will squeeze it",
-            buttonBounds.top >= titleBounds.bottom,
+    @Test
+    fun `a card from an app this build does not bundle is the default card, with no Open`() {
+        val vm = ChatViewModel(
+            ScriptedChatApi(
+                listOf(ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "weather", title = "Nắng"))),
+            ),
         )
+        show(vm, apps = listOf(todoApp.copy(id = "weather", name = "Weather")))
+
+        compose.onNodeWithText("Nắng", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_open)).assertDoesNotExist()
     }
 
     @Test

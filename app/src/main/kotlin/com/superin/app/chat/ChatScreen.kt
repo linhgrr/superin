@@ -39,6 +39,7 @@ import com.superin.app.billing.messagesResetMillis
 import com.superin.app.routeForCard
 import com.superin.app.store.PreviewAppEntry
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.EntitlementOut
@@ -64,6 +65,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 @Composable
 fun ChatRoute(
     vm: ChatViewModel,
+    platform: PlatformContext,
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
@@ -99,6 +101,7 @@ fun ChatRoute(
     }
     ChatScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
+        platform = platform,
         entitledAppIds = entitledAppIds,
         bundled = bundled,
         apps = apps,
@@ -124,6 +127,7 @@ fun ChatRoute(
 @Composable
 fun ChatScreen(
     state: ChatUiState,
+    platform: PlatformContext,
     entitledAppIds: Set<String>?,
     /**
      * The apps this build bundles: `appId` -> that plugin's [AppEntry]. Both facts a
@@ -266,6 +270,7 @@ fun ChatScreen(
                             message,
                             entitledAppIds,
                             bundled,
+                            platform,
                             apps,
                             onOpen,
                             thinking = state.streaming && message === visible.last() && message.text.isBlank(),
@@ -591,6 +596,7 @@ private fun ChatScreenPreview(
         Surface {
             ChatScreen(
                 state = state,
+                platform = PreviewPlatform,
                 entitledAppIds = apps.map { it.id }.toSet(),
                 // Empty unless a preview is about the installed apps: the others exercise a
                 // card's "app unknown" path rather than faking a catalogue, as ChatMarkdown's

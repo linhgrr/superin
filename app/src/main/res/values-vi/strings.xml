@@ -50,7 +50,6 @@
     </plurals>
     <string name="chat_trace_steps_shown">Đang hiện các bước</string>
     <string name="chat_trace_steps_hidden">Đang ẩn các bước</string>
-    <string name="chat_card_open">Mở trong %1$s</string>
     <string name="chat_history_title">Lịch sử trò chuyện</string>
     <string name="chat_history_untitled">Hội thoại chưa đặt tên</string>
     <string name="chat_history_empty">Chưa có hội thoại nào</string>

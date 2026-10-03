@@ -10,6 +10,7 @@ import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
+import com.superin.platform.sdk.generated.ToolCallOut
 import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -541,6 +542,42 @@ class ChatViewModelTest {
             listOf(1767579300000L, 1767606000000L, 1767606060000L),
             vm.state.value.messages.map { it.at },
         )
+    }
+
+    @Test
+    fun `a reopened conversation brings back each turn's cards and steps`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            messagePages = mapOf(
+                ("c1" to null) to MessagePage(
+                    items = listOf(
+                        MessageOut(
+                            id = "m1",
+                            role = "user",
+                            content = "thêm mua sữa",
+                            createdAt = "2026-10-03T10:00:00Z",
+                        ),
+                        MessageOut(
+                            id = "m2",
+                            role = "assistant",
+                            content = "Đã thêm",
+                            createdAt = "2026-10-03T10:00:01Z",
+                            toolCalls = listOf(ToolCallOut(tool = "todo.add", ok = true)),
+                            cards = listOf(
+                                ChatCard(appId = "todo", title = "Mua sữa", params = mapOf("taskId" to "t1")),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        val reply = vm.state.value.messages.last()
+        assertEquals(listOf(ToolStep("todo.add", ok = true)), reply.steps)
+        assertEquals("Mua sữa", reply.cards.single().title)
     }
 
     @Test

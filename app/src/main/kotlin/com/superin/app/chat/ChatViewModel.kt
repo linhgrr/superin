@@ -10,6 +10,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
+import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
@@ -116,6 +117,20 @@ data class ChatMessage(
  * a server string during composition, where a throw would take the screen down.
  */
 fun serverTimeMillis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+
+/** A stored message as the transcript shows it, cards and steps included (spec §8.2). */
+internal fun MessageOut.toChatMessage(): ChatMessage = ChatMessage(
+    text = content,
+    // Only "user" is the user's side. The server's role vocabulary is
+    // wider than this screen's two sides, and anything that is not the
+    // user speaking is something the assistant put in the transcript.
+    fromUser = role == "user",
+    id = id,
+    // The server's own stamp, never the client clock -- see ChatMessage.at.
+    at = serverTimeMillis(createdAt),
+    cards = cards.orEmpty(),
+    steps = toolCalls.orEmpty().map { ToolStep(it.tool, it.ok) },
+)
 
 /**
  * One row of the history sheet.
@@ -479,18 +494,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val page = api.messages(id)
-                val loaded = page.items.map { message ->
-                    ChatMessage(
-                        text = message.content,
-                        // Only "user" is the user's side. The server's role vocabulary is
-                        // wider than this screen's two sides, and anything that is not the
-                        // user speaking is something the assistant put in the transcript.
-                        fromUser = message.role == "user",
-                        id = message.id,
-                        // The server's own stamp, never the client clock -- see ChatMessage.at.
-                        at = serverTimeMillis(message.createdAt),
-                    )
-                }
+                val loaded = page.items.map { it.toChatMessage() }
                 if (conversationGeneration != generation) return@launch
                 conversationId = id
                 _state.update {
@@ -523,14 +527,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val page = api.messages(id, cursor = cursor)
-                val fetched = page.items.map { message ->
-                    ChatMessage(
-                        text = message.content,
-                        fromUser = message.role == "user",
-                        id = message.id,
-                        at = serverTimeMillis(message.createdAt),
-                    )
-                }
+                val fetched = page.items.map { it.toChatMessage() }
                 // A conversation switch while this request was in flight must
                 // not prepend one transcript into another.
                 if (conversationId != id || conversationGeneration != generation) return@launch
