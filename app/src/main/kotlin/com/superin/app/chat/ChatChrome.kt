@@ -338,7 +338,8 @@ internal fun ChatComposer(
                 modifier = Modifier
                     .weight(1f)
                     .onSizeChanged {
-                        oneLinePx = minOf(oneLinePx, it.height)
+                        // An empty field is one line by definition: re-anchors a draft restored already wrapped.
+                        oneLinePx = if (draft.text.isEmpty()) it.height else minOf(oneLinePx, it.height)
                         multiline = it.height > oneLinePx
                     }
                     .focusRequester(focusRequester)
