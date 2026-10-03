@@ -52,6 +52,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.superin.app.activity.ActivityRoute
+import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
@@ -92,6 +94,10 @@ private const val INSTALL_APP_ID_ARG = "installAppId"
 private fun TabIcon(tab: Tab, selected: Boolean) {
     Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null)
 }
+
+// Pushed details that belong to a tab, keyed by route: the tab stays lit on them, and on a
+// plugin opened from them (the entry under that plugin is the detail, not the tab).
+private val DETAIL_TABS = mapOf("activity" to "apps")
 
 private val TABS = listOf(
     Tab("chat", R.string.tab_chat, SdkR.drawable.superin_ic_chat, SdkR.drawable.superin_ic_chat_filled),
@@ -289,8 +295,10 @@ internal fun Shell(
     // no compile error here. Two entries is exhaustive rather than near enough --
     // openTab pops to the start destination, and a plugin is handed a PlatformContext
     // and params but never the NavController, so it cannot push anything of its own.
-    // Every reachable stack is therefore [chat], [chat, tab], [chat, tab, plugin] or
-    // [chat, plugin], and the entry under a plugin is always its launching tab.
+    // Every reachable stack is therefore [chat], [chat, tab], [chat, tab, plugin],
+    // [chat, plugin], [chat, apps, activity] or [chat, apps, activity, plugin]. The entry
+    // under a plugin is its launching tab or a detail that names its tab (DETAIL_TABS), so
+    // two entries stay exhaustive and Activity keeps My apps lit, plugin or not.
     //
     // Not `visibleEntries`, which is also public and looks like the direct swap: it
     // filters the stack by lifecycle, so it holds both entries mid-transition and only
@@ -302,8 +310,10 @@ internal fun Shell(
     // leaving the bar blank -- which is the defect this replaced.
     val currentEntry by navController.currentBackStackEntryAsState()
     val selectedTab = listOfNotNull(currentEntry, navController.previousBackStackEntry)
-        .firstNotNullOfOrNull { entry -> TABS.find { it.route == entry.destination.route } }
-        ?.route
+        .firstNotNullOfOrNull { entry ->
+            val route = entry.destination.route
+            TABS.find { it.route == route }?.route ?: DETAIL_TABS[route]
+        }
         ?: TABS.first().route
     // The catalogue's one entry point, and what repopulates it after a sign-out cleared it.
     // Why it asks to load only when unloaded, rather than refreshing outright: this effect
@@ -320,6 +330,15 @@ internal fun Shell(
     // bar title, and the Chat screen's catalogue. Collected here rather than a second
     // time downstream, where two copies of one flow would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
+    val openActivityTarget = { target: ActivityTarget ->
+        when (target) {
+            is ActivityTarget.Route -> navController.navigate(target.route)
+            is ActivityTarget.Conversation -> {
+                navController.openTab("chat")
+                chatViewModel.loadConversation(target.id)
+            }
+        }
+    }
     val givenName = remember(identityStore) { identityStore.load().givenName }
     // Profile reads the plan off the billing VM's state so a subscriber is not offered the
     // paywall again; the value crosses, the ViewModel does not.
@@ -551,6 +570,17 @@ internal fun Shell(
                             onSignOut = { shellScope.launch { graph.authService.logout() } },
                             entitlement = billingState.entitlement,
                             onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                        )
+                    }
+                    // A pushed detail over My apps (spec §1), like "billing" -- see DETAIL_TABS for the lit tab.
+                    composable("activity") {
+                        ActivityRoute(
+                            activityViewModel,
+                            bundled = bundled,
+                            apps = storeState.apps,
+                            entitledAppIds = entitledAppIds,
+                            onBack = { navController.popBackStack() },
+                            onOpen = openActivityTarget,
                         )
                     }
                     // A pushed detail, like a plugin route, not a fifth tab -- see TABS.

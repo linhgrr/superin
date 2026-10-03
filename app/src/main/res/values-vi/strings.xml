@@ -152,4 +152,7 @@
     <string name="cd_open_apps">Hiện các app của bạn</string>
     <string name="store_installed_banner">Superin giờ đã dùng được %1$s\nThử: “%2$s”</string>
     <string name="store_installed_try">Thử ngay</string>
+    <string name="activity_title">Hoạt động</string>
+    <string name="activity_empty_title">Chưa có gì</string>
+    <string name="activity_empty_body">Hãy nhờ Superin làm gì đó, những việc nó làm sẽ hiện ở đây.</string>
 </resources>

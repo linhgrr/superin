@@ -1,0 +1,131 @@
+package com.superin.app.activity
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.app.R
+import com.superin.app.TestAppEntry
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.ActivityOut
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+import com.superin.platform.sdk.R as SdkR
+
+/** A plugin that labels `todo.add` with any string that exists, so the row text is knowable. */
+private class LabelledEntry : AppEntry by TestAppEntry("todo") {
+    override fun toolLabel(tool: String): Int? = if (tool == "todo.add") R.string.action_open else null
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class ActivityScreenTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val zone = ZoneId.systemDefault()
+    private val today = LocalDate.of(2026, 10, 4)
+    private val bundled = mapOf("todo" to LabelledEntry())
+
+    private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun row(id: String, day: LocalDate, title: String) = ActivityOut(
+        id = id,
+        appId = "todo",
+        tool = "todo.add",
+        card = ChatCard(appId = "todo", title = title),
+        conversationId = "c1",
+        createdAt = day.atTime(12, 0).atZone(zone).toOffsetDateTime().toString(),
+    )
+
+    private val rows = listOf(
+        row("a1", today, "Buy milk"),
+        row("a2", today.minusDays(1), "Call mum"),
+    )
+
+    private fun show(
+        state: ScreenState<ActivityContent>,
+        onBack: () -> Unit = {},
+        onRefresh: () -> Unit = {},
+        onLoadMore: () -> Unit = {},
+        onRow: (ActivityOut) -> Unit = {},
+    ) {
+        compose.setContent {
+            SuperinTheme {
+                ActivityScreen(state, bundled, emptyList(), zone, today, onBack, onRefresh, onLoadMore, onRow)
+            }
+        }
+    }
+
+    private fun data(nextCursor: String? = null) = ScreenState.Data(ActivityContent(rows, nextCursor))
+
+    @Test fun `two days show their headers, row labels and card titles`() {
+        show(data())
+
+        compose.onNodeWithText(string(R.string.chat_history_today)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_history_yesterday)).assertIsDisplayed()
+        compose.onNodeWithText("Buy milk", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Call mum", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.activity_title)).assertIsDisplayed()
+    }
+
+    @Test fun `tapping a row hands it to onRow`() {
+        var tapped: ActivityOut? = null
+        show(data(), onRow = { tapped = it })
+
+        compose.onNodeWithText("Call mum", useUnmergedTree = true).performClick()
+
+        assertEquals(rows[1], tapped)
+    }
+
+    @Test fun `load more shows only with a next cursor and calls onLoadMore`() {
+        var loads = 0
+        show(data(nextCursor = "n"), onLoadMore = { loads++ })
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).performClick()
+
+        assertEquals(1, loads)
+    }
+
+    @Test fun `no next cursor, no load more`() {
+        show(data())
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertDoesNotExist()
+    }
+
+    @Test fun `an empty log says so`() {
+        show(ScreenState.Data(ActivityContent(emptyList(), null)))
+
+        compose.onNodeWithText(string(R.string.activity_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.activity_empty_body)).assertIsDisplayed()
+    }
+
+    @Test fun `an error offers retry, which refreshes`() {
+        var refreshes = 0
+        show(ScreenState.Error(UserMessage(R.string.billing_unavailable)), onRefresh = { refreshes++ })
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+
+        assertEquals(1, refreshes)
+    }
+
+    @Test fun `back calls onBack`() {
+        var backs = 0
+        show(data(), onBack = { backs++ })
+
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_back)).performClick()
+
+        assertEquals(1, backs)
+    }
+}

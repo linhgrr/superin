@@ -167,4 +167,7 @@
     <string name="cd_open_apps">Show your apps</string>
     <string name="store_installed_banner">Superin can now use %1$s\nTry: “%2$s”</string>
     <string name="store_installed_try">Try it</string>
+    <string name="activity_title">Activity</string>
+    <string name="activity_empty_title">Nothing yet</string>
+    <string name="activity_empty_body">Ask Superin to do something, and what it does shows up here.</string>
 </resources>
