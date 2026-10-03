@@ -104,7 +104,12 @@ class RefreshGestureTest {
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled = emptyMap()) {} } }
+        val notifications = notificationsViewModel(
+            platformHttp(Dispatchers.IO) { respond("""{"prefs":[]}""", HttpStatusCode.OK, JSON_HEADERS) },
+        )
+        compose.setContent {
+            SuperinTheme { StoreRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {}, onPrompt = { _, _ -> }) }
+        }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
 

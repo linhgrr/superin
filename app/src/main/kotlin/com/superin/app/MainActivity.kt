@@ -450,9 +450,16 @@ internal fun Shell(
                         }
                     }
                     composable("store") {
-                        StoreRoute(storeViewModel, bundled) { appId ->
-                            navController.navigate(AppRegistry.routeOf(appId))
-                        }
+                        StoreRoute(
+                            storeViewModel,
+                            notificationsViewModel,
+                            bundled,
+                            onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                            onPrompt = { text, sendNow ->
+                                navController.openTab("chat")
+                                chatViewModel.requestPrompt(text, sendNow)
+                            },
+                        )
                     }
                     composable("apps") {
                         AppsRoute(

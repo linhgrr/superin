@@ -209,7 +209,7 @@ private fun InstallableRow(
 internal class PreviewPromptEntry(override val appId: String) : AppEntry {
     override val titleRes = R.string.store_title
     override val iconRes = com.superin.platform.sdk.R.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_body
+    override val descriptionRes = R.string.chat_apps_empty_body
     override val prompts = CROSS_APP_PROMPTS
 
     @Composable

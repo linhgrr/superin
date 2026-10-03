@@ -121,6 +121,7 @@ fun ChatRoute(
         onLoadOlderMessages = vm::loadOlderMessages,
         onNewConversation = vm::newConversation,
         onComposerFocused = vm::composerFocusHandled,
+        onPrefillConsumed = vm::consumePrefill,
     )
 }
 
@@ -160,6 +161,8 @@ fun ChatScreen(
     onNewConversation: () -> Unit,
     /** The composer took the focus [ChatUiState.focusComposer] asked for. */
     onComposerFocused: () -> Unit,
+    /** The composer took the [ChatUiState.prefill] handed over; the hand-over is spent. */
+    onPrefillConsumed: () -> Unit,
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -179,6 +182,12 @@ fun ChatScreen(
     val fillDraft = { text: String ->
         if (draft.text.isBlank()) draft = TextFieldValue(text, TextRange(text.length))
         composerFocus.requestFocus()
+    }
+    LaunchedEffect(state.prefill) {
+        state.prefill?.let {
+            fillDraft(it)
+            onPrefillConsumed()
+        }
     }
     val onPrompt: (String, Boolean) -> Unit = { text: String, sendNow: Boolean ->
         if (sendNow) sendPrompt(text, state.streaming, onSend) else fillDraft(text)
@@ -619,6 +628,7 @@ private fun ChatScreenPreview(
                 onLoadOlderMessages = {},
                 onNewConversation = {},
                 onComposerFocused = {},
+                onPrefillConsumed = {},
             )
         }
     }

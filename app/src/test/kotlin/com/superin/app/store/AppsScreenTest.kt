@@ -281,7 +281,7 @@ class AppsScreenTest {
     fun `an app this build does not bundle says so instead of describing itself`() {
         show(viewModel())
 
-        compose.onNodeWithText(string(R.string.store_intro_body)).assertExists()
+        compose.onNodeWithText(string(R.string.chat_apps_empty_body)).assertExists()
         compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
     }
 

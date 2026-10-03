@@ -31,7 +31,7 @@ import com.superin.platform.sdk.R as SdkR
 internal class TestAppEntry(override val appId: String = "test-app") : AppEntry {
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_body
+    override val descriptionRes = R.string.chat_apps_empty_body
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {

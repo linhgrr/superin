@@ -1,9 +1,7 @@
 package com.superin.app.store
 
-import androidx.annotation.StringRes
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,44 +14,43 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.ui.AppGlyph
-import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -72,14 +69,49 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  * @param bundled see [StoreScreen].
  */
 @Composable
-fun StoreRoute(vm: StoreViewModel, bundled: Map<String, AppEntry>, onOpenApp: (appId: String) -> Unit) {
+fun StoreRoute(
+    vm: StoreViewModel,
+    notifications: NotificationsViewModel,
+    bundled: Map<String, AppEntry>,
+    onOpenApp: (appId: String) -> Unit,
+    onPrompt: (text: String, sendNow: Boolean) -> Unit,
+) {
+    val state = vm.state.collectAsStateWithLifecycle().value
+    val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { notifications.refreshIfUnloaded() }
+    var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
     StoreScreen(
-        state = vm.state.collectAsStateWithLifecycle().value,
+        state = state,
         bundled = bundled,
         onRefresh = vm::refresh,
         onInstall = vm::install,
         onOpenApp = onOpenApp,
+        onOpenDetails = { detailsFor = it },
     )
+
+    // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
+    val id = detailsFor
+    val app = state.apps.firstOrNull { it.id == id }
+    val entry = id?.let(bundled::get)
+    if (app != null && entry != null) {
+        AppDetailSheet(
+            app = app,
+            entry = entry,
+            busy = app.id in (state as? ScreenState.Data)?.value?.pending.orEmpty(),
+            notificationsEnabled = notificationPrefs[app.id],
+            onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else vm.install(app.id) },
+            onPrompt = { text, sendNow ->
+                detailsFor = null
+                onPrompt(text, sendNow)
+            },
+            onToggleNotifications = { notifications.setEnabled(app.id, it) },
+            onUninstall = {
+                vm.uninstall(app.id)
+                detailsFor = null
+            },
+            onDismiss = { detailsFor = null },
+        )
+    }
 }
 
 /**
@@ -98,6 +130,7 @@ fun StoreScreen(
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
+    onOpenDetails: (appId: String) -> Unit,
 ) {
     ScreenContent(
         state,
@@ -117,6 +150,7 @@ fun StoreScreen(
             onRefresh = onRefresh,
             onInstall = onInstall,
             onOpenApp = onOpenApp,
+            onOpenDetails = onOpenDetails,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -132,13 +166,21 @@ private fun StoreData(
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
+    onOpenDetails: (appId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Saveable: a rotation must not silently drop the user back to "All".
     var showInstalledOnly by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier) {
-        TopAppBar(title = { Text(stringResource(R.string.store_title)) })
+        Column(Modifier.padding(Spacing.base)) {
+            Text(stringResource(R.string.store_title), style = MaterialTheme.typography.headlineSmall)
+            Text(
+                stringResource(R.string.store_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         // Inline and above the list, not instead of it: a failed install must not
         // blank a catalog the user is still reading. ChatScreen surfaces its errors
@@ -149,28 +191,6 @@ private fun StoreData(
                 onRetry = onRefresh,
                 modifier = Modifier.padding(horizontal = Spacing.screenMargin),
             )
-        }
-
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_extension),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Column(Modifier.padding(start = Spacing.base)) {
-                Text(
-                    stringResource(R.string.store_intro_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    stringResource(R.string.store_intro_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
 
         val installedCount = content.apps.count { it.installed }
@@ -205,13 +225,14 @@ private fun StoreData(
                 items(visibleApps, key = { it.id }) { app ->
                     StoreAppCard(
                         app = app,
-                        icon = appIconOf(app.id, bundled, app.icon),
-                        accent = accentOf(app.id, bundled),
                         // Absent from the map == this build has no code for the app.
-                        descriptionRes = bundled[app.id]?.descriptionRes,
+                        entry = bundled[app.id],
+                        bundled = bundled,
                         busy = app.id in content.pending,
-                        onOpenApp = onOpenApp,
-                        onInstall = { onInstall(app.id) },
+                        onOpenDetails = { onOpenDetails(app.id) },
+                        onAction = { action ->
+                            if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id)
+                        },
                     )
                 }
             }
@@ -220,120 +241,110 @@ private fun StoreData(
 }
 
 /**
- * @param descriptionRes the plugin's own one-line description, or null when this build
- *   does not bundle the app. Null also drops the row's action entirely: there is nothing
- *   to open, and installing would grant an entitlement for code the user does not have.
- *   Dropped rather than disabled -- a disabled Install reads as "try later", and the
- *   supporting line already says what to do instead.
+ * @param entry the plugin's own entry, or null when this build does not bundle the app. Null
+ *   also drops the card's action and its click: there is nothing to open, and installing would
+ *   grant an entitlement for code the user does not have. Dropped rather than disabled -- a
+ *   disabled Install reads as "try later", and the supporting line already says what to do instead.
  */
 @Composable
 private fun StoreAppCard(
     app: StoreAppOut,
-    icon: AppIcon,
-    accent: AppAccent,
-    @StringRes descriptionRes: Int?,
+    entry: AppEntry?,
+    bundled: Map<String, AppEntry>,
     busy: Boolean,
-    onOpenApp: (appId: String) -> Unit,
-    onInstall: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onAction: (StoreAction) -> Unit,
 ) {
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Row(
-            Modifier.padding(Spacing.base),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val colors = accent.colors()
-            Box(
-                Modifier.size(52.dp).background(colors.container, MaterialTheme.shapes.large),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppGlyph(
-                    icon,
-                    tint = colors.onContainer,
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-            }
-
-            Column(Modifier.weight(1f).padding(horizontal = Spacing.base)) {
-                // Wrapping, not sharing: the name keeps the whole line and the badge drops under it
-                // when the two do not fit. Sharing broke one of them whichever gave way -- the badge to
-                // "Premiu" / "m" (F-B2), then the name to "No…" (F-Q2). The ellipsis only guards a name
-                // wider than the whole row.
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+    val content: @Composable () -> Unit = {
+        Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.base)) {
+                AppTile(appIconOf(app.id, bundled, app.icon), accentOf(app.id, bundled), 52.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    // Wrapping, not sharing: the name keeps the whole line and the badge drops under it
+                    // when the two do not fit. Sharing broke one of them whichever gave way -- the badge to
+                    // "Premiu" / "m" (F-B2), then the name to "No…" (F-Q2). The ellipsis only guards a name
+                    // wider than the whole row.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            app.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (app.premium) {
+                            PremiumPill()
+                        }
+                    }
                     Text(
-                        app.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        stringResource(entry?.descriptionRes ?: R.string.store_needs_update),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (app.premium) {
-                        PremiumPill()
+                    entry?.prompts?.take(2)?.forEach { prompt ->
+                        Text(
+                            stringResource(R.string.store_prompt_quoted, stringResource(prompt.textRes)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontStyle = FontStyle.Italic,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                Text(
-                    stringResource(descriptionRes ?: R.string.store_needs_update),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-
-            when {
-                // Nothing to install into, and nothing to open.
-                descriptionRes == null -> Unit
-                app.installed && app.entitled == true ->
-                    FilledTonalButton(
-                        onClick = { onOpenApp(app.id) },
-                        enabled = !busy,
-                        shape = PillShape,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_open_in_new),
-                            contentDescription = null,
-                        )
-                        Text(stringResource(R.string.action_open), Modifier.padding(start = Spacing.sm))
-                    }
-                // Installed but locked -- a premium subscription that lapsed under a row
-                // the user already owns. The call is the same one `Install` makes, and
-                // has to be: the server is the authority, and it answers either by
-                // unlocking the row or with `premium_required`, which `mutate` turns into
-                // the billing screen. Only the label changes, because "Install" on
-                // something already installed described neither the state nor the outcome.
-                app.installed ->
-                    Button(
-                        onClick = onInstall,
-                        enabled = !busy,
-                        shape = PillShape,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                            contentDescription = null,
-                        )
-                        Text(stringResource(R.string.action_upgrade), Modifier.padding(start = Spacing.sm))
-                    }
-                else ->
-                    Button(
-                        onClick = onInstall,
-                        enabled = !busy,
-                        shape = PillShape,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add_task),
-                            contentDescription = null,
-                        )
-                        Text(stringResource(R.string.action_install), Modifier.padding(start = Spacing.sm))
-                    }
+            storeAction(app, bundled = entry != null)?.let { action ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    CardAction(action, busy, onAction)
+                }
             }
         }
+    }
+    if (entry != null) {
+        OutlinedCard(
+            onClick = onOpenDetails,
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            colors = colors,
+            border = border,
+            content = { content() },
+        )
+    } else {
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            colors = colors,
+            border = border,
+            content = { content() },
+        )
+    }
+}
+
+@Composable
+private fun CardAction(action: StoreAction, busy: Boolean, onAction: (StoreAction) -> Unit) {
+    val name = stringResource(
+        when (action) {
+            StoreAction.Install -> R.string.action_install
+            StoreAction.Open -> R.string.action_open
+            StoreAction.Upgrade -> R.string.action_upgrade
+        },
+    )
+    // While busy only a spinner is drawn, so the button keeps its name for TalkBack.
+    val modifier = Modifier.height(48.dp).semantics { if (busy) contentDescription = name }
+    val label: @Composable () -> Unit = {
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(name)
+    }
+    if (action == StoreAction.Open) {
+        FilledTonalButton(onClick = { onAction(action) }, enabled = !busy, shape = PillShape, modifier = modifier) {
+            label()
+        }
+    } else {
+        Button(onClick = { onAction(action) }, enabled = !busy, shape = PillShape, modifier = modifier) { label() }
     }
 }
 
@@ -353,7 +364,7 @@ internal object PreviewAppEntry : AppEntry {
     override val appId = "preview"
     override val titleRes = R.string.store_title
     override val iconRes = com.superin.platform.sdk.R.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_body
+    override val descriptionRes = R.string.chat_apps_empty_body
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
@@ -396,10 +407,11 @@ private fun StoreScreenPreview(darkTheme: Boolean, error: UserMessage? = null, p
     SuperinTheme(darkTheme = darkTheme) {
         StoreScreen(
             state = ScreenState.Data(StoreContent(PREVIEW_APPS, pending), error = error),
-            bundled = mapOf("todo" to PreviewAppEntry, "notes" to PreviewAppEntry, "diary" to PreviewAppEntry),
+            bundled = mapOf("todo" to PreviewEntry, "notes" to PreviewEntry, "diary" to PreviewAppEntry),
             onRefresh = {},
             onInstall = {},
             onOpenApp = {},
+            onOpenDetails = {},
         )
     }
 }

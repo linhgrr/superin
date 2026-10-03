@@ -5,20 +5,27 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
+import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.platform.sdk.AppEntry
@@ -109,6 +116,23 @@ class StoreScreenTest {
         "notes" to TestAppEntry("notes"),
     )
 
+    private val notifications = notificationsViewModel(
+        platformHttp(dispatcher) { respond("""{"prefs":[]}""", HttpStatusCode.OK, JSON_HEADERS) },
+    )
+
+    private fun showStore(
+        vm: StoreViewModel,
+        entries: Map<String, AppEntry> = bundled,
+        onOpenApp: (String) -> Unit = {},
+        onPrompt: (String, Boolean) -> Unit = { _, _ -> },
+    ) = compose.setContent { SuperinTheme { StoreRoute(vm, notifications, entries, onOpenApp, onPrompt) } }
+
+    // A button that is mid-install draws a spinner instead of its label and keeps the label as
+    // its description, so both shapes are one button to a test.
+    private fun installButtons() = compose.onAllNodes(hasText(installLabel) or hasContentDescription(installLabel))
+
+    private fun spinners() = compose.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+
     private fun viewModel(): StoreViewModel {
         // Two apps, neither installed, so both rows render the same "Install" label and
         // the only thing separating them is which one is pending.
@@ -169,16 +193,78 @@ class StoreScreenTest {
     @Test
     fun `installing one app disables only that app's button`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
 
         vm.install("todo")
         compose.waitForIdle()
 
-        val buttons = compose.onAllNodesWithText(installLabel)
+        val buttons = installButtons()
         buttons[0].assertIsNotEnabled() // todo -- in flight
         buttons[1].assertIsEnabled() // notes -- untouched
+        spinners().assertCountEquals(1) // and the spinner is todo's alone
+    }
+
+    // "todo" carries two prompts and abilities; "notes" says nothing, so what a card shows is its own.
+    private val withPrompts: Map<String, AppEntry> = bundled + ("todo" to PreviewEntry)
+
+    private fun quoted(@StringRes id: Int) = string(R.string.store_prompt_quoted, string(id))
+
+    @Test
+    fun `the header names the Store and what an app gives Superin`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.store_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.store_subtitle)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card quotes the app's first two prompts`() {
+        val vm = viewModel()
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(quoted(R.string.apps_action_open), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText(quoted(R.string.apps_action_browse_store), useUnmergedTree = true)
+            .assertCountEquals(1)
+    }
+
+    @Test
+    fun `tapping a card opens its detail sheet but its Install button does not`() {
+        val vm = viewModel()
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+
+        installButtons()[0].performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(string(R.string.store_detail_abilities)).assertCountEquals(0)
+
+        compose.onNodeWithText("Notes").performClick() // the card, not a button on it
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a prompt tapped in the sheet closes it and goes to chat`() {
+        val vm = viewModel()
+        val prompts = mutableListOf<Pair<String, Boolean>>()
+        showStore(vm, withPrompts) { text, sendNow -> prompts += text to sendNow }
+        vm.refresh()
+        compose.waitForIdle()
+        compose.onNodeWithText("Todo").performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasText(quoted(R.string.apps_action_open)) and hasAnyAncestor(isDialog()))
+            .performScrollTo().performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(string(R.string.apps_action_open) to true), prompts)
+        compose.onAllNodesWithText(string(R.string.store_detail_abilities)).assertCountEquals(0)
     }
 
     @Test
@@ -187,22 +273,24 @@ class StoreScreenTest {
         // Installing would grant an entitlement for code the user does not have, so
         // the row must lose its button and say why instead.
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled - "notes") {} } }
+        showStore(vm, bundled - "notes")
         vm.refresh()
         compose.waitForIdle()
 
         compose.onAllNodesWithText(installLabel).assertCountEquals(1)
-        compose.onNodeWithText(string(R.string.store_needs_update)).assertExists()
+        compose.onNodeWithText(string(R.string.store_needs_update), useUnmergedTree = true).assertExists()
+        // Nothing to open either: its card is not a way into a sheet about code this build lacks.
+        compose.onNodeWithText("Notes").assertHasNoClickAction()
     }
 
     @Test
     fun `no install in flight leaves every button enabled`() {
         val vm = viewModel()
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
 
-        val buttons = compose.onAllNodesWithText(installLabel)
+        val buttons = installButtons()
         buttons[0].assertIsEnabled()
         buttons[1].assertIsEnabled()
     }
@@ -211,7 +299,7 @@ class StoreScreenTest {
     fun `an installed app offers open and an uninstalled one offers install`() {
         val vm = mixedViewModel()
         var opened: String? = null
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) { appId -> opened = appId } } }
+        showStore(vm, onOpenApp = { appId -> opened = appId })
         vm.refresh()
         compose.waitForIdle()
 
@@ -229,7 +317,7 @@ class StoreScreenTest {
         // that POST with `premium_required` (server/store.py -> require_app_entitlement),
         // which is a place to send the user, not a label to put on a button.
         val vm = lockedViewModel()
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
 
@@ -246,7 +334,7 @@ class StoreScreenTest {
         // weakening the gate it is working around.
         val vm = lockedViewModel()
         val billing = mutableListOf<String>()
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
         val collector = backgroundCollect(vm) { billing += it }
@@ -274,7 +362,7 @@ class StoreScreenTest {
             respond(apps, HttpStatusCode.OK, JSON_HEADERS)
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
 
@@ -303,7 +391,7 @@ class StoreScreenTest {
             }
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
 
@@ -343,7 +431,7 @@ class StoreScreenTest {
             }
         }
         val vm = storeViewModel(http)
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
         vm.refresh()
@@ -365,8 +453,8 @@ class StoreScreenTest {
         // instead, to "No…". The name matters more than the badge, and neither may break.
         showPremiumRow("Notes")
 
-        compose.onNodeWithText("Notes").assertOneWholeLine()
-        compose.onNodeWithText(string(R.string.store_badge_premium)).assertOneWholeLine()
+        compose.onNodeWithText("Notes", useUnmergedTree = true).assertOneWholeLine()
+        compose.onNodeWithText(string(R.string.store_badge_premium), useUnmergedTree = true).assertOneWholeLine()
     }
 
     @Test
@@ -376,11 +464,12 @@ class StoreScreenTest {
         val name = "Ghi chu cuoc hop cua nhom thiet ke"
         showPremiumRow(name)
 
-        val badge = compose.onNodeWithText(string(R.string.store_badge_premium))
+        val badge = compose.onNodeWithText(string(R.string.store_badge_premium), useUnmergedTree = true)
         badge.assertOneWholeLine()
         assertTrue(
             "the badge is squeezed in beside the name",
-            badge.getUnclippedBoundsInRoot().top >= compose.onNodeWithText(name).getUnclippedBoundsInRoot().bottom,
+            badge.getUnclippedBoundsInRoot().top >=
+                compose.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot().bottom,
         )
     }
 
@@ -390,7 +479,7 @@ class StoreScreenTest {
             [{"id":"notes","name":"$name","icon":"y","premium":true,"installed":false}]
         """.trimIndent()
         val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
-        compose.setContent { SuperinTheme { StoreRoute(vm, bundled) {} } }
+        showStore(vm)
         vm.refresh()
         compose.waitForIdle()
     }

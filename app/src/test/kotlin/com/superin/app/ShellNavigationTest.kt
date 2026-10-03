@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -209,6 +211,12 @@ class ShellNavigationTest {
         compose.waitForIdle()
     }
 
+    /** For a button the taller Store cards can push below the fold of a short test window. */
+    private fun scrollAndTap(labelRes: Int) {
+        compose.onNodeWithText(string(labelRes)).performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
     private fun tap(labelRes: Int) {
         compose.onNodeWithText(string(labelRes)).performClick()
         compose.waitForIdle()
@@ -231,7 +239,8 @@ class ShellNavigationTest {
 
         tap(R.string.tab_store)
 
-        compose.onNodeWithText(string(R.string.store_title)).assertIsDisplayed()
+        // Not store_title: the tab's own label is the same word, so it matches twice.
+        compose.onNodeWithText(string(R.string.store_subtitle)).assertIsDisplayed()
     }
 
     @Test
@@ -296,7 +305,8 @@ class ShellNavigationTest {
             .forEach { compose.onNodeWithText(string(it)).assertIsDisplayed() }
         tap(R.string.tab_store)
 
-        compose.onNodeWithText(string(R.string.tab_store)).assertIsSelected()
+        // The tab itself, not just its label: the Store's header says the same word.
+        compose.onNode(hasText(string(R.string.tab_store)) and isSelectable()).assertIsSelected()
     }
 
     @Test
@@ -341,7 +351,7 @@ class ShellNavigationTest {
     fun `a premium Install finishes itself once the purchase verifies`() {
         start()
         tap(R.string.tab_store)
-        tap(R.string.action_install)
+        scrollAndTap(R.string.action_install)
         // The refusal opened the paywall rather than an error on the Store.
         compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
 
@@ -375,7 +385,7 @@ class ShellNavigationTest {
         // Notes must not be installed behind the user's back.
         start()
         tap(R.string.tab_store)
-        tap(R.string.action_install)
+        scrollAndTap(R.string.action_install)
         compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
         compose.waitForIdle()
         tap(R.string.tab_profile)

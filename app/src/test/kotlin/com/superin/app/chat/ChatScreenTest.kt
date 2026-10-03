@@ -142,7 +142,7 @@ private object LabelledEntry : AppEntry {
     override val appId = "todo"
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_body
+    override val descriptionRes = R.string.chat_apps_empty_body
 
     override fun toolLabel(tool: String): Int? = if (tool == "todo.add") R.string.action_open else null
 
@@ -154,7 +154,7 @@ private object LabelledEntry : AppEntry {
 private class PromptedEntry(override val appId: String, sendNow: Boolean) : AppEntry {
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_body
+    override val descriptionRes = R.string.chat_apps_empty_body
     override val prompts = listOf(AppPrompt(R.string.action_open, sendNow))
 
     @androidx.compose.runtime.Composable
@@ -280,6 +280,7 @@ class ChatScreenTest {
         onOpen: (String) -> Unit = {},
         onInstall: (String) -> Unit = {},
         onBrowseStore: () -> Unit = {},
+        onPrefillConsumed: () -> Unit = {},
     ) = renderScreen(
         mutableStateOf(state),
         mutableStateOf(entitlement),
@@ -290,6 +291,7 @@ class ChatScreenTest {
         onOpen,
         onInstall,
         onBrowseStore,
+        onPrefillConsumed,
     )
 
     /** The same, with the state and the plan held where a test can change them mid-animation. */
@@ -303,6 +305,7 @@ class ChatScreenTest {
         onOpen: (String) -> Unit = {},
         onInstall: (String) -> Unit = {},
         onBrowseStore: () -> Unit = {},
+        onPrefillConsumed: () -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
@@ -328,6 +331,7 @@ class ChatScreenTest {
                     onLoadOlderMessages = {},
                     onNewConversation = {},
                     onComposerFocused = {},
+                    onPrefillConsumed = onPrefillConsumed,
                 )
             }
         }
@@ -460,6 +464,29 @@ class ChatScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(string(greetingRes(plain = true))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a prefill handed over from another tab fills the empty composer once`() {
+        var consumed = 0
+        renderScreen(ChatUiState(prefill = "Plan my day"), entitlement = null, onPrefillConsumed = { consumed++ })
+
+        compose.onNode(hasSetTextAction() and hasText("Plan my day")).assertIsDisplayed()
+        assertEquals(1, consumed)
+    }
+
+    @Test
+    fun `a prefill never replaces what the user already typed`() {
+        var consumed = 0
+        val state = mutableStateOf(ChatUiState())
+        renderScreen(state, mutableStateOf(null), onPrefillConsumed = { consumed++ })
+        compose.onNode(hasSetTextAction()).performTextInput("typed")
+
+        state.value = ChatUiState(prefill = "Plan my day")
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction() and hasText("typed")).assertIsDisplayed()
+        assertEquals(1, consumed)
     }
 
     @Test
@@ -1006,7 +1033,7 @@ class ChatScreenTest {
         override val appId = "todo"
         override val titleRes = R.string.app_name
         override val iconRes = SdkR.drawable.superin_ic_extension
-        override val descriptionRes = R.string.store_intro_body
+        override val descriptionRes = R.string.chat_apps_empty_body
 
         @androidx.compose.runtime.Composable
         override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit

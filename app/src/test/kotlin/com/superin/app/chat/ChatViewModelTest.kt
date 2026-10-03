@@ -161,6 +161,46 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a prompt that is not sent now waits as a prefill until it is consumed`() = runTest(dispatcher) {
+        val api = FakeChatApi()
+        val vm = ChatViewModel(api)
+
+        vm.requestPrompt("Plan my day", sendNow = false)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Plan my day", vm.state.value.prefill)
+        assertEquals(0, api.calls)
+        vm.consumePrefill()
+        assertNull(vm.state.value.prefill)
+    }
+
+    @Test
+    fun `a prompt sent now starts one turn with that text`() = runTest(dispatcher) {
+        val api = FakeChatApi(listOf(text("ok"), done("m", "c")))
+        val vm = ChatViewModel(api)
+
+        vm.requestPrompt("Plan my day", sendNow = true)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, api.calls)
+        assertEquals("Plan my day", vm.state.value.messages.first().text)
+        assertNull(vm.state.value.prefill)
+    }
+
+    @Test
+    fun `a prompt sent now during a turn is handed over as a prefill, not a second turn`() = runTest(dispatcher) {
+        val api = FakeChatApi(listOf(text("a")), hang = CompletableDeferred())
+        val vm = ChatViewModel(api)
+        vm.send("one")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.requestPrompt("Plan my day", sendNow = true)
+
+        assertEquals(1, api.calls)
+        assertEquals("Plan my day", vm.state.value.prefill)
+    }
+
+    @Test
     fun `streaming is true during the turn and false after`() = runTest(dispatcher) {
         val vm = ChatViewModel(FakeChatApi(listOf(text("a"), done("m", "c"))))
         vm.send("hi")

@@ -220,7 +220,7 @@ internal object PreviewEntry : AppEntry {
     override val appId = "todo"
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension
-    override val descriptionRes = R.string.store_intro_title
+    override val descriptionRes = R.string.chat_apps_empty_body
     override val abilities = listOf(R.string.apps_title, R.string.apps_section_active)
     override val prompts =
         listOf(AppPrompt(R.string.apps_action_open, sendNow = true), AppPrompt(R.string.apps_action_browse_store))

@@ -257,6 +257,8 @@ data class ChatUiState(
     val loadingOlderMessages: Boolean = false,
     /** Set when another screen asks for the composer's focus; the chat screen clears it once it has. */
     val focusComposer: Boolean = false,
+    /** A prompt another tab handed over, filled into an empty composer once (spec §4.1 *Try saying…*). */
+    val prefill: String? = null,
 )
 
 class ChatViewModel(
@@ -591,6 +593,19 @@ class ChatViewModel(
     /** Asks the Chat screen to focus its composer once ("Ask Superin" from a plugin screen). */
     fun requestComposerFocus() {
         _state.update { it.copy(focusComposer = true) }
+    }
+
+    /**
+     * A prompt from another tab ("Try saying…" on an app). [sendNow] sends it as a turn -- unless
+     * one is already streaming, when [send] would drop it, so it waits in the composer instead.
+     */
+    fun requestPrompt(text: String, sendNow: Boolean) {
+        if (sendNow && !_state.value.streaming) send(text) else _state.update { it.copy(prefill = text) }
+    }
+
+    /** The composer took the [ChatUiState.prefill]; the hand-over is spent. */
+    fun consumePrefill() {
+        _state.update { it.copy(prefill = null) }
     }
 
     /** The composer took the focus [requestComposerFocus] asked for; the request is spent. */
