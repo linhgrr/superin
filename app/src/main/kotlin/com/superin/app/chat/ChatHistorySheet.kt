@@ -1,23 +1,32 @@
 package com.superin.app.chat
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.superin.app.R
+import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinEmpty
+import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.Spacing
+import java.time.ZoneId
 
 /**
  * The history sheet: every conversation this account has, newest first.
@@ -36,9 +45,11 @@ internal fun ChatHistorySheet(
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onSelect: (conversationId: String) -> Unit,
+    onDelete: (conversationId: String) -> Unit,
     onLoadMore: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
             Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(Spacing.sm))
@@ -55,12 +66,31 @@ internal fun ChatHistorySheet(
                 error?.let { SuperinInlineError(it) }
 
                 if (content.items.isEmpty()) {
-                    SuperinEmpty(stringResource(R.string.chat_history_empty))
+                    IllustratedState(MascotPose.Rest, stringResource(R.string.chat_history_empty), artSize = 96.dp)
                 } else {
-                    ChatHistoryList(content, onSelect, onLoadMore)
+                    ChatHistoryList(content, onSelect, onLongPress = { confirmId = it }, onLoadMore)
                 }
             }
         }
+    }
+    confirmId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmId = null },
+            title = { Text(stringResource(R.string.chat_history_delete_title)) },
+            text = { Text(stringResource(R.string.chat_history_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(id)
+                        confirmId = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.chat_history_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmId = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 }
 
@@ -68,11 +98,17 @@ internal fun ChatHistorySheet(
 private fun ChatHistoryList(
     content: ChatHistoryContent,
     onSelect: (conversationId: String) -> Unit,
+    onLongPress: (conversationId: String) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    // Grouped once per page of rows; "now" is fixed for the sheet's life, so a sheet left
+    // open across midnight keeps yesterday's grouping until reopened.
+    val now = remember { System.currentTimeMillis() }
+    val groups = remember(content.items) { groupHistory(content.items, now, ZoneId.systemDefault()) }
     LazyColumn(Modifier.fillMaxWidth()) {
-        items(content.items, key = { it.id }) { conversation ->
-            ChatHistoryRow(conversation, onSelect)
+        groups.forEach { (bucket, rows) ->
+            item(key = bucket) { SectionHeader(stringResource(bucket.label())) }
+            items(rows, key = { it.id }) { ChatHistoryRow(it, onSelect, onLongPress) }
         }
         // Only while the server says there is another page. Cursor, not page number --
         // same idiom TodoViewModel.loadMore uses.
@@ -82,12 +118,29 @@ private fun ChatHistoryList(
     }
 }
 
+private fun HistoryBucket.label() = when (this) {
+    HistoryBucket.Today -> R.string.chat_history_today
+    HistoryBucket.Yesterday -> R.string.chat_history_yesterday
+    HistoryBucket.Previous7Days -> R.string.chat_history_week
+    HistoryBucket.Older -> R.string.chat_history_older
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatHistoryRow(conversation: ConversationRow, onSelect: (conversationId: String) -> Unit) {
+private fun ChatHistoryRow(
+    conversation: ConversationRow,
+    onSelect: (conversationId: String) -> Unit,
+    onLongPress: (conversationId: String) -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) { onSelect(conversation.id) }
+            .combinedClickable(
+                role = Role.Button,
+                onClick = { onSelect(conversation.id) },
+                onLongClick = { onLongPress(conversation.id) },
+                onLongClickLabel = stringResource(R.string.chat_history_delete),
+            )
             .padding(vertical = Spacing.md),
     ) {
         // The title is nullable -- the backend titles a conversation from its first turn,
@@ -97,6 +150,8 @@ private fun ChatHistoryRow(conversation: ConversationRow, onSelect: (conversatio
             conversation.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.chat_history_untitled),
             style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             relativeTimeOf(conversation.updatedAtMillis),

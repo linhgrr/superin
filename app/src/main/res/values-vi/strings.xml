@@ -54,6 +54,13 @@
     <string name="chat_history_title">Lịch sử trò chuyện</string>
     <string name="chat_history_untitled">Hội thoại chưa đặt tên</string>
     <string name="chat_history_empty">Chưa có hội thoại nào</string>
+    <string name="chat_history_today">Hôm nay</string>
+    <string name="chat_history_yesterday">Hôm qua</string>
+    <string name="chat_history_week">7 ngày trước</string>
+    <string name="chat_history_older">Cũ hơn</string>
+    <string name="chat_history_delete">Xoá cuộc trò chuyện</string>
+    <string name="chat_history_delete_title">Xoá cuộc trò chuyện này?</string>
+    <string name="chat_history_delete_body">Toàn bộ tin nhắn trong đó sẽ bị xoá khỏi tài khoản của bạn.</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
     <string name="cd_new_conversation">Tạo hội thoại mới</string>

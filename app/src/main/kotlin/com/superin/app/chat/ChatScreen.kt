@@ -138,6 +138,7 @@ fun ChatRoute(
         onOpenHistory = vm::openHistory,
         onCloseHistory = vm::closeHistory,
         onSelectConversation = vm::loadConversation,
+        onDeleteConversation = vm::deleteConversation,
         onLoadMoreHistory = vm::loadMoreHistory,
         onLoadOlderMessages = vm::loadOlderMessages,
         onNewConversation = vm::newConversation,
@@ -174,6 +175,7 @@ fun ChatScreen(
     onOpenHistory: () -> Unit,
     onCloseHistory: () -> Unit,
     onSelectConversation: (conversationId: String) -> Unit,
+    onDeleteConversation: (conversationId: String) -> Unit,
     onLoadMoreHistory: () -> Unit,
     onLoadOlderMessages: () -> Unit,
     onNewConversation: () -> Unit,
@@ -231,6 +233,7 @@ fun ChatScreen(
             onDismiss = onCloseHistory,
             onRetry = onOpenHistory,
             onSelect = onSelectConversation,
+            onDelete = onDeleteConversation,
             onLoadMore = onLoadMoreHistory,
         )
     }
@@ -897,6 +900,7 @@ private fun ChatHistoryPreview() = ChatScreenPreview(
                 items = listOf(
                     ConversationRow("c1", "Danh sách việc cần làm", System.currentTimeMillis()),
                     ConversationRow("c2", null, System.currentTimeMillis() - 86_400_000L),
+                    ConversationRow("c3", "Ý tưởng cuối tuần", System.currentTimeMillis() - 30 * 86_400_000L),
                 ),
                 nextCursor = "c2",
             ),
@@ -937,6 +941,7 @@ private fun ChatScreenPreview(
                 onOpenHistory = {},
                 onCloseHistory = {},
                 onSelectConversation = {},
+                onDeleteConversation = {},
                 onLoadMoreHistory = {},
                 onLoadOlderMessages = {},
                 onNewConversation = {},

@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -28,6 +31,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.width
 import com.superin.app.R
@@ -91,6 +95,8 @@ private class ScriptedChatApi(
     private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
     private val messagesFail: Throwable? = null,
 ) : ChatApi {
+    val deleted = mutableListOf<String>()
+
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         script.forEach { emit(it) }
         hang?.await()
@@ -106,7 +112,9 @@ private class ScriptedChatApi(
         return MessagePage(transcripts.getValue(conversationId))
     }
 
-    override suspend fun deleteConversation(conversationId: String) = Unit
+    override suspend fun deleteConversation(conversationId: String) {
+        deleted += conversationId
+    }
 }
 
 /** A plugin that labels `todo.add`, with any string that exists. */
@@ -274,6 +282,7 @@ class ChatScreenTest {
                     onOpenHistory = {},
                     onCloseHistory = {},
                     onSelectConversation = {},
+                    onDeleteConversation = {},
                     onLoadMoreHistory = {},
                     onLoadOlderMessages = {},
                     onNewConversation = {},
@@ -676,6 +685,77 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `history rows sit under their day`() {
+        val now = Instant.now()
+        val vm = ChatViewModel(
+            ScriptedChatApi(
+                page = ConversationPage(
+                    items = listOf(
+                        conversation("c1", "Hôm nay", updatedAt = now.toString()),
+                        conversation("c2", "Cũ", updatedAt = now.minusSeconds(30 * 86_400L).toString()),
+                    ),
+                    nextCursor = null,
+                ),
+            ),
+        )
+        openHistory(vm)
+
+        compose.onNodeWithText(string(R.string.chat_history_today)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_history_older)).assertExists()
+    }
+
+    private fun longPressedRow(api: ScriptedChatApi): ChatViewModel {
+        val vm = ChatViewModel(api)
+        openHistory(vm)
+        compose.onNodeWithText("Danh sách").performTouchInput { longClick() }
+        compose.waitForIdle()
+        return vm
+    }
+
+    private fun oneRowApi() = ScriptedChatApi(
+        page = ConversationPage(
+            items = listOf(conversation("c1", "Danh sách", updatedAt = Instant.now().toString())),
+            nextCursor = null,
+        ),
+    )
+
+    @Test
+    fun `long-press asks before deleting, and confirming deletes`() {
+        val api = oneRowApi()
+        longPressedRow(api)
+
+        compose.onNodeWithText(string(R.string.chat_history_delete_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_history_delete)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("c1"), api.deleted)
+        compose.onNodeWithText("Danh sách").assertDoesNotExist()
+    }
+
+    @Test
+    fun `cancelling the dialog keeps the conversation`() {
+        val api = oneRowApi()
+        longPressedRow(api)
+
+        compose.onNodeWithText(string(R.string.action_cancel)).performClick()
+        compose.waitForIdle()
+
+        assertTrue(api.deleted.isEmpty())
+        compose.onNodeWithText("Danh sách").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the delete action is reachable without a long-press`() {
+        openHistory(ChatViewModel(oneRowApi()))
+
+        compose.onNode(
+            SemanticsMatcher("long-click labelled delete") {
+                it.config.getOrNull(SemanticsActions.OnLongClick)?.label == string(R.string.chat_history_delete)
+            },
+        ).assertExists()
+    }
+
+    @Test
     fun `an untitled conversation gets the placeholder, never a blank row`() {
         // ConversationOut.title is nullable and a conversation that never got a first
         // turn has none, so this is a row a real account can have.
@@ -710,7 +790,7 @@ class ChatScreenTest {
         )
         openHistory(vm)
 
-        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertExists()
     }
 
     @Test

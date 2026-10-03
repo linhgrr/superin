@@ -58,6 +58,13 @@
     <string name="chat_history_title">Chat history</string>
     <string name="chat_history_untitled">Untitled conversation</string>
     <string name="chat_history_empty">No conversations yet</string>
+    <string name="chat_history_today">Today</string>
+    <string name="chat_history_yesterday">Yesterday</string>
+    <string name="chat_history_week">Previous 7 days</string>
+    <string name="chat_history_older">Older</string>
+    <string name="chat_history_delete">Delete conversation</string>
+    <string name="chat_history_delete_title">Delete this conversation?</string>
+    <string name="chat_history_delete_body">Its messages will be deleted from your account.</string>
     <string name="cd_send">Send message</string>
     <string name="cd_copy_reply">Copy reply</string>
     <string name="cd_new_conversation">New conversation</string>
