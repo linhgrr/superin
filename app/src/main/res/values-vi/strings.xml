@@ -54,11 +54,6 @@
     <string name="chat_history_title">Lịch sử trò chuyện</string>
     <string name="chat_history_untitled">Hội thoại chưa đặt tên</string>
     <string name="chat_history_empty">Chưa có hội thoại nào</string>
-    <string name="chat_empty_title">Hỏi một câu, hoặc nhờ trợ lý làm giúp một việc</string>
-    <string name="chat_empty_body">Trợ lý làm việc qua các mini-app bạn đã cài — thêm app mới ở Cửa hàng.</string>
-    <string name="chat_starter_remind">Nhắc tôi mua sữa chiều nay</string>
-    <string name="chat_starter_task">Thêm việc: gọi cho khách hàng</string>
-    <string name="chat_starter_draft">Soạn giúp tôi email cảm ơn khách</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
     <string name="cd_new_conversation">Tạo hội thoại mới</string>
@@ -121,4 +116,19 @@
     <string name="push_channel_name">Thông báo</string>
     <string name="push_channel_description">Lời nhắc và thông tin cập nhật từ Superin</string>
     <string name="push_notification_fallback_title">Superin</string>
+    <string name="chat_greeting_morning">Chào buổi sáng, %1$s</string>
+    <string name="chat_greeting_afternoon">Chào buổi chiều, %1$s</string>
+    <string name="chat_greeting_evening">Chào buổi tối, %1$s</string>
+    <string name="chat_greeting_morning_plain">Chào buổi sáng</string>
+    <string name="chat_greeting_afternoon_plain">Chào buổi chiều</string>
+    <string name="chat_greeting_evening_plain">Chào buổi tối</string>
+    <string name="chat_empty_prompt">Mình có thể giúp gì cho bạn?</string>
+    <string name="chat_prompt_plan_day">Lên kế hoạch cho ngày mai của mình</string>
+    <string name="chat_prompt_week">Tuần này mình có những việc gì?</string>
+    <string name="chat_can_also">Superin còn có thể…</string>
+    <string name="chat_apps_sheet_title">App của bạn</string>
+    <string name="chat_browse_store">Xem Cửa hàng</string>
+    <string name="chat_apps_empty_title">Cài app đầu tiên cho Superin</string>
+    <string name="chat_apps_empty_body">Mỗi app bạn cài sẽ cho Superin thêm một khả năng mới.</string>
+    <string name="cd_open_apps">Hiện các app của bạn</string>
 </resources>

@@ -62,6 +62,7 @@ import com.superin.app.store.StoreViewModel
 import com.superin.app.store.apps
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
 import com.superin.platform.sdk.R as SdkR
@@ -182,6 +183,7 @@ class MainActivity : AppCompatActivity() {
                         notificationsViewModel,
                         profileViewModel,
                         entries,
+                        identityStore,
                         deepLinkRoute = deepLinkRoute.value,
                         onDeepLinkHandled = { deepLinkRoute.value = null },
                     )
@@ -257,6 +259,7 @@ internal fun Shell(
     notificationsViewModel: NotificationsViewModel,
     profileViewModel: ProfileViewModel,
     entries: List<AppEntry>,
+    identityStore: UserIdentityStore,
     deepLinkRoute: String?,
     onDeepLinkHandled: () -> Unit,
 ) {
@@ -319,6 +322,7 @@ internal fun Shell(
     // bar title, and the Chat screen's catalogue. Collected here rather than a second
     // time downstream, where two copies of one flow would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
+    val givenName = remember(identityStore) { identityStore.load().givenName }
     // Profile reads the plan off the billing VM's state so a subscriber is not offered the
     // paywall again; the value crosses, the ViewModel does not.
     val billingState by billingViewModel.uiState.collectAsStateWithLifecycle()
@@ -431,11 +435,15 @@ internal fun Shell(
                                     entitledAppIds = entitledAppIds,
                                     bundled = bundled,
                                     apps = storeState.apps,
+                                    pendingInstalls = (storeState as? ScreenState.Data)?.value?.pending.orEmpty(),
+                                    givenName = givenName,
                                     // A null entitlement is unknown, treated as free -- the same reading
                                     // the Profile route below gives it.
                                     entitlement = billingState.entitlement,
                                     onOpen = { route -> navController.navigate(route) },
                                     onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                                    onInstall = storeViewModel::install,
+                                    onBrowseStore = { navController.openTab("store") },
                                 )
                             }
                         }

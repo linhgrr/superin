@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,9 +92,13 @@ fun ChatRoute(
     entitledAppIds: Set<String>?,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
+    pendingInstalls: Set<String>,
     entitlement: EntitlementOut?,
+    givenName: String?,
     onOpen: (route: String) -> Unit,
     onUpgrade: () -> Unit,
+    onInstall: (appId: String) -> Unit,
+    onBrowseStore: () -> Unit,
 ) {
     // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
     // clear would still compose the stale row once before the effect ran -- and one frame is
@@ -121,9 +127,13 @@ fun ChatRoute(
         entitledAppIds = entitledAppIds,
         bundled = bundled,
         apps = apps,
+        pendingInstalls = pendingInstalls,
         entitlement = entitlement,
+        givenName = givenName,
         onOpen = onOpen,
         onUpgrade = onUpgrade,
+        onInstall = onInstall,
+        onBrowseStore = onBrowseStore,
         onSend = vm::send,
         onOpenHistory = vm::openHistory,
         onCloseHistory = vm::closeHistory,
@@ -146,14 +156,20 @@ fun ChatScreen(
      */
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
+    /** App ids with an install in flight, so the empty chat's Install button can show progress. */
+    pendingInstalls: Set<String>,
     /**
      * The plan, or null while it is not known -- read as free. Premium drops the Upgrade
      * button (a Premium user at the cap has nothing to upgrade to); the message allowance
      * drives the low/out row above the composer.
      */
     entitlement: EntitlementOut?,
+    /** The user's given name for the greeting; null shows the greeting alone. */
+    givenName: String?,
     onOpen: (route: String) -> Unit,
     onUpgrade: () -> Unit,
+    onInstall: (appId: String) -> Unit,
+    onBrowseStore: () -> Unit,
     onSend: (text: String) -> Unit,
     onOpenHistory: () -> Unit,
     onCloseHistory: () -> Unit,
@@ -164,7 +180,8 @@ fun ChatScreen(
     /** The composer took the focus [ChatUiState.focusComposer] asked for. */
     onComposerFocused: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf(TextFieldValue("")) }
+    var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
     val composerFocus = remember { FocusRequester() }
     LaunchedEffect(state.focusComposer) {
         if (state.focusComposer) {
@@ -176,6 +193,15 @@ fun ChatScreen(
     val premium = entitlement?.premiumActive == true
     val installed = remember(entitledAppIds, bundled, apps) { installedEntries(entitledAppIds, bundled, apps) }
     val status = chatStatus(state, installed?.size)
+
+    // Only into an empty field: a prompt must not discard text the user has already typed.
+    val fillDraft = { text: String ->
+        if (draft.text.isBlank()) draft = TextFieldValue(text, TextRange(text.length))
+        composerFocus.requestFocus()
+    }
+    val onPrompt: (String, Boolean) -> Unit = { text: String, sendNow: Boolean ->
+        if (sendNow) sendPrompt(text, state.streaming, onSend) else fillDraft(text)
+    }
 
     // ChatViewModel appends the reply bubble empty and fills it as the events
     // arrive, so a turn briefly puts a message in this list with nothing in it at
@@ -225,9 +251,16 @@ fun ChatScreen(
         if (visible.isEmpty()) {
             // A turn always puts the user's own bubble in `visible` first, so this is
             // never the screen a streaming reply arrives on.
-            // Only into an empty field: a starter chip must not discard text the user has
-            // already typed (the empty state can be on screen with a non-blank draft).
-            ChatEmptyState(onPrefill = { if (draft.isBlank()) draft = it }, modifier = Modifier.weight(1f))
+            ChatEmptyState(
+                installed = installed,
+                bundled = bundled,
+                apps = apps,
+                pendingInstalls = pendingInstalls,
+                givenName = givenName,
+                onPrompt = onPrompt,
+                onInstall = onInstall,
+                modifier = Modifier.weight(1f),
+            )
         } else {
             val animateItems = ValueAnimator.areAnimatorsEnabled()
             LazyColumn(
@@ -326,16 +359,33 @@ fun ChatScreen(
             draft = draft,
             onDraftChange = { draft = it },
             streaming = state.streaming,
+            onOpenApps = { appsSheetOpen = true },
             onSend = {
                 // Cleared unconditionally, which is today's behaviour and stays it: no
                 // onSuccess continuation, because ChatViewModel.send has none -- it
                 // no-ops on a blank draft or a turn already streaming, so there is
                 // nothing for the field to hold on to.
-                onSend(draft)
-                draft = ""
+                onSend(draft.text)
+                draft = TextFieldValue("")
             },
         )
     }
+
+    if (appsSheetOpen) {
+        ChatAppsSheet(
+            installed = installed.orEmpty(),
+            bundled = bundled,
+            apps = apps,
+            onPrompt = onPrompt,
+            onBrowseStore = onBrowseStore,
+            onDismiss = { appsSheetOpen = false },
+        )
+    }
+}
+
+/** A prompt that sends as it is, unless a turn is already streaming. */
+private fun sendPrompt(text: String, streaming: Boolean, onSend: (String) -> Unit) {
+    if (!streaming) onSend(text)
 }
 
 /**
@@ -394,7 +444,7 @@ private fun ChatTopBar(
 
 /** The app's catalogue name, else its plugin's own [AppEntry.titleRes], else null when nothing claims [appId]. */
 @Composable
-private fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String? =
+internal fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String? =
     apps.firstOrNull { it.id == appId }?.name ?: bundled[appId]?.let { stringResource(it.titleRes) }
 
 @Composable
@@ -429,99 +479,6 @@ private fun TopBarAction(@DrawableRes icon: Int, @StringRes description: Int, en
     ) {
         Icon(painterResource(icon), contentDescription = stringResource(description))
     }
-}
-
-/**
- * What the chat shows before there is anything to show.
- *
- * This is the app's landing screen and the first thing a new account sees, and it
- * was empty white space between the top bar and the composer -- every other list
- * screen here has an empty state (`apps_empty`, `chat_history_empty`,
- * `todo_empty`), and the one screen that opens on nothing had none.
- *
- * The three starter chips are static examples, not AI-generated: a tap prefills the
- * composer's draft (`onPrefill`) with the prompt and stops -- the user edits and
- * sends it themselves. That is the whole distinction from §9's dropped chips, which
- * were generated *after* a reply and so put words in the assistant's mouth; a fixed
- * example the user chooses to send puts words in no one's, and nothing behind it
- * needs a backend event. Prefill only, no focus grab: tapping fills the field, the
- * keyboard stays for the user's own tap -- the send button is what turns a filled
- * draft into a turn, exactly as a typed one.
- *
- * The second line still points at the Store in prose rather than with a button: the
- * Store is a tab one tap away in the bar below, and a button here would need a
- * tab-switch callback threaded through this screen for a journey the bar already makes.
- *
- * Restyled after AppsScreen's empty state rather than invented: icon, `bodyLarge`
- * line, quieter `bodyMedium` line, all centred; the chips stack below in one column
- * so a sentence-length label reads on its own line at 360dp.
- */
-@Composable
-private fun ChatEmptyState(onPrefill: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxWidth().padding(Spacing.screenMargin),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            stringResource(R.string.chat_empty_title),
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = Spacing.base),
-        )
-        Text(
-            stringResource(R.string.chat_empty_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = Spacing.sm),
-        )
-        Column(
-            Modifier.padding(top = Spacing.base),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            StarterChip(
-                R.string.chat_starter_remind,
-                com.superin.platform.sdk.R.drawable.superin_ic_check_circle,
-                onPrefill,
-            )
-            StarterChip(R.string.chat_starter_task, com.superin.platform.sdk.R.drawable.superin_ic_add_task, onPrefill)
-            StarterChip(
-                R.string.chat_starter_draft,
-                com.superin.platform.sdk.R.drawable.superin_ic_add_comment,
-                onPrefill,
-            )
-        }
-    }
-}
-
-/**
- * One static starter prompt. The chip's accessible name is its label, so the leading
- * icon is decorative (`contentDescription = null`); `minimumInteractiveComponentSize`
- * gives the 32dp chip a 48dp touch target without stretching it, the same treatment
- * the top-bar actions and StoreScreen's filter chips get.
- */
-@Composable
-private fun StarterChip(@StringRes prompt: Int, @DrawableRes icon: Int, onPrefill: (String) -> Unit) {
-    val text = stringResource(prompt)
-    SuggestionChip(
-        onClick = { onPrefill(text) },
-        label = { Text(text) },
-        icon = {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(SuggestionChipDefaults.IconSize),
-            )
-        },
-        shape = PillShape,
-        modifier = Modifier.minimumInteractiveComponentSize(),
-    )
 }
 
 /** The "Hôm nay, 14:32" strip above the first bubble. See [relativeTimeOf] for the format. */
@@ -692,12 +649,13 @@ private fun InstalledAppChip(
 @Composable
 private fun ChatComposer(
     focusRequester: FocusRequester,
-    draft: String,
-    onDraftChange: (String) -> Unit,
+    draft: TextFieldValue,
+    onDraftChange: (TextFieldValue) -> Unit,
     streaming: Boolean,
+    onOpenApps: () -> Unit,
     onSend: () -> Unit,
 ) {
-    val canSend = !streaming && draft.isNotBlank()
+    val canSend = !streaming && draft.text.isNotBlank()
     // One pill: the field and its send button share a surface, the button riding the field's
     // last line as it grows to six.
     Surface(
@@ -706,6 +664,12 @@ private fun ChatComposer(
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
+            IconButton(onClick = onOpenApps, enabled = !streaming, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
+                    contentDescription = stringResource(R.string.cd_open_apps),
+                )
+            }
             TextField(
                 value = draft,
                 onValueChange = onDraftChange,
@@ -962,9 +926,13 @@ private fun ChatScreenPreview(
                 // BubblePreview does.
                 bundled = bundled,
                 apps = apps,
+                pendingInstalls = emptySet(),
                 entitlement = entitlement,
+                givenName = "Linh",
                 onOpen = {},
                 onUpgrade = {},
+                onInstall = {},
+                onBrowseStore = {},
                 onSend = {},
                 onOpenHistory = {},
                 onCloseHistory = {},

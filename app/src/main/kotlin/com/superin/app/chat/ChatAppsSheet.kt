@@ -1,0 +1,153 @@
+package com.superin.app.chat
+
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.superin.app.R
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.R as SdkR
+
+/**
+ * The composer's `+` sheet (spec §2.5): each installed app with its first two prompts as
+ * chips, then a way to the Store. [onPrompt] gets the resolved text; the sheet closes itself
+ * through [onDismiss] after any choice.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun ChatAppsSheet(
+    installed: List<AppEntry>,
+    bundled: Map<String, AppEntry>,
+    apps: List<StoreAppOut>,
+    onPrompt: (text: String, sendNow: Boolean) -> Unit,
+    onBrowseStore: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        if (installed.isEmpty()) {
+            IllustratedState(
+                MascotPose.Present,
+                stringResource(R.string.chat_apps_empty_title),
+                body = stringResource(R.string.chat_apps_empty_body),
+                artSize = 96.dp,
+                action = {
+                    Button(onClick = {
+                        onBrowseStore()
+                        onDismiss()
+                    }) { Text(stringResource(R.string.chat_browse_store)) }
+                },
+            )
+        } else {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.screenMargin),
+                verticalArrangement = Arrangement.spacedBy(Spacing.base),
+            ) {
+                Text(stringResource(R.string.chat_apps_sheet_title), style = MaterialTheme.typography.titleMedium)
+                installed.forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppTile(entry.appId, bundled, apps, 40.dp)
+                            Text(
+                                appLabel(entry.appId, bundled, apps).orEmpty(),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        ) {
+                            entry.prompts.take(2).forEach { prompt ->
+                                val text = stringResource(prompt.textRes)
+                                SuggestionChip(
+                                    onClick = {
+                                        onPrompt(text, prompt.sendNow)
+                                        onDismiss()
+                                    },
+                                    label = { Text(text) },
+                                    shape = PillShape,
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) {
+                            onBrowseStore()
+                            onDismiss()
+                        }
+                        .padding(bottom = Spacing.base),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(SdkR.drawable.superin_ic_storefront),
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp).padding(Spacing.sm),
+                    )
+                    Text(stringResource(R.string.chat_browse_store), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Apps sheet", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(name = "Apps sheet, dark", showBackground = true, widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun ChatAppsSheetPreview() = SuperinTheme {
+    Surface {
+        ChatAppsSheet(PREVIEW_BUNDLED.values.take(2).toList(), PREVIEW_BUNDLED, PREVIEW_APPS, { _, _ -> }, {}, {})
+    }
+}
+
+@Preview(name = "Apps sheet, empty", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(
+    name = "Apps sheet, empty, dark",
+    showBackground = true,
+    widthDp = 360,
+    heightDp = 640,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ChatAppsSheetEmptyPreview() = SuperinTheme {
+    Surface { ChatAppsSheet(emptyList(), emptyMap(), emptyList(), { _, _ -> }, {}, {}) }
+}

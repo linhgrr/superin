@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
@@ -197,6 +198,7 @@ class ShellNavigationTest {
                     notificationsViewModel,
                     profileViewModel,
                     entries = listOf(TestAppEntry("todo"), TestAppEntry("notes")),
+                    identityStore = UserIdentityStore(RuntimeEnvironment.getApplication()),
                     deepLinkRoute = deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,
                 )

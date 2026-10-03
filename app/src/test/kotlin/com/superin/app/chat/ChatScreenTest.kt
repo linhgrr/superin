@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.width
@@ -34,6 +35,7 @@ import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
@@ -65,6 +67,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalTime
 import java.util.Date
 import com.superin.platform.sdk.R as SdkR
 
@@ -119,6 +122,17 @@ private object LabelledEntry : AppEntry {
     override fun Content(platform: com.superin.platform.sdk.PlatformContext, params: Map<String, String>) = Unit
 }
 
+/** An installed app with one prompt, any string that exists. */
+private class PromptedEntry(override val appId: String, sendNow: Boolean) : AppEntry {
+    override val titleRes = R.string.app_name
+    override val iconRes = SdkR.drawable.superin_ic_extension
+    override val descriptionRes = R.string.store_intro_body
+    override val prompts = listOf(AppPrompt(R.string.action_open, sendNow))
+
+    @androidx.compose.runtime.Composable
+    override fun Content(platform: com.superin.platform.sdk.PlatformContext, params: Map<String, String>) = Unit
+}
+
 /** The catalogue entry the trace header derives "Viec can lam" from, via the `todo_` tool prefix. */
 private val todoApp = StoreAppOut(
     id = "todo",
@@ -164,6 +178,7 @@ class ChatScreenTest {
         vm: ChatViewModel,
         apps: List<StoreAppOut> = emptyList(),
         bundled: Map<String, AppEntry> = emptyMap(),
+        givenName: String? = null,
     ) {
         compose.setContent {
             SuperinTheme {
@@ -172,9 +187,13 @@ class ChatScreenTest {
                     entitledAppIds = bundled.keys,
                     bundled = bundled,
                     apps = apps,
+                    pendingInstalls = emptySet(),
                     entitlement = null,
+                    givenName = givenName,
                     onUpgrade = {},
                     onOpen = {},
+                    onInstall = {},
+                    onBrowseStore = {},
                 )
             }
         }
@@ -211,6 +230,8 @@ class ChatScreenTest {
         apps: List<StoreAppOut> = emptyList(),
         entitledAppIds: Set<String>? = emptySet(),
         onOpen: (String) -> Unit = {},
+        onInstall: (String) -> Unit = {},
+        onBrowseStore: () -> Unit = {},
     ) = renderScreen(
         mutableStateOf(state),
         mutableStateOf(entitlement),
@@ -219,6 +240,8 @@ class ChatScreenTest {
         apps,
         entitledAppIds,
         onOpen,
+        onInstall,
+        onBrowseStore,
     )
 
     /** The same, with the state and the plan held where a test can change them mid-animation. */
@@ -230,6 +253,8 @@ class ChatScreenTest {
         apps: List<StoreAppOut> = emptyList(),
         entitledAppIds: Set<String>? = emptySet(),
         onOpen: (String) -> Unit = {},
+        onInstall: (String) -> Unit = {},
+        onBrowseStore: () -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
@@ -238,8 +263,12 @@ class ChatScreenTest {
                     entitledAppIds = entitledAppIds,
                     bundled = bundled,
                     apps = apps,
+                    pendingInstalls = emptySet(),
                     entitlement = entitlement.value,
+                    givenName = null,
                     onOpen = onOpen,
+                    onInstall = onInstall,
+                    onBrowseStore = onBrowseStore,
                     onUpgrade = onUpgrade,
                     onSend = {},
                     onOpenHistory = {},
@@ -330,7 +359,7 @@ class ChatScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("hi").assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.chat_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.chat_empty_prompt)).assertDoesNotExist()
     }
 
     @Test
@@ -358,34 +387,56 @@ class ChatScreenTest {
         compose.onNodeWithText(string(R.string.chat_quota_apps_still_work)).assertDoesNotExist()
     }
 
+    private fun greetingRes(plain: Boolean) = when (partOfDay(LocalTime.now().hour)) {
+        PartOfDay.Morning -> if (plain) R.string.chat_greeting_morning_plain else R.string.chat_greeting_morning
+        PartOfDay.Afternoon -> if (plain) R.string.chat_greeting_afternoon_plain else R.string.chat_greeting_afternoon
+        PartOfDay.Evening -> if (plain) R.string.chat_greeting_evening_plain else R.string.chat_greeting_evening
+    }
+
+    private fun promptApp(sendNow: Boolean) = mapOf("todo" to PromptedEntry("todo", sendNow)) to listOf(todoApp)
+
     @Test
-    fun `an empty transcript gets the empty state`() {
-        // The app's landing screen, and what a new account opens on: it used to be
-        // white space between the top bar and the composer.
-        render(ChatViewModel(ScriptedChatApi()))
+    fun `an empty chat greets the user by name`() {
+        render(ChatViewModel(ScriptedChatApi()), givenName = "Linh")
         compose.waitForIdle()
 
-        compose.onNodeWithText(string(R.string.chat_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(greetingRes(plain = false), "Linh")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_empty_prompt)).assertIsDisplayed()
     }
 
     @Test
-    fun `tapping a starter prompt fills the composer, and does not send`() {
-        // The whole point of the starter chips: a tap prefills the draft so the user can
-        // edit and send it themselves -- it never puts the words on the wire on its own.
-        render(ChatViewModel(ScriptedChatApi()))
+    fun `with no name the greeting stands alone`() {
+        render(ChatViewModel(ScriptedChatApi()), givenName = null)
         compose.waitForIdle()
 
-        val prompt = string(R.string.chat_starter_remind)
-        // Before the tap the chip is the only node carrying this text.
+        compose.onNodeWithText(string(greetingRes(plain = true))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a fill prompt fills an empty composer and does not send`() {
+        val (bundled, apps) = promptApp(sendNow = false)
+        render(ChatViewModel(ScriptedChatApi()), apps, bundled, givenName = "Linh")
+        compose.waitForIdle()
+
+        val prompt = string(R.string.action_open)
         compose.onNodeWithText(prompt).performClick()
         compose.waitForIdle()
 
-        // The composer's editable field now carries it too -- the field is the one node
-        // with a set-text action, so this cannot match the chip that also shows the text.
         compose.onNode(hasSetTextAction() and hasText(prompt)).assertIsDisplayed()
-        // Prefill, not send: the empty state (hence the chip) is still on screen, which it
-        // would not be if a turn had started.
-        compose.onNodeWithText(string(R.string.chat_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(greetingRes(plain = false), "Linh")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a send-now prompt starts a turn`() {
+        val (bundled, apps) = promptApp(sendNow = true)
+        render(ChatViewModel(ScriptedChatApi()), apps, bundled)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.action_open)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.action_open)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_empty_prompt)).assertDoesNotExist()
     }
 
     @Test
@@ -395,10 +446,65 @@ class ChatScreenTest {
         // would get wrong.
         show(ChatViewModel(ScriptedChatApi()))
 
-        compose.onNodeWithText(string(R.string.chat_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.chat_empty_prompt)).assertDoesNotExist()
         // The user's bubble, not the reply -- see show(): a reply's Markdown has no text
         // semantics here, so asserting on one would prove nothing either way.
         compose.onNodeWithText("thêm việc").assertIsDisplayed()
+    }
+
+    private val notesToInstall =
+        StoreAppOut(id = "notes", name = "Ghi chu", icon = "", premium = false, installed = false)
+
+    @Test
+    fun `Superin can also offers an app that is not installed, and Install asks for it`() {
+        val installs = mutableListOf<String>()
+        renderScreen(
+            ChatUiState(),
+            entitlement = null,
+            bundled = mapOf("todo" to PromptedEntry("todo", false), "notes" to TestAppEntry("notes")),
+            apps = listOf(todoApp, notesToInstall),
+            entitledAppIds = setOf("todo"),
+            onInstall = { installs += it },
+        )
+
+        // Below the fold on a small screen: the empty state scrolls, so bring the row up first.
+        compose.onNodeWithText(string(R.string.chat_can_also)).assertExists()
+        compose.onNodeWithText(string(R.string.action_install)).performScrollTo().performClick()
+        assertEquals(listOf("notes"), installs)
+    }
+
+    @Test
+    fun `the plus button opens the apps sheet with each app's prompts`() {
+        var browsed = 0
+        val (bundled, apps) = promptApp(sendNow = false)
+        renderScreen(
+            ChatUiState(),
+            entitlement = null,
+            bundled = bundled,
+            apps = apps,
+            entitledAppIds = setOf("todo"),
+            onBrowseStore = { browsed++ },
+        )
+
+        compose.onNodeWithContentDescription(string(R.string.cd_open_apps)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_apps_sheet_title)).assertIsDisplayed()
+        // The suggestion card and the sheet's chip both carry the prompt.
+        compose.onAllNodesWithText(string(R.string.action_open)).assertCountEquals(2)
+        compose.onNodeWithText(string(R.string.chat_browse_store)).performClick()
+        compose.waitForIdle()
+        assertEquals(1, browsed)
+    }
+
+    @Test
+    fun `with no apps the sheet invites the first one`() {
+        renderScreen(ChatUiState(), entitlement = null)
+
+        compose.onNodeWithContentDescription(string(R.string.cd_open_apps)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_apps_empty_title)).assertIsDisplayed()
     }
 
     @Test
@@ -684,9 +790,13 @@ class ChatScreenTest {
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
                         apps = emptyList(),
+                        pendingInstalls = emptySet(),
                         entitlement = null,
+                        givenName = null,
                         onUpgrade = {},
                         onOpen = {},
+                        onInstall = {},
+                        onBrowseStore = {},
                     )
                 }
             }
