@@ -277,6 +277,52 @@ class AppsScreenTest {
     }
 
     @Test
+    fun `tapping the options button opens the menu and does not open the app`() {
+        show(viewModel())
+
+        openOptions("Todo")
+
+        compose.onNodeWithText(string(R.string.action_uninstall)).assertIsDisplayed()
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun `the menu of an unbundled app has no Details item`() {
+        show(viewModel())
+
+        openOptions("Notes")
+
+        compose.onNodeWithText(string(R.string.apps_action_details)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.action_uninstall)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a lapsed app this build does not bundle stays inert and says it needs an update`() {
+        // Data honesty: an upgrade would unlock an app this build cannot open, a control that
+        // cannot deliver. So no paywall tap -- only the update line, and Remove in the menu.
+        show(lockedViewModel(), prefsBody = """{"prefs":[]}""", bundled = emptyMap())
+
+        compose.onNodeWithText("Notes").assertHasNoClickAction()
+        compose.onNodeWithText(string(R.string.store_needs_update), useUnmergedTree = true).assertExists()
+        assertEquals(null, posted)
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun `two cards share a row on a 360dp phone`() {
+        // The grid was one column on most phones: a second side margin on top of the grid's own
+        // left 328dp, which 160dp cells cannot halve.
+        show(viewModel())
+
+        // The names, unmerged: Notes is inert, so its text is not folded into its card node.
+        val todo = compose.onNodeWithText("Todo", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val notes = compose.onNodeWithText("Notes", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(todo.top, notes.top)
+        assertTrue("the cards are stacked, not side by side", todo.left != notes.left)
+    }
+
+    @Test
     fun `the header names the screen and counts the apps`() {
         show(viewModel())
 

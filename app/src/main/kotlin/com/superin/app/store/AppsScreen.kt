@@ -157,7 +157,9 @@ fun AppsScreen(
     ScreenContent(
         state,
         onRetry = onRefresh,
-        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+        // No side margin here: the grid's contentPadding is its margin (a second one cost a column), and
+        // the error banner and IllustratedState carry their own.
+        modifier = Modifier.fillMaxSize(),
     ) { content, error ->
         AppsData(
             content = content,
@@ -243,8 +245,8 @@ private fun AppsData(
                 }
             } else {
                 LazyVerticalGrid(
-                    // 160dp is two columns on a phone and three or more on a wide window.
-                    columns = GridCells.Adaptive(minSize = 160.dp),
+                    // 148dp is two columns on a 360dp phone ((328 + 12) / (148 + 12) = 2.1) and three at 600dp.
+                    columns = GridCells.Adaptive(minSize = 148.dp),
                     contentPadding = PaddingValues(Spacing.base),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md),
