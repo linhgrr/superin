@@ -274,16 +274,7 @@ private fun StoreAppCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (app.premium) {
-                        Text(
-                            stringResource(R.string.store_badge_premium),
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryFixed,
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.tertiaryFixed, PillShape)
-                                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                        )
+                        PremiumPill()
                     }
                 }
                 Text(

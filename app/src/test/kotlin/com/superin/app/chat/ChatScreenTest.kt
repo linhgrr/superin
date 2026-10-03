@@ -507,6 +507,32 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `an apps sheet chip fills an empty draft and the sheet closes`() {
+        val (bundled, apps) = promptApp(sendNow = false)
+        renderScreen(ChatUiState(), entitlement = null, bundled = bundled, apps = apps, entitledAppIds = setOf("todo"))
+        compose.onNodeWithContentDescription(string(R.string.cd_open_apps)).performClick()
+        compose.waitForIdle()
+
+        // Both the suggestion card and the sheet's chip carry the prompt; the sheet is on top.
+        compose.onAllNodesWithText(string(R.string.action_open))[1].performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction() and hasText(string(R.string.action_open))).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_apps_sheet_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an unanswered catalogue is not read as no apps`() {
+        // entitledAppIds == null: the Store has not answered (or failed), which is not "nothing installed".
+        renderScreen(ChatUiState(), entitlement = null, entitledAppIds = null)
+
+        compose.onNodeWithText(string(greetingRes(plain = true))).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_can_also)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_open_apps)).assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.chat_apps_empty_title)).assertDoesNotExist()
+    }
+
+    @Test
     fun `with no apps the sheet invites the first one`() {
         renderScreen(ChatUiState(), entitlement = null)
 
@@ -526,6 +552,8 @@ class ChatScreenTest {
         // has no text to carry the bubble. Two nodes read the same: the top bar's
         // status and the running step.
         compose.onAllNodesWithText(string(R.string.chat_status_using, "todo.add")).assertCountEquals(2)
+        // The agent turn's thinking dots: nothing to say yet, so it is still working.
+        compose.onNodeWithContentDescription(string(R.string.cd_superin_thinking)).assertIsDisplayed()
     }
 
     @Test
@@ -701,7 +729,7 @@ class ChatScreenTest {
         openHistory(vm)
 
         compose.onNodeWithText(string(R.string.chat_history_today)).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.chat_history_older)).assertExists()
+        compose.onNodeWithText(string(R.string.chat_history_older)).assertIsDisplayed()
     }
 
     private fun longPressedRow(api: ScriptedChatApi): ChatViewModel {
@@ -790,7 +818,7 @@ class ChatScreenTest {
         )
         openHistory(vm)
 
-        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertExists()
+        compose.onNodeWithText(string(SdkR.string.superin_action_load_more)).assertIsDisplayed()
     }
 
     @Test

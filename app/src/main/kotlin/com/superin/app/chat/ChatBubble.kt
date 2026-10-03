@@ -2,7 +2,6 @@ package com.superin.app.chat
 
 import android.content.ClipData
 import android.text.format.DateFormat
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,10 +28,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
-import com.superin.platform.sdk.ui.AppGlyph
 import com.superin.platform.sdk.ui.SectionHeader
-import com.superin.platform.sdk.ui.accentOf
-import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -108,7 +104,9 @@ private fun AgentTurn(
 ) {
     val body = message.text.trim()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        AgentAvatar(thinking = thinking, size = 24.dp, contentDescription = null)
+        // The default "Superin" description, on the turn avatar only: it is what tells a screen
+        // reader who is speaking. The top bar's, the pending turn's and the cards' stay silent.
+        AgentAvatar(thinking = thinking, size = 24.dp)
         Spacer(Modifier.width(Spacing.sm))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             if (message.steps.isNotEmpty()) {
@@ -196,19 +194,7 @@ private fun ChatCardItem(
                 // Always a tile now, where an unknown app used to get none: appIconOf
                 // ends in a generic mini-app symbol, which claims nothing the screen does
                 // not know and still reads as a card rather than as a rendering fault.
-                val accent = accentOf(card.appId, bundled).colors()
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .background(accent.container, MaterialTheme.shapes.large),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppGlyph(
-                        appIconOf(card.appId, bundled, app?.icon),
-                        tint = accent.onContainer,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
+                AppTile(card.appId, bundled, apps, 48.dp)
                 Spacer(Modifier.width(Spacing.base))
 
                 Column(Modifier.weight(1f)) {

@@ -150,5 +150,6 @@
     <string name="chat_browse_store">Browse Store</string>
     <string name="chat_apps_empty_title">Give Superin its first app</string>
     <string name="chat_apps_empty_body">Each app you install gives Superin a new ability.</string>
+    <string name="cd_installing">Installing</string>
     <string name="cd_open_apps">Show your apps</string>
 </resources>

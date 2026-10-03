@@ -3,7 +3,6 @@ package com.superin.platform.sdk.ui
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -68,10 +66,12 @@ fun IllustratedState(
 
 /** A small group label in a list; announced as a heading. */
 @Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+fun SectionHeader(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text,
         modifier.padding(top = Spacing.base, bottom = Spacing.sm).semantics { heading() },
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -85,8 +85,10 @@ fun SuggestionCard(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    // Surface(onClick) clips the ripple to the rounded shape and publishes Role.Button itself.
     Surface(
-        modifier.heightIn(min = 88.dp).clickable(role = Role.Button, onClick = onClick),
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 88.dp),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

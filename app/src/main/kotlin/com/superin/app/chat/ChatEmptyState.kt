@@ -1,7 +1,6 @@
 package com.superin.app.chat
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,27 +24,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
-import com.superin.platform.sdk.AppAccent
+import com.superin.app.store.PremiumPill
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
-import com.superin.platform.sdk.ui.AppGlyph
-import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuggestionCard
-import com.superin.platform.sdk.ui.accentOf
-import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.colors
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import java.time.LocalDate
@@ -54,26 +50,6 @@ import java.time.LocalTime
 private val CROSS_APP_PROMPTS = listOf(
     AppPrompt(R.string.chat_prompt_plan_day, sendNow = true),
     AppPrompt(R.string.chat_prompt_week, sendNow = true),
-)
-
-/** An app's rounded accent tile with its glyph at ~60% of the tile. */
-@Composable
-internal fun AppTile(icon: AppIcon, accent: AppAccent, size: Dp, modifier: Modifier = Modifier) {
-    val colors = accent.colors()
-    Box(
-        modifier.size(size).background(colors.container, MaterialTheme.shapes.medium),
-        contentAlignment = Alignment.Center,
-    ) {
-        AppGlyph(icon, colors.onContainer, MaterialTheme.typography.labelLarge, Modifier.size(size * 0.6f))
-    }
-}
-
-/** The tile for [appId] from the catalogue and the bundled plugins. */
-@Composable
-internal fun AppTile(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>, size: Dp) = AppTile(
-    appIconOf(appId, bundled, apps.firstOrNull { it.id == appId }?.icon),
-    accentOf(appId, bundled),
-    size,
 )
 
 /**
@@ -122,12 +98,19 @@ internal fun ChatEmptyState(
             Modifier.verticalScroll(rememberScrollState()).padding(Spacing.screenMargin),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // null is "the catalogue has not answered", not "no apps": only a real empty list
+            // gets the invitation to install one.
             MascotArt(
-                if (installed.isNullOrEmpty()) MascotPose.Present else MascotPose.Listen,
+                if (installed?.isEmpty() == true) MascotPose.Present else MascotPose.Listen,
                 Modifier.size(120.dp),
             )
             Spacer(Modifier.height(Spacing.base))
-            Text(greeting, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Text(
+                greeting,
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
+            )
             Text(
                 stringResource(R.string.chat_empty_prompt),
                 style = MaterialTheme.typography.bodyLarge,
@@ -135,36 +118,40 @@ internal fun ChatEmptyState(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = Spacing.xs),
             )
-            Column(
-                Modifier.padding(top = Spacing.lg).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                cards.chunked(2).forEach { pair ->
-                    Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        pair.forEach { card ->
-                            val text = stringResource(card.textRes)
-                            SuggestionCard(
-                                text,
-                                onClick = { onPrompt(text, card.sendNow) },
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                leading = {
-                                    if (card.appId == null) {
-                                        AgentAvatar(thinking = false, size = 28.dp, contentDescription = null)
-                                    } else {
-                                        AppTile(card.appId, bundled, apps, 28.dp)
-                                    }
-                                },
-                            )
+            // Unknown installs show neither the cards nor the installable list: either would be a
+            // guess that flips when the catalogue answers.
+            if (installed != null) {
+                Column(
+                    Modifier.padding(top = Spacing.lg).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    cards.chunked(2).forEach { pair ->
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            pair.forEach { card ->
+                                val text = stringResource(card.textRes)
+                                SuggestionCard(
+                                    text,
+                                    onClick = { onPrompt(text, card.sendNow) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    leading = {
+                                        if (card.appId == null) {
+                                            AgentAvatar(thinking = false, size = 28.dp, contentDescription = null)
+                                        } else {
+                                            AppTile(card.appId, bundled, apps, 28.dp)
+                                        }
+                                    },
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
-            if (installable.isNotEmpty()) {
-                SectionHeader(stringResource(R.string.chat_can_also), Modifier.fillMaxWidth())
+            if (installed != null && installable.isNotEmpty()) {
+                SectionHeader(stringResource(R.string.chat_can_also), Modifier.fillMaxWidth(), maxLines = 2)
                 installable.forEach { app ->
                     InstallableRow(app, bundled, apps, installing = app.id in pendingInstalls, onInstall)
                 }
@@ -192,17 +179,14 @@ private fun InstallableRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(app.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                if (app.premium) {
-                    Surface(shape = PillShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Text(
-                            stringResource(R.string.store_badge_premium),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                        )
-                    }
-                }
+                Text(
+                    app.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (app.premium) PremiumPill()
             }
             Text(
                 stringResource(bundled.getValue(app.id).descriptionRes),
@@ -211,7 +195,8 @@ private fun InstallableRow(
             )
         }
         if (installing) {
-            CircularProgressIndicator(Modifier.size(24.dp))
+            val installing = stringResource(R.string.cd_installing)
+            CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = installing })
         } else {
             FilledTonalButton(onClick = { onInstall(app.id) }) { Text(stringResource(R.string.action_install)) }
         }

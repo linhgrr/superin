@@ -49,10 +49,17 @@ internal fun ChatHistorySheet(
     onLoadMore: () -> Unit,
 ) {
     var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
+    // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
+    // already slides shut) and the ViewModel dropping `history` once a conversation has loaded.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
+            // The first section header brings its own top gap, so no spacer under the title.
             Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(Spacing.sm))
 
             // Error line first, then the empty/list branch -- so a Data carrying both an
             // empty list and an error still shows the message, rather than the empty

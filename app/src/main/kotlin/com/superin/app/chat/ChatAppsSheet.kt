@@ -22,12 +22,16 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
@@ -38,6 +42,7 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.launch
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -55,7 +60,17 @@ internal fun ChatAppsSheet(
     onBrowseStore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val sheetState = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+    // Every close the sheet itself causes slides it shut first, then does its work: an immediate
+    // onDismiss would drop the window mid-frame, and a prompt's focus request belongs to the
+    // composer once the sheet is gone.
+    val closeThen = { action: () -> Unit -> scope.launch { sheetState.hide() }.invokeOnCompletion { action() } }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
         if (installed.isEmpty()) {
             IllustratedState(
                 MascotPose.Present,
@@ -64,8 +79,10 @@ internal fun ChatAppsSheet(
                 artSize = 96.dp,
                 action = {
                     Button(onClick = {
-                        onBrowseStore()
-                        onDismiss()
+                        closeThen {
+                            onBrowseStore()
+                            onDismiss()
+                        }
                     }) { Text(stringResource(R.string.chat_browse_store)) }
                 },
             )
@@ -74,7 +91,11 @@ internal fun ChatAppsSheet(
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.screenMargin),
                 verticalArrangement = Arrangement.spacedBy(Spacing.base),
             ) {
-                Text(stringResource(R.string.chat_apps_sheet_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.chat_apps_sheet_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
                 installed.forEach { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         Row(
@@ -82,10 +103,7 @@ internal fun ChatAppsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             AppTile(entry.appId, bundled, apps, 40.dp)
-                            Text(
-                                appLabel(entry.appId, bundled, apps).orEmpty(),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
+                            Text(entryLabel(entry, apps), style = MaterialTheme.typography.titleSmall)
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -95,8 +113,10 @@ internal fun ChatAppsSheet(
                                 val text = stringResource(prompt.textRes)
                                 SuggestionChip(
                                     onClick = {
-                                        onPrompt(text, prompt.sendNow)
-                                        onDismiss()
+                                        closeThen {
+                                            onPrompt(text, prompt.sendNow)
+                                            onDismiss()
+                                        }
                                     },
                                     label = { Text(text) },
                                     shape = PillShape,
@@ -111,8 +131,10 @@ internal fun ChatAppsSheet(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clickable(role = Role.Button) {
-                            onBrowseStore()
-                            onDismiss()
+                            closeThen {
+                                onBrowseStore()
+                                onDismiss()
+                            }
                         }
                         .padding(bottom = Spacing.base),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md),

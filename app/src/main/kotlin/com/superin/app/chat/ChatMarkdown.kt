@@ -3,7 +3,6 @@ package com.superin.app.chat
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
@@ -36,15 +35,14 @@ import com.mikepenz.markdown.model.markdownPadding
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.intellij.markdown.MarkdownElementTypes
 
-// Markdown rendering for the assistant's chat bubbles, plus the previews that
+// Markdown rendering for the assistant's replies, plus the previews that
 // are this project's only standing check on it (there is no androidTest source
-// set yet, so nothing else looks at a rendered bubble).
+// set yet, so nothing else looks at a rendered reply).
 //
-// Everything here re-tunes multiplatform-markdown-renderer for a *bubble*. Its
-// own defaults are calibrated for a full-width document on the app background,
-// and three of them are actively wrong inside a coloured card: the text
-// colour, the code-block background and the heading scale. Each override says
-// what breaks without it.
+// Everything here re-tunes multiplatform-markdown-renderer for chat. Its
+// own defaults are calibrated for a full-width document, and three of them are
+// wrong inside a chat turn: the text colour, the code-block background and the
+// heading scale. Each override says what breaks without it.
 //
 // Where a colour goes is not obvious, because the library splits it in two:
 //
@@ -73,21 +71,6 @@ import org.intellij.markdown.MarkdownElementTypes
  * with a blank line.
  */
 private val BlockSpacing = 4.dp
-
-/**
- * Bubble padding, short by exactly one [BlockSpacing] at the top to absorb
- * that leading spacer.
- *
- * Without the subtraction a one-line reply sits 4.dp lower in its bubble than
- * the user's plain-`Text` bubble directly above it, which is visible at this
- * size — and the one-line reply is the overwhelmingly common case.
- */
-private val BubblePadding = PaddingValues(
-    start = 12.dp,
-    top = 12.dp - BlockSpacing,
-    end = 12.dp,
-    bottom = 12.dp,
-)
 
 /**
  * Inline-code chip geometry.
@@ -130,7 +113,9 @@ private val ChipBorderWidth = 1.sp
 private const val CHIP_PAD = "\u00A0"
 
 /**
- * Renders one assistant reply as Markdown, padded to sit in a chat bubble.
+ * Renders one assistant reply as Markdown, unpadded: the agent turn is bubble-less, so the
+ * prose lines up with the apps row and steps above it. The renderer's own 4.dp leading
+ * block spacer ([BlockSpacing]) is the only gap above it.
  *
  * [content] must already be trimmed and non-empty — see [ChatBubble].
  */
@@ -153,26 +138,20 @@ internal fun MarkdownBubbleText(content: String, modifier: Modifier = Modifier) 
         annotator = chatMarkdownAnnotator(colors, typography),
         extendedSpans = chatMarkdownExtendedSpans(),
         // Markdown()'s own modifier default is Modifier.fillMaxSize(), which
-        // would stretch every bubble — including a two-word reply — to the
-        // full 85% cap.
-        modifier = modifier.padding(BubblePadding),
+        // would stretch every reply -- including a two-word one -- to the
+        // full width.
+        modifier = modifier,
     )
 }
 
 /**
- * Colours read off the bubble, not off the app background.
+ * Colours read off the surrounding content colour, not off the library's defaults.
  *
  * The library's defaults are all derived from `colorScheme.onBackground` and
- * `surface`; the bubble is `secondaryContainer`. Left alone, body text renders
- * in `onBackground` on a tinted card (low contrast, and wrong the moment a
- * dark scheme lands) and the code panel renders in a shade that is within a
- * couple of percent of `secondaryContainer` in the baseline light scheme —
- * i.e. invisible.
- *
- * So every colour here is a function of [LocalContentColor], which `Card`
- * already resolved to `onSecondaryContainer` from its own `containerColor`.
- * That keeps the contrast correct against whatever the bubble is, and makes
- * the eventual dark scheme free.
+ * `surface`. The agent turn sits straight on the screen surface, so every
+ * colour here is a function of [LocalContentColor] (`onSurface`): the code
+ * panel and rules are tints of the text itself, which keeps their contrast
+ * correct in both schemes without naming either.
  *
  * `text` is the single foreground the library still owns, and it is the
  * fallback for *everything*: fenced code, inline code and table cells all
@@ -222,7 +201,7 @@ private fun chatMarkdownAnnotator(colors: MarkdownColors, typography: MarkdownTy
     // Exactly how the library derives codeSpanStyle, which is unreachable from
     // out here: it reads the colour off a CompositionLocal that Markdown() only
     // provides further down, so calling it here would silently pick up the
-    // library defaults instead of the bubble's. The background is now the only
+    // library defaults instead of this theme's. The background is now the only
     // thing overlaid on the style — the chip's *foreground* is whatever the
     // paragraph resolved to, which is `colors.text`.
     val codeSpanStyle: SpanStyle = typography.inlineCode
@@ -310,18 +289,18 @@ private fun chatMarkdownExtendedSpans(): MarkdownExtendedSpans {
 }
 
 /**
- * A heading scale sized for a bubble instead of a page — and the two styles
+ * A heading scale sized for a chat turn instead of a page — and the two styles
  * that have to carry a colour of their own.
  *
  * The library's `h1` is `displayLarge` — 57sp, more than three times the body
- * text and wider than the bubble on its own. A chat bubble has room for one
+ * text and wider than a phone column on its own. A chat turn has room for one
  * real heading level and then bold body text, so that is what it gets; `h3`
  * down to `h6` deliberately collapse to the same style rather than shrinking
  * below the surrounding paragraphs.
  *
  * Body text is left alone on purpose: the library's `text` and `paragraph`
  * both default to `bodyLarge`, which is exactly what a bare `Text()` resolves
- * to, so a one-line reply is typographically identical to the user's bubble.
+ * to, so a one-line reply is typographically identical to the user's bubble text.
  *
  * [inlineCode] is the one deliberate deviation from the library, which sizes it
  * to whatever the surrounding prose is. A monospace face is wider per character
@@ -351,13 +330,11 @@ private fun chatMarkdownTypography(): MarkdownTypography {
         h6 = boldBody,
         inlineCode = type.bodyMedium.copy(fontFamily = FontFamily.Monospace),
         textLink = TextLinkStyles(
-            // The only colour in the file not derived from the bubble: a link
+            // The only colour in the file not derived from the content colour: a link
             // has to be *identifiably* a link, and no `on*Container` role reads
-            // as one. `primary` on `secondaryContainer` measures 4.98:1 in the
-            // baseline light scheme and 5.45:1 in baseline dark, both clear of
-            // the 4.5:1 AA floor -- and bold + underline mean it never leans on
-            // colour alone anyway. Recheck both when the design supplies a
-            // palette; this is the one value SuperinTheme cannot keep honest.
+            // as one. Bold + underline mean it never leans on colour alone, but
+            // recheck `primary` against `surface` (4.5:1 AA) in both schemes when the
+            // palette changes; this is the one value SuperinTheme cannot keep honest.
             style = SpanStyle(
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
@@ -517,8 +494,8 @@ private fun EmptyReplyPreview() = BubblePreview(
  * Rendered twice, because this is the one preview whose content exercises
  * every colour the file decides. The chips, the code panel, the divider and
  * the table fill are all derived from [LocalContentColor] and so follow the
- * bubble into a dark scheme on their own; the link does not — its `primary`
- * on `secondaryContainer` contrast is a fact about one scheme, and dark is the
+ * text into a dark scheme on their own; the link does not — its `primary`
+ * on `surface` contrast is a fact about one scheme, and dark is the
  * scheme where it can go wrong. `uiMode` rather than `darkTheme = true` so
  * that what is under test is the same `isSystemInDarkTheme()` path the app
  * takes.

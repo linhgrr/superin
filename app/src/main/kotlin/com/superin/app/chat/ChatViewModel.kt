@@ -31,7 +31,7 @@ import java.util.UUID
  * and `tool_finished` as a pair, and everything between them is time the user is
  * watching.
  *
- * [tool] is the raw tool name (`todo_add`); the screen labels it through [stepLabel],
+ * [tool] is the raw tool name (`todo.add`, `todo__add` on the wire); the screen labels it through [stepLabel],
  * so the user reads their own language, not the identifier.
  */
 @Immutable
@@ -583,19 +583,21 @@ class ChatViewModel(
         _state.update { it.copy(error = null) }
     }
 
+    /** Asks the Chat screen to focus its composer once ("Ask Superin" from a plugin screen). */
+    fun requestComposerFocus() {
+        _state.update { it.copy(focusComposer = true) }
+    }
+
+    /** The composer took the focus [requestComposerFocus] asked for; the request is spent. */
+    fun composerFocusHandled() {
+        _state.update { it.copy(focusComposer = false) }
+    }
+
     /**
      * The plan changed -- a purchase verified -- so the exhausted row described the old one.
      * Cleared, not re-asked: the next send asks the server, and a wrong clear costs that one
      * round trip, the same cache rule [send] follows.
      */
-    fun requestComposerFocus() {
-        _state.update { it.copy(focusComposer = true) }
-    }
-
-    fun composerFocusHandled() {
-        _state.update { it.copy(focusComposer = false) }
-    }
-
     fun clearQuota() {
         _state.update { it.copy(quotaExhausted = false, quotaResetsAt = null) }
     }

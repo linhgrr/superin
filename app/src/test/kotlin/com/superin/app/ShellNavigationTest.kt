@@ -1,7 +1,9 @@
 package com.superin.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -281,6 +283,20 @@ class ShellNavigationTest {
         compose.onNodeWithText(string(R.string.chat_input_placeholder)).assertIsDisplayed()
         // The chat screen consumed the request, so a later return to Chat stays quiet.
         assertFalse(chatViewModel.state.value.focusComposer)
+        // And the flag was not vacuous: the field really holds the focus.
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w700dp-h600dp")
+    fun `at 600 dp and wider the rail shows all four tabs and selecting one works`() {
+        start()
+
+        listOf(R.string.tab_chat, R.string.tab_store, R.string.tab_apps, R.string.tab_profile)
+            .forEach { compose.onNodeWithText(string(it)).assertIsDisplayed() }
+        tap(R.string.tab_store)
+
+        compose.onNodeWithText(string(R.string.tab_store)).assertIsSelected()
     }
 
     @Test

@@ -157,7 +157,7 @@ fun ChatScreen(
     /** The composer took the focus [ChatUiState.focusComposer] asked for. */
     onComposerFocused: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf(TextFieldValue("")) }
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
     val composerFocus = remember { FocusRequester() }
     LaunchedEffect(state.focusComposer) {
@@ -195,9 +195,15 @@ fun ChatScreen(
         state.messages.filter { it.text.isNotBlank() || it.cards.isNotEmpty() || it.steps.isNotEmpty() }
     }
 
-    // Keep the newest bubble in view as the reply streams in.
-    LaunchedEffect(visible.lastOrNull(), state.streaming) {
-        if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
+    // No reply bubble yet: the user's own is the last visible message.
+    val pendingTurn = state.streaming && visible.lastOrNull()?.fromUser == true
+
+    // Keep the newest row in view as the reply streams in. The index counts what the LazyColumn
+    // below emits -- optional load-more, the date divider, the messages, the pending turn -- not
+    // the transcript, so it is right before the list has laid anything out.
+    val lastRow = (if (state.messageCursor != null) 1 else 0) + 1 + visible.size + (if (pendingTurn) 1 else 0) - 1
+    LaunchedEffect(visible.lastOrNull(), state.streaming, lastRow) {
+        if (visible.isNotEmpty()) listState.animateScrollToItem(lastRow)
     }
 
     // The sheet is a window of its own, so it sits outside the Column rather than
@@ -253,7 +259,8 @@ fun ChatScreen(
                 item { DateDivider(visible.first().at) }
                 items(visible, key = { it.displayKey }) { message ->
                     // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
-                    Box(if (animateItems) Modifier.animateItem() else Modifier) {
+                    // Removals are instant: a fading-out pending turn lingered as a ghost under the reply.
+                    Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) {
                         ChatBubble(
                             message,
                             entitledAppIds,
@@ -264,10 +271,9 @@ fun ChatScreen(
                         )
                     }
                 }
-                // No reply bubble yet: the user's own is the last visible message.
-                if (state.streaming && visible.last().fromUser) {
+                if (pendingTurn) {
                     item(key = "pending") {
-                        Box(if (animateItems) Modifier.animateItem() else Modifier) { PendingTurn() }
+                        Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) { PendingTurn() }
                     }
                 }
             }
@@ -337,6 +343,7 @@ fun ChatScreen(
             draft = draft,
             onDraftChange = { draft = it },
             streaming = state.streaming,
+            appsKnown = installed != null,
             onOpenApps = { appsSheetOpen = true },
             onSend = {
                 // Cleared unconditionally, which is today's behaviour and stays it: no

@@ -110,14 +110,20 @@ internal fun statusText(status: ChatStatus, bundled: Map<String, AppEntry>, apps
         is ChatStatus.Ready -> status.apps?.let { pluralStringResource(R.plurals.chat_status_ready, it, it) }
             ?: stringResource(R.string.chat_status_ready_plain)
         ChatStatus.Thinking -> stringResource(R.string.chat_thinking)
-        is ChatStatus.Using -> {
-            val appId = appIdOfTool(status.tool, bundled.keys + apps.map { it.id })
-            stringResource(
-                R.string.chat_status_using,
-                appId?.let { appLabel(it, bundled, apps) } ?: status.tool,
-            )
-        }
+        is ChatStatus.Using -> usingText(status.tool, bundled, apps)
     }
+
+/** "Using Todo" for a running [tool]: the status line and the running step say it the same way. */
+@Composable
+internal fun usingText(tool: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String {
+    val appId = appIdOfTool(tool, bundled.keys + apps.map { it.id })
+    return stringResource(R.string.chat_status_using, appId?.let { appLabel(it, bundled, apps) } ?: tool)
+}
+
+/** [appLabel] for an app known to be bundled, so there is always a name. */
+@Composable
+internal fun entryLabel(entry: AppEntry, apps: List<StoreAppOut>): String =
+    apps.firstOrNull { it.id == entry.appId }?.name ?: stringResource(entry.titleRes)
 
 /**
  * A 40dp top-bar icon button inside a 48dp touch target.
@@ -269,7 +275,7 @@ internal fun InstalledAppChip(
     val colors = accentOf(entry.appId, bundled).colors()
     AssistChip(
         onClick = { onOpen(AppRegistry.routeOf(entry.appId)) },
-        label = { Text(appLabel(entry.appId, bundled, apps) ?: stringResource(entry.titleRes)) },
+        label = { Text(entryLabel(entry, apps)) },
         leadingIcon = {
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                 AppGlyph(
@@ -294,6 +300,7 @@ internal fun ChatComposer(
     draft: TextFieldValue,
     onDraftChange: (TextFieldValue) -> Unit,
     streaming: Boolean,
+    appsKnown: Boolean,
     onOpenApps: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -306,7 +313,8 @@ internal fun ChatComposer(
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = onOpenApps, enabled = !streaming, modifier = Modifier.size(48.dp)) {
+            // Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
+            IconButton(onClick = onOpenApps, enabled = !streaming && appsKnown, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
                     contentDescription = stringResource(R.string.cd_open_apps),

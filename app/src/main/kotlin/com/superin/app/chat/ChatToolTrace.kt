@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,9 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.ui.AppGlyph
-import com.superin.platform.sdk.ui.accentOf
-import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.R as SdkR
@@ -97,12 +93,10 @@ internal fun ToolTrace(
     }
 }
 
-/** An app's display name: the catalogue's, else its entry's title, else [subject] itself (a raw tool). */
+/** An app's display name, else [subject] itself (a raw tool). */
 @Composable
 private fun nameOf(subject: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
-    apps.firstOrNull { it.id == subject }?.name
-        ?: bundled[subject]?.let { stringResource(it.titleRes) }
-        ?: subject
+    appLabel(subject, bundled, apps) ?: subject
 
 /**
  * A null [onToggle] means the steps are pinned open: the row is then not clickable and
@@ -143,20 +137,7 @@ private fun AppsRow(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         subjects.filter { it in appIds }.take(MAX_TILES).forEach { id ->
-            val accent = accentOf(id, bundled).colors()
-            Box(
-                Modifier.size(20.dp).background(accent.container, MaterialTheme.shapes.small),
-                contentAlignment = Alignment.Center,
-            ) {
-                // The glyph is a 24 dp icon; scaled into the 20 dp tile rather than overflowing it.
-                Box(Modifier.scale(0.7f)) {
-                    AppGlyph(
-                        appIconOf(id, bundled, apps.firstOrNull { it.id == id }?.icon),
-                        tint = accent.onContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
+            AppTile(id, bundled, apps, 20.dp)
         }
         Text(
             stringResource(R.string.chat_apps_used, names.joinToString(" · ")),
@@ -195,7 +176,7 @@ private fun StepRow(
         false -> SdkR.drawable.superin_ic_error
     }
     val text = when (step.ok) {
-        null -> stringResource(R.string.chat_status_using, nameOf(subject, bundled, apps))
+        null -> usingText(step.tool, bundled, apps)
         false -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
         true -> when (val label = stepLabel(step.tool, bundled, appIds)) {
             is StepLabel.Known -> stringResource(label.res)
