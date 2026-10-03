@@ -161,4 +161,6 @@
     <string name="chat_apps_empty_body">Each app you install gives Superin a new ability.</string>
     <string name="cd_installing">Installing</string>
     <string name="cd_open_apps">Show your apps</string>
+    <string name="store_installed_banner">Superin can now use %1$s\nTry: “%2$s”</string>
+    <string name="store_installed_try">Try it</string>
 </resources>

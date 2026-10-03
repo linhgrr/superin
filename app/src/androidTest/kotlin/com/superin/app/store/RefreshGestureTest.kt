@@ -108,7 +108,10 @@ class RefreshGestureTest {
             platformHttp(Dispatchers.IO) { respond("""{"prefs":[]}""", HttpStatusCode.OK, JSON_HEADERS) },
         )
         compose.setContent {
-            SuperinTheme { StoreRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {}, onPrompt = { _, _ -> }) }
+            SuperinTheme {
+                StoreRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {
+                }, onPrompt = { _, _ -> }, onToggleNotifications = { _, _ -> })
+            }
         }
         vm.refresh()
         compose.waitUntil(WAIT_MS) { requests.get() >= 1 }
@@ -133,7 +136,7 @@ class RefreshGestureTest {
         compose.setContent {
             SuperinTheme {
                 AppsRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {
-                }, onBrowseStore = {}, onPrompt = { _, _ -> })
+                }, onBrowseStore = {}, onPrompt = { _, _ -> }, onToggleNotifications = { _, _ -> })
             }
         }
         vm.refresh()

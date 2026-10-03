@@ -140,6 +140,7 @@ class AppsScreenTest {
                     onOpenApp = { opened += it },
                     onBrowseStore = { browseCount++ },
                     onPrompt = { _, _ -> },
+                    onToggleNotifications = notifications::setEnabled,
                 )
             }
         }

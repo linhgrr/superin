@@ -212,6 +212,14 @@ class StoreViewModel(
     val openBilling: SharedFlow<String> = _openBilling.asSharedFlow()
 
     /**
+     * The app id, once per successful install -- never an uninstall or a refused upgrade. What
+     * the shell hangs the "Superin can now use it" moment on. Buffered so the emit never waits
+     * on a collector: a missed banner is acceptable, a stuck mutation is not.
+     */
+    private val _installed = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val installed: SharedFlow<String> = _installed.asSharedFlow()
+
+    /**
      * Parents this ViewModel's *work* -- a refresh, an install -- so [signOut] can cancel
      * all of it at once.
      *
@@ -357,6 +365,7 @@ class StoreViewModel(
                 // again rather than drop it: [refresh] cancels the stale load, and the pull
                 // was a request for current data, which this is.
                 if (refreshJob?.isActive == true) refresh()
+                if (installed) _installed.emit(appId)
             } catch (e: CancellationException) {
                 // Rethrown before the Exception arm below: CancellationException IS an
                 // Exception and Kotlin takes the first matching clause.

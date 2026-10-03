@@ -81,6 +81,7 @@ fun AppsRoute(
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
+    onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
     val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
@@ -109,7 +110,7 @@ fun AppsRoute(
         // subscribed on another device since) simply unlocks the row. No client-side
         // decision about entitlement is added anywhere, which is the point.
         onUpgrade = vm::install,
-        onToggleNotifications = notifications::setEnabled,
+        onToggleNotifications = onToggleNotifications,
         onOpenApp = onOpenApp,
         onBrowseStore = onBrowseStore,
         onDetails = { detailsFor = it },
@@ -123,8 +124,9 @@ fun AppsRoute(
         onOpenApp = onOpenApp,
         onInstall = vm::install,
         onUninstall = vm::uninstall,
-        onToggleNotifications = notifications::setEnabled,
+        onToggleNotifications = onToggleNotifications,
         onPrompt = onPrompt,
+        popping = null,
         onDismiss = { detailsFor = null },
     )
 }

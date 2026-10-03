@@ -859,4 +859,57 @@ class StoreViewModelTest {
         assertEquals(listOf("todo", "notes"), loaded.apps.map { it.id })
         assertEquals(emptyList<StoreAppOut>(), ScreenState.Loading.apps)
     }
+
+    @Test
+    fun `a successful install emits its id once, and uninstall emits nothing`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        val installed = mutableListOf<String>()
+        backgroundScope.launch { vm.installed.collect { installed += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        dispatcher.scheduler.runCurrent()
+        assertEquals(listOf("todo"), installed)
+
+        vm.uninstall("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        dispatcher.scheduler.runCurrent()
+        assertEquals(listOf("todo"), installed)
+    }
+
+    @Test
+    fun `a premium_required refusal opens billing and installs nothing`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("""{"error":{"code":"premium_required","params":{}}}""", HttpStatusCode.Forbidden, JSON_HEADERS)
+            } else {
+                respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        val installed = mutableListOf<String>()
+        val billing = mutableListOf<String>()
+        backgroundScope.launch { vm.installed.collect { installed += it } }
+        backgroundScope.launch { vm.openBilling.collect { billing += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(emptyList<String>(), installed)
+        assertEquals(listOf("todo"), billing)
+    }
 }

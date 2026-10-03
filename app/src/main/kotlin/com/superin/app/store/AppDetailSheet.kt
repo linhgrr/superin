@@ -49,7 +49,6 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -73,12 +72,13 @@ internal fun AppDetailSheet(
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
+    popKey: String? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        AppDetailContent(app, entry, busy, notificationsEnabled, onAction, onPrompt, onToggleNotifications, onUninstall)
+        AppDetailContent(app, entry, busy, notificationsEnabled, onAction, onPrompt, onToggleNotifications, onUninstall, popKey)
     }
 }
 
@@ -93,6 +93,7 @@ private fun AppDetailContent(
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
+    popKey: String? = null,
 ) {
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.base)) {
@@ -100,7 +101,7 @@ private fun AppDetailContent(
             horizontalArrangement = Arrangement.spacedBy(Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppTile(appIconOf(app.id, mapOf(app.id to entry), app.icon), entry.accent, 72.dp)
+            PoppingAppTile(appIconOf(app.id, mapOf(app.id to entry), app.icon), entry.accent, 72.dp, popKey)
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

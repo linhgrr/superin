@@ -17,6 +17,8 @@ import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreViewModel
+import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.generated.ChatEvent
@@ -71,6 +73,11 @@ private const val ENTITLEMENT_BODY = """{"premium_active":true,"premium_until":n
  * which is that the transcript outlived the destination.
  */
 private const val SENT = "them viec"
+
+/** A Notes entry that offers one prompt, which is what the install banner suggests. */
+private class PromptingEntry(id: String) : AppEntry by TestAppEntry(id) {
+    override val prompts = listOf(AppPrompt(R.string.billing_title, sendNow = false))
+}
 
 /**
  * Answers one turn and nothing else: this test needs a bubble in the transcript, not a
@@ -201,7 +208,7 @@ class ShellNavigationTest {
                     billingViewModel,
                     notificationsViewModel,
                     profileViewModel,
-                    entries = listOf(TestAppEntry("todo"), TestAppEntry("notes")),
+                    entries = listOf(TestAppEntry("todo"), PromptingEntry("notes")),
                     identityStore = UserIdentityStore(RuntimeEnvironment.getApplication()),
                     deepLinkRoute = deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,
@@ -363,6 +370,20 @@ class ShellNavigationTest {
         // back to the Store to tap Install again.
         assertEquals(listOf(HttpStatusCode.Forbidden, HttpStatusCode.NoContent), notesInstalls)
         compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `installing an app offers to try it, and Try it fills the chat composer`() {
+        premium = true // the fake server accepts Notes' install
+        start()
+        tap(R.string.tab_store)
+        scrollAndTap(R.string.action_install)
+        val prompt = string(R.string.billing_title)
+        compose.onNodeWithText(string(R.string.store_installed_banner).format("Ghi chu", prompt)).assertIsDisplayed()
+
+        tap(R.string.store_installed_try)
+
+        compose.onNode(hasSetTextAction() and hasText(prompt)).assertIsDisplayed()
     }
 
     @Test

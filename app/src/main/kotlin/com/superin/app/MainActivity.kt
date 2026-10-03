@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,9 +27,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -100,13 +103,9 @@ private val TABS = listOf(
 class MainActivity : AppCompatActivity() {
     private val deepLinkRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
 
-    private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        requestNotificationPermissionIfNeeded()
         deepLinkRoute.value = intent.getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE)
         // The composables below never see the Application subclass -- they take the
         // graph. Keeps the "deps are handed down from the root" rule enforceable by
@@ -212,16 +211,6 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE)?.let { deepLinkRoute.value = it }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
     }
 }
 
@@ -355,6 +344,48 @@ internal fun Shell(
         }
     }
 
+    // Notification permission is asked when it matters -- after installing an app that notifies,
+    // and when a notification switch goes on -- never at launch, where it has no context to
+    // justify it. A denial is final for the OS dialog; the switch itself still records intent.
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val askNotificationPermission = {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val onToggleNotifications = { appId: String, enabled: Boolean ->
+        if (enabled) askNotificationPermission()
+        notificationsViewModel.setEnabled(appId, enabled)
+    }
+    // "Superin can now use X": the install lands as an ability, with the first example one tap
+    // from Chat. Skipped on Chat itself, whose own card already says it.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val onChatTab by rememberUpdatedState(selectedTab == "chat")
+    LaunchedEffect(Unit) {
+        storeViewModel.installed.collect { id ->
+            val app = storeViewModel.state.value.apps.firstOrNull { it.id == id } ?: return@collect
+            if (app.notifications == true) askNotificationPermission()
+            val entry = bundled[id] ?: return@collect
+            if (onChatTab) return@collect
+            val prompt = entry.prompts.firstOrNull() ?: return@collect
+            val promptText = context.getString(prompt.textRes)
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(R.string.store_installed_banner, app.name, promptText),
+                actionLabel = context.getString(R.string.store_installed_try),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                navController.openTab("chat")
+                chatViewModel.requestPrompt(promptText, prompt.sendNow)
+            }
+        }
+    }
+
     // Runs even when BillingRoute is not on screen: a purchase can verify while the user is
     // back in Chat, and onEntitlementChanged (catalogue refresh) has to fire regardless --
     // onPurchased (navigation) only fires when BillingRoute's LaunchedEffect is there to
@@ -387,6 +418,7 @@ internal fun Shell(
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     Scaffold(
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (!wide) {
                 NavigationBar {
@@ -459,6 +491,7 @@ internal fun Shell(
                                 navController.openTab("chat")
                                 chatViewModel.requestPrompt(text, sendNow)
                             },
+                            onToggleNotifications = onToggleNotifications,
                         )
                     }
                     composable("apps") {
@@ -474,6 +507,7 @@ internal fun Shell(
                                 navController.openTab("chat")
                                 chatViewModel.requestPrompt(text, sendNow)
                             },
+                            onToggleNotifications = onToggleNotifications,
                         )
                     }
                     composable("profile") {

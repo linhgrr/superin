@@ -11,6 +11,7 @@ import com.superin.platform.sdk.generated.StoreAppOut
  *
  * @param detailsFor the app whose sheet is open, or null for none. Held by the Route, which
  *   saves it across rotation.
+ * @param popping the app just installed, whose hero tile pops while its sheet is open.
  * @param onPrompt called after the sheet has been dismissed -- the prompt leaves for Chat.
  */
 @Composable
@@ -25,6 +26,7 @@ internal fun AppDetailSheetHost(
     onUninstall: (appId: String) -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
+    popping: String?,
     onDismiss: () -> Unit,
 ) {
     // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
@@ -42,6 +44,7 @@ internal fun AppDetailSheetHost(
             onPrompt(text, sendNow)
         },
         onToggleNotifications = { onToggleNotifications(app.id, it) },
+        popKey = popping.takeIf { it == app.id },
         onUninstall = {
             onUninstall(app.id)
             onDismiss()

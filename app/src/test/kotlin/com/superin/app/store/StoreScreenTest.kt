@@ -125,7 +125,9 @@ class StoreScreenTest {
         entries: Map<String, AppEntry> = bundled,
         onOpenApp: (String) -> Unit = {},
         onPrompt: (String, Boolean) -> Unit = { _, _ -> },
-    ) = compose.setContent { SuperinTheme { StoreRoute(vm, notifications, entries, onOpenApp, onPrompt) } }
+    ) = compose.setContent {
+        SuperinTheme { StoreRoute(vm, notifications, entries, onOpenApp, onPrompt, notifications::setEnabled) }
+    }
 
     // A button that is mid-install draws a spinner instead of its label and keeps the label as
     // its description, so both shapes are one button to a test.
