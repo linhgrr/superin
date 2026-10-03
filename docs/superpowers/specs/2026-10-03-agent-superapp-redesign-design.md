@@ -356,20 +356,23 @@ interface AppEntry {
 }
 ```
 
-`ChatCard` has a default (`DefaultChatCard`); the data members do not — a new app must
-describe itself. `AppEntryConformanceTest` asserts every bundled entry has ≥ 2
-abilities, ≥ 2 prompts, ≥ 1 data-use line, and a label for every tool its backend
-registers. `tools/new_app.py` stamps all members, their strings (en + vi) and the test.
+The data members have defaults so a test fake stays small; completeness is enforced for
+every *bundled* app by `AppEntryConformanceTest` (≥ 2 abilities, ≥ 2 prompts, ≥ 1
+data-use line, a label for every tool `tools.py` registers). `ChatCard` arrives in R3
+with its first consumer and defaults to `DefaultChatCard`. `tools/new_app.py` stamps all
+members, their strings (en + vi) and passes the test as generated.
 
 ## §11 Phases
 
 Each phase gets its own implementation plan (writing-plans), ends with the four gates
 green plus `ktlintFormat`, and is reviewed (`kta-code-review` for Kotlin) before the
-next starts.
+next starts. Each §9 component is built in the phase that first renders it
+(`SuggestionCard`, `IllustratedState`, `SectionHeader` → R2; `ActionCard` → R3; `StatusPill`
+→ R4; `SettingsRow` → R7).
 
 | Phase | Delivers |
 |---|---|
-| **R1 Foundation** | Rounded icons; mascot WebP + launcher icon; SDK components (§9) incl. `AppGlyph` move; `AppAccent`/`AppPrompt` + `AppEntry` members implemented by Todo, Reminders, Notes (strings en/vi); conformance test; `new_app.py` update |
+| **R1 Foundation** | Rounded icons; mascot WebP + launcher icon; `MascotArt`/`AgentAvatar`, app identity (`AppGlyph`, accents) moved to the SDK; `AppAccent`/`AppPrompt` + `AppEntry` members implemented by Todo, Reminders, Notes (strings en/vi); conformance test; `new_app.py` update |
 | **R2 Shell + Chat** | Restyled bar/rail, plugin-screen chrome with *Ask Superin*; Chat tab (§2.1–2.6) incl. history sheet with delete UI, apps sheet, quota card; shell and chat tests migrated |
 | **R3 Cards** | Backend §8.1–8.2 + codegen; plugin `ChatCard`s (§3); history renders cards and steps |
 | **R4 Store + My apps** | §4 (Store, detail sheet, install moment, My apps grid); backend §8.4 + suggestion card (§2.7) |
