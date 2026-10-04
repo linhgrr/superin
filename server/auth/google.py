@@ -17,9 +17,11 @@ class GoogleClaims(BaseModel):
 
 # google-auth verifies iat/exp with zero tolerance by default, so a token minted
 # a second or two ahead of this server's clock is rejected as "used too early" —
-# which hits the very first, freshest token most. A few seconds of skew makes
-# real sign-ins reliable without meaningfully widening the replay window.
-_CLOCK_SKEW_SECONDS = 10
+# which hits the very first, freshest token most. A minute, not seconds: a dev box
+# with its time service off was measured 26 s behind, and the VPS's NTP shares the
+# outbound link that periodically drops. The replay window barely moves: a Google ID
+# token lives an hour, and `exp` gets the same minute.
+_CLOCK_SKEW_SECONDS = 60
 
 
 def _default_verifier(token, request, audience, timeout_seconds: float):
