@@ -1,5 +1,10 @@
 package com.superin.app.store
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -160,6 +165,8 @@ class AppsScreenTest {
     // What MainActivity hands the screen: one AppEntry per plugin this build bundles.
     // The shell-owned entry has real shell/SDK resources, so the row exercises resource
     // resolution without coupling this suite to whichever plugins the build bundles.
+    private val snackbarHost = SnackbarHostState()
+
     private fun show(
         vm: StoreViewModel,
         prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""",
@@ -179,18 +186,22 @@ class AppsScreenTest {
         )
         compose.setContent {
             SuperinTheme {
-                AppsRoute(
-                    vm,
-                    notifications,
-                    activity,
-                    bundled = bundled,
-                    onOpenApp = { opened += it },
-                    onBrowseStore = { browseCount++ },
-                    onPrompt = { _, _ -> },
-                    onToggleNotifications = notifications::setEnabled,
-                    onOpenActivity = { seeAllCount++ },
-                    onOpenActivityTarget = { activityTargets += it },
-                )
+                Box {
+                    AppsRoute(
+                        vm,
+                        notifications,
+                        activity,
+                        bundled = bundled,
+                        snackbarHostState = snackbarHost,
+                        onOpenApp = { opened += it },
+                        onBrowseStore = { browseCount++ },
+                        onPrompt = { _, _ -> },
+                        onToggleNotifications = notifications::setEnabled,
+                        onOpenActivity = { seeAllCount++ },
+                        onOpenActivityTarget = { activityTargets += it },
+                    )
+                    SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
         vm.refresh()

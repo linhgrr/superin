@@ -14,6 +14,7 @@ import com.superin.platform.sdk.generated.StoreAppOut
  * @param detailsFor the app whose sheet is open, or null for none. Held by the Route, which
  *   saves it across rotation.
  * @param popping the app just installed, whose hero tile pops while its sheet is open.
+ * @param reloadFailed [error] is a failed reload, which the sheet never shows and a close must not clear.
  * @param onPrompt the prompt leaves for Chat; the sheet slides away behind it.
  * @param onSheetShown the app whose sheet is on screen, or null when none is. The sheet is its own
  *   window, so the Shell's snackbar would draw under its scrim; the Shell skips the install banner
@@ -35,6 +36,7 @@ internal fun AppDetailSheetHost(
     onPopped: () -> Unit,
     onSheetShown: (appId: String?) -> Unit,
     error: UserMessage?,
+    reloadFailed: Boolean,
     onErrorShown: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -59,10 +61,12 @@ internal fun AppDetailSheetHost(
         popKey = popping.takeIf { it == app.id },
         onPopped = onPopped,
         onUninstall = { onUninstall(app.id) },
-        // A failure the sheet already showed must not pop up as a snackbar afterwards. Not while the app is
-        // still pending (Uninstall slides the sheet away first): its outcome belongs to the screen then.
+        // Closing the sheet clears the failure it showed inline, so it does not pop up as a snackbar
+        // afterwards. A failed reload was never shown there, so it survives the close and gets the
+        // screen's snackbar with Retry. The pending guard only covers a swipe-dismiss of a sheet whose
+        // app is mid-request: Uninstall's slide-away captures this lambda before pending updates.
         onDismiss = {
-            if (app.id !in pending) onErrorShown()
+            if (app.id !in pending && !reloadFailed) onErrorShown()
             onDismiss()
         },
     )

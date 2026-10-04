@@ -21,7 +21,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -90,6 +89,7 @@ fun AppsRoute(
     notifications: NotificationsViewModel,
     activity: ActivityViewModel,
     bundled: Map<String, AppEntry>,
+    snackbarHostState: SnackbarHostState,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
@@ -117,10 +117,12 @@ fun AppsRoute(
     }
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetOpen = shownDetail(detailsFor, state.apps, bundled) != null
-    val detailsError = (state as? ScreenState.Data)?.error.takeIf { sheetOpen }
+    // A failed reload is not a failed tap: it keeps the screen's snackbar, Retry and all.
+    val detailsError = (state as? ScreenState.Data)?.takeIf { sheetOpen && !it.reloadFailed }?.error
     AppsScreen(
         state = state,
         bundled = bundled,
+        snackbarHostState = snackbarHostState,
         notificationPrefs = notificationPrefs,
         osNotificationsAllowed = osAllowed,
         recentActivity = recent,
@@ -149,6 +151,7 @@ fun AppsRoute(
     AppDetailSheetHost(
         detailsFor = detailsFor,
         error = detailsError,
+        reloadFailed = (state as? ScreenState.Data)?.reloadFailed == true,
         onErrorShown = vm::errorShown,
         apps = state.apps,
         pending = state.pending,
@@ -181,6 +184,7 @@ fun AppsRoute(
 fun AppsScreen(
     state: ScreenState<StoreContent>,
     bundled: Map<String, AppEntry>,
+    snackbarHostState: SnackbarHostState,
     notificationPrefs: Map<String, Boolean>,
     osNotificationsAllowed: Boolean,
     onRefresh: () -> Unit,
@@ -196,7 +200,6 @@ fun AppsScreen(
     onSeeAllActivity: () -> Unit,
     onActivityRow: (ActivityOut) -> Unit,
 ) {
-    val snackbar = remember { SnackbarHostState() }
     val data = state as? ScreenState.Data
     // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
     val message = data?.error.takeIf { !sheetOpen }
@@ -228,11 +231,10 @@ fun AppsScreen(
         }
         SuperinMessageSnackbar(
             message,
-            snackbar,
+            snackbarHostState,
             onShown = onErrorShown,
             onRetry = onRefresh.takeIf { data?.reloadFailed == true },
         )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -588,6 +590,7 @@ private fun AppsScreenPreview(
         AppsScreen(
             state = ScreenState.Data(StoreContent(apps), error = error),
             bundled = apps.associate { it.id to PreviewEntry },
+            snackbarHostState = remember { SnackbarHostState() },
             notificationPrefs = mapOf("todo" to false),
             osNotificationsAllowed = true,
             onRefresh = {},

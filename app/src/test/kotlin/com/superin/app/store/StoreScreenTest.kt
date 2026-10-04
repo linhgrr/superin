@@ -1,6 +1,12 @@
 package com.superin.app.store
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -123,13 +129,21 @@ class StoreScreenTest {
         platformHttp(dispatcher) { respond("""{"prefs":[]}""", HttpStatusCode.OK, JSON_HEADERS) },
     )
 
+    private val snackbarHost = SnackbarHostState()
+
     private fun showStore(
         vm: StoreViewModel,
         entries: Map<String, AppEntry> = bundled,
         onOpenApp: (String) -> Unit = {},
         onPrompt: (String, Boolean) -> Unit = { _, _ -> },
     ) = compose.setContent {
-        SuperinTheme { StoreRoute(vm, notifications, entries, onOpenApp, onPrompt, notifications::setEnabled) }
+        SuperinTheme {
+            // The shell owns the host the Route posts to; the test draws it the way the shell's Scaffold does.
+            Box {
+                StoreRoute(vm, notifications, entries, snackbarHost, onOpenApp, onPrompt, notifications::setEnabled)
+                SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+            }
+        }
     }
 
     // A button that is mid-install draws a spinner instead of its label and keeps the label as
@@ -437,6 +451,34 @@ class StoreScreenTest {
         compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
             .assertDoesNotExist()
         compose.onNodeWithText("Todo").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed install replaces an install banner showing on the shared host`() {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("""{"error":{"code":"unknown_app","params":{}}}""", HttpStatusCode.NotFound, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        // What the shell does after an install: a Long banner on the same host.
+        CoroutineScope(dispatcher).launch { snackbarHost.showSnackbar("banner", duration = SnackbarDuration.Long) }
+        compose.waitForIdle()
+        compose.onNodeWithText("banner").assertIsDisplayed()
+
+        installButtons().onFirst().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(SdkR.string.superin_error_unknown_app)).assertIsDisplayed()
+        compose.onNodeWithText("banner").assertDoesNotExist()
     }
 
     @Test

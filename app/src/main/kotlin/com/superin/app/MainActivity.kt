@@ -591,6 +591,7 @@ internal fun Shell(
                             storeViewModel,
                             notificationsViewModel,
                             bundled,
+                            snackbarHostState,
                             onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
                             onPrompt = { text, sendNow ->
                                 navController.openTab("chat")
@@ -606,6 +607,7 @@ internal fun Shell(
                             notificationsViewModel,
                             activityViewModel,
                             bundled,
+                            snackbarHostState,
                             onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
                             onOpenActivity = { navController.navigate("activity") },
                             onOpenActivityTarget = openActivityTarget,

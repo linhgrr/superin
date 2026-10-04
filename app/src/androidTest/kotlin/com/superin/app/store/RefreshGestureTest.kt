@@ -1,6 +1,7 @@
 package com.superin.app.store
 
 import androidx.annotation.StringRes
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
@@ -109,8 +110,15 @@ class RefreshGestureTest {
         )
         compose.setContent {
             SuperinTheme {
-                StoreRoute(vm, notifications, bundled = emptyMap(), onOpenApp = {
-                }, onPrompt = { _, _ -> }, onToggleNotifications = { _, _ -> })
+                StoreRoute(
+                    vm,
+                    notifications,
+                    bundled = emptyMap(),
+                    snackbarHostState = SnackbarHostState(),
+                    onOpenApp = {},
+                    onPrompt = { _, _ -> },
+                    onToggleNotifications = { _, _ -> },
+                )
             }
         }
         vm.refresh()
@@ -149,6 +157,7 @@ class RefreshGestureTest {
                     notifications,
                     activity,
                     bundled = emptyMap(),
+                    snackbarHostState = SnackbarHostState(),
                     onOpenApp = {},
                     onBrowseStore = {},
                     onPrompt = { _, _ -> },
