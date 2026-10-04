@@ -43,8 +43,8 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  * @param content called for [ScreenState.Data] and nowhere else. That is the contract:
  *   a screen cannot render its list, or its "nothing here yet" message, while the
  *   first request is still in flight. Emitted directly in the caller's own layout
- *   scope, not wrapped in a `Box` -- a slot may draw several siblings, such as an
- *   inline error above a list, and a `Box` would stack them instead of sequencing
+ *   scope, not wrapped in a `Box` -- a slot may draw several siblings, such as a
+ *   header above a pull-to-refresh box, and a `Box` would stack them instead of sequencing
  *   them. A caller that needs a weight or a fill applies it to the slot's own root,
  *   not to [modifier]. The second parameter is [ScreenState.Data.error] -- the failure
  *   that arrived over this content, shown with `SuperinMessageSnackbar` -- handed to the

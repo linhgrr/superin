@@ -2,6 +2,7 @@ package com.superin.platform.sdk.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -62,6 +65,21 @@ class ScreenChromeTest {
         val title = compose.onNodeWithText(string(R.string.superin_error_network)).fetchSemanticsNode().boundsInRoot
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         assertTrue(title.center.y in root.height / 3..root.height * 2 / 3)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun `in a slot too short for the illustration Retry can still be scrolled to and tapped`() {
+        var retried = 0
+        compose.setContent {
+            SuperinTheme {
+                SuperinErrorRetry(network, onRetry = { retried++ }, modifier = Modifier.height(120.dp))
+            }
+        }
+
+        compose.onNodeWithText(string(R.string.superin_action_retry)).performScrollTo().performClick()
+
+        assertEquals(1, retried)
     }
 
     @Test

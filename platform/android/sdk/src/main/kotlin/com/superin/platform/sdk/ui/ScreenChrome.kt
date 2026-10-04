@@ -1,6 +1,5 @@
 package com.superin.platform.sdk.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -47,12 +48,17 @@ fun SuperinLoading(modifier: Modifier = Modifier) {
  */
 @Composable
 fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-        IllustratedState(
-            MascotPose.Oops,
-            title = message.resolve(),
-            action = { Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) } },
-        )
+    // Centred by the Box, scrolled by the Column: in a slot shorter than the illustration (large font,
+    // landscape) Retry stays reachable. A scrolling Column that centred itself would get infinite
+    // max height, no free space, and top-align.
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            IllustratedState(
+                MascotPose.Oops,
+                title = message.resolve(),
+                action = { Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) } },
+            )
+        }
     }
 }
 
