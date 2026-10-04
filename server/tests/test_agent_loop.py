@@ -154,6 +154,7 @@ async def test_the_turns_cards_are_persisted_with_it(agent_db):
     assert [(card.app_id, card.title) for card in assistant.cards] == [("todo", "Mua sữa")]
     # Stored with the id the live turn streamed, so a reopened conversation keys the same card.
     streamed = [e.card for e in events if e.type == "card"]
+    assert all(card.id for card in assistant.cards)
     assert [c.id for c in assistant.cards] == [c.id for c in streamed if c is not None]
 
 

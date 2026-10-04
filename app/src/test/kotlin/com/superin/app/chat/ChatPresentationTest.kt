@@ -91,6 +91,7 @@ class ChatPresentationTest {
         assertEquals("web_search", readableToolName("web_search"))
         assertEquals("my.notes.add", readableToolName("my__notes__add"))
         assertEquals("todo.set_done", readableToolName("todo__set_done"))
+        assertEquals("todo.set__x", readableToolName("todo.set__x"))
     }
 
     @Test fun `a step reads its plugin's label, then the app's name, then the raw tool`() {

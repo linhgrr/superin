@@ -184,6 +184,18 @@ async def test_a_deleted_reminder_is_restored_under_its_own_id(reminders_client)
     assert (await reminders_client.get(BASE)).json()["items"] == [reminder]
 
 
+async def test_restore_replaces_a_live_reminder_and_refuses_a_passed_moment(reminders_client):
+    reminder = (await reminders_client.post(BASE, json=_daily_body())).json()
+
+    again = await reminders_client.post(f"{BASE}/{reminder['id']}/restore", json=_daily_body("Tắm nước ấm"))
+    assert again.status_code == 200
+    assert [item["text"] for item in (await reminders_client.get(BASE)).json()["items"]] == ["Tắm nước ấm"]
+
+    past = (utc_now() - timedelta(minutes=1)).isoformat()
+    late = await reminders_client.post(f"{BASE}/{reminder['id']}/restore", json={"text": "x", "at": past})
+    assert late.status_code == 422
+
+
 async def test_restore_takes_only_a_reminder_id(reminders_client):
     response = await reminders_client.post(f"{BASE}/not-a-reminder-id/restore", json=_daily_body())
     assert response.status_code == 422

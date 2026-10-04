@@ -53,6 +53,8 @@ internal data class ReminderCard(
     val text: String,
     val nextFireAt: Long,
     val repeat: CardRepeat?,
+    // The platform's id for this one card (ChatCard.id); null on cards stored before it existed.
+    val cardId: String? = null,
 )
 
 internal fun reminderCardOf(card: ChatCard): ReminderCard? {
@@ -69,7 +71,7 @@ internal fun reminderCardOf(card: ChatCard): ReminderCard? {
             time = params["time"] ?: return@let null,
         )
     }
-    return ReminderCard(id, card.title, next, repeat)
+    return ReminderCard(id, card.title, next, repeat, card.id)
 }
 
 internal data class ReminderCardUi(
@@ -128,7 +130,7 @@ internal class ReminderCardViewModel(private val api: RemindersApi, reminderId: 
 
 @Composable
 internal fun ReminderChatCardRoute(card: ReminderCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
-    val vm = viewModel(key = "reminders-card:${card.reminderId}") {
+    val vm = viewModel(key = "reminders-card:${card.cardId ?: card.reminderId}") {
         ReminderCardViewModel(RemindersApi(platform.http), card.reminderId)
     }
     ReminderChatCard(

@@ -49,9 +49,10 @@ fun appIdOfTool(tool: String, appIds: Collection<String>): String? {
 
 /**
  * `todo__add` -> `todo.add`, `my__notes__add` -> `my.notes.add`: the inverse of the server's
- * `wire_name`, which turns every dot into `__`. A readable name or a shell tool has none.
+ * `wire_name`, which turns every dot into `__`, so a wire name never has a dot. A name with
+ * one is already readable and is returned as is, `__` and all; so is a shell tool.
  */
-fun readableToolName(tool: String): String = tool.replace("__", ".")
+fun readableToolName(tool: String): String = if ('.' in tool) tool else tool.replace("__", ".")
 
 /** What one step reads (spec §2.3): the plugin's own label, else "Used <app>", else the raw tool. */
 sealed interface StepLabel {
