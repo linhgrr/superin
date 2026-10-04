@@ -189,3 +189,11 @@ def test_a_generated_app_describes_itself(tmp_path):
             "pantry_tool_list",
         ):
             assert f'name="{name}"' in strings, (locale, name)
+
+
+def test_a_generated_app_reports_feedback_through_a_snackbar(tmp_path):
+    # Spec section 9 Feedback: an action's outcome is a snackbar the ViewModel clears once shown.
+    new_app.generate(apps_dir=tmp_path, app_id="pantry", name="Pantry", icon="🥫")
+    kotlin = tmp_path / "pantry/ui/src/main/kotlin"
+    assert "SuperinMessageSnackbar(" in (kotlin / "PantryScreen.kt").read_text(encoding="utf-8")
+    assert "fun errorShown()" in (kotlin / "PantryViewModel.kt").read_text(encoding="utf-8")

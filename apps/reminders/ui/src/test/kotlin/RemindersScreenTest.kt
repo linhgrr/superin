@@ -1,5 +1,6 @@
 package com.superin.apps.reminders
 
+import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import java.time.ZoneId
 import com.superin.platform.sdk.R as SdkR
 
@@ -75,6 +77,7 @@ private fun RemindersScreenUnderTest(
     error: UserMessage? = null,
     reloadFailed: Boolean = false,
     onRefresh: () -> Unit = {},
+    onErrorShown: () -> Unit = {},
     editReminderId: String? = null,
     onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
@@ -87,7 +90,7 @@ private fun RemindersScreenUnderTest(
             onCreate = onCreate,
             onUpdate = onUpdate,
             onDelete = onDelete,
-            onErrorShown = {},
+            onErrorShown = onErrorShown,
             editReminderId = editReminderId,
         )
     }
@@ -285,6 +288,29 @@ class RemindersScreenTest {
         compose.waitForIdle()
 
         assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun `closing the editor untouched leaves a failed refresh's Retry snackbar standing`() {
+        var shown = 0
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = UserMessage(R.string.reminders_not_found),
+                reloadFailed = true,
+                onErrorShown = { shown++ },
+            )
+        }
+        compose.onNodeWithText("Stretch").performClick()
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.reminders_save)).assertDoesNotExist()
+        assertEquals(0, shown)
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 
     @Test

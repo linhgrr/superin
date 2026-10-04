@@ -138,10 +138,11 @@ fun NotesScreen(
     // The sheet draws its own save or delete failure inline; a snackbar would sit behind its scrim.
     val inlineError = target != null && actionAttempted
 
-    // Closing the editor forgets what it showed, so a failed attempt does not resurface as a snackbar.
+    // Closing the editor forgets what it showed, so a failed attempt does not resurface as a snackbar. Only an attempt's
+    // failure: a failed refresh's Retry snackbar was never shown inline and must survive the close.
     fun closeEditor() {
         target = null
-        onErrorShown()
+        if (actionAttempted) onErrorShown()
     }
 
     fun openEditor(note: NoteRow?) {

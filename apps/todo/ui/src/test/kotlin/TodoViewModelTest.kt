@@ -467,6 +467,56 @@ class TodoViewModelTest {
     }
 
     @Test
+    fun `a failed add over a loaded list is an action failure, not a reload failure`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Get) {
+                respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.add("Mua banh")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertNotNull(data(vm).error)
+        assertFalse(data(vm).reloadFailed)
+    }
+
+    @Test
+    fun `a failed loadMore over a loaded list is an action failure, not a reload failure`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":"c1"}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.loadMore()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertNotNull(data(vm).error)
+        assertFalse(data(vm).reloadFailed)
+    }
+
+    @Test
     fun `remove deletes a task from the list`() = runTest(dispatcher) {
         var deleted = false
         val http = platformHttp(dispatcher) { request ->

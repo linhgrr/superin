@@ -576,6 +576,7 @@ private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String)
                 onValueChange = onInputChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.todo_input_placeholder)) },
+                singleLine = true,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,

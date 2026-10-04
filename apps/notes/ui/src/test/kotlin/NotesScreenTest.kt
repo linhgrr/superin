@@ -67,6 +67,7 @@ private fun NotesScreenUnderTest(
     error: UserMessage? = null,
     reloadFailed: Boolean = false,
     onRefresh: () -> Unit = {},
+    onErrorShown: () -> Unit = {},
     query: String = "",
     tag: String? = null,
     // 320 dp is too short to lay the empty state out at all; its test passes a roomy screen.
@@ -88,7 +89,7 @@ private fun NotesScreenUnderTest(
                 onUpdate = { _, _, _, _, _ -> },
                 onDelete = { _, _ -> },
                 onLoadMore = {},
-                onErrorShown = {},
+                onErrorShown = onErrorShown,
             )
         }
     }
@@ -273,6 +274,27 @@ class NotesScreenTest {
         compose.waitForIdle()
 
         assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun `closing the editor untouched leaves a failed refresh's Retry snackbar standing`() {
+        var shown = 0
+        compose.setContent {
+            NotesScreenUnderTest(
+                rows(3),
+                highlighted = null,
+                error = notFound(),
+                reloadFailed = true,
+                onErrorShown = { shown++ },
+            )
+        }
+        compose.onNodeWithText("Note 1").performClick()
+
+        pressBack()
+
+        compose.onNodeWithText(string(R.string.notes_action_save)).assertDoesNotExist()
+        assertEquals(0, shown)
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 
     @Test
