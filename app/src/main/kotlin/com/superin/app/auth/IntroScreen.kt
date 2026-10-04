@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -228,12 +229,9 @@ internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modi
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         if (typed > 0) {
-            UserBubbleCard(Modifier.align(Alignment.End)) {
-                // The full prompt is what a screen reader gets; the typing is only for eyes.
-                Text(
-                    prompt.take(typed),
-                    Modifier.padding(Spacing.base).semantics { contentDescription = prompt },
-                )
+            // The full prompt is what a screen reader gets; the typing is only for eyes.
+            UserBubbleCard(Modifier.align(Alignment.End).semantics { contentDescription = prompt }) {
+                Text(prompt.take(typed), Modifier.padding(Spacing.base).semantics { hideFromAccessibility() })
             }
         }
         AnimatedVisibility(thinking) {

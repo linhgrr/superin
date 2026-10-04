@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -154,7 +155,8 @@ class IntroScreenTest {
         compose.mainClock.advanceTimeBy(DEMO_TOTAL_MS + 500)
 
         card().assertExists()
-        visiblePrompt().assertExists()
+        visiblePrompt().assertExists().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        compose.onNode(hasDescription(string(R.string.intro_demo_prompt))).assertExists()
     }
 
     @Test
