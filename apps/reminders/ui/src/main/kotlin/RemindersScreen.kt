@@ -14,8 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,9 +46,11 @@ import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.Repeat
+import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -76,7 +76,8 @@ private const val NEW_REMINDER = ""
  * out from under the FAB, and the snackbar's, so it sits above the FAB rather than on it.
  * 56dp is the M3 `FloatingActionButton` container size -- M3 exposes no public token for it.
  */
-private val FabClearance = 56.dp + Spacing.screenMargin * 2
+private val FabSize = 56.dp
+private val FabClearance = FabSize + Spacing.screenMargin * 2
 
 /**
  * This screen's integration half: the ViewModel's state collected here, its methods
@@ -207,9 +208,11 @@ fun RemindersScreen(
                             // PullToRefreshBox delivers its gesture through nested scroll
                             // alone -- no pointer input of its own -- so a non-scrollable
                             // child here would leave the pull with nothing to dispatch to.
-                            SuperinEmpty(
-                                stringResource(R.string.reminders_empty),
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            IllustratedState(
+                                MascotPose.Rest,
+                                title = stringResource(R.string.reminders_empty),
+                                body = stringResource(R.string.reminders_empty_body),
+                                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                             )
                         } else {
                             LazyColumn(
@@ -289,10 +292,7 @@ private fun RemindersItemRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
+    RaisedCard {
         Column(
             Modifier
                 .fillMaxWidth()

@@ -164,6 +164,7 @@ class RemindersScreenTest {
         compose.setContent { RemindersScreenUnderTest(emptyList()) }
 
         compose.onNodeWithText(string(R.string.reminders_empty)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_empty_body)).assertIsDisplayed()
     }
 
     @Test
