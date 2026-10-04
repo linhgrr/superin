@@ -10,7 +10,9 @@ on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths: [server/**, apps/**, Dockerfile, pyproject.toml, uv.lock, deploy/compose.yaml]
+    # apps/*/ui is each plugin's Android half: the server never reads it, so an app-only push
+    # must not redeploy an identical image.
+    paths: [server/**, apps/**, '!apps/*/ui/**', Dockerfile, pyproject.toml, uv.lock, deploy/compose.yaml]
 
 permissions:
   contents: read
