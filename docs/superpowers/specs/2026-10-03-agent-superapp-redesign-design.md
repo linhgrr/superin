@@ -301,8 +301,11 @@ plugin card, whose actions would reach the network before sign-in. The picker fo
 sign-in seen in this process, not a cold start with a stored session, and only for an
 account with nothing installed; a failed catalogue goes straight on. It lists every bundled
 catalogue app, preselects Todo and Reminders when free, and a premium app the account is not
-entitled to shows its pill and cannot be ticked. The picker asks for no permission itself:
-the Shell's install collector asks for notifications when a notifying app lands.
+entitled to shows its pill and cannot be ticked. When the selection includes an app that
+notifies, Start asks for notifications over the picker and hands to Chat on the answer: the
+installs land in milliseconds, before the Shell's install collector exists, so the picker is
+the only place that moment can be caught -- and with the Shell not yet composed, the dialog
+shows once.
 
 ## §7 Profile and paywall
 
