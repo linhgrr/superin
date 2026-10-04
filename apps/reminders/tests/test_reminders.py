@@ -172,3 +172,19 @@ async def test_a_monthly_card_carries_its_day(reminders_app):
     params = result["display"]["params"]
     assert params["monthDay"] == "5"
     assert "weekdays" not in params
+
+
+async def test_a_deleted_reminder_is_restored_under_its_own_id(reminders_client):
+    reminder = (await reminders_client.post(BASE, json=_daily_body())).json()
+    assert (await reminders_client.delete(f"{BASE}/{reminder['id']}")).status_code == 204
+
+    restored = await reminders_client.post(f"{BASE}/{reminder['id']}/restore", json=_daily_body())
+    assert restored.status_code == 200
+    assert restored.json() == reminder
+    assert (await reminders_client.get(BASE)).json()["items"] == [reminder]
+
+
+async def test_restore_takes_only_a_reminder_id(reminders_client):
+    response = await reminders_client.post(f"{BASE}/not-a-reminder-id/restore", json=_daily_body())
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"

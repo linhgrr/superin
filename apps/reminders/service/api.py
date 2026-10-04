@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Path, Response
 
 from server.sdk import AppContext, AppError, get_app_context
 
@@ -10,6 +11,8 @@ router = APIRouter()
 # Identity only: the platform gates every route here on install at the mount, and
 # binds ctx.app_id there too (server/entitlements.installed_context).
 Ctx = Depends(get_app_context)
+# What create and the tools mint: uuid4().hex.
+ReminderId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 
 async def _save(ctx: AppContext, reminder_id: str, body: ReminderIn) -> ReminderOut:
@@ -35,6 +38,14 @@ async def update_reminder(reminder_id: str, body: ReminderIn, ctx: AppContext = 
     # schedule() upserts, so without this check a PUT to a stale id would re-create it.
     if not any(s.key == reminder_id for s in await ctx.schedules()):
         raise AppError("reminders_not_found", status_code=404)
+    return await _save(ctx, reminder_id, body)
+
+
+@router.post("/reminders/{reminder_id}/restore", response_model=ReminderOut)
+async def restore_reminder(reminder_id: ReminderId, body: ReminderIn, ctx: AppContext = Ctx) -> ReminderOut:
+    # Undo of a delete: back under its own id, so a chat card or list row that names it stays
+    # right. No stale-id check, unlike PUT -- re-creating it is the point. Keys are per user
+    # and app, so this can only ever write the caller's own reminder.
     return await _save(ctx, reminder_id, body)
 
 
