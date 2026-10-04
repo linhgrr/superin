@@ -64,7 +64,7 @@
 - **R6-1 Intro persistence.**
   - `intro_seen` lives in its own `SharedPreferences` file (`superin_intro`), not in `UserIdentityStore`, which is cleared at sign-out. It describes the device, not the account.
   - It is written when page 4 becomes the settled page, by Skip or by swiping.
-- **R6-2 Fresh sign-in.** The gate shows only on a signed-out → signed-in transition seen in this process, held in `rememberSaveable` so a rotation keeps it. A cold start with a stored session goes straight to the Shell. If the process dies at the picker, the next launch skips the picker. That is acceptable: the picker is an offer, not a requirement.
+- **R6-2 Fresh sign-in.** The gate shows only on a signed-out → signed-in transition seen in this process, held in `rememberSaveable` so a rotation keeps it. A cold start with a stored session goes straight to the Shell. If the process dies at the picker, a restore from saved state shows it again; a cold start with the task gone skips it. That is acceptable: the picker is an offer, not a requirement.
 - **R6-3 Permission timing.**
   - Start installs the selection and hands to the Shell at once. The Shell's existing `installed` collector asks `POST_NOTIFICATIONS` when a notifying app's install lands, and skips the banner because Chat is current.
   - The gate asks for nothing itself. `installed` is a `SharedFlow` with no replay, so asking in both places could show the dialog twice.
