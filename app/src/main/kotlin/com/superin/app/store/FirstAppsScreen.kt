@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.chat.PREVIEW_BUNDLED
+import com.superin.app.push.rememberNotificationPermissionAsk
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AppTile
@@ -75,10 +76,16 @@ fun FirstAppsGate(vm: StoreViewModel, bundled: Map<String, AppEntry>, onDone: ()
     // the user toggles, so the defaults follow the first offer that arrives.
     var picked by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val selected = picked ?: firstAppsDefaults(offer, bundled.keys).toList()
+    // The dialog is asked here, before the hand-over: the Shell collects `installed` only once it is composed,
+    // so installs landing as it mounts would never ask. Once started, install flips `installed()` at once and
+    // must not tear the gate down under the dialog.
+    var started by rememberSaveable { mutableStateOf(false) }
+    val askNotifications = rememberNotificationPermissionAsk(onAnswered = onDone)
     // Only an account with nothing installed is offered a first pick (spec §6); anything else -- a
     // returning account, a failed catalogue, a build bundling nothing the server lists -- goes on.
     val handOver =
-        state is ScreenState.Error || (content != null && (content.installed().isNotEmpty() || offer.isEmpty()))
+        !started &&
+            (state is ScreenState.Error || (content != null && (content.installed().isNotEmpty() || offer.isEmpty())))
     LaunchedEffect(handOver) { if (handOver) onDone() }
     if (content == null || handOver) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -90,8 +97,10 @@ fun FirstAppsGate(vm: StoreViewModel, bundled: Map<String, AppEntry>, onDone: ()
         selected = selected.toSet(),
         onToggle = { id -> picked = if (id in selected) selected - id else selected + id },
         onStart = {
+            started = true
             selected.forEach(vm::install)
-            onDone()
+            val notifies = offer.any { it.id in selected && it.notifications == true }
+            if (!(notifies && askNotifications())) onDone()
         },
         onSkip = onDone,
     )

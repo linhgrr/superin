@@ -92,7 +92,7 @@
     <string name="sign_in_no_google_account">No Google account on this device. Add one, then sign in again.</string>
     <string name="sign_in_tagline">Your everyday AI assistant</string>
     <string name="sign_in_feature_answers">Instant answers &amp; drafting</string>
-    <string name="sign_in_feature_apps">A growing library of mini-apps</string>
+    <string name="sign_in_feature_apps">Apps that give Superin new abilities</string>
     <!-- %1$s is sign_in_consent_terms and %2$s is sign_in_consent_privacy; each one becomes a link. -->
     <string name="sign_in_consent">By continuing, you agree to the %1$s and the %2$s.</string>
     <string name="sign_in_consent_terms">Terms of Use</string>

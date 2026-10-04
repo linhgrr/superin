@@ -1,5 +1,6 @@
 package com.superin.app.store
 
+import android.Manifest
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private fun app(id: String, premium: Boolean = false) =
@@ -180,6 +182,54 @@ class FirstAppsScreenTest {
             setOf("POST /v1/store/apps/todo/install", "POST /v1/store/apps/reminders/install"),
             requested.toSet(),
         )
+    }
+
+    private val notifyingCatalogue = nothingInstalled.replace(
+        "\"installed\":false",
+        "\"notifications\":true,\"installed\":false",
+    )
+
+    private fun permission(granted: Boolean) {
+        val app = shadowOf(RuntimeEnvironment.getApplication())
+        if (granted) {
+            app.grantPermissions(
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        } else {
+            app.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    @Test fun `a notifying pick waits for the permission dialog before handing over`() {
+        permission(granted = false)
+        var done = 0
+        showGate(gateVm(notifyingCatalogue)) { done++ }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.first_apps_start)).performClick()
+        compose.waitForIdle()
+        assertEquals(0, done)
+        compose.onNodeWithText(string(R.string.first_apps_start)).assertExists()
+        assertEquals(2, requested.size)
+    }
+
+    @Test fun `a notifying pick with the permission granted hands over at once`() {
+        permission(granted = true)
+        var done = 0
+        showGate(gateVm(notifyingCatalogue)) { done++ }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.first_apps_start)).performClick()
+        compose.waitForIdle()
+        assertEquals(1, done)
+    }
+
+    @Test fun `a non-notifying pick hands over at once even without the permission`() {
+        permission(granted = false)
+        var done = 0
+        showGate(gateVm(nothingInstalled)) { done++ }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.first_apps_start)).performClick()
+        compose.waitForIdle()
+        assertEquals(1, done)
     }
 
     @Test fun `skip hands over without installing`() {

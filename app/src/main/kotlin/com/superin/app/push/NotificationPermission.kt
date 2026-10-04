@@ -10,11 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 
-/** Asks POST_NOTIFICATIONS (API 33+) when it is not granted yet -- when it matters, never at launch (spec §4.1). */
+/**
+ * Asks POST_NOTIFICATIONS (API 33+) when it is not granted yet -- when it matters, never at launch (spec §4.1).
+ * The returned lambda is true when it launched the dialog, and then [onAnswered] runs from its result, granted or
+ * denied; false when there was nothing to ask.
+ */
 @Composable
-fun rememberNotificationPermissionAsk(): () -> Unit {
+fun rememberNotificationPermissionAsk(onAnswered: () -> Unit = {}): () -> Boolean {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswered() }
     return remember(context, launcher) {
         {
             if (
@@ -23,6 +27,9 @@ fun rememberNotificationPermissionAsk(): () -> Unit {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                true
+            } else {
+                false
             }
         }
     }
