@@ -220,7 +220,8 @@ fun SuperinMessageSnackbar(
 - [ ] **Step 5: Template.** `tools/new_app.py` stamps the same pattern: `launchGuarded(reload)`, `errorShown()`, and a screen with a `SnackbarHost` plus `SuperinMessageSnackbar`. Run `uv run pytest -q tools` if tools tests exist. Otherwise generate a throwaway app into a temp dir and compile-read it, then delete it.
 - [ ] **Step 6: Retire the old APIs.**
   - Grep for `SuperinInlineError(` callers passing `onRetry`. If none remain, remove the parameter and its `TextButton`, and update the KDoc.
-  - Grep for `superin_error_prefix`. If it is unused, delete it in en and vi.
+  - Spec §9 names `IllustratedState` for the full-screen error, and the copy rule bans an "Error:" lead-in everywhere. So `SuperinErrorRetry` (the full-screen first-load error that `ScreenContent` draws) becomes `IllustratedState(MascotPose.Oops, title = message.resolve(), action = { Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) } })`, vertically centred in the space it is given, the same way the R7 empty states centre. Update its SDK tests.
+  - `superin_error_prefix` is then unused: delete it in en and vi, and fix any test that still expects the prefix.
 - [ ] **Step 7: Run the gates.**
   - `./gradlew :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest :apps-reminders-ui:testDebugUnitTest :apps-notes-ui:testDebugUnitTest :app:testDebugUnitTest ktlintCheck lintDebug` must be green.
   - Also run `uv run python tools/lint/check_isolation.py` and `uv run python tools/lint/check_composable_strings.py`.
