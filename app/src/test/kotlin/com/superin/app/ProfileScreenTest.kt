@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -149,19 +150,48 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun `sign out is one full-width row, like the rows above it`() {
+    fun `sign out is one full-width button, like the rows above it`() {
         showScreen()
 
         val signOut = hasText(string(R.string.settings_sign_out))
         compose.onAllNodes(signOut).assertCountEquals(1)
-        val row = compose.onNode(signOut)
+        val button = compose.onNode(signOut)
             .assert(hasClickAction())
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .getUnclippedBoundsInRoot()
-        // Spanning the terms row exactly: a TextButton wrapped its content and indented it.
+        // Spanning the terms row exactly: a wrapping button would not.
         val terms = compose.onNodeWithText(string(R.string.settings_terms)).getUnclippedBoundsInRoot()
-        assertEquals(terms.left, row.left)
-        assertEquals(terms.right, row.right)
+        assertEquals(terms.left, button.left)
+        assertEquals(terms.right, button.right)
+    }
+
+    @Test
+    fun `the plan pill reads Free with no plan and Premium for a subscriber`() {
+        show(entitlement = null)
+        // The pill beside the name and the plan card's own line.
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
+        compose.onNodeWithText(string(R.string.store_badge_premium)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the plan pill reads Premium when the plan is active`() {
+        show(entitlement = plan(premium = true, until = "2026-10-25T12:00:00+00:00"))
+
+        compose.onNodeWithText(string(R.string.store_badge_premium)).assertExists()
+        compose.onNodeWithText(string(R.string.profile_plan_free)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the delete row sits under the Privacy header and opens the dialog`() {
+        showScreen()
+
+        val header = compose.onNodeWithText(string(R.string.profile_section_privacy)).getUnclippedBoundsInRoot()
+        val terms = compose.onNodeWithText(string(R.string.settings_terms)).getUnclippedBoundsInRoot()
+        val delete = compose.onNodeWithText(string(R.string.settings_delete_account))
+            .assert(hasClickAction())
+            .getUnclippedBoundsInRoot()
+        val signOut = compose.onNodeWithText(string(R.string.settings_sign_out)).getUnclippedBoundsInRoot()
+        assertTrue(header.top < terms.top && terms.top < delete.top && delete.top < signOut.top)
     }
 
     @Test
@@ -190,7 +220,7 @@ class ProfileScreenTest {
 
         // A group, so TalkBack announces the three as one set of choices.
         compose.onNode(selectableGroup).onChildren().assertCountEquals(3)
-        languageOption(R.string.settings_language_vi).assertIsSelected()
+        radioOption(R.string.settings_language_vi).assertIsSelected()
     }
 
     @Test
@@ -199,7 +229,7 @@ class ProfileScreenTest {
         showScreen(selectedLanguage = "", onSelectLanguage = { picked += it })
 
         compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
-        languageOption(R.string.settings_language_en).performClick()
+        radioOption(R.string.settings_language_en).performClick()
 
         assertEquals(listOf("en"), picked)
         compose.onNode(isSelectable()).assertDoesNotExist()
@@ -212,7 +242,7 @@ class ProfileScreenTest {
         showScreen(selectedLanguage = "vi", onSelectLanguage = { picked += it })
 
         compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
-        languageOption(R.string.settings_language_vi).performClick()
+        radioOption(R.string.settings_language_vi).performClick()
 
         assertEquals(emptyList<String>(), picked)
         compose.onNode(isSelectable()).assertDoesNotExist()
@@ -235,7 +265,7 @@ class ProfileScreenTest {
         compose.onNodeWithText(string(R.string.settings_appearance)).performClick()
 
         compose.onNode(selectableGroup).onChildren().assertCountEquals(3)
-        languageOption(R.string.settings_appearance_dark).assertIsSelected()
+        radioOption(R.string.settings_appearance_dark).assertIsSelected()
     }
 
     @Test
@@ -244,9 +274,21 @@ class ProfileScreenTest {
         showScreen(onSelectAppearance = { picked += it })
 
         compose.onNodeWithText(string(R.string.settings_appearance)).performClick()
-        languageOption(R.string.settings_appearance_light).performClick()
+        radioOption(R.string.settings_appearance_light).performClick()
 
         assertEquals(listOf(Appearance.Light), picked)
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing the appearance already in force only closes the dialog`() {
+        val picked = mutableListOf<Appearance>()
+        showScreen(appearance = Appearance.Dark, onSelectAppearance = { picked += it })
+
+        compose.onNodeWithText(string(R.string.settings_appearance)).performClick()
+        radioOption(R.string.settings_appearance_dark).performClick()
+
+        assertEquals(emptyList<Appearance>(), picked)
         compose.onNode(isSelectable()).assertDoesNotExist()
     }
 
@@ -266,7 +308,7 @@ class ProfileScreenTest {
         // The most common post-read state: asked, answered, not Premium.
         show(entitlement = plan(used = 11, limit = 100))
 
-        compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
         compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
         compose.onNodeWithText(string(R.string.profile_messages_reset, *resetArgs(RESET))).assertExists()
         compose.onNode(progressBar).assertExists()
@@ -298,7 +340,7 @@ class ProfileScreenTest {
         // BillingUiState.entitlement. With no numbers there is nothing to put in the lines.
         show(entitlement = null)
 
-        compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
         compose.onNode(progressBar).assertDoesNotExist()
         compose.onNode(resetLine).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
@@ -311,7 +353,7 @@ class ProfileScreenTest {
 
         compose.onNode(resetLine).assertDoesNotExist()
         // ...and nothing else: the plan, its usage and the action all still render.
-        compose.onNodeWithText(string(R.string.profile_plan_free)).assertExists()
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
         compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
         compose.onNode(progressBar).assertExists()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
@@ -343,7 +385,7 @@ class ProfileScreenTest {
     fun `a premium user can open Play's subscription center`() {
         // Play policy: a subscriber must be able to find how to manage or cancel. Through the
         // Route with a fake UriHandler, so both the button and the URL the Route opens are pinned.
-        show(entitlement = plan(premium = true))
+        show(entitlement = plan(premium = true, until = "2026-10-25T12:00:00+00:00"))
 
         // Scrolled to, so the click lands inside the viewport whatever the window's height.
         compose.onNodeWithText(string(R.string.billing_manage)).performScrollTo().performClick()
@@ -414,13 +456,13 @@ class ProfileScreenTest {
         compose.setContent { SuperinTheme { ProfileRoute(vm = vm, onSignOut = {}) } }
 
         compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
-        languageOption(R.string.settings_language_vi).performClick()
+        radioOption(R.string.settings_language_vi).performClick()
         assertEquals("vi", AppCompatDelegate.getApplicationLocales().toLanguageTags())
 
         // System default clears the override rather than setting a locale — an
         // empty LocaleListCompat, not "" as a language tag among others.
         compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
-        languageOption(R.string.settings_language_system).performClick()
+        radioOption(R.string.settings_language_system).performClick()
         assertEquals("", AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
 
@@ -668,8 +710,8 @@ class ProfileScreenTest {
 
     private val selectableGroup = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
 
-    /** A radio in the language dialog; its label alone also matches the row behind it. */
-    private fun languageOption(@StringRes label: Int) = compose.onNode(isSelectable() and hasText(string(label)))
+    /** A radio in the language or appearance dialog; its label alone also matches the row behind it. */
+    private fun radioOption(@StringRes label: Int) = compose.onNode(isSelectable() and hasText(string(label)))
 
     /** Any reset line: what the string reads before its first slot. */
     private val resetLine

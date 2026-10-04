@@ -92,6 +92,7 @@
     <string name="profile_title">Hồ sơ</string>
     <string name="profile_signed_in">Đã đăng nhập</string>
     <string name="profile_section_settings">Cài đặt</string>
+    <string name="profile_section_privacy">Quyền riêng tư</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_appearance">Giao diện</string>
     <string name="settings_appearance_system">Theo hệ thống</string>

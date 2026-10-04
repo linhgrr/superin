@@ -101,6 +101,7 @@
     <string name="profile_title">Profile</string>
     <string name="profile_signed_in">Signed in</string>
     <string name="profile_section_settings">Settings</string>
+    <string name="profile_section_privacy">Privacy</string>
     <string name="settings_language">Language</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_appearance_system">System default</string>

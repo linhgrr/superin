@@ -3,7 +3,9 @@ package com.superin.platform.sdk.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -39,6 +43,19 @@ class ComponentsTest {
         compose.onNode(hasClickAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertHeightIsAtLeast(48.dp)
             .performClick()
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun `a settings row draws its headline in the colour it is given`() {
+        var clicks = 0
+        compose.setContent {
+            SuperinTheme { SettingsRow("Delete", onClick = { clicks++ }, headlineColor = Color.Red) }
+        }
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Delete").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertEquals(Color.Red, results.single().layoutInput.style.color)
+        compose.onNodeWithText("Delete").performClick()
         assertEquals(1, clicks)
     }
 

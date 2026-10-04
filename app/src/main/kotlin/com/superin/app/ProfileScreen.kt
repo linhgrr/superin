@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +64,11 @@ import com.superin.app.billing.activeUntilText
 import com.superin.app.billing.countText
 import com.superin.app.billing.messagesResetMillis
 import com.superin.platform.sdk.generated.EntitlementOut
+import com.superin.platform.sdk.ui.RaisedCard
+import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SettingsRow
+import com.superin.platform.sdk.ui.StatusPill
+import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -222,13 +227,7 @@ fun ProfileScreen(
                 // longer ends in a text button carrying its own content padding.
                 .padding(bottom = Spacing.xl),
         ) {
-            Card(
-                Modifier.fillMaxWidth().padding(top = Spacing.base),
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            ) {
+            RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base)) {
                 Row(
                     Modifier.padding(Spacing.base),
                     verticalAlignment = Alignment.CenterVertically,
@@ -240,24 +239,24 @@ fun ProfileScreen(
                         // semantics -- the initials would otherwise be read out before it.
                         Box(
                             Modifier
-                                .size(56.dp)
+                                .size(48.dp)
                                 .clearAndSetSemantics {}
-                                .background(MaterialTheme.colorScheme.primaryFixed, CircleShape),
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 initialsOf(name, email),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryFixed,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
-                        Column(Modifier.padding(start = Spacing.base)) {
+                        Column(Modifier.weight(1f).padding(start = Spacing.base)) {
                             Text(name ?: email!!, style = MaterialTheme.typography.titleMedium)
                             // Only when it adds something the name line does not already say.
                             if (email != null && email != name) {
                                 Text(
                                     email,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -266,14 +265,19 @@ fun ProfileScreen(
                         Icon(
                             painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
                             contentDescription = null,
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(48.dp),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             stringResource(R.string.profile_signed_in),
-                            Modifier.padding(start = Spacing.base),
+                            Modifier.weight(1f).padding(start = Spacing.base),
                             style = MaterialTheme.typography.titleMedium,
                         )
+                    }
+                    if (entitlement?.premiumActive == true) {
+                        StatusPill(stringResource(R.string.store_badge_premium), StatusTone.Positive)
+                    } else {
+                        StatusPill(stringResource(R.string.profile_plan_free), StatusTone.Neutral)
                     }
                 }
             }
@@ -284,11 +288,7 @@ fun ProfileScreen(
             // instead of an offer to buy it again.
             PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.base))
 
-            Text(
-                stringResource(R.string.profile_section_settings),
-                Modifier.padding(top = Spacing.lg),
-                style = MaterialTheme.typography.titleSmall,
-            )
+            SectionHeader(stringResource(R.string.profile_section_settings), Modifier.padding(top = Spacing.sm))
 
             SettingsRow(
                 headline = stringResource(R.string.settings_appearance),
@@ -308,56 +308,20 @@ fun ProfileScreen(
                 NotificationsOffCard(onOpenNotificationSettings)
             }
 
-            // Under Settings rather than an "About" header of their own: sign-out follows
-            // them, and would otherwise read as an "About" item.
+            SectionHeader(stringResource(R.string.profile_section_privacy))
             SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
             SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
-
-            // A row like the ones above it, not a TextButton: the button's own content padding
-            // indented it past the text every other line starts at.
+            // A row like the two above, in the error colour: the one irreversible line among
+            // them, and a dialog still has to confirm it.
             SettingsRow(
-                headline = stringResource(R.string.settings_sign_out),
-                onClick = onSignOut,
+                headline = stringResource(R.string.settings_delete_account),
+                onClick = { confirming = true },
                 headlineColor = MaterialTheme.colorScheme.error,
             )
 
-            // Sign-out is already error-coloured, so colour can no longer be the thing
-            // that says "only one of these is recoverable" -- and a divider between two
-            // red buttons would still leave two red buttons. Containment does it
-            // instead: sign-out is one more line in the settings list a thumb is already
-            // travelling down, and this is a bounded surface the list does not continue
-            // into, so a slip cannot land here. An error-tinted *container* and not a
-            // filled error Button, because M3 emphasis means importance -- the loudest
-            // control on the screen would be the one nobody came for.
-            Card(
-                Modifier.fillMaxWidth().padding(top = Spacing.xl),
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                ),
-            ) {
-                TextButton(
-                    onClick = { confirming = true },
-                    modifier = Modifier.padding(Spacing.sm),
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-                ) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
-                        contentDescription = null,
-                    )
-                    Text(
-                        stringResource(R.string.settings_delete_account),
-                        Modifier.padding(start = Spacing.sm),
-                    )
-                }
-            }
-
             // Inline rather than replacing the screen: the account is still there and the
-            // user is still signed in, so the next thing they may want is this same
-            // button. Outside the card above, where `error` on `surface` is the pair the
-            // palette's contrast test actually pins.
+            // user is still signed in, so the next thing they may want is this same row.
+            // `error` on `surface` is the pair the palette's contrast test actually pins.
             //
             // A live region because the modal has just closed and this row is the only
             // report of the outcome the user was waiting on -- without it TalkBack says
@@ -369,9 +333,13 @@ fun ProfileScreen(
                 }
             }
 
+            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl)) {
+                Text(stringResource(R.string.settings_sign_out))
+            }
+
             Text(
                 stringResource(R.string.profile_version, versionName),
-                Modifier.fillMaxWidth().padding(top = Spacing.xl),
+                Modifier.fillMaxWidth().padding(top = Spacing.base),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -570,11 +538,7 @@ private fun PlanCard(
     modifier: Modifier = Modifier,
 ) {
     val premium = entitlement?.takeIf { it.premiumActive }
-    Card(
-        modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
+    RaisedCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(Spacing.base)) {
             Column(Modifier.semantics(mergeDescendants = true) {}) {
                 Text(stringResource(R.string.profile_plan_title), style = MaterialTheme.typography.titleSmall)
@@ -691,11 +655,12 @@ private fun ProfileScreenPreviewDark() = ProfileScreenPreview(darkTheme = true)
 @Composable
 private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = false, selectedLanguage = "vi")
 
-/** The fallback: a session with no persisted identity yet -- the generic icon + "signed in". */
+/** The Appearance row naming Dark, under a dark theme. */
 @Preview(name = "Profile, appearance Dark", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 private fun ProfileScreenPreviewAppearanceDark() = ProfileScreenPreview(darkTheme = true, appearance = Appearance.Dark)
 
+/** The fallback: a session with no persisted identity yet -- the generic icon + "signed in". */
 @Preview(name = "Profile, no identity", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 private fun ProfileScreenPreviewNoIdentity() = ProfileScreenPreview(darkTheme = false, state = ProfileUiState())
