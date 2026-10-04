@@ -3,6 +3,7 @@ package com.superin.platform.sdk.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -11,7 +12,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -137,25 +137,57 @@ class ScreenChromeTest {
     @Test
     fun `a snackbar reports shown once it times out`() {
         var shown = 0
+        compose.mainClock.autoAdvance = false
         snackbar(mutableStateOf(network), onShown = { shown++ }, onRetry = null)
 
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
+        assertEquals(0, shown)
+
         compose.mainClock.advanceTimeBy(15_000)
-        compose.waitUntil { shown == 1 }
 
         assertEquals(1, shown)
     }
 
     @Test
-    fun `a second message replaces the first instead of queueing`() {
+    fun `a second message replaces the first at once instead of queueing`() {
+        // Virtual time stops well short of the 10 s Long duration, so only a replace can remove the first.
+        // waitForIdle applies the state write: with autoAdvance off nothing else would recompose.
+        compose.mainClock.autoAdvance = false
         val message = mutableStateOf<UserMessage?>(network)
         snackbar(message, onShown = {}, onRetry = null)
+        compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
 
         message.value = other
-        compose.waitUntil {
-            compose.onAllNodesWithText(string(R.string.superin_error_server_down)).fetchSemanticsNodes().isNotEmpty()
-        }
-
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText(string(R.string.superin_error_network)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.superin_error_server_down)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a message dismisses another caller's snackbar on the same host`() {
+        compose.mainClock.autoAdvance = false
+        val host = SnackbarHostState()
+        val message = mutableStateOf<UserMessage?>(null)
+        compose.setContent {
+            SuperinTheme {
+                Box {
+                    SnackbarHost(host)
+                    LaunchedEffect(Unit) { host.showSnackbar("other") }
+                    SuperinMessageSnackbar(message.value, host, onShown = {})
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("other").assertIsDisplayed()
+
+        message.value = network
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+
+        compose.onNodeWithText("other").assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
     }
 }

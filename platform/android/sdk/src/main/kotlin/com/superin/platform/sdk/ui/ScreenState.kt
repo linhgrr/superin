@@ -37,15 +37,13 @@ sealed interface ScreenState<out T> {
      * @param refreshing a reload in flight over this same content. Not screen-specific --
      *   every screen that loads anything can be reloading -- which is why it is here and
      *   not in `T` alongside `hasMore` and `nextCursor`.
+     * @param reloadFailed the error is a failed reload of this content, so *Retry* reloads; false for a
+     *   failed action, whose own control is still on screen.
      */
     data class Data<T>(
         val value: T,
         val error: UserMessage? = null,
         val refreshing: Boolean = false,
-        /**
-         * The error is a failed reload of this content, so *Retry* reloads; false for a failed
-         * action, whose own control is still on screen.
-         */
         val reloadFailed: Boolean = false,
     ) : ScreenState<T>
 
