@@ -1,6 +1,5 @@
 package com.superin.apps.notes
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,9 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.StatusPill
+import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -190,18 +190,8 @@ internal fun NotesEditorSheet(
  */
 @Composable
 internal fun NoteTagPill(tag: String, modifier: Modifier = Modifier) {
-    Text(
-        tag,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        // A tag may be forty characters; on a card three of them share the row's width, so
-        // the long one has to shorten itself rather than push the others out of it.
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, PillShape)
-            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-    )
+    // StatusPill already shortens a long tag to one line, so three of them can share a card's row.
+    StatusPill(tag, StatusTone.Neutral, modifier)
 }
 
 @Preview(name = "Notes editor, light", showBackground = true, widthDp = 360, heightDp = 720)

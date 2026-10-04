@@ -60,11 +60,12 @@ private fun NotesScreenUnderTest(
     highlighted: String?,
     // The comment keeps ktlint from collapsing three parameters onto one line.
     error: UserMessage? = null,
+    query: String = "",
 ) {
     SuperinTheme {
         Box(Modifier.fillMaxWidth().height(320.dp)) {
             NotesScreen(
-                state = ScreenState.Data(NotesContent(notes), error = error),
+                state = ScreenState.Data(NotesContent(notes, query = query), error = error),
                 highlightedNoteId = highlighted,
                 onRefresh = {},
                 onSearch = {},
@@ -108,7 +109,8 @@ class NotesScreenTest {
 
     // Resolved rather than hard-coded: values-vi/ translates these, and the label a
     // hermetic test asserts on must not depend on the JVM's default locale.
-    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+    private fun string(@StringRes id: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(id, *args)
 
     private fun notFound() = UserMessage(R.string.notes_note_not_found)
 
@@ -130,6 +132,22 @@ class NotesScreenTest {
         // blank screen would pass the second assertion on its own.
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         compose.onNodeWithText(string(R.string.notes_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an empty notebook shows the title and the line that points at Superin`() {
+        compose.setContent { NotesScreenUnderTest(emptyList(), highlighted = null) }
+
+        compose.onNodeWithText(string(R.string.notes_empty)).assertExists()
+        compose.onNodeWithText(string(R.string.notes_empty_body)).assertExists()
+    }
+
+    @Test
+    fun `a search that finds nothing says so and adds no body line`() {
+        compose.setContent { NotesScreenUnderTest(emptyList(), highlighted = null, query = "zzz") }
+
+        compose.onNodeWithText(string(R.string.notes_empty_search, "zzz")).assertExists()
+        compose.onNodeWithText(string(R.string.notes_empty_body)).assertDoesNotExist()
     }
 
     @Test

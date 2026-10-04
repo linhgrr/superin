@@ -27,9 +27,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.isRefreshing
@@ -172,9 +174,17 @@ fun NotesScreen(
                             // PullToRefreshBox delivers its gesture through nested scroll
                             // alone -- no pointer input of its own -- so a non-scrollable
                             // child here would leave the pull with nothing to dispatch to.
-                            SuperinEmpty(
-                                emptyLine(content),
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            IllustratedState(
+                                MascotPose.Rest,
+                                title = emptyLine(content),
+                                // Only the plain empty notebook has something to suggest;
+                                // a search or tag miss is just a miss.
+                                body = if (content.query.isBlank() && content.tag == null) {
+                                    stringResource(R.string.notes_empty_body)
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                             )
                         } else {
                             NotesList(
@@ -381,18 +391,15 @@ private fun NotesList(
 
 @Composable
 private fun NoteCard(note: NoteRow, highlighted: Boolean, onOpen: () -> Unit) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            // The card already owns this row's background, so the highlight is its
-            // container colour rather than a Modifier.background underneath it -- two
-            // backgrounds would leave the tint clipped to the card's corners.
-            containerColor = if (highlighted) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-        ),
+    RaisedCard(
+        // The card already owns this row's background, so the highlight is its
+        // container colour rather than a Modifier.background underneath it -- two
+        // backgrounds would leave the tint clipped to the card's corners.
+        containerColor = if (highlighted) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
     ) {
         Column(
             Modifier
