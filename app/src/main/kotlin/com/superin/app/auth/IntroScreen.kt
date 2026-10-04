@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -189,25 +190,31 @@ private fun PageDots(current: Int) {
 
 /**
  * Page 2 art: the user ask types itself, the agent thinks, and the card it answers with lands.
- * [playing] is true only while this page is the settled one; off it, or with animators off, the
- * demo is its final frame -- never half-typed.
+ * [playing] is true only while this page is the settled one. A page not yet played waits at the
+ * start frame (nothing drawn) while it slides in; with animators off, or once played and left, it
+ * is the final frame -- never half-typed.
  */
 @Composable
 internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modifier = Modifier) {
     val bundled = remember(entries) { entries.associateBy { it.appId } }
     val reminders = bundled["reminders"]
     val prompt = stringResource(R.string.intro_demo_prompt)
-    val animate = playing && ValueAnimator.areAnimatorsEnabled()
-    var typed by remember(prompt) { mutableIntStateOf(if (animate) 0 else prompt.length) }
+    val enabled = ValueAnimator.areAnimatorsEnabled()
+    val animate = playing && enabled
+    var played by remember { mutableStateOf(false) }
+    var typed by remember(prompt) { mutableIntStateOf(if (enabled) 0 else prompt.length) }
     var thinking by remember { mutableStateOf(false) }
-    var cardShown by remember { mutableStateOf(!animate) }
+    var cardShown by remember { mutableStateOf(!enabled) }
     LaunchedEffect(animate, prompt) {
         if (!animate) {
-            typed = prompt.length
-            thinking = false
-            cardShown = true
+            if (!enabled || played) {
+                typed = prompt.length
+                thinking = false
+                cardShown = true
+            }
             return@LaunchedEffect
         }
+        played = true
         typed = 0
         cardShown = false
         while (typed < prompt.length) {
@@ -220,12 +227,14 @@ internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modi
         cardShown = true
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        UserBubbleCard(Modifier.align(Alignment.End)) {
-            // The full prompt is what a screen reader gets; the typing is only for eyes.
-            Text(
-                prompt.take(typed),
-                Modifier.padding(Spacing.base).clearAndSetSemantics { contentDescription = prompt },
-            )
+        if (typed > 0) {
+            UserBubbleCard(Modifier.align(Alignment.End)) {
+                // The full prompt is what a screen reader gets; the typing is only for eyes.
+                Text(
+                    prompt.take(typed),
+                    Modifier.padding(Spacing.base).semantics { contentDescription = prompt },
+                )
+            }
         }
         AnimatedVisibility(thinking) {
             Row(
@@ -260,18 +269,21 @@ private const val TILE_STAGGER_MS = 90L
 internal fun IntroAppsArt(entries: List<AppEntry>, playing: Boolean, modifier: Modifier = Modifier) {
     val bundled = remember(entries) { entries.associateBy { it.appId } }
     val tiles = entries.take(MAX_TILES)
-    val animate = playing && ValueAnimator.areAnimatorsEnabled()
-    val progress = remember(tiles.size) { List(tiles.size) { Animatable(if (animate) 0f else 1f) } }
+    val enabled = ValueAnimator.areAnimatorsEnabled()
+    val animate = playing && enabled
+    var played by remember { mutableStateOf(false) }
+    val progress = remember(tiles.size) { List(tiles.size) { Animatable(if (enabled) 0f else 1f) } }
     LaunchedEffect(animate, progress) {
+        if (animate) played = true
         progress.forEachIndexed { i, p ->
-            if (!animate) {
-                p.snapTo(1f)
-            } else {
+            if (animate) {
                 p.snapTo(0f)
                 launch {
                     delay(TILE_STAGGER_MS * i)
                     p.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
                 }
+            } else if (!enabled || played) {
+                p.snapTo(1f)
             }
         }
     }

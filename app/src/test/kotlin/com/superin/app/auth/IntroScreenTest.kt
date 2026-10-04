@@ -2,6 +2,9 @@ package com.superin.app.auth
 
 import android.animation.ValueAnimator
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -127,14 +130,14 @@ class IntroScreenTest {
 
     private fun card() = compose.onNodeWithTag(DEMO_CARD_TAG)
 
-    private fun promptShown() = compose.onNode(hasDescription(string(R.string.intro_demo_prompt))).assertExists()
+    private fun visiblePrompt() = compose.onNode(hasText(string(R.string.intro_demo_prompt)), useUnmergedTree = true)
 
     @Test
     fun `with animators off the demo shows the prompt and the card at once`() {
         setDurationScale(0f)
         try {
             showDemo(playing = true)
-            promptShown()
+            visiblePrompt().assertExists()
             card().assertExists()
         } finally {
             setDurationScale(1f)
@@ -146,23 +149,42 @@ class IntroScreenTest {
         compose.mainClock.autoAdvance = false
         showDemo(playing = true)
         card().assertDoesNotExist()
+        visiblePrompt().assertDoesNotExist()
 
         compose.mainClock.advanceTimeBy(DEMO_TOTAL_MS + 500)
 
         card().assertExists()
-        promptShown()
+        visiblePrompt().assertExists()
     }
 
     @Test
-    fun `a demo that is not playing shows the final frame`() {
+    fun `a demo that is not playing and never played waits at the start frame`() {
         showDemo(playing = false)
-        promptShown()
+        card().assertDoesNotExist()
+        visiblePrompt().assertDoesNotExist()
+    }
+
+    @Test
+    fun `a demo left mid-typing jumps to the final frame`() {
+        var playing by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { SuperinTheme { IntroDemo(playing, listOf(TestAppEntry())) } }
+        compose.mainClock.advanceTimeBy(5 * 35L)
+        card().assertDoesNotExist()
+        visiblePrompt().assertDoesNotExist()
+
+        playing = false
+        compose.mainClock.advanceTimeBy(500)
+
         card().assertExists()
+        visiblePrompt().assertExists()
     }
 
     @Test
     fun `the demo card is named for the reminders entry`() {
-        showDemo(playing = false, entries = listOf(TestAppEntry("reminders")))
+        compose.mainClock.autoAdvance = false
+        showDemo(playing = true, entries = listOf(TestAppEntry("reminders")))
+        compose.mainClock.advanceTimeBy(DEMO_TOTAL_MS + 500)
         compose.onNode(hasText(string(R.string.app_name)), useUnmergedTree = true).assertExists()
     }
 
@@ -170,13 +192,14 @@ class IntroScreenTest {
     fun `swiping to the last page marks the intro seen once`() {
         show()
 
-        repeat(INTRO_PAGES - 1) {
+        repeat(INTRO_PAGES - 1) { swipe ->
             compose.onNode(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
             ).performTouchInput {
                 swipeLeft()
             }
             compose.waitForIdle()
+            if (swipe < INTRO_PAGES - 2) assertEquals(0, introSeenCalls)
         }
 
         text(R.string.sign_in_google_button).assertExists()
