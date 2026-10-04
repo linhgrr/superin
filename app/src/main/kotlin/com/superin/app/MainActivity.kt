@@ -195,9 +195,12 @@ class MainActivity : AppCompatActivity() {
                     lastSignedIn = signedIn
                 }
                 val entries = remember { AppRegistry.load() }
+                // Derived, not just the flag: the effect above runs after the composition where signedIn first
+                // turns true, and the flag alone would mount the Shell for that frame before the gate replaces it.
+                val showFirstApps = offerFirstApps || isFreshSignIn(lastSignedIn, signedIn)
                 if (signedIn) {
                     val bundled = remember(entries) { entries.associateBy { it.appId } }
-                    if (offerFirstApps) {
+                    if (showFirstApps) {
                         FirstAppsGate(storeViewModel, bundled, onDone = { offerFirstApps = false })
                     } else {
                         Shell(

@@ -70,6 +70,10 @@ fun FirstAppsGate(vm: StoreViewModel, bundled: Map<String, AppEntry>, onDone: ()
     LaunchedEffect(Unit) { vm.refreshIfUnloaded() }
     val content = (state as? ScreenState.Data)?.value
     val offer = content?.apps?.filter { it.id in bundled }.orEmpty()
+    // Declared before the early return so the slot order never depends on the load state; null until
+    // the user toggles, so the defaults follow the first offer that arrives.
+    var picked by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val selected = picked ?: firstAppsDefaults(offer, bundled.keys).toList()
     // Only an account with nothing installed is offered a first pick (spec §6); anything else -- a
     // returning account, a failed catalogue, a build bundling nothing the server lists -- goes on.
     val handOver =
@@ -79,12 +83,11 @@ fun FirstAppsGate(vm: StoreViewModel, bundled: Map<String, AppEntry>, onDone: ()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    var selected by rememberSaveable { mutableStateOf(firstAppsDefaults(offer, bundled.keys).toList()) }
     FirstAppsScreen(
         apps = offer,
         bundled = bundled,
         selected = selected.toSet(),
-        onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+        onToggle = { id -> picked = if (id in selected) selected - id else selected + id },
         onStart = {
             selected.forEach(vm::install)
             onDone()
