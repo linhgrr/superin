@@ -53,6 +53,9 @@ same file.
 - A `ChatCard`'s `params` are the plugin's own keys, carried uninterpreted to
   `AppEntry.Content(platform, params)`. The platform never reads them, and a plugin
   never parses the route itself — `AppRegistry` owns every route string.
+- A `ChatCard`'s `id` is the platform's, stamped once per card and stored with the turn.
+  Key a card's ViewModel by it, not by the item the card is about: two cards about one
+  task are two cards. It is null on cards stored before 2026-10-04.
 - Error codes have an owner. The platform's are `PLATFORM_ERROR_CODES` in
   `server/errors.py`, and the SDK's `toUserMessage` maps exactly that set (pinned by
   `server/tests/test_error_codes.py`). A plugin's codes start with `<app_id>_`, have a
