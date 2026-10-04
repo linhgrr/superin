@@ -14,7 +14,6 @@ import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
-import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -510,9 +509,11 @@ class ChatViewModel(
      */
     fun loadConversation(id: String) {
         val generation = ++conversationGeneration
-        // refreshing() clears a stale history error, so a repeat failure is a state change the
-        // sheet can see and slide back up for.
-        _state.update { it.copy(loadingOlderMessages = false, history = it.history?.refreshing()) }
+        // The sheet closes now, not on success: it exists only while `history` does, so a slow
+        // load never leaves an invisible window eating the first tap. The rows are kept to put
+        // back if the load fails, where the error line lives.
+        val kept = _state.value.history as? ScreenState.Data
+        _state.update { it.copy(loadingOlderMessages = false, history = null) }
         viewModelScope.launch {
             try {
                 val page = api.messages(id)
@@ -535,7 +536,7 @@ class ChatViewModel(
                 // The transcript on screen is left exactly as it was. A conversation
                 // deleted from another device answers 404 here, which is a normal
                 // outcome, not a reason to blank what the user is reading.
-                if (conversationGeneration == generation) showHistoryError(e)
+                if (conversationGeneration == generation) showHistoryError(e, fallback = kept)
             }
         }
     }
@@ -680,15 +681,19 @@ class ChatViewModel(
      * one is the *stream's* error vocabulary and this is an HTTP status, and the two are
      * kept apart on purpose. [toUserMessage] has no case for the code and would render
      * "server error (404)" for what is really "someone deleted this conversation elsewhere".
+     *
+     * [fallback] is the rows to bring the sheet back with when it is closed: a failed
+     * [loadConversation] closed it at the tap.
      */
-    private fun showHistoryError(e: Exception) {
+    private fun showHistoryError(e: Exception, fallback: ScreenState.Data<ChatHistoryContent>? = null) {
         val message = if (e is ApiException && e.error.code == "conversation_not_found") {
             UserMessage(R.string.chat_error_conversation_gone)
         } else {
             e.toUserMessage()
         }
         _state.update { state ->
-            val history = state.history as? ScreenState.Data ?: return@update state
+            // The sheet reopened since (current history) wins over the rows kept at the tap.
+            val history = (state.history ?: fallback) as? ScreenState.Data ?: return@update state
             state.copy(history = history.failing(message))
         }
     }

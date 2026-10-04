@@ -1007,6 +1007,66 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `choosing a conversation closes the sheet at once, before the answer arrives`() = runTest(dispatcher) {
+        val answer = CompletableDeferred<MessagePage>()
+        val vm = ChatViewModel(
+            FakeChatApi(
+                pages = listOf(ConversationPage(items = listOf(conversation("c1")))),
+                pendingMessages = mapOf(
+                    "c1" to answer,
+                ),
+            ),
+        )
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.loadConversation("c1")
+
+        assertNull(vm.state.value.history)
+    }
+
+    @Test
+    fun `a failed conversation load brings the sheet back with its rows and the error, every time`() =
+        runTest(dispatcher) {
+            val vm = ChatViewModel(
+                FakeChatApi(
+                    pages = listOf(ConversationPage(items = listOf(conversation("c1"), conversation("c2")))),
+                    messagesFail = ApiException(ApiError("internal_error"), 500),
+                ),
+            )
+            vm.openHistory()
+            advanceUntilIdle()
+
+            repeat(2) {
+                vm.loadConversation("c1")
+                assertNull(vm.state.value.history)
+                advanceUntilIdle()
+
+                val sheet = vm.state.value.history as ScreenState.Data
+                assertEquals(listOf("c1", "c2"), sheet.value.items.map { it.id })
+                assertEquals(UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down), sheet.error)
+            }
+        }
+
+    @Test
+    fun `a successful conversation load leaves the sheet closed`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                pages = listOf(ConversationPage(items = listOf(conversation("c1")))),
+                transcripts = mapOf("c1" to listOf(message("m1", "user", "hi", "2026-01-05T02:15:00+00:00"))),
+            ),
+        )
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.history)
+        assertEquals(listOf("hi"), vm.state.value.messages.map { it.text })
+    }
+
+    @Test
     fun `a failed load-more keeps the rows already on screen`() = runTest(dispatcher) {
         // The load-more failure is over standing rows, not a first load -- so it must
         // attach as ScreenState.Data.error, not replace the sheet with ScreenState.Error

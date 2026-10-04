@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,17 +54,16 @@ internal fun ChatHistorySheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // A chosen row slides the sheet shut first, then loads (the apps sheet's closeThen). The
-    // hidden sheet stays composed until the ViewModel drops `history` on a successful load, so
-    // a load that fails brings it back up: its error line lives in here.
+    // ViewModel drops `history` at the load, which removes this sheet, and puts it back with the
+    // error on a failure: it re-enters composition and slides itself up. The `it == null` guard
+    // skips the load when the hide was cancelled.
     val onChoose: (String) -> Unit = { id ->
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onSelect(id) }
+        scope.launch { sheetState.hide() }.invokeOnCompletion { if (it == null) onSelect(id) }
     }
-    val failed = (history as? ScreenState.Data)?.error != null
-    LaunchedEffect(failed, history) { if (failed) sheetState.show() }
     // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
     // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
     // already slides shut), a chosen row (slid shut above), and the ViewModel dropping
-    // `history` once a conversation has loaded.
+    // `history` once a conversation load starts.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

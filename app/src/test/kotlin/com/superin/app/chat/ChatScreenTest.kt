@@ -104,6 +104,8 @@ private class ScriptedChatApi(
     private val page: ConversationPage? = null,
     private val transcripts: Map<String, List<MessageOut>> = emptyMap(),
     private val messagesFail: Throwable? = null,
+    // Holds a transcript load in flight, so a test can look at the screen while it is slow.
+    private val messagesGate: CompletableDeferred<Unit>? = null,
 ) : ChatApi {
     val deleted = mutableListOf<String>()
     val loaded = mutableListOf<String>()
@@ -120,6 +122,7 @@ private class ScriptedChatApi(
 
     override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage {
         loaded += conversationId
+        messagesGate?.await()
         messagesFail?.let { throw it }
         return MessagePage(transcripts.getValue(conversationId))
     }
@@ -1120,11 +1123,13 @@ class ChatScreenTest {
 
     @Test
     fun `a conversation deleted elsewhere leaves the transcript on screen`() {
+        val gate = CompletableDeferred<Unit>()
         val vm = ChatViewModel(
             ScriptedChatApi(
                 script = listOf(ChatEvent(type = ChatEvent.Type.done)),
                 page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null),
                 messagesFail = ApiException(ApiError("conversation_not_found"), 404),
+                messagesGate = gate,
             ),
         )
         render(vm)
@@ -1134,6 +1139,10 @@ class ChatScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Danh sách").performClick()
+        compose.waitForIdle()
+        // Slow load: the sheet is gone, not hidden over the screen eating taps.
+        compose.onNodeWithText("Danh sách").assertDoesNotExist()
+        gate.complete(Unit)
         compose.waitForIdle()
 
         // 404 is a normal outcome here -- the conversation was deleted from another
