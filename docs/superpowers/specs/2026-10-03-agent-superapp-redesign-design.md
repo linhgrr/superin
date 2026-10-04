@@ -406,6 +406,23 @@ monochrome layer derived from its silhouette.
 test (no new colours); keyboard: Enter sends, focus order follows reading order; reduced
 motion honoured everywhere.
 
+**Feedback (2026-10-04, after R7):** where a message appears follows what caused it, the way
+Material 3 and Google's own apps place it.
+- **An action's outcome** (install, uninstall, purchase, restore, delete, a toggle or edit in
+  a list) is a snackbar at the bottom of the screen, which stays visible however the screen is
+  scrolled and which TalkBack reads by itself. A failed action gets no *Retry*: the control
+  that was tapped is still on screen. An outcome that is not a failure ("no purchases found")
+  is worded neutrally, never as an error.
+- **A reload that fails over content still shown** is the same snackbar with *Retry*. The
+  content stays.
+- **A first load with nothing to show** is the full-screen error with *Retry*
+  (`ScreenContent`).
+- **Inside a modal surface** (sheet, dialog, editor), **on a chat card**, and **for a failed
+  chat turn**, the message stays inline next to what failed. A snackbar there would sit behind
+  the sheet or far from the card. Inline errors carry the error icon, not an "Error:" prefix.
+- **Validation** sits with its field.
+- Copy says what happened and what to do next. It never starts with "Error:".
+
 ## §10 The app contract (scaling to Calendar, Finance, …)
 
 ```kotlin
