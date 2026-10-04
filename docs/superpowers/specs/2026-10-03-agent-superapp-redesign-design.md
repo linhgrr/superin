@@ -316,6 +316,16 @@ applied by `SuperinTheme(darkTheme = …)`); *Language* (existing dialog);
 account (existing); version footer; *Sign out*. The paywall keeps its logic and is
 restyled with the mascot and the new components.
 
+*R7 refinements:*
+- **Appearance.** Appearance is the platform's night mode (`AppCompatDelegate.setDefaultNightMode`), set at app start from its own device-level preferences file. The system bars, platform dialogs and `isSystemInDarkTheme()` all follow it, so `SuperinTheme` needs no hoisted flag.
+- **Profile.** Profile reads top to bottom: the account card with its plan pill, the plan card, *Settings* (Appearance, Language, the notifications-off card), and *Privacy* (policy, terms, and *Delete account* as an error-coloured row). A full-width *Sign out* and the version follow.
+- **Paywall.** The paywall opens with `mascot-present` above its own headline. Its plans sit on raised cards, and the success and active states show `mascot-happy`. Its copy never says "mini-app".
+- **App screens.** The three app screens use `RaisedCard` rows and `IllustratedState` empty states that point to Superin. Notes tags are `StatusPill`s.
+- **App names.** A bundled app is named by its plugin's own title in the app's language everywhere. The catalogue name is shown only for an app this build lacks.
+- **Wide screens.** Signed-in content is a centred 840 dp column (Chat keeps 720 dp), and the signed-out flow is 600 dp. The bar or rail stays full-bleed.
+- **Motion.** `MaterialTheme.motionScheme` is still internal in this BOM's Material 3 (1.4.0), so §9's fallback applies: the install moment keeps its springs, and a new spec is Compose's default `spring()`. Compose's own animations already follow the system *Remove animations* setting. Explicit `areAnimatorsEnabled()` checks remain only where time is not Compose's (`delay` loops and infinite transitions).
+- **Speaker attribution.** The 24 dp `AgentAvatar` that opens each agent turn (§2.3) is also TalkBack's speaker attribution, and the user's bubble reads *You: …*. The history sheet slides shut before the chosen conversation opens.
+
 ## §8 Backend changes
 
 1. **Richer card params** (plugin-owned keys, strings, ≤ 10 entries, each ≤ 200 chars):
