@@ -185,4 +185,8 @@
     <string name="intro_demo_event">Reminder set</string>
     <string name="intro_demo_title">Pay the electricity bill</string>
     <string name="intro_demo_when">Tomorrow, 9:00 AM</string>
+    <string name="first_apps_title">Pick your first apps</string>
+    <string name="first_apps_body">Each one gives Superin a new ability. You can change them anytime in the Store.</string>
+    <string name="first_apps_start">Start</string>
+    <string name="first_apps_skip">Skip</string>
 </resources>

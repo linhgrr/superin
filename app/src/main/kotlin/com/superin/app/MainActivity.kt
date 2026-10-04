@@ -1,15 +1,10 @@
 package com.superin.app
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
@@ -34,12 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,11 +59,14 @@ import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.push.NotificationPresenter
+import com.superin.app.push.rememberNotificationPermissionAsk
 import com.superin.app.store.AppsRoute
+import com.superin.app.store.FirstAppsGate
 import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreRoute
 import com.superin.app.store.StoreViewModel
 import com.superin.app.store.apps
+import com.superin.app.store.isFreshSignIn
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.ScreenState
@@ -190,21 +186,34 @@ class MainActivity : AppCompatActivity() {
                         identityStore.clear()
                     }
                 }
+                // R6-2: the first-apps offer follows a sign-in seen in this process, not a cold start with a session.
+                var lastSignedIn by rememberSaveable { mutableStateOf<Boolean?>(null) }
+                var offerFirstApps by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(signedIn) {
+                    if (isFreshSignIn(lastSignedIn, signedIn)) offerFirstApps = true
+                    if (!signedIn) offerFirstApps = false
+                    lastSignedIn = signedIn
+                }
                 val entries = remember { AppRegistry.load() }
                 if (signedIn) {
-                    Shell(
-                        graph,
-                        chatViewModel,
-                        storeViewModel,
-                        billingViewModel,
-                        notificationsViewModel,
-                        profileViewModel,
-                        activityViewModel,
-                        entries,
-                        identityStore,
-                        deepLinkRoute = deepLinkRoute.value,
-                        onDeepLinkHandled = { deepLinkRoute.value = null },
-                    )
+                    val bundled = remember(entries) { entries.associateBy { it.appId } }
+                    if (offerFirstApps) {
+                        FirstAppsGate(storeViewModel, bundled, onDone = { offerFirstApps = false })
+                    } else {
+                        Shell(
+                            graph,
+                            chatViewModel,
+                            storeViewModel,
+                            billingViewModel,
+                            notificationsViewModel,
+                            profileViewModel,
+                            activityViewModel,
+                            entries,
+                            identityStore,
+                            deepLinkRoute = deepLinkRoute.value,
+                            onDeepLinkHandled = { deepLinkRoute.value = null },
+                        )
+                    }
                 } else {
                     val authViewModel: AuthViewModel = viewModel {
                         AuthViewModel(
@@ -385,20 +394,9 @@ internal fun Shell(
         }
     }
 
-    // Notification permission is asked when it matters -- after installing an app that notifies,
-    // and when a notification switch goes on -- never at launch, where it has no context to
-    // justify it. A denial is final for the OS dialog; the switch itself still records intent.
-    val context = LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val askNotificationPermission = {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
+    // Asked after installing an app that notifies and when a notification switch goes on. A
+    // denial is final for the OS dialog; the switch itself still records intent.
+    val askNotificationPermission = rememberNotificationPermissionAsk()
     val onToggleNotifications = { appId: String, enabled: Boolean ->
         if (enabled) askNotificationPermission()
         notificationsViewModel.setEnabled(appId, enabled)

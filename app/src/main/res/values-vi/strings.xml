@@ -170,4 +170,8 @@
     <string name="intro_demo_event">Đã đặt lời nhắc</string>
     <string name="intro_demo_title">Trả tiền điện</string>
     <string name="intro_demo_when">9:00 sáng mai</string>
+    <string name="first_apps_title">Chọn những app đầu tiên</string>
+    <string name="first_apps_body">Mỗi app cho Superin thêm một khả năng. Bạn có thể đổi bất cứ lúc nào trong Cửa hàng.</string>
+    <string name="first_apps_start">Bắt đầu</string>
+    <string name="first_apps_skip">Bỏ qua</string>
 </resources>
