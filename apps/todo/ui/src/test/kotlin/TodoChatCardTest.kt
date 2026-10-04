@@ -1,10 +1,14 @@
 package com.superin.apps.todo
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -58,6 +62,7 @@ class TodoChatCardTest {
             ),
         )
         assertEquals(TodoCardEvent.Added, todoCardOf(card(mapOf("taskId" to "t1")))?.event)
+        assertEquals("c1", todoCardOf(card(mapOf("taskId" to "t1")).copy(id = "c1"))?.cardId)
         assertNull(todoCardOf(card(emptyMap())))
     }
 
@@ -124,6 +129,33 @@ class TodoChatCardTest {
 
         assertEquals(1, requests)
         assertTrue(vm.state.value.done)
+    }
+
+    @Test
+    fun `two cards about the same task and event keep their own state`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) {
+            respond(
+                """{"id":"t1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}""",
+                HttpStatusCode.OK,
+                JSON_HEADERS,
+            )
+        }
+        // The agent completed the task, the user unticked it here, and the agent completed it again.
+        val earlier = TodoCard("t1", "Mua sữa", done = true, dueAt = null, TodoCardEvent.Completed, cardId = "c1")
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    TodoChatCardRoute(earlier, PlatformContext(http), onOpen = null)
+                    TodoChatCardRoute(earlier.copy(cardId = "c2"), PlatformContext(http), onOpen = null)
+                }
+            }
+        }
+
+        compose.onAllNodes(isToggleable())[0].performClick()
+        advanceUntilIdle()
+
+        compose.onAllNodes(isToggleable())[0].assertIsOff()
+        compose.onAllNodes(isToggleable())[1].assertIsOn()
     }
 
     @Test

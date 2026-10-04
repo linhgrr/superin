@@ -54,6 +54,8 @@ internal data class TodoCard(
     val done: Boolean,
     val dueAt: Long?,
     val event: TodoCardEvent,
+    // The platform's id for this one card (ChatCard.id); null on cards stored before it existed.
+    val cardId: String? = null,
 )
 
 internal fun todoCardOf(card: ChatCard): TodoCard? {
@@ -64,7 +66,7 @@ internal fun todoCardOf(card: ChatCard): TodoCard? {
         "reopened" -> TodoCardEvent.Reopened
         else -> TodoCardEvent.Added
     }
-    return TodoCard(taskId, card.title, params["done"] == "true", params["dueAt"]?.toLongOrNull(), event)
+    return TodoCard(taskId, card.title, params["done"] == "true", params["dueAt"]?.toLongOrNull(), event, card.id)
 }
 
 internal data class TodoCardUi(
@@ -104,11 +106,10 @@ internal class TodoCardViewModel(
 
 @Composable
 internal fun TodoChatCardRoute(card: TodoCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
-    // Per card and event, not per task: an "added" and a later "completed" card are two states.
-    // ponytail: a later card for the same task and event (the agent re-completes a task the
-    // user unticked here) inherits this card's in-session state until tapped; key by the
-    // message's server id once live turns carry one, or show live state by id.
-    val vm = viewModel(key = "todo-card:${card.taskId}:${card.event}") {
+    // Per card, not per task: a later card about the same task and event (the agent re-completes
+    // a task the user unticked here) is a new state. A card stored before ids existed falls back
+    // to its task and event.
+    val vm = viewModel(key = "todo-card:${card.cardId ?: "${card.taskId}:${card.event}"}") {
         TodoCardViewModel(TodoApi(platform.http), card.taskId, card.done)
     }
     TodoChatCard(card, vm.state.collectAsStateWithLifecycle().value, vm::toggle, onOpen)
