@@ -3,6 +3,7 @@ package com.superin.app.store
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
@@ -44,7 +45,12 @@ class AppDetailSheetTest {
         var uninstalls = 0
     }
 
-    private fun show(app: StoreAppOut, busy: Boolean = false, notifications: Boolean? = null): Calls {
+    private fun show(
+        app: StoreAppOut,
+        busy: Boolean = false,
+        notifications: Boolean? = null,
+        osAllowed: Boolean = true,
+    ): Calls {
         val calls = Calls()
         compose.setContent {
             SuperinTheme {
@@ -53,6 +59,7 @@ class AppDetailSheetTest {
                     entry = PreviewEntry,
                     busy = busy,
                     notificationsEnabled = notifications,
+                    osNotificationsAllowed = osAllowed,
                     onAction = { calls.actions += it },
                     onPrompt = { text, now -> calls.prompts += text to now },
                     onToggleNotifications = { calls.toggles += it },
@@ -123,6 +130,18 @@ class AppDetailSheetTest {
         val calls = show(app(installed = true), notifications = false)
         compose.onNodeWithText(str(R.string.apps_proactive_notifications)).performScrollTo()
         compose.onNode(isToggleable()).performClick()
+        assertEquals(listOf(true), calls.toggles)
+    }
+
+    @Test
+    fun `notifications on but OS permission denied reads off, and one tap asks to enable`() {
+        // The pref is on, yet the OS switch is off: the row must read off (matching the My apps
+        // pill), and a single tap must try to enable -- which is where the OS permission is asked.
+        val calls = show(app(installed = true), notifications = true, osAllowed = false)
+        compose.onNodeWithText(str(R.string.apps_proactive_notifications)).performScrollTo()
+        val switch = compose.onNode(isToggleable())
+        switch.assertIsOff()
+        switch.performClick()
         assertEquals(listOf(true), calls.toggles)
     }
 

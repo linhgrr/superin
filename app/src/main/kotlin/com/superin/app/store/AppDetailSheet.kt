@@ -74,6 +74,7 @@ internal fun AppDetailSheet(
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
+    osNotificationsAllowed: Boolean = true,
     error: UserMessage? = null,
     popKey: String? = null,
     onPopped: () -> Unit = {},
@@ -97,6 +98,7 @@ internal fun AppDetailSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         AppDetailContent(
             app, entry, busy, notificationsEnabled,
+            osNotificationsAllowed = osNotificationsAllowed,
             error = error,
             onAction = { action ->
                 if (action == StoreAction.Open) slideAway { onAction(action) } else onAction(action)
@@ -122,6 +124,7 @@ private fun AppDetailContent(
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     error: UserMessage?,
+    osNotificationsAllowed: Boolean = true,
     popKey: String? = null,
     onPopped: () -> Unit = {},
 ) {
@@ -199,11 +202,15 @@ private fun AppDetailContent(
 
         if (app.installed) {
             if (notificationsEnabled != null) {
+                // Effective state: a pref of on still reads off while the OS notification
+                // permission is denied, matching the My apps pill. Turning it on from there
+                // routes through onToggleNotifications, which asks for that permission.
+                val on = notificationsEnabled && osNotificationsAllowed
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .toggleable(notificationsEnabled, role = Role.Switch, onValueChange = onToggleNotifications),
+                        .toggleable(on, role = Role.Switch, onValueChange = onToggleNotifications),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -211,7 +218,7 @@ private fun AppDetailContent(
                         stringResource(R.string.apps_proactive_notifications),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Switch(checked = notificationsEnabled, onCheckedChange = null)
+                    Switch(checked = on, onCheckedChange = null)
                 }
             }
             TextButton(

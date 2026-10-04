@@ -2,6 +2,13 @@ package com.superin.app.store
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
@@ -40,6 +47,15 @@ internal fun AppDetailSheetHost(
     onErrorShown: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // The OS notification switch is the user's to flip in Settings, so it is re-read on every
+    // resume -- same source the My apps pill reads, so the sheet toggle cannot disagree with it.
+    val context = LocalContext.current
+    val osNotifications = remember(context) { NotificationManagerCompat.from(context) }
+    var osAllowed by remember { mutableStateOf(osNotifications.areNotificationsEnabled()) }
+    LifecycleResumeEffect(osNotifications) {
+        osAllowed = osNotifications.areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
     // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
     val app = apps.firstOrNull { it.id == detailsFor }
     val entry = detailsFor?.let(bundled::get)
@@ -55,6 +71,7 @@ internal fun AppDetailSheetHost(
         busy = app.id in pending,
         error = error,
         notificationsEnabled = prefs[app.id],
+        osNotificationsAllowed = osAllowed,
         onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id) },
         onPrompt = onPrompt,
         onToggleNotifications = { onToggleNotifications(app.id, it) },

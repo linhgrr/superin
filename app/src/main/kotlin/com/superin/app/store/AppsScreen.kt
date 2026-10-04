@@ -318,6 +318,7 @@ private fun AppsData(
                             status = appStatus(app, notificationsEnabled, osNotificationsAllowed),
                             busy = app.id in content.pending,
                             notificationsEnabled = notificationsEnabled,
+                            osNotificationsAllowed = osNotificationsAllowed,
                             // Two independent reasons a card cannot open, kept apart because
                             // they call for different answers: no destination in this build
                             // (inert, says to update) and no entitlement (the tap offers the
@@ -389,6 +390,7 @@ private fun InstalledAppCard(
     status: AppStatus,
     busy: Boolean,
     notificationsEnabled: Boolean?,
+    osNotificationsAllowed: Boolean,
     onClick: (() -> Unit)?,
     onDetails: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
@@ -416,6 +418,7 @@ private fun InstalledAppCard(
                         expanded = menuOpen,
                         canShowDetails = app.id in bundled,
                         notificationsEnabled = notificationsEnabled,
+                        osNotificationsAllowed = osNotificationsAllowed,
                         onDismiss = { menuOpen = false },
                         onDetails = onDetails,
                         onToggleNotifications = onToggleNotifications,
@@ -478,6 +481,7 @@ private fun AppMenu(
     expanded: Boolean,
     canShowDetails: Boolean,
     notificationsEnabled: Boolean?,
+    osNotificationsAllowed: Boolean,
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
@@ -496,15 +500,20 @@ private fun AppMenu(
             )
         }
         if (notificationsEnabled != null) {
+            // The switch shows the EFFECTIVE state: a pref of on still reads off while the OS
+            // notification permission is denied -- the same thing the card's pill says -- so the
+            // two never disagree. Flipping it on from there goes through onToggleNotifications,
+            // which asks for the OS permission, so one tap is enough (no off-then-on dance).
+            val on = notificationsEnabled && osNotificationsAllowed
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.apps_proactive_notifications)) },
                 trailingIcon = {
                     // A real onCheckedChange (not null) so the switch exposes a
                     // toggleable state; onClick toggles too, so tapping the row or
                     // the switch both flip it (the standard settings-row affordance).
-                    Switch(checked = notificationsEnabled, onCheckedChange = onToggleNotifications)
+                    Switch(checked = on, onCheckedChange = onToggleNotifications)
                 },
-                onClick = { onToggleNotifications(!notificationsEnabled) },
+                onClick = { onToggleNotifications(!on) },
             )
         }
         DropdownMenuItem(
