@@ -291,6 +291,19 @@ After the first sign-in with zero installed apps: **Pick your first apps** — a
 of free apps (Todo and Reminders preselected), premium shown with a pill and excluded
 from the default; `[Start]` installs the selection, `[Skip]` goes straight to Chat.
 
+*R6 refinements:* `intro_seen` describes the device, not the account: it lives in its own
+preferences file, is written when page 4 settles (by Skip or by swiping), and survives
+sign-out. A page plays its motion when it settles; before that it waits at its first frame,
+and a page left mid-motion shows its last one, so nothing ever sits half-typed. TalkBack
+hears the demo's whole request, never the typing. The demo card is a picture -- the SDK
+`ActionCard` drawn from literal strings with the Reminders entry's icon and accent -- never a
+plugin card, whose actions would reach the network before sign-in. The picker follows a
+sign-in seen in this process, not a cold start with a stored session, and only for an
+account with nothing installed; a failed catalogue goes straight on. It lists every bundled
+catalogue app, preselects Todo and Reminders when free, and a premium app the account is not
+entitled to shows its pill and cannot be ticked. The picker asks for no permission itself:
+the Shell's install collector asks for notifications when a notifying app lands.
+
 ## §7 Profile and paywall
 
 Profile keeps its tab and content, restyled: account card (avatar initials, name,
