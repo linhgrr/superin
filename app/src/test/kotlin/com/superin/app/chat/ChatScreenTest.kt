@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -105,6 +106,7 @@ private class ScriptedChatApi(
     private val messagesFail: Throwable? = null,
 ) : ChatApi {
     val deleted = mutableListOf<String>()
+    val loaded = mutableListOf<String>()
 
     override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
         script.forEach { emit(it) }
@@ -117,6 +119,7 @@ private class ScriptedChatApi(
         page ?: throw NotImplementedError("no history scripted")
 
     override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage {
+        loaded += conversationId
         messagesFail?.let { throw it }
         return MessagePage(transcripts.getValue(conversationId))
     }
@@ -1139,6 +1142,60 @@ class ChatScreenTest {
         compose.onNodeWithText(
             string(SdkR.string.superin_error_prefix, string(R.string.chat_error_conversation_gone)),
         ).assertIsDisplayed()
+    }
+
+    private fun twoFinishedTurns() = ChatViewModel(
+        ScriptedChatApi(
+            listOf(
+                ChatEvent(type = ChatEvent.Type.text, text = "Đã thêm."),
+                ChatEvent(type = ChatEvent.Type.done),
+            ),
+        ),
+    )
+
+    @Test
+    fun `each finished agent turn opens with Superin's avatar, named for TalkBack`() {
+        val vm = twoFinishedTurns()
+        show(vm)
+        vm.send("thêm nữa")
+        compose.waitForIdle()
+
+        compose.onAllNodesWithContentDescription(string(SdkR.string.superin_agent_name)).assertCountEquals(2)
+    }
+
+    @Test
+    fun `a pending turn shows the avatar beside its dots`() {
+        show(ChatViewModel(ScriptedChatApi(hang = toolNeverFinishes)))
+
+        compose.onAllNodesWithContentDescription(string(SdkR.string.superin_agent_name)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `the user's bubble is announced as You, with the visible text unchanged`() {
+        show(twoFinishedTurns())
+
+        compose.onNodeWithContentDescription(string(R.string.chat_cd_user_said, "thêm việc")).assertIsDisplayed()
+        compose.onNodeWithText("thêm việc").assertIsDisplayed()
+    }
+
+    @Test
+    fun `choosing a conversation opens it once, after the sheet has slid shut`() {
+        val api = ScriptedChatApi(
+            page = ConversationPage(items = listOf(conversation("c1", "Danh sách")), nextCursor = null),
+            transcripts = mapOf(
+                "c1" to listOf(
+                    MessageOut(id = "m1", role = "user", content = "xin chào", createdAt = "2026-01-05T02:15:00+00:00"),
+                ),
+            ),
+        )
+        openHistory(ChatViewModel(api))
+
+        compose.onNodeWithText("Danh sách").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("xin chào").assertIsDisplayed()
+        compose.onNodeWithText("Danh sách").assertDoesNotExist()
+        assertEquals(listOf("c1"), api.loaded)
     }
 
     // The result card's layout rule (its Open button under the title, never beside it) lives in the SDK's ActionCardTest.

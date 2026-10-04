@@ -14,6 +14,7 @@ import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
+import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -509,7 +510,9 @@ class ChatViewModel(
      */
     fun loadConversation(id: String) {
         val generation = ++conversationGeneration
-        _state.update { it.copy(loadingOlderMessages = false) }
+        // refreshing() clears a stale history error, so a repeat failure is a state change the
+        // sheet can see and slide back up for.
+        _state.update { it.copy(loadingOlderMessages = false, history = it.history?.refreshing()) }
         viewModelScope.launch {
             try {
                 val page = api.messages(id)

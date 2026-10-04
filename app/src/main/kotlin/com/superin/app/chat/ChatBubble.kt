@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.app.routeForCard
@@ -29,6 +31,7 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.DefaultChatCard
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.accentOf
@@ -90,7 +93,9 @@ private fun UserBubble(message: ChatMessage) {
         SelectionContainer {
             // The user's own message stays literal. Rendering it as Markdown
             // would silently rewrite what they see themselves having sent.
-            Text(message.text.trim(), modifier = Modifier.padding(Spacing.base))
+            val text = message.text.trim()
+            val said = stringResource(R.string.chat_cd_user_said, text)
+            Text(text, modifier = Modifier.padding(Spacing.base).semantics { contentDescription = said })
         }
     }
     Text(
@@ -101,10 +106,17 @@ private fun UserBubble(message: ChatMessage) {
     )
 }
 
-/** A pending turn: just the dots, before any reply event has arrived. */
+/** A pending turn: the avatar and the dots, before any reply event has arrived. */
 @Composable
 internal fun PendingTurn() {
-    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { ThinkingDots() }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AgentAvatar(thinking = true, size = 24.dp)
+        ThinkingDots()
+    }
 }
 
 /**
@@ -129,6 +141,8 @@ private fun AgentTurn(
 ) {
     val body = message.text.trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        // Its default description, Superin, is TalkBack's speaker attribution for the turn.
+        AgentAvatar(thinking = thinking && body.isEmpty(), size = 24.dp)
         if (message.steps.isNotEmpty()) {
             ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty())
         }

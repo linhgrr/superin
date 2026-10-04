@@ -7,9 +7,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.theme.Spacing
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 
 /**
@@ -49,12 +52,23 @@ internal fun ChatHistorySheet(
     onLoadMore: () -> Unit,
 ) {
     var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // A chosen row slides the sheet shut first, then loads (the apps sheet's closeThen). The
+    // hidden sheet stays composed until the ViewModel drops `history` on a successful load, so
+    // a load that fails brings it back up: its error line lives in here.
+    val onChoose: (String) -> Unit = { id ->
+        scope.launch { sheetState.hide() }.invokeOnCompletion { onSelect(id) }
+    }
+    val failed = (history as? ScreenState.Data)?.error != null
+    LaunchedEffect(failed, history) { if (failed) sheetState.show() }
     // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
     // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
-    // already slides shut) and the ViewModel dropping `history` once a conversation has loaded.
+    // already slides shut), a chosen row (slid shut above), and the ViewModel dropping
+    // `history` once a conversation has loaded.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
@@ -75,7 +89,7 @@ internal fun ChatHistorySheet(
                 if (content.items.isEmpty()) {
                     IllustratedState(MascotPose.Rest, stringResource(R.string.chat_history_empty), artSize = 96.dp)
                 } else {
-                    ChatHistoryList(content, onSelect, onLongPress = { confirmId = it }, onLoadMore)
+                    ChatHistoryList(content, onChoose, onLongPress = { confirmId = it }, onLoadMore)
                 }
             }
         }
