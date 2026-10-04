@@ -30,6 +30,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -67,7 +69,7 @@ import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SettingsRow
 import com.superin.platform.sdk.ui.StatusPill
 import com.superin.platform.sdk.ui.StatusTone
-import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -213,137 +215,128 @@ fun ProfileScreen(
         if (state.deleteError != null) confirming = false
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.profile_title)) })
+    val snackbar = remember { SnackbarHostState() }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            TopAppBar(title = { Text(stringResource(R.string.profile_title)) })
 
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.screenMargin)
-                // Inside the scroll, so it is the content's end margin: the column no
-                // longer ends in a text button carrying its own content padding.
-                .padding(bottom = Spacing.xl),
-        ) {
-            RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base)) {
-                Row(
-                    // Merged, so TalkBack reads the plan pill with the account, not as a bare "Free".
-                    Modifier.padding(Spacing.base).semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val name = state.displayName?.takeIf { it.isNotBlank() }
-                    val email = state.email?.takeIf { it.isNotBlank() }
-                    if (name != null || email != null) {
-                        // Decorative next to the visible name below, so cleared from
-                        // semantics -- the initials would otherwise be read out before it.
-                        Box(
-                            Modifier
-                                .size(48.dp)
-                                .clearAndSetSemantics {}
-                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                initialsOf(name, email),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                        Column(Modifier.weight(1f).padding(start = Spacing.base)) {
-                            Text(name ?: email!!, style = MaterialTheme.typography.titleMedium)
-                            // Only when it adds something the name line does not already say.
-                            if (email != null && email != name) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.screenMargin)
+                    // Inside the scroll, so it is the content's end margin: the column no
+                    // longer ends in a text button carrying its own content padding.
+                    .padding(bottom = Spacing.xl),
+            ) {
+                RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base)) {
+                    Row(
+                        // Merged, so TalkBack reads the plan pill with the account, not as a bare "Free".
+                        Modifier.padding(Spacing.base).semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val name = state.displayName?.takeIf { it.isNotBlank() }
+                        val email = state.email?.takeIf { it.isNotBlank() }
+                        if (name != null || email != null) {
+                            // Decorative next to the visible name below, so cleared from
+                            // semantics -- the initials would otherwise be read out before it.
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .clearAndSetSemantics {}
+                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    email,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    initialsOf(name, email),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             }
+                            Column(Modifier.weight(1f).padding(start = Spacing.base)) {
+                                Text(name ?: email!!, style = MaterialTheme.typography.titleMedium)
+                                // Only when it adds something the name line does not already say.
+                                if (email != null && email != name) {
+                                    Text(
+                                        email,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            Icon(
+                                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                stringResource(R.string.profile_signed_in),
+                                Modifier.weight(1f).padding(start = Spacing.base),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
                         }
-                    } else {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            stringResource(R.string.profile_signed_in),
-                            Modifier.weight(1f).padding(start = Spacing.base),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    if (entitlement?.premiumActive == true) {
-                        StatusPill(stringResource(R.string.store_badge_premium), StatusTone.Positive)
-                    } else {
-                        StatusPill(stringResource(R.string.profile_plan_free), StatusTone.Neutral)
+                        if (entitlement?.premiumActive == true) {
+                            StatusPill(stringResource(R.string.store_badge_premium), StatusTone.Positive)
+                        } else {
+                            StatusPill(stringResource(R.string.profile_plan_free), StatusTone.Neutral)
+                        }
                     }
                 }
-            }
 
-            // Directly under identity, because the plan is what people open this tab for. Its
-            // own entry point rather than a Store-tab-only affordance: a user who never opens
-            // the Store still has to be able to find this. A subscriber sees their plan
-            // instead of an offer to buy it again.
-            PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.base))
+                // Directly under identity, because the plan is what people open this tab for. Its
+                // own entry point rather than a Store-tab-only affordance: a user who never opens
+                // the Store still has to be able to find this. A subscriber sees their plan
+                // instead of an offer to buy it again.
+                PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.base))
 
-            SectionHeader(stringResource(R.string.profile_section_settings), Modifier.padding(top = Spacing.sm))
+                SectionHeader(stringResource(R.string.profile_section_settings), Modifier.padding(top = Spacing.sm))
 
-            SettingsRow(
-                headline = stringResource(R.string.settings_appearance),
-                supporting = stringResource(appearance.labelRes),
-                onClick = { choosingAppearance = true },
-            )
+                SettingsRow(
+                    headline = stringResource(R.string.settings_appearance),
+                    supporting = stringResource(appearance.labelRes),
+                    onClick = { choosingAppearance = true },
+                )
 
-            // One row naming the setting, not three radios under a generic header: "System
-            // default" alone never said *what* follows the system.
-            SettingsRow(
-                headline = stringResource(R.string.settings_language),
-                supporting = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
-                onClick = { choosingLanguage = true },
-            )
+                // One row naming the setting, not three radios under a generic header: "System
+                // default" alone never said *what* follows the system.
+                SettingsRow(
+                    headline = stringResource(R.string.settings_language),
+                    supporting = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
+                    onClick = { choosingLanguage = true },
+                )
 
-            AnimatedVisibility(visible = !notificationsEnabled) {
-                NotificationsOffCard(onOpenNotificationSettings)
-            }
-
-            SectionHeader(stringResource(R.string.profile_section_privacy))
-            SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
-            SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
-            // A row like the two above, in the error colour: the one irreversible line among
-            // them, and a dialog still has to confirm it.
-            SettingsRow(
-                headline = stringResource(R.string.settings_delete_account),
-                onClick = { confirming = true },
-                headlineColor = MaterialTheme.colorScheme.error,
-            )
-
-            // Inline rather than replacing the screen: the account is still there and the
-            // user is still signed in, so the next thing they may want is this same row.
-            // `error` on `surface` is the pair the palette's contrast test actually pins.
-            //
-            // A live region because the modal has just closed and this row is the only
-            // report of the outcome the user was waiting on -- without it TalkBack says
-            // nothing whatever about a delete that failed.
-            AnimatedVisibility(visible = state.deleteError != null) {
-                val message = state.deleteError
-                if (message != null) {
-                    SuperinInlineError(message)
+                AnimatedVisibility(visible = !notificationsEnabled) {
+                    NotificationsOffCard(onOpenNotificationSettings)
                 }
-            }
 
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl)) {
-                Text(stringResource(R.string.settings_sign_out))
-            }
+                SectionHeader(stringResource(R.string.profile_section_privacy))
+                SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
+                SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
+                // A row like the two above, in the error colour: the one irreversible line among
+                // them, and a dialog still has to confirm it.
+                SettingsRow(
+                    headline = stringResource(R.string.settings_delete_account),
+                    onClick = { confirming = true },
+                    headlineColor = MaterialTheme.colorScheme.error,
+                )
 
-            Text(
-                stringResource(R.string.profile_version, versionName),
-                Modifier.fillMaxWidth().padding(top = Spacing.base),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+                OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl)) {
+                    Text(stringResource(R.string.settings_sign_out))
+                }
+
+                Text(
+                    stringResource(R.string.profile_version, versionName),
+                    Modifier.fillMaxWidth().padding(top = Spacing.base),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
+        SuperinMessageSnackbar(state.deleteError, snackbar, onShown = onClearDeleteError)
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 
     // `|| state.deleting` and not `confirming` alone: the request outlives this composition

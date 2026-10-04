@@ -3,6 +3,7 @@ package com.superin.app.billing
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -10,9 +11,12 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -92,6 +96,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -122,6 +127,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = { restored = true },
+                    onErrorShown = {},
                 )
             }
         }
@@ -147,6 +153,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -167,6 +174,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -191,6 +199,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = { retried = true },
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -216,6 +225,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -250,6 +260,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -284,6 +295,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -313,6 +325,7 @@ class BillingScreenTest {
                     onManageSubscription = { managed = true },
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -349,6 +362,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -381,6 +395,7 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
@@ -410,11 +425,72 @@ class BillingScreenTest {
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
+                    onErrorShown = {},
                 )
             }
         }
 
         compose.onNodeWithText(string(com.superin.app.R.string.store_badge_premium)).assertIsDisplayed()
+    }
+
+    private fun showWithError(message: UserMessage, onErrorShown: () -> Unit = {}) {
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        products = listOf(product),
+                        loading = false,
+                        available = true,
+                        error = message,
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = {},
+                    onErrorShown = onErrorShown,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `restore with nothing found says so in a snackbar, with no Error text anywhere`() {
+        showWithError(UserMessage(com.superin.app.R.string.billing_nothing_to_restore))
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_nothing_to_restore)).assertIsDisplayed()
+        compose.onAllNodesWithText("Error", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Lỗi", substring = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription(
+            string(SdkR.string.superin_cd_error),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
+        compose.onNodeWithText(retryLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the message reports itself shown once its snackbar times out`() {
+        var shown = 0
+        compose.mainClock.autoAdvance = false
+        showWithError(UserMessage(com.superin.app.R.string.billing_purchase_failed), onErrorShown = { shown++ })
+
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(0, shown)
+        compose.mainClock.advanceTimeBy(15_000)
+
+        assertEquals(1, shown)
+    }
+
+    @Test
+    fun `a failed purchase shows its message as a snackbar`() {
+        showWithError(UserMessage(com.superin.app.R.string.billing_purchase_failed))
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_purchase_failed)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(
+            string(SdkR.string.superin_cd_error),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
+        compose.onNodeWithText(retryLabel).assertDoesNotExist()
     }
 
     @Test

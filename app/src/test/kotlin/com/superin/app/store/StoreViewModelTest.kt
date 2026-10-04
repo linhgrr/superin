@@ -176,6 +176,15 @@ class StoreViewModelTest {
         assertTrue("expected ScreenState.Data, was $state", state is ScreenState.Data)
         assertEquals(1, (state as ScreenState.Data).value.apps.size)
         assertNotNull(state.error)
+        assertTrue("a failed catalogue reload offers Retry", state.reloadFailed)
+
+        vm.errorShown()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val cleared = vm.state.value as ScreenState.Data
+        assertNull(cleared.error)
+        assertEquals(false, cleared.reloadFailed)
+        assertEquals(1, cleared.value.apps.size)
     }
 
     @Test
@@ -260,6 +269,7 @@ class StoreViewModelTest {
         // the response is optimistic UI, and this screen has no way to take it back -- the
         // row would offer Open for an entitlement the server never granted.
         assertEquals(false, failed.value.apps.single().installed)
+        assertEquals("a failed action never offers Retry", false, failed.reloadFailed)
         // Not still disabled: the id has to leave `pending` even on the failure path, or the
         // button stays dead and the user cannot retry.
         assertEquals(emptySet<String>(), failed.value.pending)

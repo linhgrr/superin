@@ -167,6 +167,11 @@ class BillingViewModel(
         billing.showInAppMessages(activity) { if (accountActive) syncFromPlay() }
     }
 
+    /** The snackbar showing [BillingUiState.error] has gone; forget it so it is not shown again. */
+    fun errorShown() {
+        _uiState.update { it.copy(error = null) }
+    }
+
     /**
      * The paywall's "Restore purchases", and what an already-owned answer from Play runs:
      * asks Play for this Google account's purchases and posts every one again, even those

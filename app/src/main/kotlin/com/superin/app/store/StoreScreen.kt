@@ -1,6 +1,7 @@
 package com.superin.app.store
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -42,7 +45,7 @@ import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.appNameOf
@@ -85,6 +88,7 @@ fun StoreRoute(
         bundled = bundled,
         onRefresh = vm::refresh,
         onInstall = vm::install,
+        onErrorShown = vm::errorShown,
         onOpenApp = onOpenApp,
         onOpenDetails = { detailsFor = it },
         popping = popping,
@@ -124,34 +128,40 @@ fun StoreScreen(
     bundled: Map<String, AppEntry>,
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
+    onErrorShown: () -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onOpenDetails: (appId: String) -> Unit,
     popping: String? = null,
     onPopped: () -> Unit = {},
 ) {
-    ScreenContent(
-        state,
-        onRetry = onRefresh,
-        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
-    ) { content, error ->
-        StoreData(
-            content = content,
-            error = error,
-            // The slot hands down `value` and `error` only, so the flag is read from the
-            // state here. Widening the slot to pass the whole ScreenState would give every
-            // screen back the branch matching that ScreenContent exists to remove -- which
-            // is also why the Route hands the whole ScreenState down rather than unwrapping
-            // it: that match belongs to ScreenContent, once, not to every Route.
-            refreshing = state.isRefreshing,
-            bundled = bundled,
-            onRefresh = onRefresh,
-            onInstall = onInstall,
-            onOpenApp = onOpenApp,
-            onOpenDetails = onOpenDetails,
-            popping = popping,
-            onPopped = onPopped,
-            modifier = Modifier.fillMaxSize(),
+    val snackbar = remember { SnackbarHostState() }
+    val data = state as? ScreenState.Data
+    Box(Modifier.fillMaxSize()) {
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
+        ) { content, _ ->
+            StoreData(
+                content = content,
+                refreshing = state.isRefreshing,
+                bundled = bundled,
+                onRefresh = onRefresh,
+                onInstall = onInstall,
+                onOpenApp = onOpenApp,
+                onOpenDetails = onOpenDetails,
+                popping = popping,
+                onPopped = onPopped,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        SuperinMessageSnackbar(
+            data?.error,
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
         )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -159,7 +169,6 @@ fun StoreScreen(
 @Composable
 private fun StoreData(
     content: StoreContent,
-    error: UserMessage?,
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
     onRefresh: () -> Unit,
@@ -180,17 +189,6 @@ private fun StoreData(
                 stringResource(R.string.store_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        // Inline and above the list, not instead of it: a failed install must not
-        // blank a catalog the user is still reading. ChatScreen surfaces its errors
-        // the same way, over a transcript that likewise survives.
-        error?.let {
-            SuperinInlineError(
-                it,
-                onRetry = onRefresh,
-                modifier = Modifier.padding(horizontal = Spacing.screenMargin),
             )
         }
 
@@ -389,6 +387,7 @@ private fun StoreScreenPreview(darkTheme: Boolean, error: UserMessage? = null, p
             bundled = mapOf("todo" to PreviewEntry, "notes" to PreviewEntry, "diary" to PreviewAppEntry),
             onRefresh = {},
             onInstall = {},
+            onErrorShown = {},
             onOpenApp = {},
             onOpenDetails = {},
         )

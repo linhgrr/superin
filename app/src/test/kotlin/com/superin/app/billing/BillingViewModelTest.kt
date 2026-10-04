@@ -481,6 +481,20 @@ class BillingViewModelTest {
     }
 
     @Test
+    fun `errorShown clears the message and leaves the rest of the state`() = runTest(dispatcher) {
+        val billing = FakeBillingClient(launchOutcome = { PurchaseOutcome.Failed(-1) })
+        val vm = BillingViewModel(billing, BillingApi(okHttp()), onEntitlementChanged = {})
+        vm.subscribe(activity, PREMIUM_PRODUCT)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(UserMessage(com.superin.app.R.string.billing_purchase_failed), vm.uiState.value.error)
+
+        vm.errorShown()
+
+        assertNull(vm.uiState.value.error)
+        assertTrue(vm.uiState.value.available)
+    }
+
+    @Test
     fun `a verified purchase is not posted again on the next foreground`() = runTest(dispatcher) {
         var verifyCalls = 0
         val http = platformHttp(dispatcher) { request ->

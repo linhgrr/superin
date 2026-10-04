@@ -385,6 +385,31 @@ class AppsScreenTest {
     }
 
     @Test
+    fun `a failed uninstall is a snackbar with no retry, and the grid stays`() {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Delete) {
+                respond("""{"error":{"code":"unknown_app","params":{}}}""", HttpStatusCode.NotFound, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        show(storeViewModel(http))
+        removeFromMenu("Todo")
+
+        confirmButton().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(SdkR.string.superin_error_unknown_app)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertDoesNotExist()
+        compose.onNodeWithText("Todo").assertIsDisplayed()
+    }
+
+    @Test
     fun `cancelling the dialog uninstalls nothing`() {
         show(viewModel())
         removeFromMenu("Todo")
@@ -568,15 +593,11 @@ class AppsScreenTest {
 
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
         // The positive half: absence alone also passes for a blank screen.
-        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
-            .assertIsDisplayed()
-        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
-        // repeat the failed load, not just the pull gesture. This pins the Screen's own
-        // half of the wiring -- `onRetry = onRefresh` at the `SuperinInlineError` call
-        // site, whose `onRetry` is optional, so dropping it renders no button and fails
-        // here. It says nothing about the Route's `onRefresh = vm::refresh`: measured,
-        // `onRefresh = {}` in the Route leaves this green. The test below is that half.
+        compose.onNodeWithText(string(SdkR.string.superin_error_server, 500)).assertIsDisplayed()
+        // A failed reload over standing content is the one outcome that offers Retry, in the snackbar.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test

@@ -118,9 +118,9 @@
     <string name="billing_title">Nâng cấp lên Premium</string>
     <string name="billing_hero_title">Làm được nhiều hơn với Superin</string>
     <string name="billing_subscribe">Đăng ký</string>
-    <string name="billing_unavailable">Hiện chưa thể mua gói.</string>
+    <string name="billing_unavailable">Hiện chưa thể mua gói. Vui lòng thử lại sau.</string>
     <string name="billing_restore">Khôi phục giao dịch</string>
-    <string name="billing_nothing_to_restore">Không có giao dịch nào để khôi phục trên tài khoản Google này.</string>
+    <string name="billing_nothing_to_restore">Không tìm thấy gói nào đã mua trên tài khoản Google này.</string>
     <string name="billing_purchase_failed">Giao dịch mua không thành công. Vui lòng thử lại.</string>
     <string name="billing_success_title">Đã kích hoạt Premium 🎉</string>
     <string name="billing_success_body">Mọi app Premium đã được mở khóa.</string>

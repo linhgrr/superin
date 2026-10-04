@@ -18,6 +18,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -403,15 +405,38 @@ class StoreScreenTest {
 
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
         // The positive half: absence alone also passes for a blank screen.
-        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_server, 500)))
-            .assertIsDisplayed()
-        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
-        // repeat the failed load, not just the pull gesture. This pins the Screen's own
-        // half of the wiring -- `onRetry = onRefresh` at the `SuperinInlineError` call
-        // site, whose `onRetry` is optional, so dropping it renders no button and fails
-        // here. It says nothing about the Route's `onRefresh = vm::refresh`: measured,
-        // `onRefresh = {}` in the Route leaves this green. The test below is that half.
+        compose.onNodeWithText(string(SdkR.string.superin_error_server, 500)).assertIsDisplayed()
+        // A failed reload over standing content is the one outcome that offers Retry, in the snackbar.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed install is a snackbar with no retry, and the catalogue stays`() {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("""{"error":{"code":"unknown_app","params":{}}}""", HttpStatusCode.NotFound, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        installButtons().onFirst().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(SdkR.string.superin_error_unknown_app)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertDoesNotExist()
+        compose.onNodeWithText("Todo").assertIsDisplayed()
     }
 
     @Test

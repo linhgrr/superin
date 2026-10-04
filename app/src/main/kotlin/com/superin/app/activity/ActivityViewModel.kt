@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
@@ -41,7 +42,7 @@ class ActivityViewModel(private val api: ActivityApi) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.failing(e.toUserMessage()) }
+                _state.update { it.failing(e.toUserMessage(), reload = true) }
             }
         }
     }
@@ -69,6 +70,11 @@ class ActivityViewModel(private val api: ActivityApi) : ViewModel() {
                 _state.update { it.failing(e.toUserMessage()) }
             }
         }
+    }
+
+    /** The snackbar showing the error has gone; forget it so it is not shown again. */
+    fun errorShown() {
+        _state.update { it.errorShown() }
     }
 
     fun signOut() {

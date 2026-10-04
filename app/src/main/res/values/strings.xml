@@ -130,9 +130,9 @@
     <string name="billing_title">Go Premium</string>
     <string name="billing_hero_title">Do more with Superin</string>
     <string name="billing_subscribe">Subscribe</string>
-    <string name="billing_unavailable">Purchases aren\'t available right now.</string>
+    <string name="billing_unavailable">Purchases aren\'t available right now. Please try again later.</string>
     <string name="billing_restore">Restore purchases</string>
-    <string name="billing_nothing_to_restore">There\'s no purchase to restore on this Google account.</string>
+    <string name="billing_nothing_to_restore">No purchases found for this Google account.</string>
     <string name="billing_purchase_failed">The purchase didn\'t go through. Please try again.</string>
     <string name="billing_success_title">Premium activated 🎉</string>
     <string name="billing_success_body">Every Premium app is now unlocked.</string>

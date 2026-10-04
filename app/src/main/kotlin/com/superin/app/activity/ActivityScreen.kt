@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -41,8 +45,8 @@ import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -73,6 +77,7 @@ fun ActivityRoute(
         onRefresh = vm::refresh,
         onLoadMore = vm::loadMore,
         onRow = { row -> onOpen(activityTarget(row, entitledAppIds, bundled.keys)) },
+        onErrorShown = vm::errorShown,
     )
 }
 
@@ -88,51 +93,56 @@ fun ActivityScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onRow: (ActivityOut) -> Unit,
+    onErrorShown: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.activity_title)) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        painterResource(SdkR.drawable.superin_ic_arrow_back),
-                        contentDescription = stringResource(SdkR.string.superin_cd_back),
-                    )
-                }
-            },
-        )
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
-            Column(Modifier.fillMaxSize()) {
-                error?.let {
-                    SuperinInlineError(
-                        it,
-                        onRetry = onRefresh,
-                        modifier = Modifier.padding(horizontal = Spacing.screenMargin),
-                    )
-                }
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    if (content.items.isEmpty()) {
-                        // Scrollable so the pull still reaches PullToRefreshBox -- see AppsScreen.
-                        Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            IllustratedState(
-                                pose = MascotPose.Rest,
-                                title = stringResource(R.string.activity_empty_title),
-                                body = stringResource(R.string.activity_empty_body),
-                            )
+    val snackbar = remember { SnackbarHostState() }
+    val data = state as? ScreenState.Data
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = { Text(stringResource(R.string.activity_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            painterResource(SdkR.drawable.superin_ic_arrow_back),
+                            contentDescription = stringResource(SdkR.string.superin_cd_back),
+                        )
+                    }
+                },
+            )
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
+                Column(Modifier.fillMaxSize()) {
+                    PullToRefreshBox(
+                        isRefreshing = state.isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (content.items.isEmpty()) {
+                            // Scrollable so the pull still reaches PullToRefreshBox -- see AppsScreen.
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                IllustratedState(
+                                    pose = MascotPose.Rest,
+                                    title = stringResource(R.string.activity_empty_title),
+                                    body = stringResource(R.string.activity_empty_body),
+                                )
+                            }
+                        } else {
+                            ActivityList(content, bundled, apps, zone, today, onLoadMore, onRow)
                         }
-                    } else {
-                        ActivityList(content, bundled, apps, zone, today, onLoadMore, onRow)
                     }
                 }
             }
         }
+        SuperinMessageSnackbar(
+            data?.error,
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -199,7 +209,7 @@ private val previewContent = ActivityContent(
 
 @Composable
 private fun PreviewScreen(state: ScreenState<ActivityContent>, dark: Boolean = false) = SuperinTheme(darkTheme = dark) {
-    ActivityScreen(state, emptyMap(), emptyList(), previewZone, previewToday, {}, {}, {}, {})
+    ActivityScreen(state, emptyMap(), emptyList(), previewZone, previewToday, {}, {}, {}, {}, {})
 }
 
 @Preview(name = "Populated")

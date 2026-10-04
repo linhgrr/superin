@@ -9,7 +9,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,6 +25,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -42,6 +42,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,7 +98,7 @@ class ProfileScreenTest {
         onSignOut: () -> Unit = {},
         onDeleteAccount: suspend () -> Unit = {},
         entitlement: EntitlementOut? = null,
-    ) {
+    ): ProfileViewModel {
         val vm = ProfileViewModel(onDeleteAccount)
         compose.setContent {
             SuperinTheme {
@@ -110,6 +111,7 @@ class ProfileScreenTest {
                 }
             }
         }
+        return vm
     }
 
     private val opened = mutableListOf<String>()
@@ -649,22 +651,26 @@ class ProfileScreenTest {
         compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).performClick()
         compose.waitForIdle()
 
-        // toUserMessage maps a non-ApiException to the SDK's network message; asserting
-        // the resolved string pins that this screen renders a UserMessage rather than a
-        // message of its own invention.
-        //
-        // And announced, not merely present: the dialog has just closed and this row is the
-        // only report of the outcome the user was waiting on, so without a live region a
-        // screen reader says nothing at all about a delete that failed -- and nothing
-        // visible changes to reveal that the modifier was dropped.
-        val expected = string(SdkR.string.superin_error_prefix, string(SdkR.string.superin_error_network))
-        compose.onNodeWithText(expected)
-            .assertExists()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-        // And the dialog is gone, which is the half the catch block has to do: leave it
-        // up and the message renders behind a modal the user cannot dismiss, since
-        // nothing dismisses it while a request is in flight.
+        // toUserMessage maps a non-ApiException to the SDK's network message; asserting the resolved
+        // string pins that this screen renders a UserMessage rather than a message of its own.
+        // A snackbar (TalkBack reads it through M3's own semantics), not an inline row.
+        compose.onNodeWithText(string(SdkR.string.superin_error_network)).assertExists()
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertDoesNotExist()
+        // And the dialog is gone: leave it up and the message renders behind a modal the user
+        // cannot dismiss, since nothing dismisses it while a request is in flight.
         compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the delete error is cleared once its snackbar goes`() {
+        val vm = show(onDeleteAccount = { throw IOException("offline") })
+        compose.onNodeWithText(string(R.string.settings_delete_account)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).performClick()
+        compose.waitUntil { vm.state.value.deleteError != null }
+        compose.waitUntil(timeoutMillis = 20_000) { vm.state.value.deleteError == null }
+
+        assertNull(vm.state.value.deleteError)
     }
 
     @Test
@@ -674,7 +680,7 @@ class ProfileScreenTest {
         // user the ability to delete their account at all, and it would look like a dead
         // button rather than an error.
         var attempts = 0
-        show(
+        val vm = show(
             onDeleteAccount = {
                 attempts++
                 throw IOException("offline")
@@ -687,6 +693,8 @@ class ProfileScreenTest {
                 .performClick()
             compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).performClick()
             compose.waitForIdle()
+            // The snackbar sits over the bottom of the screen; let it go before the next tap.
+            compose.waitUntil(timeoutMillis = 20_000) { vm.state.value.deleteError == null }
         }
 
         assertEquals(2, attempts)

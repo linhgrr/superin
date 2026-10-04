@@ -66,10 +66,13 @@ class ActivityScreenTest {
         onRefresh: () -> Unit = {},
         onLoadMore: () -> Unit = {},
         onRow: (ActivityOut) -> Unit = {},
+        onErrorShown: () -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
-                ActivityScreen(state, bundled, emptyList(), zone, today, onBack, onRefresh, onLoadMore, onRow)
+                ActivityScreen(
+                    state, bundled, emptyList(), zone, today, onBack, onRefresh, onLoadMore, onRow, onErrorShown,
+                )
             }
         }
     }
@@ -107,11 +110,33 @@ class ActivityScreenTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
 
-    @Test fun `an error over standing rows shows the error and the rows`() {
-        show(ScreenState.Data(ActivityContent(rows, null), error = UserMessage(R.string.billing_unavailable)))
+    private val noInlineError
+        get() = compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
 
-        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
+    @Test fun `a failed refresh over rows is a snackbar with retry, and the rows stay`() {
+        var refreshes = 0
+        show(
+            ScreenState.Data(
+                ActivityContent(rows, null),
+                error = UserMessage(R.string.billing_unavailable),
+                reloadFailed = true,
+            ),
+            onRefresh = { refreshes++ },
+        )
+
+        compose.onNodeWithText(string(R.string.billing_unavailable)).assertIsDisplayed()
         compose.onNodeWithText("Buy milk", useUnmergedTree = true).assertIsDisplayed()
+        noInlineError.assertDoesNotExist()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        assertEquals(1, refreshes)
+    }
+
+    @Test fun `a failed load-more is a snackbar with no retry`() {
+        show(ScreenState.Data(ActivityContent(rows, "n"), error = UserMessage(R.string.billing_unavailable)))
+
+        compose.onNodeWithText(string(R.string.billing_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
+        noInlineError.assertDoesNotExist()
     }
 
     @Test fun `tapping a row hands it to onRow`() {

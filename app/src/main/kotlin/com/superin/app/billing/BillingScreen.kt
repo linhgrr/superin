@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -58,8 +61,8 @@ import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.StatusPill
 import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinErrorRetry
-import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoading
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -110,6 +113,7 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
             onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
             onRetry = viewModel::refreshCatalog,
             onRestore = viewModel::restore,
+            onErrorShown = viewModel::errorShown,
         )
     }
 }
@@ -194,71 +198,71 @@ fun BillingScreen(
     onManageSubscription: () -> Unit,
     onRetry: () -> Unit,
     onRestore: () -> Unit,
+    onErrorShown: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.billing_title)) },
-            navigationIcon = {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_arrow_back),
-                        contentDescription = stringResource(com.superin.platform.sdk.R.string.superin_cd_back),
-                    )
-                }
-            },
-        )
+    val snackbar = remember { SnackbarHostState() }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = { Text(stringResource(R.string.billing_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_arrow_back),
+                            contentDescription = stringResource(com.superin.platform.sdk.R.string.superin_cd_back),
+                        )
+                    }
+                },
+            )
 
-        // Inline and above the content, not instead of it: a failed verify must not blank a
-        // catalogue the user is still reading -- StoreScreen surfaces its errors the same way.
-        uiState.error?.let {
-            SuperinInlineError(it, modifier = Modifier.padding(horizontal = Spacing.screenMargin))
-        }
+            // AnimatedVisibility, so the progress bar fades rather than snapping as a purchase
+            // starts and settles.
+            AnimatedVisibility(visible = uiState.inFlight) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
 
-        // AnimatedVisibility, so the progress bar fades rather than snapping as a purchase
-        // starts and settles.
-        AnimatedVisibility(visible = uiState.inFlight) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-
-        // A subscriber gets their plan in place of the catalogue, never a second Subscribe.
-        val premium = uiState.entitlement?.takeIf { it.premiumActive }
-        when {
-            premium != null -> BillingActive(premium.premiumUntil, onManageSubscription)
-            uiState.loading -> SuperinLoading(Modifier.weight(1f))
-            !uiState.available ->
-                SuperinErrorRetry(UserMessage(R.string.billing_unavailable), onRetry, Modifier.weight(1f))
-            else -> LazyColumn(
-                contentPadding = PaddingValues(Spacing.screenMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                item { BillingHero() }
-                items(uiState.products, key = { it.id }) { product ->
-                    // A purchase already in flight disables every Subscribe: the stub turns
-                    // one tap into one purchase, and a second tap mid-verify would stack a
-                    // second unacknowledged purchase behind the first.
-                    BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
-                }
-                // Play's Subscriptions policy: renewal terms and how to cancel, on the offer
-                // itself -- the cost and billing frequency are on each card.
-                item {
-                    Text(
-                        stringResource(R.string.billing_renewal_terms),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                // For a purchase this Google account already owns -- a reinstall, a new phone.
-                item {
-                    TextButton(
-                        onClick = onRestore,
-                        enabled = !uiState.inFlight,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Text(stringResource(R.string.billing_restore))
+            // A subscriber gets their plan in place of the catalogue, never a second Subscribe.
+            val premium = uiState.entitlement?.takeIf { it.premiumActive }
+            when {
+                premium != null -> BillingActive(premium.premiumUntil, onManageSubscription)
+                uiState.loading -> SuperinLoading(Modifier.weight(1f))
+                !uiState.available ->
+                    SuperinErrorRetry(UserMessage(R.string.billing_unavailable), onRetry, Modifier.weight(1f))
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(Spacing.screenMargin),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    item { BillingHero() }
+                    items(uiState.products, key = { it.id }) { product ->
+                        // A purchase already in flight disables every Subscribe: the stub turns
+                        // one tap into one purchase, and a second tap mid-verify would stack a
+                        // second unacknowledged purchase behind the first.
+                        BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
+                    }
+                    // Play's Subscriptions policy: renewal terms and how to cancel, on the offer
+                    // itself -- the cost and billing frequency are on each card.
+                    item {
+                        Text(
+                            stringResource(R.string.billing_renewal_terms),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // For a purchase this Google account already owns -- a reinstall, a new phone.
+                    item {
+                        TextButton(
+                            onClick = onRestore,
+                            enabled = !uiState.inFlight,
+                            modifier = Modifier.height(48.dp),
+                        ) {
+                            Text(stringResource(R.string.billing_restore))
+                        }
                     }
                 }
             }
         }
+        SuperinMessageSnackbar(uiState.error, snackbar, onShown = onErrorShown)
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -496,6 +500,7 @@ private fun BillingScreenPreview(
             onManageSubscription = {},
             onRetry = {},
             onRestore = {},
+            onErrorShown = {},
         )
     }
 }

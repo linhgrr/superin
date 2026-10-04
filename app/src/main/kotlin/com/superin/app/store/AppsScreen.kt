@@ -21,6 +21,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +67,7 @@ import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.StatusPill
 import com.superin.platform.sdk.ui.StatusTone
-import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.appNameOf
@@ -127,6 +129,7 @@ fun AppsRoute(
             activity.refresh()
         },
         onUninstall = vm::uninstall,
+        onErrorShown = vm::errorShown,
         // Install, on a row that is already installed. Not a mislabelled call: the server
         // re-checks entitlement on every install (`server/store.py` ->
         // `require_app_entitlement`), so this asks it the one question the tap means --
@@ -177,6 +180,7 @@ fun AppsScreen(
     osNotificationsAllowed: Boolean,
     onRefresh: () -> Unit,
     onUninstall: (appId: String) -> Unit,
+    onErrorShown: () -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
@@ -186,37 +190,41 @@ fun AppsScreen(
     onSeeAllActivity: () -> Unit,
     onActivityRow: (ActivityOut) -> Unit,
 ) {
-    ScreenContent(
-        state,
-        onRetry = onRefresh,
-        // No side margin here: the grid's contentPadding is its margin (a second one cost a column), and
-        // the error banner and IllustratedState carry their own.
-        modifier = Modifier.fillMaxSize(),
-    ) { content, error ->
-        AppsData(
-            content = content,
-            error = error,
-            // The slot hands down `value` and `error` only, so the flag is read from the
-            // state here. Widening the slot to pass the whole ScreenState would give every
-            // screen back the branch matching that ScreenContent exists to remove -- which
-            // is also why the Route hands the whole ScreenState down rather than unwrapping
-            // it: that match belongs to ScreenContent, once, not to every Route.
-            refreshing = state.isRefreshing,
-            bundled = bundled,
-            notificationPrefs = notificationPrefs,
-            osNotificationsAllowed = osNotificationsAllowed,
-            onRefresh = onRefresh,
-            onUninstall = onUninstall,
-            onToggleNotifications = onToggleNotifications,
-            onOpenApp = onOpenApp,
-            onBrowseStore = onBrowseStore,
-            onUpgrade = onUpgrade,
-            onDetails = onDetails,
-            recentActivity = recentActivity,
-            onSeeAllActivity = onSeeAllActivity,
-            onActivityRow = onActivityRow,
+    val snackbar = remember { SnackbarHostState() }
+    val data = state as? ScreenState.Data
+    Box(Modifier.fillMaxSize()) {
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            // No side margin here: the grid's contentPadding is its margin (a second one cost a column).
             modifier = Modifier.fillMaxSize(),
+        ) { content, _ ->
+            AppsData(
+                content = content,
+                refreshing = state.isRefreshing,
+                bundled = bundled,
+                notificationPrefs = notificationPrefs,
+                osNotificationsAllowed = osNotificationsAllowed,
+                onRefresh = onRefresh,
+                onUninstall = onUninstall,
+                onToggleNotifications = onToggleNotifications,
+                onOpenApp = onOpenApp,
+                onBrowseStore = onBrowseStore,
+                onUpgrade = onUpgrade,
+                onDetails = onDetails,
+                recentActivity = recentActivity,
+                onSeeAllActivity = onSeeAllActivity,
+                onActivityRow = onActivityRow,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        SuperinMessageSnackbar(
+            data?.error,
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
         )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -224,7 +232,6 @@ fun AppsScreen(
 @Composable
 private fun AppsData(
     content: StoreContent,
-    error: UserMessage?,
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
     notificationPrefs: Map<String, Boolean>,
@@ -246,18 +253,6 @@ private fun AppsData(
     val installed = content.installed()
 
     Column(modifier) {
-        // Inline and above the list, not instead of it -- `mutate` sets Data.error for
-        // uninstall same as install, and uninstall is this tab's own action. This
-        // screen's root Column has no inset of its own -- same as StoreScreen's, unlike
-        // ChatHistorySheet's -- so the margin is passed in here too.
-        error?.let {
-            SuperinInlineError(
-                it,
-                onRetry = onRefresh,
-                modifier = Modifier.padding(horizontal = Spacing.screenMargin),
-            )
-        }
-
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = onRefresh,
@@ -589,6 +584,7 @@ private fun AppsScreenPreview(
             osNotificationsAllowed = true,
             onRefresh = {},
             onUninstall = {},
+            onErrorShown = {},
             onToggleNotifications = { _, _ -> },
             onOpenApp = {},
             onBrowseStore = {},

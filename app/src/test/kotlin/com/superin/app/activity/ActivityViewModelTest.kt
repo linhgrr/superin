@@ -86,6 +86,50 @@ class ActivityViewModelTest {
         assertEquals(listOf("a1"), vm.data().value.items.map { it.id })
     }
 
+    @Test fun `a failed refresh is a reload failure, a failed loadMore is not, and errorShown clears either`() =
+        runTest(dispatcher) {
+            var fail = false
+            val vm = vm { request ->
+                if (fail) {
+                    respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
+                } else {
+                    respond(
+                        page(
+                            "a1",
+                            if (request.url.parameters["cursor"] ==
+                                null
+                            ) {
+                                "n1"
+                            } else {
+                                null
+                            },
+                        ),
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+            }
+            vm.refresh()
+            dispatcher.scheduler.advanceUntilIdle()
+            fail = true
+
+            vm.loadMore()
+            dispatcher.scheduler.advanceUntilIdle()
+            assertNotNull(vm.data().error)
+            assertEquals(false, vm.data().reloadFailed)
+            vm.errorShown()
+            assertEquals(null, vm.data().error)
+
+            vm.refresh()
+            dispatcher.scheduler.advanceUntilIdle()
+            assertNotNull(vm.data().error)
+            assertTrue(vm.data().reloadFailed)
+            vm.errorShown()
+            assertEquals(null, vm.data().error)
+            assertEquals(false, vm.data().reloadFailed)
+            assertEquals(listOf("a1"), vm.data().value.items.map { it.id })
+        }
+
     @Test fun `loadMore sends the cursor, appends, and two calls do not duplicate`() = runTest(dispatcher) {
         val cursors = mutableListOf<String?>()
         val gate = CompletableDeferred<Unit>()

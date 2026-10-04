@@ -6,6 +6,7 @@ import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
@@ -436,7 +437,12 @@ class StoreViewModel(
             // failing(), so a refresh that fails over a standing catalogue keeps it. Outside
             // the update and with a pure lambda, for the reason [mutate]'s catch gives.
             val message = e.toUserMessage()
-            store.update { it.copy(screen = it.screen.failing(message)) }
+            store.update { it.copy(screen = it.screen.failing(message, reload = true)) }
         }
+    }
+
+    /** The snackbar showing [ScreenState.Data.error] has gone; forget it so it is not shown again. */
+    fun errorShown() {
+        store.update { it.copy(screen = it.screen.errorShown()) }
     }
 }
