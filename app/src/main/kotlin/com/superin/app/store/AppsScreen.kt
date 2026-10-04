@@ -68,6 +68,7 @@ import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -400,7 +401,10 @@ private fun InstalledAppCard(
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(
                             painterResource(com.superin.platform.sdk.R.drawable.superin_ic_more_vert),
-                            contentDescription = stringResource(R.string.cd_app_options, app.name),
+                            contentDescription = stringResource(
+                                R.string.cd_app_options,
+                                appNameOf(app.id, bundled, app.name),
+                            ),
                         )
                     }
                     AppMenu(
@@ -415,7 +419,7 @@ private fun InstalledAppCard(
                 }
             }
             Text(
-                app.name,
+                appNameOf(app.id, bundled, app.name),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -454,7 +458,7 @@ private fun InstalledAppCard(
 
     if (confirmUninstall) {
         UninstallConfirmDialog(
-            appName = app.name,
+            appName = appNameOf(app.id, bundled, app.name),
             onConfirm = {
                 confirmUninstall = false
                 onUninstall()

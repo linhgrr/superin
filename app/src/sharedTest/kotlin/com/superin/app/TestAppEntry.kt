@@ -29,7 +29,13 @@ import com.superin.platform.sdk.R as SdkR
 
 /** A shell-owned plugin fixture shared by the JVM and instrumented test suites. */
 internal class TestAppEntry(override val appId: String = "test-app") : AppEntry {
-    override val titleRes = R.string.app_name
+    // A title per app, so a test tells two bundled rows apart; any other id keeps the app's own name.
+    override val titleRes = when (appId) {
+        "todo" -> R.string.test_app_todo
+        "notes" -> R.string.test_app_notes
+        "reminders" -> R.string.test_app_reminders
+        else -> R.string.app_name
+    }
     override val iconRes = SdkR.drawable.superin_ic_extension
     override val descriptionRes = R.string.chat_apps_empty_body
 

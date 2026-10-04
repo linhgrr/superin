@@ -1,9 +1,7 @@
 package com.superin.app
 
-import com.superin.app.store.StoreContent
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.ChatCard
-import com.superin.platform.sdk.ui.ScreenState
 
 /**
  * The destination a card opens, or null when the card must not be tappable.
@@ -52,29 +50,6 @@ fun routeForCard(card: ChatCard, entitledAppIds: Set<String>?, bundledAppIds: Se
     // orEmpty: the generated DTO makes an optional field nullable, and a card with
     // nothing to point at must route exactly as it did before params existed.
     return AppRegistry.routeOf(card.appId, card.params.orEmpty())
-}
-
-/**
- * The title the shell puts on a plugin route's top bar, or null when there is
- * none to show yet.
- *
- * Null rather than the app id: an id is a developer-facing string, and showing
- * one is worse than showing nothing. Same reason `entitledApps` returns null
- * rather than an empty list — "not known yet" is not "nothing".
- *
- * Null is not the end of the story for the caller. The catalogue is preferred
- * because a plugin's title should match the Store listing the user installed
- * from, but it is not the only source: the shell falls back to the plugin's own
- * `AppEntry.titleRes`, so a Store request that never lands cannot leave a plugin
- * on a blank title bar.
- */
-fun appTitleForRoute(route: String?, state: ScreenState<StoreContent>): String? {
-    if (route == null) return null
-    return (state as? ScreenState.Data)
-        ?.value
-        ?.apps
-        ?.firstOrNull { AppRegistry.routeOf(it.id) == route }
-        ?.name
 }
 
 /**

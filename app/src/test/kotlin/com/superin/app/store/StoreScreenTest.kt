@@ -259,7 +259,7 @@ class StoreScreenTest {
         showStore(vm, withPrompts) { text, sendNow -> prompts += text to sendNow }
         vm.refresh()
         compose.waitForIdle()
-        compose.onNodeWithText("Todo").performClick()
+        compose.onNodeWithText(string(PreviewEntry.titleRes)).performClick()
         compose.waitForIdle()
 
         compose.onNode(hasText(quoted(R.string.apps_action_details)) and hasAnyAncestor(isDialog()))
@@ -483,7 +483,7 @@ class StoreScreenTest {
         // instead, to "No…". The name matters more than the badge, and neither may break.
         showPremiumRow("Notes")
 
-        compose.onNodeWithText("Notes", useUnmergedTree = true).assertOneWholeLine()
+        compose.onNodeWithText(string(R.string.test_app_notes), useUnmergedTree = true).assertOneWholeLine()
         compose.onNodeWithText(string(R.string.store_badge_premium), useUnmergedTree = true).assertOneWholeLine()
     }
 
@@ -491,8 +491,12 @@ class StoreScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "vi-w393dp-h851dp")
     fun `a name too long to share its line puts the badge on the next one, whole`() {
-        val name = "Ghi chu cuoc hop cua nhom thiet ke"
-        showPremiumRow(name)
+        // The row shows the plugin's title, so the long one is the plugin's.
+        val longTitled = object : AppEntry by TestAppEntry("notes") {
+            override val titleRes = R.string.billing_renewal_terms
+        }
+        val name = string(longTitled.titleRes)
+        showPremiumRow(name, longTitled)
 
         val badge = compose.onNodeWithText(string(R.string.store_badge_premium), useUnmergedTree = true)
         badge.assertOneWholeLine()
@@ -503,13 +507,22 @@ class StoreScreenTest {
         )
     }
 
+    @Test
+    @Config(qualifiers = "vi")
+    fun `a bundled app shows its plugin's title in the app language, not the catalogue's name`() {
+        showPremiumRow("Catalogue name")
+
+        compose.onNodeWithText(string(R.string.test_app_notes), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Catalogue name", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     /** One premium, uninstalled, bundled row -- so it carries the Install button. */
-    private fun showPremiumRow(name: String) {
+    private fun showPremiumRow(name: String, entry: AppEntry = TestAppEntry("notes")) {
         val apps = """
             [{"id":"notes","name":"$name","icon":"y","premium":true,"installed":false}]
         """.trimIndent()
         val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
-        showStore(vm)
+        showStore(vm, entries = mapOf("notes" to entry))
         vm.refresh()
         compose.waitForIdle()
     }

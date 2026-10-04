@@ -213,7 +213,7 @@ class IntroScreenTest {
         compose.mainClock.autoAdvance = false
         showDemo(playing = true, entries = listOf(TestAppEntry("reminders")))
         compose.mainClock.advanceTimeBy(DEMO_TOTAL_MS + 500)
-        compose.onNode(hasText(string(R.string.app_name)), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText(string(R.string.test_app_reminders)), useUnmergedTree = true).assertExists()
     }
 
     @Test

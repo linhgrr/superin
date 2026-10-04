@@ -62,7 +62,10 @@ class ChatSuggestionCardTest {
     @Test
     fun `an app not installed asks, says what it is, and offers install and not now`() {
         val calls = show(app(installed = false))
-        compose.onNodeWithText(str(R.string.chat_suggest_question, "Todo"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(
+            str(R.string.chat_suggest_question, str(PreviewEntry.titleRes)),
+            useUnmergedTree = true,
+        ).assertExists()
         compose.onNodeWithText(str(R.string.chat_apps_empty_body), useUnmergedTree = true).assertExists()
         compose.onNodeWithText(str(R.string.action_install)).performClick()
         compose.onNodeWithText(str(R.string.chat_suggest_not_now)).performClick()
@@ -88,7 +91,10 @@ class ChatSuggestionCardTest {
     @Test
     fun `once installed it says so and offers try again`() {
         val calls = show(app(installed = true))
-        compose.onNodeWithText(str(R.string.chat_suggest_installed, "Todo"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(
+            str(R.string.chat_suggest_installed, str(PreviewEntry.titleRes)),
+            useUnmergedTree = true,
+        ).assertExists()
         compose.onNodeWithText(str(R.string.action_install)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.chat_suggest_not_now)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.chat_suggest_try_again)).performClick()

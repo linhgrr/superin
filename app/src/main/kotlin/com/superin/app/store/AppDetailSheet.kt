@@ -138,7 +138,7 @@ private fun AppDetailContent(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(app.name, style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleLarge)
                     if (app.premium) PremiumPill()
                 }
                 Text(
@@ -215,7 +215,7 @@ private fun AppDetailContent(
 
     if (confirmUninstall) {
         UninstallConfirmDialog(
-            appName = app.name,
+            appName = stringResource(entry.titleRes),
             onConfirm = {
                 confirmUninstall = false
                 onUninstall()

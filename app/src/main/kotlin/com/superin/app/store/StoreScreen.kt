@@ -45,6 +45,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -280,7 +281,7 @@ private fun StoreAppCard(
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            app.name,
+                            appNameOf(app.id, bundled, app.name),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

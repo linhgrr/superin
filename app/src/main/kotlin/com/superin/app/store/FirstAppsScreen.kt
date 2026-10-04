@@ -51,6 +51,7 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -186,7 +187,7 @@ private fun FirstAppRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(app.name, style = MaterialTheme.typography.titleMedium)
+                Text(appNameOf(app.id, bundled, app.name), style = MaterialTheme.typography.titleMedium)
                 if (app.premium) PremiumPill()
             }
             bundled[app.id]?.let {

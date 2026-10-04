@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plugin-title stand-ins for TestAppEntry (the shell's UI tests). Debug-only; no shell screen uses them. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources,MissingTranslation">
+    <string name="test_app_todo">Todo</string>
+    <string name="test_app_notes">Notes</string>
+    <string name="test_app_reminders">Reminders</string>
+</resources>

@@ -1,5 +1,6 @@
 package com.superin.platform.sdk.ui
 
+import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import com.superin.platform.sdk.AppAccent
@@ -56,6 +58,15 @@ fun appIconOf(appId: String, bundled: Map<String, AppEntry>, emoji: String?): Ap
         else -> AppIcon.Drawable(R.drawable.superin_ic_extension)
     }
 }
+
+/** The name to show for an app (spec R7-5): its plugin's own title when bundled, so it follows the app language; the catalogue's otherwise. */
+@Composable
+fun appNameOf(appId: String, bundled: Map<String, AppEntry>, fallback: String): String =
+    bundled[appId]?.let { stringResource(it.titleRes) } ?: fallback
+
+/** [appNameOf] for code outside composition, such as a snackbar message built in an effect. */
+fun appNameOf(appId: String, bundled: Map<String, AppEntry>, fallback: String, resources: Resources): String =
+    bundled[appId]?.let { resources.getString(it.titleRes) } ?: fallback
 
 /** A tile's fill and the `on-` role that stays legible on it. */
 @Immutable

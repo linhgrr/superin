@@ -37,6 +37,7 @@ import com.superin.app.activity.activityTarget
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -763,8 +764,12 @@ class AppsScreenTest {
     fun `a name too long for its card wraps and leaves the status pill whole below it`() {
         // F-B2 and F-Q2's successor: the badge that squeezed beside the name is gone, but a
         // long name must still wrap rather than crush the one thing the card tells the user.
-        val name = "Ghi chu cuoc hop cua nhom thiet ke"
-        show(lockedViewModel(name), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to TestAppEntry("notes")))
+        // The card shows the plugin's title, so the long one is the plugin's.
+        val longTitled = object : AppEntry by TestAppEntry("notes") {
+            override val titleRes = R.string.billing_renewal_terms
+        }
+        val name = string(longTitled.titleRes)
+        show(lockedViewModel(name), prefsBody = """{"prefs":[]}""", bundled = mapOf("notes" to longTitled))
 
         val pill = compose.onNodeWithText(string(R.string.apps_status_premium_ended), useUnmergedTree = true)
         pill.assertOneWholeLine()

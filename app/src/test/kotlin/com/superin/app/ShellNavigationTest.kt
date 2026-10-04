@@ -268,7 +268,7 @@ class ShellNavigationTest {
         // The plugin's top bar, titled from the catalogue -- proof the plugin route is
         // on top before the tab is tapped, so a passing assertion below cannot mean
         // "never left the Store".
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
     }
 
     @Test
@@ -292,7 +292,7 @@ class ShellNavigationTest {
         tap(R.string.tab_apps)
 
         // The installed app's card, not apps_title: the tab's own label is the same string.
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
     }
 
     @Test
@@ -311,9 +311,9 @@ class ShellNavigationTest {
         // from My apps must light My apps, which is the whole claim.
         start()
         tap(R.string.tab_apps)
-        compose.onNodeWithText("Viec can lam").performClick()
+        compose.onNodeWithText(string(R.string.test_app_todo)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
 
         compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
     }
@@ -322,9 +322,9 @@ class ShellNavigationTest {
     fun `Ask Superin on a plugin screen switches to the Chat tab`() {
         start()
         tap(R.string.tab_apps)
-        compose.onNodeWithText("Viec can lam").performClick()
+        compose.onNodeWithText(string(R.string.test_app_todo)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
 
         compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).performClick()
         compose.waitForIdle()
@@ -361,7 +361,7 @@ class ShellNavigationTest {
         // The Activity screen's own row, not the strip's: the strip is behind it.
         compose.onNodeWithText("Buy milk", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.tab_apps)).assertIsSelected()
 
         compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
@@ -401,7 +401,7 @@ class ShellNavigationTest {
         start()
         openTodoFromTheStore()
 
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
     }
 
     @Test
@@ -430,7 +430,7 @@ class ShellNavigationTest {
 
         // The catalogue title is rendered only by the plugin destination, proving the
         // parameterized route was accepted by the real NavHost rather than merely consumed.
-        compose.onNodeWithText("Viec can lam").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
         assertEquals(1, handled)
     }
 
@@ -457,7 +457,9 @@ class ShellNavigationTest {
         tap(R.string.tab_store)
         scrollAndTap(R.string.action_install)
         val prompt = string(R.string.billing_title)
-        compose.onNodeWithText(string(R.string.store_installed_banner).format("Ghi chu", prompt)).assertIsDisplayed()
+        compose.onNodeWithText(
+            string(R.string.store_installed_banner).format(string(R.string.test_app_notes), prompt),
+        ).assertIsDisplayed()
 
         tap(R.string.store_installed_try)
 
@@ -471,7 +473,7 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        compose.onNodeWithText("Ghi chu").performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.test_app_notes)).performScrollTo().performClick()
         compose.waitForIdle()
         val abilities = hasText(string(R.string.store_detail_abilities))
         compose.onNode(abilities).assertIsDisplayed()

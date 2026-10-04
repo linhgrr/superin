@@ -27,7 +27,6 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
-import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -46,7 +45,6 @@ private fun TestPluginHost(entry: AppEntry, http: PlatformHttp) {
         pluginDestinations(
             entries = listOf(entry),
             platform = PlatformContext(http),
-            storeState = { ScreenState.Loading },
             onBack = {},
             onAskSuperin = {},
         )

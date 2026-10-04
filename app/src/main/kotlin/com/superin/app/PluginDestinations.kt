@@ -21,14 +21,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import com.superin.app.store.StoreContent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.AppGlyph
 import com.superin.platform.sdk.ui.AppIcon
-import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.Spacing
 
@@ -48,17 +46,6 @@ import com.superin.platform.sdk.ui.theme.Spacing
  * plugin destination *is* in this shell is one fact, in the one file whose test drives
  * it, and the NavHost is left naming destinations instead of drawing them.
  *
- * @param storeState the Store catalogue, read only for the title. Passed in rather
- *   than collected here: `Shell` already collects it for the chat cards, and a second
- *   collector would be a second copy of the same flow.
- *
- *   A lambda and not the value, because this function is NOT composable: a
- *   NavGraphBuilder block runs once, when the NavHost builds its graph, so a value
- *   parameter would freeze at whatever the catalogue was on that first frame -- which
- *   is `Loading`, every time, leaving every plugin titled from its own `titleRes` and
- *   the Store name unreachable. Called inside `title`, which IS composable, it reads
- *   the current snapshot and recomposes when the catalogue lands. `ShellNavigationTest`
- *   catches the value-parameter version.
  * @param onBack what the back arrow does. A lambda rather than the NavController,
  *   because "pop the plugin off the stack" is the only thing this needs from it.
  * @param onAskSuperin what the top bar's Superin button does: the shell switches to Chat
@@ -68,7 +55,6 @@ import com.superin.platform.sdk.ui.theme.Spacing
 internal fun NavGraphBuilder.pluginDestinations(
     entries: List<AppEntry>,
     platform: PlatformContext,
-    storeState: () -> ScreenState<StoreContent>,
     onBack: () -> Unit,
     onAskSuperin: () -> Unit,
 ) {
@@ -106,10 +92,7 @@ internal fun NavGraphBuilder.pluginDestinations(
                                 )
                             }
                             Spacer(Modifier.width(Spacing.sm))
-                            Text(
-                                appTitleForRoute(AppRegistry.routeOf(entry.appId), storeState())
-                                    ?: stringResource(entry.titleRes),
-                            )
+                            Text(stringResource(entry.titleRes))
                         }
                     },
                     actions = {

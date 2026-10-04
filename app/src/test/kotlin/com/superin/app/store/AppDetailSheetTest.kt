@@ -67,7 +67,7 @@ class AppDetailSheetTest {
     @Test
     fun `the sheet shows the name, every ability, every prompt quoted and the data use`() {
         show(app(installed = false))
-        compose.onNodeWithText("Todo").assertExists()
+        compose.onNodeWithText(str(PreviewEntry.titleRes)).assertExists()
         compose.onNodeWithText(str(R.string.apps_title)).assertExists()
         compose.onNodeWithText(str(R.string.apps_status_active)).assertExists()
         compose.onNodeWithText(str(R.string.store_prompt_quoted, str(R.string.apps_action_details))).assertExists()
@@ -136,12 +136,12 @@ class AppDetailSheetTest {
     fun `remove asks first and only confirming uninstalls`() {
         val calls = show(app(installed = true))
         compose.onNodeWithText(str(R.string.action_uninstall)).performScrollTo().performClick()
-        compose.onNodeWithText(str(R.string.apps_uninstall_title, "Todo")).assertExists()
+        compose.onNodeWithText(str(R.string.apps_uninstall_title, str(PreviewEntry.titleRes))).assertExists()
         assertEquals(0, calls.uninstalls)
         compose.onNode(
             hasText(str(R.string.action_uninstall)) and hasAnySibling(hasText(str(R.string.action_cancel))),
         ).performClick()
         assertEquals(1, calls.uninstalls)
-        compose.onAllNodesWithText(str(R.string.apps_uninstall_title, "Todo")).assertCountEquals(0)
+        compose.onAllNodesWithText(str(R.string.apps_uninstall_title, str(PreviewEntry.titleRes))).assertCountEquals(0)
     }
 }

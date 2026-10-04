@@ -103,7 +103,7 @@ internal fun ChatAppsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             AppTile(entry.appId, bundled, apps, 40.dp)
-                            Text(entryLabel(entry, apps), style = MaterialTheme.typography.titleSmall)
+                            Text(entryLabel(entry), style = MaterialTheme.typography.titleSmall)
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

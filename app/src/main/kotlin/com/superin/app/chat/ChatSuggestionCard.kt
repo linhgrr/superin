@@ -57,7 +57,7 @@ internal fun AppSuggestionCard(
     ActionCard(
         icon = appIconOf(app.id, mapOf(app.id to entry), app.icon),
         accent = entry.accent,
-        appName = app.name,
+        appName = stringResource(entry.titleRes),
         event = null,
         actions = when {
             !ready -> {
@@ -90,7 +90,7 @@ internal fun AppSuggestionCard(
     ) {
         if (ready) {
             Text(
-                stringResource(R.string.chat_suggest_installed, app.name),
+                stringResource(R.string.chat_suggest_installed, stringResource(entry.titleRes)),
                 style = MaterialTheme.typography.titleMedium,
             )
         } else {
@@ -100,7 +100,7 @@ internal fun AppSuggestionCard(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    stringResource(R.string.chat_suggest_question, app.name),
+                    stringResource(R.string.chat_suggest_question, stringResource(entry.titleRes)),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 if (app.premium && app.entitled != true) PremiumPill()

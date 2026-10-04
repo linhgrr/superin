@@ -103,10 +103,10 @@ internal fun ChatTopBar(
     )
 }
 
-/** The app's catalogue name, else its plugin's own [AppEntry.titleRes], else null when nothing claims [appId]. */
+/** The plugin's own [AppEntry.titleRes] when bundled, else the app's catalogue name, else null when nothing claims [appId]. */
 @Composable
 internal fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String? =
-    apps.firstOrNull { it.id == appId }?.name ?: bundled[appId]?.let { stringResource(it.titleRes) }
+    bundled[appId]?.let { stringResource(it.titleRes) } ?: apps.firstOrNull { it.id == appId }?.name
 
 @Composable
 internal fun statusText(status: ChatStatus, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
@@ -126,8 +126,7 @@ internal fun usingText(tool: String, bundled: Map<String, AppEntry>, apps: List<
 
 /** [appLabel] for an app known to be bundled, so there is always a name. */
 @Composable
-internal fun entryLabel(entry: AppEntry, apps: List<StoreAppOut>): String =
-    apps.firstOrNull { it.id == entry.appId }?.name ?: stringResource(entry.titleRes)
+internal fun entryLabel(entry: AppEntry): String = stringResource(entry.titleRes)
 
 /**
  * A 40dp top-bar icon button inside a 48dp touch target.
@@ -279,7 +278,7 @@ internal fun InstalledAppChip(
     val colors = accentOf(entry.appId, bundled).colors()
     AssistChip(
         onClick = { onOpen(AppRegistry.routeOf(entry.appId)) },
-        label = { Text(entryLabel(entry, apps)) },
+        label = { Text(entryLabel(entry)) },
         leadingIcon = {
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                 AppGlyph(

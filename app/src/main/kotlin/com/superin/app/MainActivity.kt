@@ -70,6 +70,7 @@ import com.superin.app.store.isFreshSignIn
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -438,7 +439,11 @@ internal fun Shell(
             // next install's permission ask must not wait behind it. The host queues the banners.
             val banner = launch {
                 val result = snackbarHostState.showSnackbar(
-                    message = resources.getString(R.string.store_installed_banner, app.name, promptText),
+                    message = resources.getString(
+                        R.string.store_installed_banner,
+                        appNameOf(id, bundled, app.name, resources),
+                        promptText,
+                    ),
                     actionLabel = resources.getString(R.string.store_installed_try),
                     duration = SnackbarDuration.Long,
                 )
@@ -640,7 +645,6 @@ internal fun Shell(
                     pluginDestinations(
                         entries = entries,
                         platform = graph.platformContext,
-                        storeState = { storeState },
                         onBack = { navController.popBackStack() },
                         onAskSuperin = {
                             navController.openTab("chat")

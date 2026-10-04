@@ -140,7 +140,7 @@ private val testPlatform =
 /** A plugin that labels `todo.add`, with any string that exists. */
 private object LabelledEntry : AppEntry {
     override val appId = "todo"
-    override val titleRes = R.string.app_name
+    override val titleRes = R.string.test_app_todo
     override val iconRes = SdkR.drawable.superin_ic_extension
     override val descriptionRes = R.string.chat_apps_empty_body
 
@@ -545,7 +545,7 @@ class ChatScreenTest {
         )
 
         compose.onNodeWithText(string(R.string.chat_quota_apps_still_work)).assertIsDisplayed()
-        compose.onNodeWithText("Viec can lam").performClick()
+        compose.onNodeWithText(string(R.string.test_app_todo)).performClick()
         assertEquals(listOf(AppRegistry.routeOf("todo")), opened)
     }
 
@@ -865,7 +865,7 @@ class ChatScreenTest {
         val vm = finishedTraceViewModel()
         show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to LabelledEntry))
 
-        compose.onNodeWithText(string(R.string.chat_apps_used, "Viec can lam")).performClick()
+        compose.onNodeWithText(string(R.string.chat_apps_used, string(R.string.test_app_todo))).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText(string(R.string.action_open)).assertIsDisplayed()

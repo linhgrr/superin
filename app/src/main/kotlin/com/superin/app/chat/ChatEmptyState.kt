@@ -42,6 +42,7 @@ import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuggestionCard
+import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import java.time.LocalDate
@@ -180,7 +181,7 @@ private fun InstallableRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    app.name,
+                    appNameOf(app.id, bundled, app.name),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
