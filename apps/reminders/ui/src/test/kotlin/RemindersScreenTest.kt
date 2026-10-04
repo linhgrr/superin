@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.superin.apps.reminders.generated.ReminderIn
@@ -157,6 +158,17 @@ class RemindersScreenTest {
         // blank screen would pass the second assertion on its own.
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         compose.onNodeWithText(string(R.string.reminders_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    // A tall screen: the empty state's own height makes a top-aligned title land mid-screen on a short one.
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
+    fun `an empty state sits in the vertical middle of the screen`() {
+        compose.setContent { RemindersScreenUnderTest(emptyList()) }
+        // IllustratedState is Top-arranged: without the centring Column it sits at the top.
+        val title = compose.onNodeWithText(string(R.string.reminders_empty)).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(title.center.y in root.height / 3..root.height * 2 / 3)
     }
 
     @Test

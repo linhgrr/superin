@@ -174,18 +174,15 @@ fun NotesScreen(
                             // PullToRefreshBox delivers its gesture through nested scroll
                             // alone -- no pointer input of its own -- so a non-scrollable
                             // child here would leave the pull with nothing to dispatch to.
-                            IllustratedState(
-                                MascotPose.Rest,
-                                title = emptyLine(content),
-                                // Only the plain empty notebook has something to suggest;
-                                // a search or tag miss is just a miss.
-                                body = if (content.query.isBlank() && content.tag == null) {
-                                    stringResource(R.string.notes_empty_body)
-                                } else {
-                                    null
-                                },
-                                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            )
+                            // Centred inside a scrollable Column, as the shell's empty states are:
+                            // IllustratedState is Top-arranged, so weight alone parks it at the top.
+                            val (title, body) = emptyLine(content)
+                            Column(
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                IllustratedState(MascotPose.Rest, title = title, body = body)
+                            }
                         } else {
                             NotesList(
                                 notes = content.notes,
@@ -279,10 +276,11 @@ private fun draftOf(note: NoteRow?) = Triple(
  * when both are set: it is the more specific thing the user just typed.
  */
 @Composable
-private fun emptyLine(content: NotesContent): String = when {
-    content.query.isNotBlank() -> stringResource(R.string.notes_empty_search, content.query.trim())
-    content.tag != null -> stringResource(R.string.notes_empty_tag, content.tag)
-    else -> stringResource(R.string.notes_empty)
+private fun emptyLine(content: NotesContent): Pair<String, String?> = when {
+    content.query.isNotBlank() -> stringResource(R.string.notes_empty_search, content.query.trim()) to null
+    content.tag != null -> stringResource(R.string.notes_empty_tag, content.tag) to null
+    // Only the plain empty notebook has something to suggest; a search or tag miss is just a miss.
+    else -> stringResource(R.string.notes_empty) to stringResource(R.string.notes_empty_body)
 }
 
 /**

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -27,6 +28,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -282,6 +284,22 @@ class TodoScreenTest {
         // composition -- e.g. inside TextField -- can't make this pass for the wrong reason.
         compose.onNode(hasScrollAction().and(hasAnyDescendant(hasText(string(R.string.todo_empty)))))
             .assertExists()
+    }
+
+    @Test
+    // A tall screen: the empty state's own height makes a top-aligned title land mid-screen on a short one.
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
+    fun `an empty state sits in the vertical middle of the screen`() {
+        val http = platformHttp(dispatcher) {
+            respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+        }
+        render(TodoViewModel(TodoApi(http)))
+        compose.waitForIdle()
+
+        // IllustratedState is Top-arranged: without the centring Column it sits at the top.
+        val title = compose.onNodeWithText(string(R.string.todo_empty)).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(title.center.y in root.height / 3..root.height * 2 / 3)
     }
 
     @Test

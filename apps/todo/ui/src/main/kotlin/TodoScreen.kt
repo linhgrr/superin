@@ -182,12 +182,18 @@ fun TodoScreen(
                             // PullToRefreshBox delivers its gesture through nested scroll
                             // alone -- no pointer input of its own -- so a non-scrollable
                             // child here would leave the pull with nothing to dispatch to.
-                            IllustratedState(
-                                MascotPose.Rest,
-                                title = stringResource(R.string.todo_empty),
-                                body = stringResource(R.string.todo_empty_body),
-                                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            )
+                            // Centred inside the scrollable Column, as the shell's empty states
+                            // are: IllustratedState is Top-arranged, so weight alone parks it at the top.
+                            Column(
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                IllustratedState(
+                                    MascotPose.Rest,
+                                    title = stringResource(R.string.todo_empty),
+                                    body = stringResource(R.string.todo_empty_body),
+                                )
+                            }
                         } else {
                             TodoListSection(
                                 tasks = content.tasks,

@@ -16,10 +16,12 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
@@ -33,6 +35,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -61,11 +64,14 @@ private fun NotesScreenUnderTest(
     // The comment keeps ktlint from collapsing three parameters onto one line.
     error: UserMessage? = null,
     query: String = "",
+    tag: String? = null,
+    // 320 dp is too short to lay the empty state out at all; its test passes a roomy screen.
+    height: Dp = 320.dp,
 ) {
     SuperinTheme {
-        Box(Modifier.fillMaxWidth().height(320.dp)) {
+        Box(Modifier.fillMaxWidth().height(height)) {
             NotesScreen(
-                state = ScreenState.Data(NotesContent(notes, query = query), error = error),
+                state = ScreenState.Data(NotesContent(notes, query = query, tag = tag), error = error),
                 highlightedNoteId = highlighted,
                 onRefresh = {},
                 onSearch = {},
@@ -143,10 +149,29 @@ class NotesScreenTest {
     }
 
     @Test
+    // A tall screen: the empty state's own height makes a top-aligned title land mid-screen on a short one.
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
+    fun `an empty state sits in the vertical middle of the screen`() {
+        compose.setContent { NotesScreenUnderTest(emptyList(), highlighted = null, height = 800.dp) }
+        // IllustratedState is Top-arranged: without the centring Column it sits at the top.
+        val title = compose.onNodeWithText(string(R.string.notes_empty)).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("$title in $root", title.center.y in root.height / 3..root.height * 2 / 3)
+    }
+
+    @Test
     fun `a search that finds nothing says so and adds no body line`() {
         compose.setContent { NotesScreenUnderTest(emptyList(), highlighted = null, query = "zzz") }
 
         compose.onNodeWithText(string(R.string.notes_empty_search, "zzz")).assertExists()
+        compose.onNodeWithText(string(R.string.notes_empty_body)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a tag filter that finds nothing says so and adds no body line`() {
+        compose.setContent { NotesScreenUnderTest(emptyList(), highlighted = null, tag = "work") }
+
+        compose.onNodeWithText(string(R.string.notes_empty_tag, "work")).assertExists()
         compose.onNodeWithText(string(R.string.notes_empty_body)).assertDoesNotExist()
     }
 
