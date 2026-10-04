@@ -61,9 +61,8 @@ class BillingScreenTest {
     private val subscribeLabel: String
         get() = string(com.superin.app.R.string.billing_subscribe)
 
-    // SuperinErrorRetry wraps its message in "Error: …" (superin_error_prefix).
     private val unavailableMessage: String
-        get() = string(SdkR.string.superin_error_prefix, string(com.superin.app.R.string.billing_unavailable))
+        get() = string(com.superin.app.R.string.billing_unavailable)
 
     private val retryLabel: String
         get() = string(SdkR.string.superin_action_retry)

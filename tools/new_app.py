@@ -405,6 +405,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
@@ -437,7 +438,7 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
     // Named launchGuarded rather than `run` so it does not shadow Kotlin's stdlib `run`
     // scope function inside this class. Every coroutine this ViewModel starts goes
     // through it, so the two error positions below are decided in exactly one place.
-    private inline fun launchGuarded(crossinline block: suspend () -> Unit) {
+    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
@@ -455,13 +456,20 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
                 // encodes. Once this plugin raises an AppError("__APP_ID___..."), pass
                 // its code -> UserMessage map to toUserMessage(): the SDK maps only the
                 // platform's own vocabulary and never learns a plugin's codes.
-                _state.update { it.failing(e.toUserMessage()) }
+                // `reload` marks a failed refresh, which the screen's snackbar answers with
+                // Retry; a failed action keeps its own control and gets none.
+                _state.update { it.failing(e.toUserMessage(), reload) }
             }
         }
     }
 
+    /** The snackbar that showed [ScreenState.Data.error] has left; forget it. */
+    fun errorShown() {
+        _state.update { it.errorShown() }
+    }
+
     /** Replaces the list with the first page. */
-    fun refresh() = launchGuarded {
+    fun refresh() = launchGuarded(reload = true) {
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
@@ -545,6 +553,7 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
 _SCREEN = """package com.superin.apps.__APP_ID__
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -556,11 +565,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -568,8 +581,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
-import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -592,6 +605,7 @@ fun __ID__Route(vm: __ID__ViewModel) {
         state = vm.state.collectAsStateWithLifecycle().value,
         onRefresh = vm::refresh,
         onLoadMore = vm::loadMore,
+        onErrorShown = vm::errorShown,
     )
 }
 
@@ -599,64 +613,70 @@ fun __ID__Route(vm: __ID__ViewModel) {
 fun __ID__Screen(
     // The whole ScreenState, not its unwrapped payload: ScreenContent below is what
     // matches on it, in one place, so no Route ever has to. The comment is also what
-    // keeps ktlint's function-signature rule from collapsing these three parameters
+    // keeps ktlint's function-signature rule from collapsing these four parameters
     // onto one line, which for a long app id would then break max_line_length.
     state: ScreenState<__ID__Content>,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onErrorShown: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-        // ScreenContent draws Loading and Error itself and runs the slot below for
-        // Data alone, so this screen cannot render its list -- or its "nothing here
-        // yet" line -- while the first request is still in flight.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
-            // Error row first, then the empty/list branch. Reversing them means a Data
-            // carrying both an empty list and a failed action silently drops the
-            // message, because the empty branch would return before drawing it.
-            //
-            // No horizontal padding passed to SuperinInlineError: it insets nothing
-            // horizontally by design, and the Column above already insets every child
-            // by screenMargin, so a modifier here would double the inset. A screen
-            // whose siblings are *not* inset passes
-            // Modifier.padding(horizontal = Spacing.screenMargin) instead.
-            error?.let { SuperinInlineError(it, onRetry = onRefresh) }
-
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                // A Column inside the box, not the if/else directly: BoxScope and
-                // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                // receiver is hidden here -- and both branches below need it, the
-                // empty state for its weight and the list for being declared on
-                // ColumnScope.
-                Column(Modifier.fillMaxSize()) {
-                    if (content.items.isEmpty()) {
-                        // PullToRefreshBox delivers its gesture through nested scroll
-                        // alone -- no pointer input of its own -- so a non-scrollable
-                        // child here would leave the pull with nothing to dispatch to.
-                        SuperinEmpty(
-                            stringResource(R.string.__APP_ID___empty),
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        ) {
-                            items(content.items, key = { it.id }) { item -> __ID__ItemRow(item) }
-                            // The client half of the endpoint's cursor paging. Without
-                            // it the screen would show only the first page, for good
-                            // and in silence.
-                            if (content.hasMore) {
-                                item { SuperinLoadMoreRow(onLoadMore) }
+    val snackbar = remember { SnackbarHostState() }
+    val data = state as? ScreenState.Data
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
+            // ScreenContent draws Loading and Error itself and runs the slot below for
+            // Data alone, so this screen cannot render its list -- or its "nothing here
+            // yet" line -- while the first request is still in flight.
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    // A Column inside the box, not the if/else directly: BoxScope and
+                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                    // receiver is hidden here -- and both branches below need it, the
+                    // empty state for its weight and the list for being declared on
+                    // ColumnScope.
+                    Column(Modifier.fillMaxSize()) {
+                        if (content.items.isEmpty()) {
+                            // PullToRefreshBox delivers its gesture through nested scroll
+                            // alone -- no pointer input of its own -- so a non-scrollable
+                            // child here would leave the pull with nothing to dispatch to.
+                            SuperinEmpty(
+                                stringResource(R.string.__APP_ID___empty),
+                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            ) {
+                                items(content.items, key = { it.id }) { item -> __ID__ItemRow(item) }
+                                // The client half of the endpoint's cursor paging. Without
+                                // it the screen would show only the first page, for good
+                                // and in silence.
+                                if (content.hasMore) {
+                                    item { SuperinLoadMoreRow(onLoadMore) }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        // Spec section 9 Feedback: an action's outcome, or a reload that failed over standing
+        // content, is a snackbar. Retry only for the reload -- a failed action keeps its own
+        // control. A screen with a bottom composer or button pads this host above it, so the
+        // snackbar never covers the input. A failure inside a sheet, dialog or editor stays
+        // inline, with SuperinInlineError.
+        SuperinMessageSnackbar(
+            data?.error,
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -699,6 +719,7 @@ private fun __ID__ScreenPreview(darkTheme: Boolean) {
             state = ScreenState.Data(__ID__Content(items)),
             onRefresh = {},
             onLoadMore = {},
+            onErrorShown = {},
         )
     }
 }

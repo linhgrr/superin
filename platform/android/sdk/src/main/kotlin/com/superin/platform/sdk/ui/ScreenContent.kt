@@ -47,7 +47,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  *   inline error above a list, and a `Box` would stack them instead of sequencing
  *   them. A caller that needs a weight or a fill applies it to the slot's own root,
  *   not to [modifier]. The second parameter is [ScreenState.Data.error] -- the failure
- *   that arrived over this content, drawable with `SuperinInlineError` -- handed to the
+ *   that arrived over this content, shown with `SuperinMessageSnackbar` -- handed to the
  *   slot rather than drawn by this function, because a caller's own header (a
  *   `TopAppBar`, say) may need to sit above it; placement is the caller's, not the
  *   platform's. A slot with nothing to draw for it ignores it: `{ value, _ -> ... }`.

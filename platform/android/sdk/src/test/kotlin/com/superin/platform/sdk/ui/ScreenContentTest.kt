@@ -60,9 +60,7 @@ class ScreenContentTest {
         compose.waitForIdle()
 
         assertEquals(0, calls())
-        compose.onNodeWithText(
-            string(R.string.superin_error_prefix, string(R.string.superin_error_network)),
-        ).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
     }
 
     @Test

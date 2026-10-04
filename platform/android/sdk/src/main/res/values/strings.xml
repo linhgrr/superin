@@ -28,9 +28,8 @@
     <string name="superin_cd_error">Error</string>
 
     <!-- Screen chrome. Here rather than in each module because the shell and every
-         plugin render the same three sentences, and a plugin that had to declare its
+         plugin render the same two sentences, and a plugin that had to declare its
          own would be one translation away from disagreeing with the app around it. -->
-    <string name="superin_error_prefix">Error: %1$s</string>
     <string name="superin_action_retry">Try again</string>
     <string name="superin_action_load_more">Load more</string>
 

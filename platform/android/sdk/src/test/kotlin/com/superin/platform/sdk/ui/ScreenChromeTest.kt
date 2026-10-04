@@ -1,11 +1,13 @@
 package com.superin.platform.sdk.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,16 +16,19 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class ScreenChromeTest {
@@ -36,16 +41,27 @@ class ScreenChromeTest {
     private val network = UserMessage(R.string.superin_error_network)
 
     @Test
-    fun `the error state names the failure and offers a way out`() {
+    fun `the error state names the failure bare and offers a way out`() {
         var retried = 0
         compose.setContent { SuperinTheme { SuperinErrorRetry(network, onRetry = { retried++ }) } }
 
-        compose.onNodeWithText(
-            string(R.string.superin_error_prefix, string(R.string.superin_error_network)),
-        ).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
+        compose.onNodeWithText("Error: ", substring = true).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
 
         assertEquals(1, retried)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun `the error state sits in the vertical middle of the space it is given`() {
+        compose.setContent {
+            SuperinTheme { SuperinErrorRetry(network, onRetry = {}, modifier = Modifier.fillMaxSize()) }
+        }
+
+        val title = compose.onNodeWithText(string(R.string.superin_error_network)).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(title.center.y in root.height / 3..root.height * 2 / 3)
     }
 
     @Test
@@ -72,23 +88,12 @@ class ScreenChromeTest {
     }
 
     @Test
-    fun `an inline failure offers no action when the caller has no load to repeat`() {
-        // Default-null, not a required parameter: a failed install or a failed row tap
-        // already has its own control on screen, and a second "Try again" beside it
-        // would be an ambiguous affordance.
+    fun `an inline failure never offers a retry`() {
+        // A failed install or a failed row tap has its own control on screen, and a failed
+        // reload is a snackbar: a "Try again" beside the message would be ambiguous.
         compose.setContent { SuperinTheme { SuperinInlineError(network) } }
 
         compose.onNodeWithText(string(R.string.superin_action_retry)).assertDoesNotExist()
-    }
-
-    @Test
-    fun `an inline failure over a load offers a retry that calls back`() {
-        var retries = 0
-        compose.setContent { SuperinTheme { SuperinInlineError(network, onRetry = { retries++ }) } }
-
-        compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
-
-        assertEquals(1, retries)
     }
 
     @Test

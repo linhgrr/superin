@@ -41,22 +41,18 @@ fun SuperinLoading(modifier: Modifier = Modifier) {
 }
 
 /**
- * A first load that produced nothing to keep: the message replaces the content,
- * and the button is the only way back, so it is a filled [Button] rather than a
- * text one.
+ * A first load that produced nothing to keep (spec section 9 Feedback): the Oops illustration
+ * replaces the content, centred in the space it is given like the empty states, and the
+ * button is the only way back, so it is a filled [Button] rather than a text one.
  */
 @Composable
 fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxWidth().padding(vertical = Spacing.base),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            stringResource(R.string.superin_error_prefix, message.resolve()),
-            color = MaterialTheme.colorScheme.error,
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+        IllustratedState(
+            MascotPose.Oops,
+            title = message.resolve(),
+            action = { Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) } },
         )
-        Button(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) }
     }
 }
 
@@ -68,16 +64,12 @@ fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modif
  * is reading is still there, so silence would read as the action having worked.
  * Polite rather than Assertive: whatever is being read matters more than this row.
  *
- * @param onRetry non-null only where the failure was a *load* that no visible control
- *   repeats. A failed action leaves its own control on screen, so passing this there
- *   would offer a second, ambiguous affordance. Where a screen also has pull-to-refresh
- *   this button is the WCAG 2.5.1 single-pointer equivalent of that gesture, not a
- *   duplicate of it.
+ * Never offers a retry: a failed action leaves its own control on screen, and a failed
+ * reload is a snackbar ([SuperinMessageSnackbar]) whose action is the single-pointer
+ * equivalent of pull-to-refresh.
  */
-// ModifierParameter (lint): onRetry before modifier is settled, matching SuperinErrorRetry above --
-// unlike there, onRetry here is defaulted, so it (not modifier) is the first optional parameter.
 @Composable
-fun SuperinInlineError(message: UserMessage, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier) {
     Row(
         modifier
             .fillMaxWidth()
@@ -91,11 +83,7 @@ fun SuperinInlineError(message: UserMessage, onRetry: (() -> Unit)? = null, modi
             tint = MaterialTheme.colorScheme.error,
         )
         Spacer(Modifier.width(Spacing.sm))
-        // weight, so a long message wraps instead of pushing the button off-screen.
         Text(message.resolve(), color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-        if (onRetry != null) {
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.superin_action_retry)) }
-        }
     }
 }
 
