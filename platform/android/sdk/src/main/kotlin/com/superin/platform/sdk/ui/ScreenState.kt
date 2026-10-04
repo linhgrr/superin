@@ -42,6 +42,11 @@ sealed interface ScreenState<out T> {
         val value: T,
         val error: UserMessage? = null,
         val refreshing: Boolean = false,
+        /**
+         * The error is a failed reload of this content, so *Retry* reloads; false for a failed
+         * action, whose own control is still on screen.
+         */
+        val reloadFailed: Boolean = false,
     ) : ScreenState<T>
 
     /** A first load that produced nothing to keep, so there is nothing to show but this. */
@@ -63,9 +68,16 @@ sealed interface ScreenState<out T> {
  *
  * It also ends a refresh in progress -- a failure and a live indicator can't both be true
  * of the same content at once.
+ *
+ * [reload] marks the failure as that of a reload, so the screen offers *Retry*; leave it false for a failed
+ * action, whose own control is still on screen.
  */
-fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
-    if (this is ScreenState.Data) copy(error = message, refreshing = false) else ScreenState.Error(message)
+fun <T> ScreenState<T>.failing(message: UserMessage, reload: Boolean = false): ScreenState<T> =
+    if (this is ScreenState.Data) {
+        copy(error = message, refreshing = false, reloadFailed = reload)
+    } else {
+        ScreenState.Error(message)
+    }
 
 /**
  * A reload starting over content that still stands.
@@ -79,7 +91,14 @@ fun <T> ScreenState<T>.failing(message: UserMessage): ScreenState<T> =
  * exists.
  */
 fun <T> ScreenState<T>.refreshing(): ScreenState<T> =
-    if (this is ScreenState.Data) copy(error = null, refreshing = true) else this
+    if (this is ScreenState.Data) copy(error = null, reloadFailed = false, refreshing = true) else this
+
+/**
+ * What a screen calls after its snackbar has shown the message: the error is spent, the content
+ * and any reload in flight stand. A no-op where there is no content to carry an error.
+ */
+fun <T> ScreenState<T>.errorShown(): ScreenState<T> =
+    if (this is ScreenState.Data) copy(error = null, reloadFailed = false) else this
 
 /**
  * Whether a reload is in flight over content that still stands.

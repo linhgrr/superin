@@ -78,4 +78,33 @@ class ScreenStateTest {
         assertEquals(network, failed.error)
         assertEquals("xin chào", failed.value)
     }
+
+    @Test
+    fun `a failed reload keeps the content and says it was a reload`() {
+        val failed = ScreenState.Data("a", refreshing = true).failing(network, reload = true) as ScreenState.Data
+
+        assertEquals("a", failed.value)
+        assertEquals(network, failed.error)
+        assertFalse(failed.refreshing)
+        assertTrue(failed.reloadFailed)
+        assertFalse((ScreenState.Data("a").failing(network) as ScreenState.Data).reloadFailed)
+        assertEquals(ScreenState.Error(network), ScreenState.Loading.failing(network, reload = true))
+    }
+
+    @Test
+    fun `a new reload clears the reload failure`() {
+        val failed = ScreenState.Data("a").failing(network, reload = true)
+
+        assertFalse((failed.refreshing() as ScreenState.Data).reloadFailed)
+    }
+
+    @Test
+    fun `showing the error clears it and nothing else`() {
+        val failed = ScreenState.Data("a", refreshing = true, error = network, reloadFailed = true)
+
+        assertEquals(ScreenState.Data("a", refreshing = true), failed.errorShown())
+        assertEquals(ScreenState.Loading, ScreenState.Loading.errorShown())
+        val error = ScreenState.Error(network)
+        assertTrue(error === error.errorShown())
+    }
 }

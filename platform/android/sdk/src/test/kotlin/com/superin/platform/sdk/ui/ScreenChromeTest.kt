@@ -1,11 +1,18 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.platform.sdk.R
@@ -49,9 +56,7 @@ class ScreenChromeTest {
         // is the default rather than something a plugin author has to know.
         compose.setContent { SuperinTheme { SuperinInlineError(network) } }
 
-        compose.onNodeWithText(
-            string(R.string.superin_error_prefix, string(R.string.superin_error_network)),
-        ).assert(
+        compose.onNodeWithText(string(R.string.superin_error_network)).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
         )
     }
@@ -84,5 +89,73 @@ class ScreenChromeTest {
         compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
 
         assertEquals(1, retries)
+    }
+
+    @Test
+    fun `an inline error shows the message bare, with the error icon as its non-colour cue`() {
+        compose.setContent { SuperinTheme { SuperinInlineError(network) } }
+
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
+        compose.onNodeWithText("Error: ", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.superin_cd_error), useUnmergedTree = true)
+            .assertExists()
+    }
+
+    private val other = UserMessage(R.string.superin_error_server_down)
+
+    private fun snackbar(message: MutableState<UserMessage?>, onShown: () -> Unit, onRetry: (() -> Unit)?) {
+        val host = SnackbarHostState()
+        compose.setContent {
+            SuperinTheme {
+                Box {
+                    SnackbarHost(host)
+                    SuperinMessageSnackbar(message.value, host, onShown, onRetry)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a snackbar message shows its text, with no action when there is nothing to retry`() {
+        snackbar(mutableStateOf(network), onShown = {}, onRetry = null)
+
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.superin_action_retry)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `retrying from the snackbar calls retry and then reports it shown`() {
+        val calls = mutableListOf<String>()
+        snackbar(mutableStateOf(network), onShown = { calls += "shown" }, onRetry = { calls += "retry" })
+
+        compose.onNodeWithText(string(R.string.superin_action_retry)).performClick()
+        compose.waitUntil { calls.size == 2 }
+
+        assertEquals(listOf("retry", "shown"), calls)
+    }
+
+    @Test
+    fun `a snackbar reports shown once it times out`() {
+        var shown = 0
+        snackbar(mutableStateOf(network), onShown = { shown++ }, onRetry = null)
+
+        compose.mainClock.advanceTimeBy(15_000)
+        compose.waitUntil { shown == 1 }
+
+        assertEquals(1, shown)
+    }
+
+    @Test
+    fun `a second message replaces the first instead of queueing`() {
+        val message = mutableStateOf<UserMessage?>(network)
+        snackbar(message, onShown = {}, onRetry = null)
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertIsDisplayed()
+
+        message.value = other
+        compose.waitUntil {
+            compose.onAllNodesWithText(string(R.string.superin_error_server_down)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        compose.onNodeWithText(string(R.string.superin_error_network)).assertDoesNotExist()
     }
 }
