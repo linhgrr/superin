@@ -8,10 +8,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -30,8 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -87,6 +91,21 @@ private data class Tab(
  * The billing route's optional query argument: the app whose Install sent the user to the
  * paywall. Named once so the pattern, the navigate call and the read cannot drift apart.
  */
+internal val SignedInMaxWidth = 840.dp
+internal val SignedOutMaxWidth = 600.dp
+internal const val SHELL_CONTENT_TAG = "shell_content"
+
+/** R7-4: [content] in a centred column of at most [maxWidth], on the theme's surface so the gutters are not the window's. */
+@Composable
+internal fun CenteredColumn(maxWidth: Dp, content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(Modifier.widthIn(max = maxWidth).fillMaxHeight()) { content() }
+    }
+}
+
 private const val INSTALL_APP_ID_ARG = "installAppId"
 
 @Composable
@@ -525,10 +544,19 @@ internal fun Shell(
                     }
                 }
             }
-            Box(Modifier.weight(1f).padding(padding).consumeWindowInsets(padding)) {
+            // R7-4: a centred column on wide screens, a no-op on a phone. The Scaffold's own background
+            // fills the gutters, so they read as the window's surface.
+            Box(
+                Modifier.weight(1f).padding(padding).consumeWindowInsets(padding),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 // The first tab, named once: openTab()'s pop target, the selected-tab
                 // fallback above and this all mean "the tab the stack is rooted in".
-                NavHost(navController, startDestination = TABS.first().route) {
+                NavHost(
+                    navController,
+                    startDestination = TABS.first().route,
+                    modifier = Modifier.widthIn(max = SignedInMaxWidth).fillMaxHeight().testTag(SHELL_CONTENT_TAG),
+                ) {
                     composable("chat") {
                         // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {

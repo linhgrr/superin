@@ -15,8 +15,11 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
+import com.superin.app.SignedOutMaxWidth
 import com.superin.app.TestAppEntry
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
@@ -112,6 +115,19 @@ class FirstAppsScreenTest {
         row("Notes").assertIsOff().assertIsNotEnabled()
         compose.onNode(isToggleable() and hasText("Notes") and hasText(string(R.string.store_badge_premium)))
             .assertExists()
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w1000dp-h800dp")
+    fun `on a tablet the picker is a centred column of at most 600 dp`() {
+        showScreen()
+
+        val row = row("Todo").fetchSemanticsNode().boundsInRoot
+        val density = Density(RuntimeEnvironment.getApplication())
+        val cap = with(density) { SignedOutMaxWidth.toPx() }
+        val window = with(density) { 1000.dp.toPx() }
+        assertTrue("row is ${row.width}px wide, cap $cap", row.width <= cap)
+        assertTrue(row.left >= (window - cap) / 2 - 1f && row.right <= (window + cap) / 2 + 1f)
     }
 
     @Test fun `tapping a row reports its id`() {

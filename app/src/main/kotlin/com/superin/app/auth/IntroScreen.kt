@@ -53,7 +53,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.CenteredColumn
 import com.superin.app.R
+import com.superin.app.SignedOutMaxWidth
 import com.superin.app.chat.ThinkingDots
 import com.superin.app.chat.UserBubbleCard
 import com.superin.platform.sdk.AppEntry
@@ -116,39 +118,41 @@ fun IntroScreen(
     BackHandler(enabled = pager.currentPage in 1 until LAST_PAGE) {
         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        HorizontalPager(pager, Modifier.weight(1f)) { page ->
-            when (page) {
-                0 -> IntroPage(
-                    { MascotArt(MascotPose.Idle, Modifier.size(160.dp)) },
-                    stringResource(R.string.intro_meet_title),
-                    stringResource(R.string.intro_meet_body),
-                )
-                1 -> IntroPage(
-                    { IntroDemo(playing = pager.settledPage == 1, entries = entries) },
-                    stringResource(R.string.intro_say_title),
-                    stringResource(R.string.intro_say_body),
-                )
-                2 -> IntroPage(
-                    { IntroAppsArt(entries, playing = pager.settledPage == 2) },
-                    stringResource(R.string.intro_apps_title),
-                    stringResource(R.string.intro_apps_body),
-                )
-                else -> SignInContent(state, onSignIn, Modifier.fillMaxSize())
-            }
-        }
-        AnimatedVisibility(pager.settledPage < LAST_PAGE) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton({ scope.launch { pager.animateScrollToPage(LAST_PAGE) } }) {
-                    Text(stringResource(R.string.intro_skip))
+    CenteredColumn(SignedOutMaxWidth) {
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            HorizontalPager(pager, Modifier.weight(1f)) { page ->
+                when (page) {
+                    0 -> IntroPage(
+                        { MascotArt(MascotPose.Idle, Modifier.size(160.dp)) },
+                        stringResource(R.string.intro_meet_title),
+                        stringResource(R.string.intro_meet_body),
+                    )
+                    1 -> IntroPage(
+                        { IntroDemo(playing = pager.settledPage == 1, entries = entries) },
+                        stringResource(R.string.intro_say_title),
+                        stringResource(R.string.intro_say_body),
+                    )
+                    2 -> IntroPage(
+                        { IntroAppsArt(entries, playing = pager.settledPage == 2) },
+                        stringResource(R.string.intro_apps_title),
+                        stringResource(R.string.intro_apps_body),
+                    )
+                    else -> SignInContent(state, onSignIn, Modifier.fillMaxSize())
                 }
-                PageDots(pager.currentPage)
-                Button({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) {
-                    Text(stringResource(R.string.intro_next))
+            }
+            AnimatedVisibility(pager.settledPage < LAST_PAGE) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TextButton({ scope.launch { pager.animateScrollToPage(LAST_PAGE) } }) {
+                        Text(stringResource(R.string.intro_skip))
+                    }
+                    PageDots(pager.currentPage)
+                    Button({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) {
+                        Text(stringResource(R.string.intro_next))
+                    }
                 }
             }
         }
@@ -362,3 +366,7 @@ private fun IntroPreview(darkTheme: Boolean, introSeen: Boolean = true, state: S
         IntroScreen(state, introSeen, entries = emptyList(), onSignIn = {}, onIntroSeen = {})
     }
 }
+
+@Preview(name = "Intro, first page, tablet", showBackground = true, widthDp = 1000, heightDp = 700)
+@Composable
+private fun IntroPreviewTablet() = IntroPreview(darkTheme = false, introSeen = false)

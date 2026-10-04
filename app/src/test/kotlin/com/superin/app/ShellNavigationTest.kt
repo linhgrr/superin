@@ -9,9 +9,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingViewModel
@@ -394,6 +396,19 @@ class ShellNavigationTest {
 
         // The tab itself, not just its label: the Store's header says the same word.
         compose.onNode(hasText(string(R.string.tab_store)) and isSelectable()).assertIsSelected()
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w1000dp-h800dp")
+    fun `on a tablet the signed-in content is a column of at most 840 dp, beside the rail`() {
+        start()
+        tap(R.string.tab_profile)
+
+        val content = compose.onNodeWithTag(SHELL_CONTENT_TAG).fetchSemanticsNode().boundsInRoot
+        val max = with(Density(RuntimeEnvironment.getApplication())) { SignedInMaxWidth.toPx() }
+        assertTrue("content is ${content.width}px, cap $max", content.width <= max + 1f)
+        // Not just narrower than the window: the cap is what set it, so the column is really there.
+        assertTrue(content.width >= max - 1f)
     }
 
     @Test

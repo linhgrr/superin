@@ -20,12 +20,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.superin.app.R
+import com.superin.app.SignedOutMaxWidth
 import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +64,20 @@ class IntroScreenTest {
         text(R.string.intro_skip).assertExists()
         text(R.string.intro_next).assertExists()
         text(R.string.sign_in_google_button).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w1000dp-h800dp")
+    fun `on a tablet the intro is a centred column of at most 600 dp`() {
+        show()
+
+        val title = text(R.string.intro_meet_title).fetchSemanticsNode().boundsInRoot
+        val density = Density(RuntimeEnvironment.getApplication())
+        val cap = with(density) { SignedOutMaxWidth.toPx() }
+        val window = with(density) { 1000.dp.toPx() }
+        assertTrue("title is ${title.width}px wide, cap $cap", title.width <= cap)
+        // Inside the middle 600 dp, not hugging the window's left edge.
+        assertTrue(title.left >= (window - cap) / 2 - 1f && title.right <= (window + cap) / 2 + 1f)
     }
 
     @Test

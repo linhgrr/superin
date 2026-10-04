@@ -40,7 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.CenteredColumn
 import com.superin.app.R
+import com.superin.app.SignedOutMaxWidth
 import com.superin.app.chat.PREVIEW_BUNDLED
 import com.superin.app.push.rememberNotificationPermissionAsk
 import com.superin.platform.sdk.AppEntry
@@ -116,50 +118,52 @@ fun FirstAppsScreen(
     onStart: () -> Unit,
     onSkip: () -> Unit,
 ) {
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        bottomBar = {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm)
-                    .navigationBarsPadding(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onSkip) { Text(stringResource(R.string.first_apps_skip)) }
-                Button(onClick = onStart, enabled = selected.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.first_apps_start))
-                }
-            }
-        },
-    ) { padding ->
-        LazyColumn(
-            Modifier.padding(padding).statusBarsPadding(),
-            contentPadding = PaddingValues(horizontal = Spacing.screenMargin),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            item {
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = Spacing.base),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    CenteredColumn(SignedOutMaxWidth) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            bottomBar = {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm)
+                        .navigationBarsPadding(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MascotArt(MascotPose.Present, Modifier.size(96.dp))
-                    Text(
-                        stringResource(R.string.first_apps_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        stringResource(R.string.first_apps_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    TextButton(onClick = onSkip) { Text(stringResource(R.string.first_apps_skip)) }
+                    Button(onClick = onStart, enabled = selected.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.first_apps_start))
+                    }
                 }
-            }
-            items(apps, key = { it.id }) { app ->
-                FirstAppRow(app, bundled, app.id in selected, onToggle)
+            },
+        ) { padding ->
+            LazyColumn(
+                Modifier.padding(padding).statusBarsPadding(),
+                contentPadding = PaddingValues(horizontal = Spacing.screenMargin),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = Spacing.base),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        MascotArt(MascotPose.Present, Modifier.size(96.dp))
+                        Text(
+                            stringResource(R.string.first_apps_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(
+                            stringResource(R.string.first_apps_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(apps, key = { it.id }) { app ->
+                    FirstAppRow(app, bundled, app.id in selected, onToggle)
+                }
             }
         }
     }
