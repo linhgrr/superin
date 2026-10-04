@@ -536,7 +536,7 @@ class ChatViewModel(
                 // The transcript on screen is left exactly as it was. A conversation
                 // deleted from another device answers 404 here, which is a normal
                 // outcome, not a reason to blank what the user is reading.
-                if (conversationGeneration == generation) showHistoryError(e, fallback = kept)
+                if (conversationGeneration == generation) showHistoryError(e, fallback = kept, loadingId = id)
             }
         }
     }
@@ -683,18 +683,24 @@ class ChatViewModel(
      * "server error (404)" for what is really "someone deleted this conversation elsewhere".
      *
      * [fallback] is the rows to bring the sheet back with when it is closed: a failed
-     * [loadConversation] closed it at the tap.
+     * [loadConversation] closed it at the tap. [loadingId] is the conversation that load was
+     * opening, else null.
      */
-    private fun showHistoryError(e: Exception, fallback: ScreenState.Data<ChatHistoryContent>? = null) {
-        val message = if (e is ApiException && e.error.code == "conversation_not_found") {
-            UserMessage(R.string.chat_error_conversation_gone)
-        } else {
-            e.toUserMessage()
-        }
+    private fun showHistoryError(
+        e: Exception,
+        fallback: ScreenState.Data<ChatHistoryContent>? = null,
+        loadingId: String? = null,
+    ) {
+        val gone = e is ApiException && e.error.code == "conversation_not_found"
+        val message = if (gone) UserMessage(R.string.chat_error_conversation_gone) else e.toUserMessage()
         _state.update { state ->
             // The sheet reopened since (current history) wins over the rows kept at the tap.
-            val history = (state.history ?: fallback) as? ScreenState.Data ?: return@update state
-            state.copy(history = history.failing(message))
+            val history = (state.history ?: fallback) as? ScreenState.Data
+                // A load opened from Activity has no sheet to carry the line; the chat's own error row does.
+                ?: return@update if (loadingId != null) state.copy(error = message) else state
+            // A row the server no longer has leaves with its failed tap, or the next tap fails the same way.
+            val rows = history.value.items.filterNot { gone && it.id == loadingId }
+            state.copy(history = history.copy(value = history.value.copy(items = rows)).failing(message))
         }
     }
 

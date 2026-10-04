@@ -854,7 +854,7 @@ class ChatViewModelTest {
     fun `a conversation deleted elsewhere is an error, not a blanked transcript`() = runTest(dispatcher) {
         val api = FakeChatApi(
             script = listOf(text("Đã thêm việc."), done("m1", "c9")),
-            pages = listOf(ConversationPage(items = listOf(conversation("c1")), nextCursor = null)),
+            pages = twoRows(),
             messagesFail = ApiException(ApiError("conversation_not_found"), 404),
         )
         val vm = ChatViewModel(api)
@@ -871,8 +871,21 @@ class ChatViewModelTest {
         // Its own message, not toUserMessage's "server error (404)": the conversation
         // was deleted from another device, which is a fact worth naming.
         assertEquals(UserMessage(R.string.chat_error_conversation_gone), history.error)
-        // The list under the error survives too.
-        assertEquals(listOf("c1"), history.value.items.map { it.id })
+        // The rest of the list survives under the error; the row the server no longer has
+        // does not, or the next tap on it would fail the same way.
+        assertEquals(listOf("c2"), history.value.items.map { it.id })
+    }
+
+    @Test
+    fun `a failed load with no sheet open says so on the chat screen`() = runTest(dispatcher) {
+        // Activity opens a conversation straight into Chat, with no history sheet to carry the line.
+        val vm = ChatViewModel(FakeChatApi(messagesFail = ApiException(ApiError("conversation_not_found"), 404)))
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.history)
+        assertEquals(UserMessage(R.string.chat_error_conversation_gone), vm.state.value.error)
     }
 
     private fun twoRows() = listOf(
