@@ -121,6 +121,8 @@ class ProfileScreenTest {
         selectedLanguage: String = "",
         onSelectLanguage: (tag: String) -> Unit = {},
         versionName: String = BuildConfig.VERSION_NAME,
+        appearance: Appearance = Appearance.System,
+        onSelectAppearance: (Appearance) -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
@@ -129,6 +131,8 @@ class ProfileScreenTest {
                     selectedLanguage = selectedLanguage,
                     onSelectLanguage = onSelectLanguage,
                     versionName = versionName,
+                    appearance = appearance,
+                    onSelectAppearance = onSelectAppearance,
                 )
             }
         }
@@ -182,7 +186,7 @@ class ProfileScreenTest {
     fun `tapping the language row opens the choices as one selectable group`() {
         showScreen(selectedLanguage = "vi")
 
-        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
 
         // A group, so TalkBack announces the three as one set of choices.
         compose.onNode(selectableGroup).onChildren().assertCountEquals(3)
@@ -194,7 +198,7 @@ class ProfileScreenTest {
         val picked = mutableListOf<String>()
         showScreen(selectedLanguage = "", onSelectLanguage = { picked += it })
 
-        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
         languageOption(R.string.settings_language_en).performClick()
 
         assertEquals(listOf("en"), picked)
@@ -207,7 +211,7 @@ class ProfileScreenTest {
         val picked = mutableListOf<String>()
         showScreen(selectedLanguage = "vi", onSelectLanguage = { picked += it })
 
-        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
         languageOption(R.string.settings_language_vi).performClick()
 
         assertEquals(emptyList<String>(), picked)
@@ -215,10 +219,42 @@ class ProfileScreenTest {
     }
 
     @Test
+    fun `the appearance row names the choice in force`() {
+        showScreen(appearance = Appearance.Dark)
+
+        compose.onNode(
+            hasText(string(R.string.settings_appearance)) and hasText(string(R.string.settings_appearance_dark)),
+        )
+            .assertExists()
+    }
+
+    @Test
+    fun `tapping the appearance row opens three choices as one selectable group`() {
+        showScreen(appearance = Appearance.Dark)
+
+        compose.onNodeWithText(string(R.string.settings_appearance)).performClick()
+
+        compose.onNode(selectableGroup).onChildren().assertCountEquals(3)
+        languageOption(R.string.settings_appearance_dark).assertIsSelected()
+    }
+
+    @Test
+    fun `choosing light applies it once and closes the dialog`() {
+        val picked = mutableListOf<Appearance>()
+        showScreen(onSelectAppearance = { picked += it })
+
+        compose.onNodeWithText(string(R.string.settings_appearance)).performClick()
+        languageOption(R.string.settings_appearance_light).performClick()
+
+        assertEquals(listOf(Appearance.Light), picked)
+        compose.onNode(isSelectable()).assertDoesNotExist()
+    }
+
+    @Test
     fun `an open language dialog survives recreation`() {
         val restoration = recreatable(ProfileViewModel(deleteAccountRequest = {}))
 
-        compose.onNodeWithText(string(R.string.settings_language)).performClick()
+        compose.onNodeWithText(string(R.string.settings_language)).performScrollTo().performClick()
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
 

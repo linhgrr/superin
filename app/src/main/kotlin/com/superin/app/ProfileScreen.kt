@@ -7,8 +7,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +63,7 @@ import com.superin.app.billing.activeUntilText
 import com.superin.app.billing.countText
 import com.superin.app.billing.messagesResetMillis
 import com.superin.platform.sdk.generated.EntitlementOut
+import com.superin.platform.sdk.ui.SettingsRow
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -134,6 +133,8 @@ fun ProfileRoute(
         notificationsEnabled = notifications.areNotificationsEnabled()
         onPauseOrDispose {}
     }
+    val appearanceStore = remember(context) { AppearanceStore(context) }
+    var appearance by remember { mutableStateOf(appearanceStore.load()) }
     val privacyUrl = legalUrl("privacy")
     val termsUrl = legalUrl("terms")
     // The Profile tab is recreated on every switch (see openTab), so re-read the persisted
@@ -145,6 +146,13 @@ fun ProfileRoute(
         onSelectLanguage = { tag ->
             selected = tag
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+        },
+        appearance = appearance,
+        onSelectAppearance = { choice ->
+            appearance = choice
+            appearanceStore.save(choice)
+            // Recreates the Activity, as the language switch does; the stored value is what survives.
+            AppCompatDelegate.setDefaultNightMode(choice.nightMode)
         },
         entitlement = entitlement,
         onSignOut = onSignOut,
@@ -180,6 +188,8 @@ fun ProfileScreen(
     state: ProfileUiState,
     selectedLanguage: String,
     onSelectLanguage: (tag: String) -> Unit,
+    appearance: Appearance = Appearance.System,
+    onSelectAppearance: (Appearance) -> Unit = {},
     entitlement: EntitlementOut? = null,
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
@@ -195,6 +205,7 @@ fun ProfileScreen(
     // Saveable, because a rotation must not close a dialog the user deliberately opened.
     var confirming by rememberSaveable { mutableStateOf(false) }
     var choosingLanguage by rememberSaveable { mutableStateOf(false) }
+    var choosingAppearance by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.deleteError) {
         if (state.deleteError != null) confirming = false
     }
@@ -279,6 +290,12 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.titleSmall,
             )
 
+            SettingsRow(
+                headline = stringResource(R.string.settings_appearance),
+                supporting = stringResource(appearance.labelRes),
+                onClick = { choosingAppearance = true },
+            )
+
             // One row naming the setting, not three radios under a generic header: "System
             // default" alone never said *what* follows the system.
             SettingsRow(
@@ -298,19 +315,11 @@ fun ProfileScreen(
 
             // A row like the ones above it, not a TextButton: the button's own content padding
             // indented it past the text every other line starts at.
-            Row(Modifier.settingsRow(onSignOut), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_logout),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                )
-                Text(
-                    stringResource(R.string.settings_sign_out),
-                    Modifier.padding(start = Spacing.sm),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            SettingsRow(
+                headline = stringResource(R.string.settings_sign_out),
+                onClick = onSignOut,
+                headlineColor = MaterialTheme.colorScheme.error,
+            )
 
             // Sign-out is already error-coloured, so colour can no longer be the thing
             // that says "only one of these is recoverable" -- and a divider between two
@@ -399,6 +408,45 @@ fun ProfileScreen(
             onDismiss = { choosingLanguage = false },
         )
     }
+
+    if (choosingAppearance) {
+        AppearanceDialog(
+            selected = appearance,
+            onSelect = { choice ->
+                // Closed BEFORE the pick is applied: it recreates the Activity, and a saved `true`
+                // would put this dialog straight back up on the other side.
+                choosingAppearance = false
+                if (choice != appearance) onSelectAppearance(choice)
+            },
+            onDismiss = { choosingAppearance = false },
+        )
+    }
+}
+
+private val Appearance.labelRes
+    get() = when (this) {
+        Appearance.System -> R.string.settings_appearance_system
+        Appearance.Light -> R.string.settings_appearance_light
+        Appearance.Dark -> R.string.settings_appearance_dark
+    }
+
+@Composable
+private fun AppearanceDialog(selected: Appearance, onSelect: (Appearance) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_appearance)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                Appearance.entries.forEach { option ->
+                    RadioChoiceRow(stringResource(option.labelRes), option == selected) { onSelect(option) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 /**
@@ -412,7 +460,9 @@ private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, on
         title = { Text(stringResource(R.string.settings_language)) },
         text = {
             Column(Modifier.selectableGroup()) {
-                LANGUAGES.forEach { option -> LanguageRow(option, selected) { onSelect(option.tag) } }
+                LANGUAGES.forEach { option ->
+                    RadioChoiceRow(stringResource(option.labelRes), selected == option.tag) { onSelect(option.tag) }
+                }
             }
         },
         confirmButton = {},
@@ -447,26 +497,6 @@ private fun NotificationsOffCard(onClick: () -> Unit) {
             )
             Text(
                 stringResource(R.string.settings_notifications_off_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** A settings line: its content flush with the section header, the whole row the target. */
-private fun Modifier.settingsRow(onClick: () -> Unit) = fillMaxWidth()
-    .heightIn(min = 48.dp)
-    .clickable(role = Role.Button, onClick = onClick)
-    .padding(vertical = Spacing.md)
-
-@Composable
-private fun SettingsRow(headline: String, onClick: () -> Unit, supporting: String? = null) {
-    Column(Modifier.settingsRow(onClick), verticalArrangement = Arrangement.Center) {
-        Text(headline, style = MaterialTheme.typography.bodyLarge)
-        if (supporting != null) {
-            Text(
-                supporting,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -617,20 +647,16 @@ private fun AllowanceLines(entitlement: EntitlementOut) {
 }
 
 @Composable
-private fun LanguageRow(option: LanguageOption, selected: String, onSelect: () -> Unit) {
+private fun RadioChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .selectable(
-                selected = selected == option.tag,
-                role = Role.RadioButton,
-                onClick = onSelect,
-            ),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected == option.tag, onClick = null)
-        Text(stringResource(option.labelRes), Modifier.padding(start = Spacing.sm))
+        RadioButton(selected = selected, onClick = null)
+        Text(label, Modifier.padding(start = Spacing.sm))
     }
 }
 
@@ -666,6 +692,10 @@ private fun ProfileScreenPreviewDark() = ProfileScreenPreview(darkTheme = true)
 private fun ProfileScreenPreviewSelected() = ProfileScreenPreview(darkTheme = false, selectedLanguage = "vi")
 
 /** The fallback: a session with no persisted identity yet -- the generic icon + "signed in". */
+@Preview(name = "Profile, appearance Dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ProfileScreenPreviewAppearanceDark() = ProfileScreenPreview(darkTheme = true, appearance = Appearance.Dark)
+
 @Preview(name = "Profile, no identity", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 private fun ProfileScreenPreviewNoIdentity() = ProfileScreenPreview(darkTheme = false, state = ProfileUiState())
@@ -711,9 +741,11 @@ private fun ProfileScreenPreview(
     state: ProfileUiState = ProfileUiState(displayName = "Ada Lovelace", email = "ada@example.com"),
     entitlement: EntitlementOut? = null,
     notificationsEnabled: Boolean = true,
+    appearance: Appearance = Appearance.System,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         ProfileScreen(
+            appearance = appearance,
             state = state,
             selectedLanguage = selectedLanguage,
             onSelectLanguage = {},

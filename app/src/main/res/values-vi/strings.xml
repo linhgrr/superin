@@ -93,6 +93,10 @@
     <string name="profile_signed_in">Đã đăng nhập</string>
     <string name="profile_section_settings">Cài đặt</string>
     <string name="settings_language">Ngôn ngữ</string>
+    <string name="settings_appearance">Giao diện</string>
+    <string name="settings_appearance_system">Theo hệ thống</string>
+    <string name="settings_appearance_light">Sáng</string>
+    <string name="settings_appearance_dark">Tối</string>
     <string name="settings_notifications_off">Thông báo đang tắt</string>
     <string name="settings_notifications_off_body">Nhắc việc sẽ không đến máy này. Chạm để bật.</string>
     <string name="settings_privacy">Chính sách quyền riêng tư</string>

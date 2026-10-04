@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -53,6 +54,13 @@ class ComponentsTest {
         }
         compose.onNodeWithText("Still").assertExists()
         compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a disabled raised card keeps its click node but is not enabled`() {
+        compose.setContent { SuperinTheme { RaisedCard(onClick = {}, enabled = false) { Text("Off") } } }
+        compose.onNodeWithText("Off").assertExists()
+        compose.onNode(hasClickAction()).assertIsNotEnabled()
     }
 
     @Test

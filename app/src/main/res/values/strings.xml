@@ -102,6 +102,10 @@
     <string name="profile_signed_in">Signed in</string>
     <string name="profile_section_settings">Settings</string>
     <string name="settings_language">Language</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_system">System default</string>
+    <string name="settings_appearance_light">Light</string>
+    <string name="settings_appearance_dark">Dark</string>
     <string name="settings_notifications_off">Notifications are off</string>
     <string name="settings_notifications_off_body">Reminders won\'t reach this device. Tap to turn on.</string>
     <string name="settings_privacy">Privacy policy</string>
