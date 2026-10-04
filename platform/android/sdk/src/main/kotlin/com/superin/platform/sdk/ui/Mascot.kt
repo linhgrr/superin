@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,7 +67,9 @@ fun MascotArt(pose: MascotPose, modifier: Modifier = Modifier, contentDescriptio
  * [animate] is off (reduced motion, previews, tests), in which case the still art is drawn.
  * The bob's value is read inside `graphicsLayer`, so it moves the layer without recomposing.
  * Pass a null [contentDescription] when a visible label beside it already says "Superin", or
- * when the enclosing button supplies the name.
+ * when the enclosing button supplies the name. Otherwise TalkBack reads it as the speaker,
+ * "Superin" -- not "Superin, image", which is what an Image with a description announces --
+ * and as one node, even mid-crossfade while two poses are drawn.
  */
 @Composable
 fun AgentAvatar(
@@ -85,9 +89,10 @@ fun AgentAvatar(
     } else {
         null
     }
+    val named = contentDescription?.let { name -> Modifier.clearAndSetSemantics { this.contentDescription = name } }
     Crossfade(
         thinking,
-        modifier.size(size),
+        modifier.size(size).then(named ?: Modifier),
         animationSpec = if (animate) tween(FADE_MILLIS) else snap(),
         label = "avatarThink",
     ) { isThinking ->
@@ -95,7 +100,7 @@ fun AgentAvatar(
             painterResource(
                 if (isThinking) R.drawable.superin_mascot_avatar_think else R.drawable.superin_mascot_avatar,
             ),
-            contentDescription = contentDescription,
+            contentDescription = null,
             modifier = Modifier.size(size).graphicsLayer { translationY = (bob?.value ?: 0f) * density },
             contentScale = ContentScale.Fit,
         )

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -118,6 +119,12 @@ class ComponentsTest {
         compose.onNodeWithText("Plan my day tomorrow").performClick()
         assertTrue(tapped)
         compose.onNode(hasClickAction() and hasText("Plan my day tomorrow")).assertExists()
+    }
+
+    @Test
+    fun `an avatar reads as Superin, the turn's speaker, not as an image of it`() {
+        compose.setContent { SuperinTheme { AgentAvatar(thinking = false, animate = false) } }
+        compose.onNodeWithContentDescription("Superin").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Role))
     }
 
     @Test
