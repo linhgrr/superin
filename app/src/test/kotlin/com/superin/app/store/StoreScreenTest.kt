@@ -440,6 +440,40 @@ class StoreScreenTest {
     }
 
     @Test
+    fun `a failed install from the open sheet shows inline in the sheet, and closing it leaves no snackbar`() {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("""{"error":{"code":"unknown_app","params":{}}}""", HttpStatusCode.NotFound, JSON_HEADERS)
+            } else {
+                respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(PreviewEntry.titleRes)).performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasText(installLabel) and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        val message = string(SdkR.string.superin_error_unknown_app)
+        compose.onNode(hasText(message) and hasAnyAncestor(isDialog())).assertExists()
+        compose.onAllNodesWithText(message).assertCountEquals(1) // the sheet's, not also a snackbar
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
+
+        compose.onNode(hasText(quoted(R.string.apps_action_details)) and hasAnyAncestor(isDialog()))
+            .performScrollTo().performClick()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(message).assertCountEquals(0)
+    }
+
+    @Test
     fun `tapping retry after a failed refresh asks the server again`() {
         // The half of the affordance the test above cannot see. Rendering the button proves
         // the Screen passed a retry lambda down; only clicking it proves the lambda the

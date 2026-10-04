@@ -3,6 +3,7 @@ package com.superin.app.store
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 
 /**
@@ -33,12 +34,14 @@ internal fun AppDetailSheetHost(
     popping: String?,
     onPopped: () -> Unit,
     onSheetShown: (appId: String?) -> Unit,
+    error: UserMessage?,
+    onErrorShown: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
     val app = apps.firstOrNull { it.id == detailsFor }
     val entry = detailsFor?.let(bundled::get)
-    val shown = detailsFor.takeIf { app != null && entry != null }
+    val shown = shownDetail(detailsFor, apps, bundled)
     DisposableEffect(shown) {
         onSheetShown(shown)
         onDispose { onSheetShown(null) }
@@ -48,6 +51,7 @@ internal fun AppDetailSheetHost(
         app = app,
         entry = entry,
         busy = app.id in pending,
+        error = error,
         notificationsEnabled = prefs[app.id],
         onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id) },
         onPrompt = onPrompt,
@@ -55,6 +59,15 @@ internal fun AppDetailSheetHost(
         popKey = popping.takeIf { it == app.id },
         onPopped = onPopped,
         onUninstall = { onUninstall(app.id) },
-        onDismiss = onDismiss,
+        // A failure the sheet already showed must not pop up as a snackbar afterwards. Not while the app is
+        // still pending (Uninstall slides the sheet away first): its outcome belongs to the screen then.
+        onDismiss = {
+            if (app.id !in pending) onErrorShown()
+            onDismiss()
+        },
     )
 }
+
+/** The app whose sheet is on screen, or null: gone from the catalogue or the build leaves no sheet. */
+internal fun shownDetail(detailsFor: String?, apps: List<StoreAppOut>, bundled: Map<String, AppEntry>): String? =
+    detailsFor.takeIf { id -> apps.any { it.id == id } && id in bundled }

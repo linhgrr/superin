@@ -45,8 +45,10 @@ import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.SectionHeader
+import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -72,6 +74,7 @@ internal fun AppDetailSheet(
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
+    error: UserMessage? = null,
     popKey: String? = null,
     onPopped: () -> Unit = {},
 ) {
@@ -94,6 +97,7 @@ internal fun AppDetailSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         AppDetailContent(
             app, entry, busy, notificationsEnabled,
+            error = error,
             onAction = { action ->
                 if (action == StoreAction.Open) slideAway { onAction(action) } else onAction(action)
             },
@@ -117,6 +121,7 @@ private fun AppDetailContent(
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onUninstall: () -> Unit,
+    error: UserMessage?,
     popKey: String? = null,
     onPopped: () -> Unit = {},
 ) {
@@ -153,6 +158,10 @@ private fun AppDetailContent(
         storeAction(app, bundled = true)?.let {
             StoreActionButton(it, busy, onAction, Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp))
         }
+
+        // Inline, not a snackbar: this sheet is its own window, so the screen's snackbar would draw
+        // under its scrim. No Retry: the button above is still there.
+        error?.let { SuperinInlineError(it) }
 
         SectionHeader(stringResource(R.string.store_detail_abilities))
         entry.abilities.forEach { ability ->
@@ -247,7 +256,7 @@ private val PREVIEW_INSTALLED = PREVIEW_UNINSTALLED.copy(installed = true, entit
 @Composable
 private fun DetailPreview(app: StoreAppOut, busy: Boolean = false, notifications: Boolean? = null, darkTheme: Boolean) {
     SuperinTheme(darkTheme = darkTheme) {
-        Surface { AppDetailContent(app, PreviewEntry, busy, notifications, {}, { _, _ -> }, {}, {}) }
+        Surface { AppDetailContent(app, PreviewEntry, busy, notifications, {}, { _, _ -> }, {}, {}, error = null) }
     }
 }
 

@@ -116,6 +116,8 @@ fun AppsRoute(
         onPauseOrDispose {}
     }
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val sheetOpen = shownDetail(detailsFor, state.apps, bundled) != null
+    val detailsError = (state as? ScreenState.Data)?.error.takeIf { sheetOpen }
     AppsScreen(
         state = state,
         bundled = bundled,
@@ -130,6 +132,7 @@ fun AppsRoute(
         },
         onUninstall = vm::uninstall,
         onErrorShown = vm::errorShown,
+        sheetOpen = sheetOpen,
         // Install, on a row that is already installed. Not a mislabelled call: the server
         // re-checks entitlement on every install (`server/store.py` ->
         // `require_app_entitlement`), so this asks it the one question the tap means --
@@ -145,6 +148,8 @@ fun AppsRoute(
     )
     AppDetailSheetHost(
         detailsFor = detailsFor,
+        error = detailsError,
+        onErrorShown = vm::errorShown,
         apps = state.apps,
         pending = state.pending,
         bundled = bundled,
@@ -181,6 +186,7 @@ fun AppsScreen(
     onRefresh: () -> Unit,
     onUninstall: (appId: String) -> Unit,
     onErrorShown: () -> Unit,
+    sheetOpen: Boolean = false,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
@@ -192,6 +198,8 @@ fun AppsScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     val data = state as? ScreenState.Data
+    // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
+    val message = data?.error.takeIf { !sheetOpen }
     Box(Modifier.fillMaxSize()) {
         ScreenContent(
             state,
@@ -219,7 +227,7 @@ fun AppsScreen(
             )
         }
         SuperinMessageSnackbar(
-            data?.error,
+            message,
             snackbar,
             onShown = onErrorShown,
             onRetry = onRefresh.takeIf { data?.reloadFailed == true },

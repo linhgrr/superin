@@ -1071,7 +1071,7 @@ class ChatScreenTest {
         vm.send("thêm việc")
         compose.waitForIdle()
 
-        compose.onNodeWithText(string(SdkR.string.superin_error_prefix, string(R.string.chat_error_llm_unavailable)))
+        compose.onNodeWithText(string(R.string.chat_error_llm_unavailable))
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
@@ -1148,9 +1148,7 @@ class ChatScreenTest {
         // 404 is a normal outcome here -- the conversation was deleted from another
         // device -- so the sheet says so and the transcript underneath is untouched.
         compose.onNodeWithText("thêm việc").assertIsDisplayed()
-        compose.onNodeWithText(
-            string(SdkR.string.superin_error_prefix, string(R.string.chat_error_conversation_gone)),
-        ).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_error_conversation_gone)).assertIsDisplayed()
     }
 
     private fun twoFinishedTurns() = ChatViewModel(

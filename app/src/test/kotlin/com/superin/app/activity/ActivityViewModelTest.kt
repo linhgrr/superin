@@ -93,20 +93,8 @@ class ActivityViewModelTest {
                 if (fail) {
                     respond("not json", HttpStatusCode.InternalServerError, JSON_HEADERS)
                 } else {
-                    respond(
-                        page(
-                            "a1",
-                            if (request.url.parameters["cursor"] ==
-                                null
-                            ) {
-                                "n1"
-                            } else {
-                                null
-                            },
-                        ),
-                        HttpStatusCode.OK,
-                        JSON_HEADERS,
-                    )
+                    val first = request.url.parameters["cursor"] == null
+                    respond(page("a1", if (first) "n1" else null), HttpStatusCode.OK, JSON_HEADERS)
                 }
             }
             vm.refresh()

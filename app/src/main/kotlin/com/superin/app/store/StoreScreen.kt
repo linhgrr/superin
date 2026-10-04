@@ -83,12 +83,15 @@ fun StoreRoute(
     val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { notifications.refreshIfUnloaded() }
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val sheetOpen = shownDetail(detailsFor, state.apps, bundled) != null
+    val detailsError = (state as? ScreenState.Data)?.error.takeIf { sheetOpen }
     StoreScreen(
         state = state,
         bundled = bundled,
         onRefresh = vm::refresh,
         onInstall = vm::install,
         onErrorShown = vm::errorShown,
+        sheetOpen = sheetOpen,
         onOpenApp = onOpenApp,
         onOpenDetails = { detailsFor = it },
         popping = popping,
@@ -97,6 +100,8 @@ fun StoreRoute(
 
     AppDetailSheetHost(
         detailsFor = detailsFor,
+        error = detailsError,
+        onErrorShown = vm::errorShown,
         apps = state.apps,
         pending = state.pending,
         bundled = bundled,
@@ -129,6 +134,7 @@ fun StoreScreen(
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onErrorShown: () -> Unit,
+    sheetOpen: Boolean = false,
     onOpenApp: (appId: String) -> Unit,
     onOpenDetails: (appId: String) -> Unit,
     popping: String? = null,
@@ -136,6 +142,8 @@ fun StoreScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     val data = state as? ScreenState.Data
+    // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
+    val message = data?.error.takeIf { !sheetOpen }
     Box(Modifier.fillMaxSize()) {
         ScreenContent(
             state,
@@ -156,7 +164,7 @@ fun StoreScreen(
             )
         }
         SuperinMessageSnackbar(
-            data?.error,
+            message,
             snackbar,
             onShown = onErrorShown,
             onRetry = onRefresh.takeIf { data?.reloadFailed == true },
