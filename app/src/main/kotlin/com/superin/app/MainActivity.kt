@@ -87,10 +87,6 @@ private data class Tab(
     @DrawableRes val selectedIcon: Int,
 )
 
-/**
- * The billing route's optional query argument: the app whose Install sent the user to the
- * paywall. Named once so the pattern, the navigate call and the read cannot drift apart.
- */
 internal val SignedInMaxWidth = 840.dp
 internal val SignedOutMaxWidth = 600.dp
 internal const val SHELL_CONTENT_TAG = "shell_content"
@@ -106,6 +102,10 @@ internal fun CenteredColumn(maxWidth: Dp, content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * The billing route's optional query argument: the app whose Install sent the user to the
+ * paywall. Named once so the pattern, the navigate call and the read cannot drift apart.
+ */
 private const val INSTALL_APP_ID_ARG = "installAppId"
 
 @Composable

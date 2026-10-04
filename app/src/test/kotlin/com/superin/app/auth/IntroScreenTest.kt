@@ -71,13 +71,16 @@ class IntroScreenTest {
     fun `on a tablet the intro is a centred column of at most 600 dp`() {
         show()
 
-        val title = text(R.string.intro_meet_title).fetchSemanticsNode().boundsInRoot
+        // Skip and Next sit at the ends of a bar that fills the column, so they pin the column's edges.
+        val skip = text(R.string.intro_skip).fetchSemanticsNode().boundsInRoot
+        val next = text(R.string.intro_next).fetchSemanticsNode().boundsInRoot
         val density = Density(RuntimeEnvironment.getApplication())
         val cap = with(density) { SignedOutMaxWidth.toPx() }
         val window = with(density) { 1000.dp.toPx() }
-        assertTrue("title is ${title.width}px wide, cap $cap", title.width <= cap)
-        // Inside the middle 600 dp, not hugging the window's left edge.
-        assertTrue(title.left >= (window - cap) / 2 - 1f && title.right <= (window + cap) / 2 + 1f)
+        assertTrue("skip left ${skip.left}", skip.left >= (window - cap) / 2 - 1f)
+        assertTrue("next right ${next.right}", next.right <= (window + cap) / 2 + 1f)
+        // Not just inside: the column is there, so the buttons are not out at the window's edges.
+        assertTrue("skip left ${skip.left}", skip.left <= (window - cap) / 2 + with(density) { 48.dp.toPx() })
     }
 
     @Test

@@ -91,7 +91,9 @@ fun FirstAppsGate(vm: StoreViewModel, bundled: Map<String, AppEntry>, onDone: ()
             (state is ScreenState.Error || (content != null && (content.installed().isNotEmpty() || offer.isEmpty())))
     LaunchedEffect(handOver) { if (handOver) onDone() }
     if (content == null || handOver) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        CenteredColumn(SignedOutMaxWidth) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
         return
     }
     FirstAppsScreen(
