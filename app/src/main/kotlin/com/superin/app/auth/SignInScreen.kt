@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -37,7 +36,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.legalUrl
 import com.superin.platform.sdk.UserMessage
@@ -47,30 +45,19 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
-/**
- * The sign-in screen's integration half.
- *
- * No navigation of its own, deliberately: a successful sign-in flips the token store's
- * `isSignedIn`, which the app root observes to swap this screen for the shell (see
- * [AuthViewModel.signIn]). So there is no navigation callback for this Route to own, and
- * nothing here to collect but the state.
- *
- * @param viewModel received, never created -- `MainActivity` builds it because only the
- *   Activity has the `applicationContext` and client id its credential provider needs.
- */
-@Composable
-fun SignInRoute(viewModel: AuthViewModel) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    SignInScreen(state = state, onSignIn = viewModel::signIn)
-}
-
 @Composable
 fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
+    SignInContent(state, onSignIn, Modifier.fillMaxSize().systemBarsPadding())
+}
+
+/** The sign-in body, also the intro pager's last page, which supplies the insets itself. */
+@Composable
+internal fun SignInContent(state: SignInUiState, onSignIn: () -> Unit, modifier: Modifier = Modifier) {
     // Brand + value + action centred as one group: the button rides a fixed gap
     // under the value props rather than being pinned to the bottom edge, so it
     // sits higher with balanced space above and below.
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().padding(Spacing.screenMargin),
+        modifier.padding(Spacing.screenMargin),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -157,4 +157,17 @@
     <string name="activity_title">Hoạt động</string>
     <string name="activity_empty_title">Chưa có gì</string>
     <string name="activity_empty_body">Hãy nhờ Superin làm gì đó, những việc nó làm sẽ hiện ở đây.</string>
+    <string name="intro_meet_title">Gặp Superin, trợ lý riêng của bạn</string>
+    <string name="intro_meet_body">Cứ nói điều bạn cần.</string>
+    <string name="intro_say_title">Cứ nói thôi</string>
+    <string name="intro_say_body">Superin biến lời bạn nói thành việc đã xong.</string>
+    <string name="intro_apps_title">Cài app, thêm khả năng</string>
+    <string name="intro_apps_body">Mỗi app bạn cài dạy Superin thêm một điều mới.</string>
+    <string name="intro_skip">Bỏ qua</string>
+    <string name="intro_next">Tiếp</string>
+    <string name="intro_page">Trang %1$d/%2$d</string>
+    <string name="intro_demo_prompt">Nhắc mình trả tiền điện lúc 9 giờ sáng mai</string>
+    <string name="intro_demo_event">Đã đặt lời nhắc</string>
+    <string name="intro_demo_title">Trả tiền điện</string>
+    <string name="intro_demo_when">9:00 sáng mai</string>
 </resources>

@@ -67,19 +67,26 @@ internal fun ChatBubble(
     }
 }
 
+/** The user's bubble: its shape and colours, shared with the intro's demo so the two never drift. */
 @Composable
-private fun UserBubble(message: ChatMessage) {
+internal fun UserBubbleCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     // Brand-tinted in both themes, as Google Messages does: the light lavender, and in dark the
     // deep indigo container -- primaryFixed stays light in dark mode and glares on a black transcript.
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     Card(
+        modifier,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (dark) scheme.primaryContainer else scheme.primaryFixed,
             contentColor = if (dark) scheme.onPrimaryContainer else scheme.onPrimaryFixed,
         ),
-    ) {
+    ) { content() }
+}
+
+@Composable
+private fun UserBubble(message: ChatMessage) {
+    UserBubbleCard {
         SelectionContainer {
             // The user's own message stays literal. Rendering it as Markdown
             // would silently rewrite what they see themselves having sent.

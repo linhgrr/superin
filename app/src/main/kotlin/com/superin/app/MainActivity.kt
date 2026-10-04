@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
+import com.superin.app.auth.IntroStore
 import com.superin.app.auth.SignInRoute
 import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingRoute
@@ -130,6 +132,9 @@ class MainActivity : AppCompatActivity() {
                 // the Activity's Android-context auth wiring, and it keeps this out of the
                 // graph a JVM navigation test constructs.
                 val identityStore = remember { UserIdentityStore(applicationContext) }
+                // Device-level and never cleared on sign-out: a returning user opens on sign-in.
+                val introStore = remember { IntroStore(applicationContext) }
+                var introSeen by rememberSaveable { mutableStateOf(introStore.seen()) }
                 // These are Activity-scoped: chat is hoisted out of the NavHost (see Shell
                 // for why the destination can no longer own it), while store and notification
                 // preferences must outlive tab switches. What a signed-out account left in
@@ -185,8 +190,8 @@ class MainActivity : AppCompatActivity() {
                         identityStore.clear()
                     }
                 }
+                val entries = remember { AppRegistry.load() }
                 if (signedIn) {
-                    val entries = remember { AppRegistry.load() }
                     Shell(
                         graph,
                         chatViewModel,
@@ -215,7 +220,15 @@ class MainActivity : AppCompatActivity() {
                             saveIdentity = identityStore::save,
                         )
                     }
-                    SignInRoute(authViewModel)
+                    SignInRoute(
+                        authViewModel,
+                        introSeen,
+                        onIntroSeen = {
+                            introStore.markSeen()
+                            introSeen = true
+                        },
+                        entries,
+                    )
                 }
             }
         }

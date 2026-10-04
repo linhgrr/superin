@@ -172,4 +172,17 @@
     <string name="activity_title">Activity</string>
     <string name="activity_empty_title">Nothing yet</string>
     <string name="activity_empty_body">Ask Superin to do something, and what it does shows up here.</string>
+    <string name="intro_meet_title">Meet Superin, your personal agent</string>
+    <string name="intro_meet_body">Just tell it what you need.</string>
+    <string name="intro_say_title">Just say it</string>
+    <string name="intro_say_body">Superin turns what you say into done.</string>
+    <string name="intro_apps_title">Install apps, gain abilities</string>
+    <string name="intro_apps_body">Each app you install teaches Superin something new.</string>
+    <string name="intro_skip">Skip</string>
+    <string name="intro_next">Next</string>
+    <string name="intro_page">Page %1$d of %2$d</string>
+    <string name="intro_demo_prompt">Remind me to pay the electricity bill at 9am tomorrow</string>
+    <string name="intro_demo_event">Reminder set</string>
+    <string name="intro_demo_title">Pay the electricity bill</string>
+    <string name="intro_demo_when">Tomorrow, 9:00 AM</string>
 </resources>
