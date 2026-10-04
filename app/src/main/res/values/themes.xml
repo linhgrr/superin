@@ -4,5 +4,10 @@
      AppCompatActivity is what makes AppCompatDelegate.setApplicationLocales
      work below API 33. -->
 <resources>
-    <style name="Theme.Superin" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <style name="Theme.Superin" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- For the system splash only (enableEdgeToEdge styles the bars once the app runs):
+             dark icons on the light splash; values-night flips it. Resolved under the app's
+             own night mode, so a chosen Light or Dark is what the splash's icons follow. -->
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>
