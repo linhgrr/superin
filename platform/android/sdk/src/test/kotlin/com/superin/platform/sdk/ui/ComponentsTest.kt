@@ -1,11 +1,14 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -13,7 +16,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +28,32 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ComponentsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun `a settings row is one 48dp button with its supporting line`() {
+        var clicks = 0
+        compose.setContent { SuperinTheme { SettingsRow("Appearance", onClick = { clicks++ }, supporting = "System") } }
+        compose.onNodeWithText("Appearance").assertExists()
+        compose.onNodeWithText("System").assertExists()
+        compose.onNode(hasClickAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun `a raised card is clickable only when given a click`() {
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    RaisedCard { Text("Still") }
+                    RaisedCard(onClick = {}) { Text("Tap") }
+                }
+            }
+        }
+        compose.onNodeWithText("Still").assertExists()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+    }
 
     @Test
     fun `an illustrated state shows its title, body and action`() {

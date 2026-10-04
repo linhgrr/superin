@@ -1,6 +1,5 @@
 package com.superin.app.store
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +15,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +60,7 @@ import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.StatusPill
@@ -347,12 +345,7 @@ private fun RecentActivityCard(
     onRow: (ActivityOut) -> Unit,
     onSeeAll: () -> Unit,
 ) {
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    RaisedCard(Modifier.fillMaxWidth()) {
         Text(
             stringResource(R.string.apps_recent_activity),
             style = MaterialTheme.typography.titleSmall,
@@ -399,8 +392,6 @@ private fun InstalledAppCard(
     // Saveable, like ProfileScreen's delete dialog: a rotation must not drop a modal the user
     // deliberately opened.
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    val colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
     val content: @Composable () -> Unit = {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -448,26 +439,17 @@ private fun InstalledAppCard(
     if (onClick != null) {
         // The tap opens the app, or the paywall when locked; say which, for TalkBack.
         val clickLabel = stringResource(storeAction(app, bundled = true)?.labelRes ?: R.string.action_open)
-        OutlinedCard(
+        RaisedCard(
             onClick = onClick,
             enabled = !busy,
             // Busy, the card is disabled and must not advertise a click either.
             modifier = Modifier.fillMaxWidth().then(
                 if (busy) Modifier else Modifier.semantics { semanticsOnClick(label = clickLabel, action = null) },
             ),
-            shape = MaterialTheme.shapes.large,
-            colors = colors,
-            border = border,
             content = { content() },
         )
     } else {
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            colors = colors,
-            border = border,
-            content = { content() },
-        )
+        RaisedCard(Modifier.fillMaxWidth(), content = { content() })
     }
 
     if (confirmUninstall) {

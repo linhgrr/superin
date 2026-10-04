@@ -3,19 +3,25 @@ package com.superin.platform.sdk.ui
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +81,63 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** A settings line (spec §9): flush with its [SectionHeader], the whole row one 48 dp button. */
+@Composable
+fun SettingsRow(
+    headline: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    headlineColor: Color = Color.Unspecified,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.md),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)
+        if (supporting != null) {
+            Text(
+                supporting,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Spec §9's raised content: `surfaceContainerLowest` on the canvas with a 1 dp `outlineVariant` edge, no shadow.
+ * [enabled] only matters with an [onClick]: a busy card keeps its click node but is disabled.
+ */
+@Composable
+fun RaisedCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = CardDefaults.outlinedCardColors(containerColor = containerColor)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    if (onClick == null) {
+        OutlinedCard(modifier, shape = MaterialTheme.shapes.large, colors = colors, border = border, content = content)
+    } else {
+        OutlinedCard(
+            onClick,
+            modifier,
+            enabled,
+            shape = MaterialTheme.shapes.large,
+            colors = colors,
+            border = border,
+            content = content,
+        )
+    }
 }
 
 /** How loudly a [StatusPill] speaks: a quiet fact, a good state, or something that needs the user. */

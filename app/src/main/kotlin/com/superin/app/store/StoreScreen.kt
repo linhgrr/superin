@@ -1,6 +1,5 @@
 package com.superin.app.store
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,11 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -42,6 +39,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
@@ -261,8 +259,6 @@ private fun StoreAppCard(
     onOpenDetails: () -> Unit,
     onAction: (StoreAction) -> Unit,
 ) {
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    val colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
     val content: @Composable () -> Unit = {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.base)) {
@@ -320,22 +316,13 @@ private fun StoreAppCard(
     if (entry != null) {
         // The tap opens Details; say so, so TalkBack does not just announce "double tap to activate".
         val detailsLabel = stringResource(R.string.apps_action_details)
-        OutlinedCard(
+        RaisedCard(
             onClick = onOpenDetails,
             modifier = Modifier.fillMaxWidth().semantics { onClick(label = detailsLabel, action = null) },
-            shape = MaterialTheme.shapes.large,
-            colors = colors,
-            border = border,
             content = { content() },
         )
     } else {
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            colors = colors,
-            border = border,
-            content = { content() },
-        )
+        RaisedCard(Modifier.fillMaxWidth(), content = { content() })
     }
 }
 
