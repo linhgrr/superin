@@ -2,13 +2,14 @@ package com.superin.app.billing
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -358,14 +359,62 @@ class BillingScreenTest {
     }
 
     @Test
-    fun `the success state no longer exposes the check circle`() {
+    fun `the success state says what happened`() {
         compose.setContent {
             SuperinTheme { BillingSuccess(onContinue = {}, reduceMotion = true) }
         }
 
-        // The mascot stands where the 96 dp check circle used to.
-        compose.onNodeWithTag("billing_success_mascot").assertExists()
+        // The old check circle was decorative (no description), so it has no node to assert
+        // away; the success state is pinned through what a user reads.
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_success_title)).assertIsDisplayed()
         compose.onNodeWithText(string(com.superin.app.R.string.billing_success_body)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the paywall hero title is a heading`() {
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(product), loading = false, available = true),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_hero_title)).assert(isHeading())
+    }
+
+    @Test
+    fun `the active plan shows the Premium pill`() {
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(
+                        products = listOf(product),
+                        loading = false,
+                        available = true,
+                        entitlement = EntitlementOut(
+                            premiumActive = true,
+                            premiumUntil = null,
+                            messagesUsed = 0,
+                            messagesLimit = 100,
+                            messagesResetAt = "2026-10-04T00:00:00+00:00",
+                        ),
+                    ),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.store_badge_premium)).assertIsDisplayed()
     }
 
     @Test
