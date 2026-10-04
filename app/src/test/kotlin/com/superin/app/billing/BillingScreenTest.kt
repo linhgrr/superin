@@ -5,12 +5,17 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +62,11 @@ class BillingScreenTest {
 
     private val retryLabel: String
         get() = string(SdkR.string.superin_action_retry)
+
+    // The hero pushes Restore below the fold; a lazy item is not composed until scrolled to.
+    private fun scrollToRestore() {
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText(restoreLabel))
+    }
 
     private val restoreLabel: String
         get() = string(com.superin.app.R.string.billing_restore)
@@ -115,6 +125,7 @@ class BillingScreenTest {
             }
         }
 
+        scrollToRestore()
         compose.onNodeWithText(restoreLabel).assertIsDisplayed().performClick()
         assertTrue(restored)
     }
@@ -139,6 +150,7 @@ class BillingScreenTest {
             }
         }
 
+        scrollToRestore()
         compose.onNodeWithText(restoreLabel).assertIsDisplayed().assertIsNotEnabled()
     }
 
@@ -323,5 +335,49 @@ class BillingScreenTest {
         compose.onNodeWithText(string(com.superin.app.R.string.billing_success_title)).assertIsDisplayed()
         compose.onNodeWithText(string(com.superin.app.R.string.billing_success_cta)).performClick()
         assertTrue(continued)
+    }
+
+    @Test
+    fun `the catalogue opens with the hero headline`() {
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(product), loading = false, available = true),
+                    onSubscribe = {},
+                    onClose = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_hero_title)).assertIsDisplayed()
+        // The bar keeps its title: a single node, in every state.
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the success state no longer exposes the check circle`() {
+        compose.setContent {
+            SuperinTheme { BillingSuccess(onContinue = {}, reduceMotion = true) }
+        }
+
+        // The mascot stands where the 96 dp check circle used to.
+        compose.onNodeWithTag("billing_success_mascot").assertExists()
+        compose.onNodeWithText(string(com.superin.app.R.string.billing_success_body)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the benefit copy does not say mini-app`() {
+        assertFalse(string(com.superin.app.R.string.billing_benefit_apps).contains("mini", ignoreCase = true))
+        assertFalse(string(com.superin.app.R.string.billing_success_body).contains("mini", ignoreCase = true))
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "vi")
+    fun `the benefit copy does not say mini-app in Vietnamese`() {
+        assertFalse(string(com.superin.app.R.string.billing_benefit_apps).contains("mini", ignoreCase = true))
+        assertFalse(string(com.superin.app.R.string.billing_success_body).contains("mini", ignoreCase = true))
     }
 }

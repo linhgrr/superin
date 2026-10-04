@@ -127,13 +127,14 @@
     <string name="settings_delete_account_confirm">Delete forever</string>
     <string name="store_needs_update">Update Superin to use this app</string>
     <string name="billing_title">Go Premium</string>
+    <string name="billing_hero_title">Do more with Superin</string>
     <string name="billing_subscribe">Subscribe</string>
     <string name="billing_unavailable">Purchases aren\'t available right now.</string>
     <string name="billing_restore">Restore purchases</string>
     <string name="billing_nothing_to_restore">There\'s no purchase to restore on this Google account.</string>
     <string name="billing_purchase_failed">The purchase didn\'t go through. Please try again.</string>
     <string name="billing_success_title">Premium activated 🎉</string>
-    <string name="billing_success_body">You\'ve unlocked all Premium mini-apps.</string>
+    <string name="billing_success_body">Every Premium app is now unlocked.</string>
     <string name="billing_success_cta">Get started</string>
     <string name="billing_active_title">You\'re on Premium</string>
     <string name="billing_active_until">Active until %1$s</string>
@@ -149,7 +150,7 @@
         <item quantity="one">%1$s every %2$d month</item>
         <item quantity="other">%1$s every %2$d months</item>
     </plurals>
-    <string name="billing_benefit_apps">Superin stays free to use — Premium unlocks every Premium mini-app</string>
+    <string name="billing_benefit_apps">Superin stays free — Premium unlocks every Premium app</string>
     <string name="billing_benefit_messages">Far more AI messages every month</string>
     <string name="billing_renewal_terms">Renews automatically at the price above until you cancel. Cancel anytime in Google Play — you keep Premium until the end of the period you paid for.</string>
     <string name="push_channel_id" translatable="false">superin_notifications</string>

@@ -5,10 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,10 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +51,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
+import com.superin.platform.sdk.ui.MascotArt
+import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.RaisedCard
+import com.superin.platform.sdk.ui.StatusPill
+import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinErrorRetry
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoading
@@ -136,7 +137,8 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
     LaunchedEffect(Unit) { visible = true }
     val reveal by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
+        // motionScheme is internal at this material3 BOM, so Compose spring defaults.
+        animationSpec = spring(),
         label = "billingSuccessReveal",
     )
 
@@ -149,7 +151,10 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PremiumCheck(Modifier.scale(reveal).alpha(reveal))
+            MascotArt(
+                MascotPose.Happy,
+                Modifier.size(120.dp).scale(reveal).alpha(reveal).testTag("billing_success_mascot"),
+            )
             Text(
                 stringResource(R.string.billing_success_title),
                 style = MaterialTheme.typography.headlineSmall,
@@ -228,7 +233,7 @@ fun BillingScreen(
                 contentPadding = PaddingValues(Spacing.screenMargin),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                item { BillingBenefits() }
+                item { BillingHero() }
                 items(uiState.products, key = { it.id }) { product ->
                     // A purchase already in flight disables every Subscribe: the stub turns
                     // one tap into one purchase, and a second tap mid-verify would stack a
@@ -267,12 +272,17 @@ private fun BillingActive(premiumUntil: String?, onManage: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PremiumCheck()
+        MascotArt(MascotPose.Happy, Modifier.size(96.dp))
+        StatusPill(
+            stringResource(R.string.store_badge_premium),
+            StatusTone.Positive,
+            Modifier.padding(top = Spacing.md),
+        )
         Text(
             stringResource(R.string.billing_active_title),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = Spacing.lg),
+            modifier = Modifier.padding(top = Spacing.md),
         )
         activeUntilText(premiumUntil)?.let {
             Text(
@@ -291,22 +301,6 @@ private fun BillingActive(premiumUntil: String?, onManage: () -> Unit) {
         ) {
             Text(stringResource(R.string.billing_manage))
         }
-    }
-}
-
-/** The check-in-a-circle shared by the purchase peak and the already-Premium state. */
-@Composable
-private fun PremiumCheck(modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(96.dp).background(MaterialTheme.colorScheme.tertiaryFixed, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier.size(48.dp),
-        )
     }
 }
 
@@ -347,11 +341,7 @@ internal fun EntitlementOut.messagesResetMillis(): Long? = try {
 
 @Composable
 private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubscribe: (BillingProduct) -> Unit) {
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
+    RaisedCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.padding(Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
@@ -375,6 +365,21 @@ private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubs
                 Text(stringResource(R.string.billing_subscribe))
             }
         }
+    }
+}
+
+/** Superin presenting the plan: mascot, headline, then what Premium buys. */
+@Composable
+private fun BillingHero() {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        MascotArt(MascotPose.Present, Modifier.size(120.dp))
+        Text(
+            stringResource(R.string.billing_hero_title),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = Spacing.md),
+        )
+        BillingBenefits()
     }
 }
 

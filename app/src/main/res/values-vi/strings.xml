@@ -115,13 +115,14 @@
     <string name="settings_delete_account_confirm">Xóa vĩnh viễn</string>
     <string name="store_needs_update">Cập nhật Superin để dùng app này</string>
     <string name="billing_title">Nâng cấp lên Premium</string>
+    <string name="billing_hero_title">Làm được nhiều hơn với Superin</string>
     <string name="billing_subscribe">Đăng ký</string>
     <string name="billing_unavailable">Hiện chưa thể mua gói.</string>
     <string name="billing_restore">Khôi phục giao dịch</string>
     <string name="billing_nothing_to_restore">Không có giao dịch nào để khôi phục trên tài khoản Google này.</string>
     <string name="billing_purchase_failed">Giao dịch mua không thành công. Vui lòng thử lại.</string>
     <string name="billing_success_title">Đã kích hoạt Premium 🎉</string>
-    <string name="billing_success_body">Bạn đã mở khóa toàn bộ mini-app Premium.</string>
+    <string name="billing_success_body">Mọi app Premium đã được mở khóa.</string>
     <string name="billing_success_cta">Bắt đầu dùng</string>
     <string name="billing_active_title">Bạn đang dùng Premium</string>
     <string name="billing_active_until">Hiệu lực đến %1$s</string>
@@ -135,7 +136,7 @@
     <plurals name="billing_price_every_months">
         <item quantity="other">%1$s mỗi %2$d tháng</item>
     </plurals>
-    <string name="billing_benefit_apps">Superin vẫn miễn phí — Premium mở khóa toàn bộ mini-app Premium</string>
+    <string name="billing_benefit_apps">Superin vẫn miễn phí — Premium mở khóa mọi app Premium</string>
     <string name="billing_benefit_messages">Nhiều tin nhắn AI hơn hẳn mỗi tháng</string>
     <string name="billing_renewal_terms">Tự động gia hạn theo giá trên cho đến khi bạn hủy. Hủy bất cứ lúc nào trong Google Play — bạn vẫn dùng Premium đến hết kỳ đã thanh toán.</string>
     <string name="push_channel_name">Thông báo</string>
