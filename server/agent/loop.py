@@ -276,8 +276,10 @@ async def run_turn(
     # Persist on EVERY exit above, the two error_code cases included: tools
     # may already have changed the user's data by the time a round cap or a
     # model failure ends the loop, and that must not vanish from the
-    # conversation record.
-    reply = "".join(reply_chunks)
+    # conversation record. One chunk per model round, a paragraph each: the
+    # client joins them the same way live (`joinReplyChunk`), so a reloaded
+    # turn reads as it streamed.
+    reply = "\n\n".join(reply_chunks)
     try:
         assistant = await ctx.repo(Message).insert(
             conversation_id=conversation_id,

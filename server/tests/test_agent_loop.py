@@ -177,6 +177,22 @@ async def test_the_turn_is_persisted_with_its_tool_calls(agent_db):
     assert str(stored[1].id) == done.message_id
 
 
+async def test_each_rounds_text_is_its_own_paragraph_in_the_stored_reply(agent_db):
+    # One `text` event per round; the client joins them with a blank line
+    # (`joinReplyChunk`), so a reloaded turn must read the same as the live one.
+    model = _replies(
+        ModelResponse(parts=[TextPart("Mình xem nhé."), ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})]),
+        ModelResponse(parts=[TextPart("Đã thêm")]),
+    )
+    await _collect(
+        run_turn(CTX, ChatRequest(message="thêm mua sữa"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
+    )
+
+    assistant = await CTX.repo(Message).find(Message.role == "assistant").first_or_none()
+    assert assistant is not None
+    assert assistant.content == "Mình xem nhé.\n\nĐã thêm"
+
+
 async def test_an_existing_conversation_is_continued_not_duplicated(agent_db):
     first = await _collect(
         run_turn(
