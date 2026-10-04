@@ -75,10 +75,11 @@ internal fun NavGraphBuilder.pluginDestinations(
                     title = {
                         // The route this destination IS, not the shell's current
                         // route -- reading the latter titled the bar from whatever
-                        // the back stack happened to be showing. The catalogue name
-                        // wins so the title matches the Store listing; the entry's
-                        // own title covers the catalogue not having loaded, or
-                        // never loading because the request failed.
+                        // the back stack happened to be showing. The title is the
+                        // app's own name in the app's language (appNameOf's rule),
+                        // which is the entry's title: this destination exists only
+                        // for a bundled app, so the catalogue's name, used only for
+                        // an app this build lacks, never applies here.
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val accent = entry.accent.colors()
                             Box(

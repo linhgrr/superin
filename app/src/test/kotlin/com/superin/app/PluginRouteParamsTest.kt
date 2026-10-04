@@ -2,7 +2,9 @@ package com.superin.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -16,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -100,6 +103,13 @@ class PluginRouteParamsTest {
         show(AppRegistry.routeOf("fake", params))
 
         assertEquals(params, received.first())
+    }
+
+    @Test
+    fun `the plugin's top bar is titled by the entry's own name`() {
+        show(AppRegistry.routeOf("fake"))
+
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.app_name)).assertIsDisplayed()
     }
 
     @Test

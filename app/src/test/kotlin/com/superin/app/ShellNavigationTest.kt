@@ -267,7 +267,7 @@ class ShellNavigationTest {
     private fun openTodoFromTheStore() {
         tap(R.string.tab_store)
         tap(R.string.action_open)
-        // The plugin's top bar, titled from the catalogue -- proof the plugin route is
+        // The plugin's top bar, titled by the app's own name -- proof the plugin route is
         // on top before the tab is tapped, so a passing assertion below cannot mean
         // "never left the Store".
         compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
@@ -443,7 +443,7 @@ class ShellNavigationTest {
             onDeepLinkHandled = { handled++ },
         )
 
-        // The catalogue title is rendered only by the plugin destination, proving the
+        // The app's own title is rendered only by the plugin destination, proving the
         // parameterized route was accepted by the real NavHost rather than merely consumed.
         compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
         assertEquals(1, handled)
