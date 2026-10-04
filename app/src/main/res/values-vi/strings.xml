@@ -46,10 +46,10 @@
     <plurals name="chat_quota_low">
         <item quantity="other">Còn %1$s lượt nhắn tin · Làm mới lúc: %2$s</item>
     </plurals>
-    <string name="chat_error_llm_unavailable">Trợ lý hiện không phản hồi được. Vui lòng thử lại.</string>
+    <string name="chat_error_llm_unavailable">Superin hiện không phản hồi được. Vui lòng thử lại.</string>
     <string name="chat_error_conversation_gone">Cuộc trò chuyện này không còn tồn tại.</string>
     <string name="chat_cd_user_said">Bạn: %1$s</string>
-    <string name="chat_error_too_many_steps">Trợ lý cần quá nhiều bước để hoàn thành và phải dừng giữa chừng.</string>
+    <string name="chat_error_too_many_steps">Superin cần quá nhiều bước để hoàn thành và phải dừng giữa chừng.</string>
     <string name="chat_error_not_saved">Không lưu được câu trả lời này — nó sẽ không còn khi bạn mở lại cuộc trò chuyện.</string>
     <plurals name="chat_status_ready">
         <item quantity="other">%d app · Sẵn sàng</item>
