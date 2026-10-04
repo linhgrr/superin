@@ -91,7 +91,7 @@
     <string name="sign_in_google_button">Sign in with Google</string>
     <string name="sign_in_error">Sign-in failed: %1$s</string>
     <string name="sign_in_no_google_account">No Google account on this device. Add one, then sign in again.</string>
-    <string name="sign_in_tagline">Your everyday AI assistant</string>
+    <string name="sign_in_tagline">Say it, and it\'s done</string>
     <string name="sign_in_feature_answers">Instant answers &amp; drafting</string>
     <string name="sign_in_feature_apps">Apps that give Superin new abilities</string>
     <!-- %1$s is sign_in_consent_terms and %2$s is sign_in_consent_privacy; each one becomes a link. -->
@@ -179,7 +179,7 @@
     <string name="activity_title">Activity</string>
     <string name="activity_empty_title">Nothing yet</string>
     <string name="activity_empty_body">Ask Superin to do something, and what it does shows up here.</string>
-    <string name="intro_meet_title">Meet Superin, your personal agent</string>
+    <string name="intro_meet_title">Meet Superin</string>
     <string name="intro_meet_body">Just tell it what you need.</string>
     <string name="intro_say_title">Just say it</string>
     <string name="intro_say_body">Superin turns what you say into done.</string>

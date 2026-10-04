@@ -83,7 +83,7 @@
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
     <string name="sign_in_no_google_account">Máy chưa có tài khoản Google nào. Thêm một tài khoản rồi đăng nhập lại.</string>
-    <string name="sign_in_tagline">Trợ lý AI cho việc thường ngày</string>
+    <string name="sign_in_tagline">Cứ nói, coi như xong</string>
     <string name="sign_in_feature_answers">Hỏi đáp &amp; soạn thảo tức thì</string>
     <string name="sign_in_feature_apps">App cho Superin thêm khả năng mới</string>
     <string name="sign_in_consent">Khi tiếp tục, bạn đồng ý với %1$s và %2$s.</string>
@@ -164,7 +164,7 @@
     <string name="activity_title">Hoạt động</string>
     <string name="activity_empty_title">Chưa có gì</string>
     <string name="activity_empty_body">Hãy nhờ Superin làm gì đó, những việc nó làm sẽ hiện ở đây.</string>
-    <string name="intro_meet_title">Gặp Superin, trợ lý riêng của bạn</string>
+    <string name="intro_meet_title">Làm quen với Superin</string>
     <string name="intro_meet_body">Cứ nói điều bạn cần.</string>
     <string name="intro_say_title">Cứ nói thôi</string>
     <string name="intro_say_body">Superin biến lời bạn nói thành việc đã xong.</string>
