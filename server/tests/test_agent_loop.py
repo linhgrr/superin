@@ -145,13 +145,16 @@ async def test_the_turns_cards_are_persisted_with_it(agent_db):
         ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})]),
         ModelResponse(parts=[TextPart("Đã thêm")]),
     )
-    await _collect(
+    events = await _collect(
         run_turn(CTX, ChatRequest(message="thêm mua sữa"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
     )
 
     assistant = await CTX.repo(Message).find(Message.role == "assistant").first_or_none()
     assert assistant is not None
     assert [(card.app_id, card.title) for card in assistant.cards] == [("todo", "Mua sữa")]
+    # Stored with the id the live turn streamed, so a reopened conversation keys the same card.
+    streamed = [e.card for e in events if e.type == "card"]
+    assert [c.id for c in assistant.cards] == [c.id for c in streamed if c is not None]
 
 
 async def test_the_turn_is_persisted_with_its_tool_calls(agent_db):

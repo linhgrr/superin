@@ -26,6 +26,7 @@ import kotlinx.serialization.Contextual
  *
  * @param appId 
  * @param title 
+ * @param id 
  * @param subtitle 
  * @param params 
  */
@@ -38,6 +39,9 @@ data class ChatCard (
 
     @SerialName(value = "title")
     val title: kotlin.String,
+
+    @SerialName(value = "id")
+    val id: kotlin.String? = null,
 
     @SerialName(value = "subtitle")
     val subtitle: kotlin.String? = null,

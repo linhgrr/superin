@@ -15,6 +15,7 @@ Three jobs the agent loop must not have to think about:
 import json
 from dataclasses import dataclass, replace
 from typing import Any
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -99,7 +100,8 @@ async def dispatch(
         # describe the card instead of the fact.
         raw_card = result.pop("display")
         try:
-            card = ChatCard.model_validate(raw_card)
+            # The platform's id, never the tool's: a tool reusing one would merge two cards' state.
+            card = ChatCard.model_validate(raw_card).model_copy(update={"id": uuid4().hex})
         except ValidationError:
             logger.warning("tool_bad_display", tool=tool_def.name, app_id=_app_id(tool_def))
 

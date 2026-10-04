@@ -37,6 +37,11 @@ class ChatCard(BaseModel):
     putting a value in it, not a message.
     """
 
+    # This card's own identity, stamped by the platform when a tool emits it and stored with
+    # the turn, so the live card and the same card reopened from history share it. A plugin
+    # keys per-card state by it: two cards about the same item are still two cards. Null on
+    # cards stored before it existed.
+    id: str | None = None
     app_id: str
     title: str
     subtitle: str | None = None

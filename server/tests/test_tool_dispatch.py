@@ -67,6 +67,22 @@ async def test_a_display_key_becomes_a_card_and_leaves_the_payload():
     assert result.payload == {"value": 1}
 
 
+@tool("t.card_with_id", "return a display card that names its own id")
+async def card_with_id(ctx: AppContext) -> dict:
+    return {"display": {"app_id": "todo", "title": "Card title", "id": "chosen"}}
+
+
+async def test_each_card_gets_its_own_id_from_the_platform():
+    first = await dispatch(with_card.__tool__, CTX, {})
+    second = await dispatch(with_card.__tool__, CTX, {})
+    assert first.card is not None and second.card is not None
+    assert first.card.id and second.card.id
+    assert first.card.id != second.card.id
+    # The platform owns it: a tool cannot pick an id that collides with another card's.
+    picked = await dispatch(card_with_id.__tool__, CTX, {})
+    assert picked.card is not None and picked.card.id != "chosen"
+
+
 async def test_a_tool_exception_is_a_structured_failure_not_a_crash():
     # A tool raising must not kill the chat turn; the model
     # gets a structured error and decides what to do.
