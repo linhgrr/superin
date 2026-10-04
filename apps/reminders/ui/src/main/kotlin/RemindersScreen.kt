@@ -99,6 +99,7 @@ fun RemindersRoute(vm: RemindersViewModel, editReminderId: String? = null) {
         onCreate = vm::create,
         onUpdate = vm::update,
         onDelete = vm::delete,
+        onRestore = vm::restore,
         onErrorShown = vm::errorShown,
         editReminderId = editReminderId,
     )
@@ -115,6 +116,7 @@ fun RemindersScreen(
     onCreate: (ReminderIn, () -> Unit) -> Unit,
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
+    onRestore: (String, ReminderIn) -> Unit,
     onErrorShown: () -> Unit,
     editReminderId: String? = null,
 ) {
@@ -170,13 +172,12 @@ fun RemindersScreen(
             snackbar.currentSnackbarData?.dismiss()
             // Long, and explicitly: M3 defaults a snackbar with an action to Indefinite.
             val result = snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long)
-            // Re-created exactly as it was, zone and every Repeat field included -- not through
-            // ReminderDraft, which models fewer fields and writes the device's zone. The server
-            // gives it a new id. A one-time reminder whose moment passed in the meantime comes
-            // back as a 422 in a snackbar; any failed Undo lands there, and the reminder
-            // stays deleted.
+            // Restored exactly as it was, under its own id, zone and every Repeat field included --
+            // not through ReminderDraft, which models fewer fields and writes the device's zone.
+            // A one-time reminder whose moment passed in the meantime comes back as a 422 in a
+            // snackbar; any failed Undo lands there, and the reminder stays deleted.
             if (result == SnackbarResult.ActionPerformed) {
-                onCreate(ReminderIn(text = item.text, at = item.at, repeat = item.repeat)) {}
+                onRestore(item.id, ReminderIn(text = item.text, at = item.at, repeat = item.repeat))
             }
         }
     }
@@ -458,6 +459,7 @@ private fun RemindersScreenPreview(
             onCreate = { _, _ -> },
             onUpdate = { _, _, _ -> },
             onDelete = { _, _ -> },
+            onRestore = { _, _ -> },
             onErrorShown = {},
         )
     }

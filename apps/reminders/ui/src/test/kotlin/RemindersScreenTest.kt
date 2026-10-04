@@ -82,6 +82,7 @@ private fun RemindersScreenUnderTest(
     onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (String, () -> Unit) -> Unit = { _, _ -> },
+    onRestore: (String, ReminderIn) -> Unit = { _, _ -> },
 ) {
     SuperinTheme {
         RemindersScreen(
@@ -90,6 +91,7 @@ private fun RemindersScreenUnderTest(
             onCreate = onCreate,
             onUpdate = onUpdate,
             onDelete = onDelete,
+            onRestore = onRestore,
             onErrorShown = onErrorShown,
             editReminderId = editReminderId,
         )
@@ -433,16 +435,16 @@ class RemindersScreenTest {
     }
 
     @Test
-    fun `Undo re-creates the deleted reminder as it was`() {
+    fun `Undo restores the deleted reminder as it was, under its own id`() {
         // A zone that is deliberately not the device's, so the input equals the item only if
         // Undo carries `repeat.tz` over rather than rewriting it.
         val tz = if (ZoneId.systemDefault().id == "America/New_York") "Asia/Tokyo" else "America/New_York"
         val stretch = dailyReminder("id-1", "Stretch").let { it.copy(repeat = it.repeat!!.copy(tz = tz)) }
-        var created: ReminderIn? = null
+        var restored: Pair<String, ReminderIn>? = null
         compose.setContent {
             RemindersScreenUnderTest(
                 listOf(stretch),
-                onCreate = { input, _ -> created = input },
+                onRestore = { id, input -> restored = id to input },
                 onDelete = { _, done -> done() },
             )
         }
@@ -450,16 +452,16 @@ class RemindersScreenTest {
 
         compose.onNodeWithText(string(R.string.reminders_undo)).performClick()
 
-        assertEquals(ReminderIn(stretch.text, stretch.at, stretch.repeat), created)
+        assertEquals("id-1" to ReminderIn(stretch.text, stretch.at, stretch.repeat), restored)
     }
 
     @Test
     fun `a second delete replaces the first one's snackbar rather than queueing behind it`() {
-        val created = mutableListOf<String>()
+        val restored = mutableListOf<String>()
         compose.setContent {
             RemindersScreenUnderTest(
                 listOf(dailyReminder("id-1", "Stretch"), dailyReminder("id-2", "Read")),
-                onCreate = { input, _ -> created += input.text },
+                onRestore = { id, _ -> restored += id },
                 onDelete = { _, done -> done() },
             )
         }
@@ -469,7 +471,7 @@ class RemindersScreenTest {
         // Queued, the Undo on screen would still be the first delete's, and bring back Stretch.
         compose.onNodeWithText(string(R.string.reminders_undo)).performClick()
 
-        assertEquals(listOf("Read"), created)
+        assertEquals(listOf("id-2"), restored)
     }
 
     @Test

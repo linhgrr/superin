@@ -153,7 +153,7 @@ class RemindersChatCardTest {
     }
 
     @Test
-    fun `delete keeps the reminder so Undo can put it back exactly`() = runTest(dispatcher) {
+    fun `delete keeps the reminder so Undo can put it back exactly, under its own id`() = runTest(dispatcher) {
         val calls = mutableListOf<String>()
         var posted: String? = null
         val http = platformHttp(dispatcher) { request ->
@@ -163,7 +163,7 @@ class RemindersChatCardTest {
                 HttpMethod.Delete -> respond("", HttpStatusCode.NoContent)
                 else -> {
                     posted = (request.body as TextContent).text
-                    respond(CREATED_R2, HttpStatusCode.Created, JSON_HEADERS)
+                    respond(WEEKLY_R1, HttpStatusCode.OK, JSON_HEADERS)
                 }
             }
         }
@@ -175,12 +175,12 @@ class RemindersChatCardTest {
         vm.undo()
         advanceUntilIdle()
 
-        assertEquals(ReminderCardUi(id = "r2"), vm.state.value)
+        assertEquals(ReminderCardUi(id = "r1"), vm.state.value)
         assertEquals(
             listOf(
                 "GET /v1/apps/reminders/reminders",
                 "DELETE /v1/apps/reminders/reminders/r1",
-                "POST /v1/apps/reminders/reminders",
+                "POST /v1/apps/reminders/reminders/r1/restore",
             ),
             calls,
         )

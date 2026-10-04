@@ -26,6 +26,10 @@ class RemindersApi(http: PlatformHttp) {
     suspend fun update(id: String, input: ReminderIn): ReminderOut =
         client.put("$REMINDERS_PATH/$id") { setBody(input) }.body()
 
+    /** Undo of a delete: back under [id], so whatever names it -- a chat card, a list row -- stays right. */
+    suspend fun restore(id: String, input: ReminderIn): ReminderOut =
+        client.post("$REMINDERS_PATH/$id/restore") { setBody(input) }.body()
+
     suspend fun delete(id: String) {
         client.delete("$REMINDERS_PATH/$id")
     }

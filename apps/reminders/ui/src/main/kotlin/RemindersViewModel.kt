@@ -120,6 +120,11 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
         onSuccess()
     }
 
+    fun restore(id: String, input: ReminderIn) = launchGuarded {
+        val restored = api.restore(id, input)
+        applyItems { items -> (items.filterNot { it.id == id } + restored).soonestFirst() }
+    }
+
     fun delete(id: String, onSuccess: () -> Unit = {}) = launchGuarded {
         api.delete(id)
         applyItems { items -> items.filterNot { it.id == id } }

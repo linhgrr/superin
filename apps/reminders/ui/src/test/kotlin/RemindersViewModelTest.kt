@@ -145,6 +145,31 @@ class RemindersViewModelTest {
     }
 
     @Test
+    fun `restore puts a deleted reminder back under its own id, in fire-time order`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Get -> respond(
+                    """{"items":[${reminderJson("1", "2026-09-26T00:00:00Z")}]}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+                request.method == HttpMethod.Post &&
+                    request.url.encodedPath == "/v1/apps/reminders/reminders/2/restore" ->
+                    respond(reminderJson("2", "2026-09-25T00:00:00Z"), HttpStatusCode.OK, JSON_HEADERS)
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val vm = RemindersViewModel(RemindersApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.restore("2", ReminderIn(text = "Shower 2", at = "2026-09-25T00:00:00Z"))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("2", "1"), data(vm).value.items.map { it.id })
+    }
+
+    @Test
     fun `delete removes the reminder from the list`() = runTest(dispatcher) {
         var deleted = false
         val http = platformHttp(dispatcher) { request ->

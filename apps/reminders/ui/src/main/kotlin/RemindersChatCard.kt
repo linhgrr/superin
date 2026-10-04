@@ -83,8 +83,8 @@ internal data class ReminderCardUi(
 /**
  * One card's reminder: delete it, and put it back. Delete reads the reminder first because
  * Undo must re-create it exactly -- `at`, or the whole Repeat with its start and zone -- and
- * the card's params do not carry those. The server gives the restored one a new id, which
- * later actions use.
+ * the card's params do not carry those. It comes back under its own id, so Edit and a card
+ * reloaded from history still name it.
  */
 internal class ReminderCardViewModel(private val api: RemindersApi, reminderId: String) : ViewModel() {
     private val _state = MutableStateFlow(ReminderCardUi(reminderId))
@@ -104,7 +104,7 @@ internal class ReminderCardViewModel(private val api: RemindersApi, reminderId: 
     fun undo() {
         val item = removed ?: return
         launchGuarded {
-            val restored = api.create(ReminderIn(text = item.text, at = item.at, repeat = item.repeat))
+            val restored = api.restore(item.id, ReminderIn(text = item.text, at = item.at, repeat = item.repeat))
             removed = null
             _state.value = ReminderCardUi(restored.id)
         }
@@ -131,11 +131,6 @@ internal fun ReminderChatCardRoute(card: ReminderCard, platform: PlatformContext
     val vm = viewModel(key = "reminders-card:${card.reminderId}") {
         ReminderCardViewModel(RemindersApi(platform.http), card.reminderId)
     }
-    // ponytail: Edit opens the card's original reminderId; after an Undo that id is gone and
-    // Reminders opens on its list. Re-route with the new id if users trip on it. Worse, after an
-    // Undo a reload (process death, or reopening the conversation) binds the card to the original,
-    // now-dead reminderId, so Delete then reports "deleted" with no Undo while the restored
-    // reminder lives on. The fix needs the new id persisted.
     ReminderChatCard(
         card,
         vm.state.collectAsStateWithLifecycle().value,
