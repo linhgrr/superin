@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,8 +33,8 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -82,6 +83,7 @@ fun NotesRoute(vm: NotesViewModel, noteId: String? = null) {
         onUpdate = vm::update,
         onDelete = vm::delete,
         onLoadMore = vm::loadMore,
+        onErrorShown = vm::errorShown,
     )
 }
 
@@ -110,7 +112,11 @@ fun NotesScreen(
     onUpdate: (id: String, title: String, body: String, tags: List<String>, onSuccess: () -> Unit) -> Unit,
     onDelete: (id: String, onSuccess: () -> Unit) -> Unit,
     onLoadMore: () -> Unit,
+    onErrorShown: () -> Unit,
 ) {
+    val snackbar = remember { SnackbarHostState() }
+    val data = state as? ScreenState.Data
+
     // The editor's own state, in the Screen and not the ViewModel: which note is open and
     // what has been typed into it are this screen's business, not the ViewModel's -- the
     // call ProfileScreen makes for its delete-confirm dialog. `rememberSaveable` and not
@@ -129,6 +135,15 @@ fun NotesScreen(
     // editor opens on a different note.
     var actionAttempted by rememberSaveable(target) { mutableStateOf(false) }
 
+    // The sheet draws its own save or delete failure inline; a snackbar would sit behind its scrim.
+    val inlineError = target != null && actionAttempted
+
+    // Closing the editor forgets what it showed, so a failed attempt does not resurface as a snackbar.
+    fun closeEditor() {
+        target = null
+        onErrorShown()
+    }
+
     fun openEditor(note: NoteRow?) {
         target = note?.id ?: NEW_NOTE
         val (title, body, tags) = draftOf(note)
@@ -140,65 +155,65 @@ fun NotesScreen(
     // Same treatment as the chat composer: the bottom-anchored new-note button is the last
     // child, so the root lifts over the keyboard the search field raises. foundation-layout
     // only -- the plugin stays isolation-clean.
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
-            // ScreenContent draws Loading and Error itself and runs the slot below for
-            // Data alone, so this screen cannot render its list -- or its "nothing here
-            // yet" line, or a search box over a list that does not exist yet -- while the
-            // first request is still in flight.
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
-                // Error row first, then the search, filter and empty/list branches.
-                // Reversing them means a Data carrying both an empty list and a failed
-                // action silently drops the message, because the empty branch would return
-                // before drawing it.
-                //
-                // No horizontal padding passed to SuperinInlineError: it insets nothing
-                // horizontally by design, and the Column above already insets every child
-                // by screenMargin, so a modifier here would double the inset.
-                error?.let { SuperinInlineError(it, onRetry = onRefresh) }
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
+                // ScreenContent draws Loading and Error itself and runs the slot below for
+                // Data alone, so this screen cannot render its list -- or its "nothing here
+                // yet" line, or a search box over a list that does not exist yet -- while the
+                // first request is still in flight.
+                ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
+                    NotesSearchField(content.query, onSearch)
+                    NotesTagRow(content.tags, content.tag, onSelectTag)
 
-                NotesSearchField(content.query, onSearch)
-                NotesTagRow(content.tags, content.tag, onSelectTag)
-
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column inside the box, not the if/else directly: BoxScope and
-                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                    // receiver is hidden here -- and both branches below need it, the
-                    // empty state for its weight and the list for its own.
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.notes.isEmpty()) {
-                            // PullToRefreshBox delivers its gesture through nested scroll
-                            // alone -- no pointer input of its own -- so a non-scrollable
-                            // child here would leave the pull with nothing to dispatch to.
-                            // Centred inside a scrollable Column, as the shell's empty states are:
-                            // IllustratedState is Top-arranged, so weight alone parks it at the top.
-                            val (title, body) = emptyLine(content)
-                            Column(
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(MascotPose.Rest, title = title, body = body)
+                    PullToRefreshBox(
+                        isRefreshing = state.isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) {
+                        // A Column inside the box, not the if/else directly: BoxScope and
+                        // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                        // receiver is hidden here -- and both branches below need it, the
+                        // empty state for its weight and the list for its own.
+                        Column(Modifier.fillMaxSize()) {
+                            if (content.notes.isEmpty()) {
+                                // PullToRefreshBox delivers its gesture through nested scroll
+                                // alone -- no pointer input of its own -- so a non-scrollable
+                                // child here would leave the pull with nothing to dispatch to.
+                                // Centred inside a scrollable Column, as the shell's empty states are:
+                                // IllustratedState is Top-arranged, so weight alone parks it at the top.
+                                val (title, body) = emptyLine(content)
+                                Column(
+                                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    IllustratedState(MascotPose.Rest, title = title, body = body)
+                                }
+                            } else {
+                                NotesList(
+                                    notes = content.notes,
+                                    highlightedNoteId = highlightedNoteId,
+                                    hasMore = content.hasMore,
+                                    onOpen = { openEditor(it) },
+                                    onLoadMore = onLoadMore,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                        } else {
-                            NotesList(
-                                notes = content.notes,
-                                highlightedNoteId = highlightedNoteId,
-                                hasMore = content.hasMore,
-                                onOpen = { openEditor(it) },
-                                onLoadMore = onLoadMore,
-                                modifier = Modifier.weight(1f),
-                            )
                         }
                     }
                 }
             }
-        }
 
-        NewNoteButton(canCreate = state is ScreenState.Data, onClick = { openEditor(null) })
+            NewNoteButton(canCreate = state is ScreenState.Data, onClick = { openEditor(null) })
+        }
+        SuperinMessageSnackbar(
+            data?.error.takeUnless { inlineError },
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+        )
+        // Above the new-note button, so the snackbar never covers it.
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = NewNoteClearance))
     }
 
     target?.let { id ->
@@ -220,7 +235,7 @@ fun NotesScreen(
             // outside it, and a save or a delete that failed is the one failure the user
             // cannot see behind the scrim -- `onSuccess` never fires, so the sheet stays
             // open over it. Only once something has been tried -- see `actionAttempted`.
-            error = if (actionAttempted) (state as? ScreenState.Data)?.error else null,
+            error = if (actionAttempted) data?.error else null,
             onTitleChange = { draftTitle = it },
             onBodyChange = { draftBody = it },
             onTagTextChange = { draftTags = it },
@@ -232,9 +247,9 @@ fun NotesScreen(
                 val tags = parseTags(draftTags)
                 val title = draftTitle.trim()
                 if (id == NEW_NOTE) {
-                    onCreate(title, draftBody, tags) { target = null }
+                    onCreate(title, draftBody, tags) { closeEditor() }
                 } else {
-                    onUpdate(id, title, draftBody, tags) { target = null }
+                    onUpdate(id, title, draftBody, tags) { closeEditor() }
                 }
             },
             onDelete = if (id == NEW_NOTE) {
@@ -246,11 +261,11 @@ fun NotesScreen(
                 (
                     {
                         actionAttempted = true
-                        onDelete(id) { target = null }
+                        onDelete(id) { closeEditor() }
                     }
                     )
             },
-            onDismiss = { target = null },
+            onDismiss = ::closeEditor,
         )
     }
 }
@@ -461,6 +476,9 @@ internal fun NoteTagRow(tags: List<String>, modifier: Modifier = Modifier) {
     }
 }
 
+private val NewNoteButtonHeight = 48.dp
+private val NewNoteClearance = NewNoteButtonHeight + Spacing.screenMargin * 2
+
 /**
  * @param canCreate false until the first load has landed: `create` applies its result
  *   through a helper that is deliberately a no-op on any other state, so a note created
@@ -475,7 +493,7 @@ private fun NewNoteButton(canCreate: Boolean, onClick: () -> Unit) {
         shape = PillShape,
         // 48dp is the design's own control height, and here it is the touch target too --
         // this is the widest, most-used affordance on the screen.
-        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = NewNoteButtonHeight),
     ) { Text(stringResource(R.string.notes_action_new)) }
 }
 
@@ -612,6 +630,7 @@ private fun NotesScreenPreview(
             onUpdate = { _, _, _, _, _ -> },
             onDelete = { _, _ -> },
             onLoadMore = {},
+            onErrorShown = {},
         )
     }
 }

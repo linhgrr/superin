@@ -20,6 +20,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -430,6 +432,38 @@ class TodoViewModelTest {
         // silently swallowing the failure -- this is the row that catches exactly that.
         assertEquals("Mua sua", data(vm).value.tasks.single().title)
         assertEquals(R.string.todo_task_not_found, data(vm).error!!.res)
+        // An action's failure is not a reload: the snackbar must not offer Retry.
+        assertFalse(data(vm).reloadFailed)
+
+        vm.errorShown()
+        assertNull(data(vm).error)
+        assertEquals("Mua sua", data(vm).value.tasks.single().title)
+    }
+
+    @Test
+    fun `a failed refresh over a loaded list is a reload failure`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(
+                    """{"items":[{"id":"1","title":"Mua sua","done":false,"due_at":null,"created_at":"now"}],"next_cursor":null}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = TodoViewModel(TodoApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(data(vm).reloadFailed)
+        assertNotNull(data(vm).error)
     }
 
     @Test

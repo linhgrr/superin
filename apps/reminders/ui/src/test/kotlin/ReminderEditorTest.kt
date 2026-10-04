@@ -53,9 +53,8 @@ class ReminderEditorTest {
     private fun string(@StringRes id: Int, vararg args: Any): String =
         RuntimeEnvironment.getApplication().getString(id, *args)
 
-    // SuperinInlineError wraps every message in "Error: …" (superin_error_prefix), so the
-    // node this sheet actually renders carries that prefix too.
-    private fun errorText(@StringRes id: Int) = string(SdkR.string.superin_error_prefix, string(id))
+    // SuperinInlineError draws the message bare, with the error icon as its cue.
+    private fun errorText(@StringRes id: Int) = string(id)
 
     private fun newDraft(text: String = "") = ReminderDraft(
         text = text,

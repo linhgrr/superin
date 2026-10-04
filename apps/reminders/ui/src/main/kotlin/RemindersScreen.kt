@@ -51,7 +51,7 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -99,6 +99,7 @@ fun RemindersRoute(vm: RemindersViewModel, editReminderId: String? = null) {
         onCreate = vm::create,
         onUpdate = vm::update,
         onDelete = vm::delete,
+        onErrorShown = vm::errorShown,
         editReminderId = editReminderId,
     )
 }
@@ -114,6 +115,7 @@ fun RemindersScreen(
     onCreate: (ReminderIn, () -> Unit) -> Unit,
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
+    onErrorShown: () -> Unit,
     editReminderId: String? = null,
 ) {
     // One zone and one locale for the whole screen, so a row's summary, its next-fire
@@ -144,7 +146,8 @@ fun RemindersScreen(
     // this, at NotesScreen.kt's highlightedIndex/located pair) is what lets the draft
     // below recompute once the item actually shows up, rather than caching that first
     // null forever under a `remember(target)` that never saw it change.
-    val item = (state as? ScreenState.Data)?.value?.items?.find { it.id == target }
+    val data = state as? ScreenState.Data
+    val item = data?.value?.items?.find { it.id == target }
     val located = item != null
     val draft = remember(target, located) {
         when (target) {
@@ -155,7 +158,7 @@ fun RemindersScreen(
     }
 
     // Delete at once, then offer Undo -- Material's delete-with-undo, not a confirm first. Only
-    // on success: a delete that failed has deleted nothing, and says so in the error row.
+    // on success: a delete that failed has deleted nothing, and says so in a snackbar.
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val deletedText = stringResource(R.string.reminders_deleted)
@@ -170,7 +173,7 @@ fun RemindersScreen(
             // Re-created exactly as it was, zone and every Repeat field included -- not through
             // ReminderDraft, which models fewer fields and writes the device's zone. The server
             // gives it a new id. A one-time reminder whose moment passed in the meantime comes
-            // back as a 422 in the error row; any failed Undo lands there, and the reminder
+            // back as a 422 in a snackbar; any failed Undo lands there, and the reminder
             // stays deleted.
             if (result == SnackbarResult.ActionPerformed) {
                 onCreate(ReminderIn(text = item.text, at = item.at, repeat = item.repeat)) {}
@@ -178,21 +181,21 @@ fun RemindersScreen(
         }
     }
 
+    // The editor draws its own save failure inline; the snackbar would sit behind its scrim.
+    val inlineError = target != null && actionAttempted
+
+    // Closing the editor forgets what it showed, so a failed attempt does not resurface as a snackbar.
+    fun closeEditor() {
+        target = null
+        onErrorShown()
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
             // ScreenContent draws Loading and Error itself and runs the slot below for
             // Data alone, so this screen cannot render its list -- or its "nothing here
             // yet" line -- while the first request is still in flight.
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
-                // Error row first, then the empty/list branch. Reversing them means a Data
-                // carrying both an empty list and a failed action silently drops the
-                // message, because the empty branch would return before drawing it.
-                //
-                // No horizontal padding passed to SuperinInlineError: it insets nothing
-                // horizontally by design, and the Column above already insets every child
-                // by screenMargin, so a modifier here would double the inset.
-                error?.let { SuperinInlineError(it, onRetry = onRefresh) }
-
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
                 PullToRefreshBox(
                     isRefreshing = state.isRefreshing,
                     onRefresh = onRefresh,
@@ -262,6 +265,13 @@ fun RemindersScreen(
         // Positioned by hand rather than by a Scaffold of this screen's own, which would bring
         // its own background, insets and FAB spacing into a screen the shell already frames.
         // Above the FAB, where M3's Scaffold puts it too, so neither covers the other.
+        // The same host carries Undo and the error message: an error replacing a showing Undo is intended.
+        SuperinMessageSnackbar(
+            data?.error.takeUnless { inlineError },
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+        )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
 
@@ -273,16 +283,16 @@ fun RemindersScreen(
             // outside it, and a save that failed is the one failure the user cannot see
             // behind the scrim -- onSuccess never fires, so the sheet stays open over it.
             // Only once something has actually been tried.
-            error = if (actionAttempted) (state as? ScreenState.Data)?.error else null,
-            onDismiss = { target = null },
+            error = if (actionAttempted) data?.error else null,
+            onDismiss = ::closeEditor,
             onSave = { updated ->
                 // Set before the mutation runs, not inside onSuccess: a save that fails
                 // never calls it, and the whole point is to show that failure.
                 actionAttempted = true
                 when (val id = target) {
-                    NEW_REMINDER -> onCreate(updated.toInput(zone)) { target = null }
+                    NEW_REMINDER -> onCreate(updated.toInput(zone)) { closeEditor() }
                     null -> Unit
-                    else -> onUpdate(id, updated.toInput(zone)) { target = null }
+                    else -> onUpdate(id, updated.toInput(zone)) { closeEditor() }
                 }
             },
         )
@@ -446,6 +456,7 @@ private fun RemindersScreenPreview(
             onCreate = { _, _ -> },
             onUpdate = { _, _, _ -> },
             onDelete = { _, _ -> },
+            onErrorShown = {},
         )
     }
 }

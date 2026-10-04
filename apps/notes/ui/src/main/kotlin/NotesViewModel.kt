@@ -8,6 +8,7 @@ import com.superin.apps.notes.generated.NotePage
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
@@ -159,27 +160,30 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     // and so has no error position of its own.
     // `onSuccess` runs only after `block()` succeeds, so a caller (the editor clearing its
     // draft) can rely on it never firing for a failed operation.
-    private inline fun launchGuarded(crossinline onSuccess: () -> Unit = {}, crossinline block: suspend () -> Unit) =
-        viewModelScope.launch {
-            try {
-                block()
-                onSuccess()
-            } catch (e: CancellationException) {
-                // Rethrow before the Exception catch below: CancellationException IS an
-                // Exception, and Kotlin takes the first matching clause, so reversing
-                // this order would silently swallow cancellation and break structured
-                // concurrency.
-                throw e
-            } catch (e: Exception) {
-                // failing(), not a bare ScreenState.Error: a failure over a standing
-                // list -- a failed mutation, or a refresh that finds nothing wrong with
-                // what is already on screen -- must not blank it. Only a failure with
-                // nothing loaded yet becomes Error, which is the transition failing()
-                // encodes. `messages` is this plugin's own vocabulary: the SDK maps the
-                // platform's codes and never learns notes_note_not_found.
-                _state.update { it.failing(e.toUserMessage(messages)) }
-            }
+    private inline fun launchGuarded(
+        reload: Boolean = false,
+        crossinline onSuccess: () -> Unit = {},
+        crossinline block: suspend () -> Unit,
+    ) = viewModelScope.launch {
+        try {
+            block()
+            onSuccess()
+        } catch (e: CancellationException) {
+            // Rethrow before the Exception catch below: CancellationException IS an
+            // Exception, and Kotlin takes the first matching clause, so reversing
+            // this order would silently swallow cancellation and break structured
+            // concurrency.
+            throw e
+        } catch (e: Exception) {
+            // failing(), not a bare ScreenState.Error: a failure over a standing
+            // list -- a failed mutation, or a refresh that finds nothing wrong with
+            // what is already on screen -- must not blank it. Only a failure with
+            // nothing loaded yet becomes Error, which is the transition failing()
+            // encodes. `messages` is this plugin's own vocabulary: the SDK maps the
+            // platform's codes and never learns notes_note_not_found.
+            _state.update { it.failing(e.toUserMessage(messages), reload) }
         }
+    }
 
     /** Replaces the list with the first page for the parameters in force. */
     private suspend fun reload() {
@@ -238,6 +242,11 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
         }
     }
 
+    /** The snackbar that showed [ScreenState.Data.error] has left; forget it. */
+    fun errorShown() {
+        _state.update { it.errorShown() }
+    }
+
     fun refresh() {
         // Cancel rather than skip, and here rather than in the debounce: the caller asking
         // again means the caller wants current data, and a stale in-flight response landing
@@ -253,7 +262,7 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
-        loadJob = launchGuarded { reload() }
+        loadJob = launchGuarded(reload = true) { reload() }
     }
 
     /**
@@ -378,7 +387,7 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     // cancellable handle to a mutation nobody should cancel is not a promise this class
     // wants to make. refresh() and loadMore() are block-bodied for the same reason.
     fun create(title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) {
-        launchGuarded(onSuccess) {
+        launchGuarded(onSuccess = onSuccess) {
             // Prepended, not appended: an unfiltered list is ordered -updated_at and a new
             // note's stamp is now, so the server's own next page one would put it first too.
             // Applied locally rather than by reloading page one, which would drop every page
@@ -391,7 +400,7 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     }
 
     fun update(id: String, title: String, body: String, tags: List<String>, onSuccess: () -> Unit = {}) {
-        launchGuarded(onSuccess) {
+        launchGuarded(onSuccess = onSuccess) {
             val updated = api.update(id, title, body, tags).row()
             // Moved to the front, not swapped in place. Every accepted PATCH bumps
             // `updated_at` (apps/notes/service/api.py) and the list is ordered by it, so a
@@ -408,7 +417,7 @@ class NotesViewModel(private val api: NotesApi) : ViewModel() {
     }
 
     fun delete(id: String, onSuccess: () -> Unit = {}) {
-        launchGuarded(onSuccess) {
+        launchGuarded(onSuccess = onSuccess) {
             api.delete(id)
             // By id rather than by reloading: the deleted note may sit on page one while
             // later pages are loaded, and page one alone would drop those.

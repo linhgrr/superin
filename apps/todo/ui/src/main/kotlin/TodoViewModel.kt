@@ -6,6 +6,7 @@ import com.superin.apps.todo.generated.TodoTaskOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
@@ -47,6 +48,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
     // (e.g. TodoScreen clearing its text input) can rely on it never firing for a failed
     // operation.
     private inline fun launchGuarded(
+        reload: Boolean = false,
         crossinline onSuccess: () -> Unit = {},
         crossinline block: suspend () -> Unit,
     ): Job = viewModelScope.launch {
@@ -64,7 +66,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
             // already on screen -- must not blank it. Only a failure with nothing yet
             // loaded (state is still Loading) becomes Error, which is exactly the
             // transition failing() encodes.
-            _state.update { it.failing(e.toUserMessage(TODO_MESSAGES)) }
+            _state.update { it.failing(e.toUserMessage(TODO_MESSAGES), reload) }
         }
     }
 
@@ -103,7 +105,7 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
-        refreshJob = launchGuarded { reload(expectedRevision, generation) }
+        refreshJob = launchGuarded(reload = true) { reload(expectedRevision, generation) }
     }
 
     /**
@@ -153,7 +155,12 @@ class TodoViewModel(private val api: TodoApi) : ViewModel() {
         }
     }
 
-    fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess) {
+    /** The snackbar that showed [ScreenState.Data.error] has left; forget it. */
+    fun errorShown() {
+        _state.update { it.errorShown() }
+    }
+
+    fun add(title: String, onSuccess: () -> Unit = {}) = launchGuarded(onSuccess = onSuccess) {
         // Prepended, not appended: the server sorts -created_at, so the newest task is the
         // first row. Applied locally rather than by reloading page one, which would drop
         // every page after it.

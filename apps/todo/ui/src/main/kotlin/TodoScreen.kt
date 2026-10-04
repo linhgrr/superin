@@ -3,6 +3,7 @@ package com.superin.apps.todo
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,8 +73,8 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -123,6 +126,7 @@ fun TodoRoute(vm: TodoViewModel, highlightedTaskId: String? = null) {
         onSetDueAt = vm::setDueAt,
         onDelete = vm::remove,
         onLoadMore = vm::loadMore,
+        onErrorShown = vm::errorShown,
     )
 }
 
@@ -147,7 +151,10 @@ fun TodoScreen(
     onSetDueAt: (TodoTaskOut, String?) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
     onLoadMore: () -> Unit,
+    onErrorShown: () -> Unit,
 ) {
+    val snackbar = remember { SnackbarHostState() }
+    val data = state as? ScreenState.Data
     var input by remember { mutableStateOf("") }
     // Saveable: a rotation must not silently drop the user back to "Tất cả".
     // TodoFilter is an enum, so the default Saver handles it.
@@ -157,74 +164,79 @@ fun TodoScreen(
     // Same treatment as the chat composer: the bottom-anchored TodoComposer is the
     // last child, so the root lifts over the keyboard. foundation-layout only --
     // the plugin stays isolation-clean.
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Column(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin),
-        ) {
-            // No horizontal modifier on the inline error, and none needed on anything
-            // ScreenContent draws: the Column above already insets every child. Error
-            // line first, so a failure still shows over an empty list.
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, error ->
-                error?.let { SuperinInlineError(it, onRetry = onRefresh) }
-
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column inside the box, not the if/else directly: BoxScope and
-                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                    // receiver is hidden here -- and both branches below need it, the
-                    // empty state for its weight and TodoListSection for being declared
-                    // on ColumnScope.
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.tasks.isEmpty()) {
-                            // PullToRefreshBox delivers its gesture through nested scroll
-                            // alone -- no pointer input of its own -- so a non-scrollable
-                            // child here would leave the pull with nothing to dispatch to.
-                            // Centred inside the scrollable Column, as the shell's empty states
-                            // are: IllustratedState is Top-arranged, so weight alone parks it at the top.
-                            Column(
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(
-                                    MascotPose.Rest,
-                                    title = stringResource(R.string.todo_empty),
-                                    body = stringResource(R.string.todo_empty_body),
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin),
+            ) {
+                ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
+                    PullToRefreshBox(
+                        isRefreshing = state.isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) {
+                        // A Column inside the box, not the if/else directly: BoxScope and
+                        // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
+                        // receiver is hidden here -- and both branches below need it, the
+                        // empty state for its weight and TodoListSection for being declared
+                        // on ColumnScope.
+                        Column(Modifier.fillMaxSize()) {
+                            if (content.tasks.isEmpty()) {
+                                // PullToRefreshBox delivers its gesture through nested scroll
+                                // alone -- no pointer input of its own -- so a non-scrollable
+                                // child here would leave the pull with nothing to dispatch to.
+                                // Centred inside the scrollable Column, as the shell's empty states
+                                // are: IllustratedState is Top-arranged, so weight alone parks it at the top.
+                                Column(
+                                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    IllustratedState(
+                                        MascotPose.Rest,
+                                        title = stringResource(R.string.todo_empty),
+                                        body = stringResource(R.string.todo_empty_body),
+                                    )
+                                }
+                            } else {
+                                TodoListSection(
+                                    tasks = content.tasks,
+                                    filter = filter,
+                                    onFilterChange = { filter = it },
+                                    highlightedTaskId = highlightedTaskId,
+                                    hasMore = content.hasMore,
+                                    onLoadMore = onLoadMore,
+                                    onToggle = onToggle,
+                                    onEditDeadline = { deadlineTask = it },
+                                    onClearDeadline = { onSetDueAt(it, null) },
+                                    onDelete = onDelete,
+                                    listModifier = Modifier.weight(1f),
                                 )
                             }
-                        } else {
-                            TodoListSection(
-                                tasks = content.tasks,
-                                filter = filter,
-                                onFilterChange = { filter = it },
-                                highlightedTaskId = highlightedTaskId,
-                                hasMore = content.hasMore,
-                                onLoadMore = onLoadMore,
-                                onToggle = onToggle,
-                                onEditDeadline = { deadlineTask = it },
-                                onClearDeadline = { onSetDueAt(it, null) },
-                                onDelete = onDelete,
-                                listModifier = Modifier.weight(1f),
-                            )
                         }
                     }
                 }
             }
-        }
 
-        TodoComposer(
-            input = input,
-            canAdd = state is ScreenState.Data,
-            onInputChange = { input = it },
-            onAdd = {
-                // Clear the draft only once add()'s local update has actually run, so a
-                // failed add leaves the typed text in place instead of silently discarding
-                // it alongside the error message.
-                onAdd(input.trim()) { input = "" }
-            },
+            TodoComposer(
+                input = input,
+                canAdd = state is ScreenState.Data,
+                onInputChange = { input = it },
+                onAdd = {
+                    // Clear the draft only once add()'s local update has actually run, so a
+                    // failed add leaves the typed text in place instead of silently discarding
+                    // it alongside the error message.
+                    onAdd(input.trim()) { input = "" }
+                },
+            )
+        }
+        SuperinMessageSnackbar(
+            data?.error,
+            snackbar,
+            onShown = onErrorShown,
+            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
         )
+        // Above the composer, so the snackbar never covers the input.
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = ComposerClearance))
     }
 
     deadlineTask?.let { task ->
@@ -306,6 +318,7 @@ private fun ColumnScope.TodoListSection(
 private val ProgressRingSize = 56.dp
 private val ComposerFieldMinHeight = 56.dp
 private val AddButtonSize = 44.dp
+private val ComposerClearance = ComposerFieldMinHeight + Spacing.screenMargin * 2
 
 @Composable
 private fun TodoProgressCard(doneCount: Int, total: Int) {
@@ -657,6 +670,7 @@ private fun TodoScreenPreview(
             onSetDueAt = { _, _ -> },
             onDelete = {},
             onLoadMore = {},
+            onErrorShown = {},
         )
     }
 }

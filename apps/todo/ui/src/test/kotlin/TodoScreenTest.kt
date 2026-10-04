@@ -157,12 +157,8 @@ class TodoScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Mua sữa").assertIsDisplayed()
-        // The WCAG 2.5.1 requirement this call site exists for: a single-pointer way to
-        // repeat the failed load, not just the pull gesture. This pins the Screen's own
-        // half of the wiring -- `onRetry = onRefresh` at the `SuperinInlineError` call
-        // site, whose `onRetry` is optional, so dropping it renders no button and fails
-        // here. It says nothing about the Route's `onRefresh = vm::refresh`: measured,
-        // `onRefresh = {}` in the Route leaves this green. The test below is that half.
+        // A failed reload over standing content is a snackbar with Retry (spec 9), not an
+        // inline row: the Retry is the single-pointer equivalent of the pull gesture.
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertIsDisplayed()
     }
 
@@ -219,6 +215,11 @@ class TodoScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+        // An action's outcome is a snackbar too, but its own control is still on screen: no Retry.
+        compose.onNodeWithText(
+            RuntimeEnvironment.getApplication().getString(SdkR.string.superin_error_server, 500),
+        ).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
     }
 
     @Test

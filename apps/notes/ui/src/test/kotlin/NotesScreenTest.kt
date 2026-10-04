@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -35,6 +36,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,6 +65,8 @@ private fun NotesScreenUnderTest(
     highlighted: String?,
     // The comment keeps ktlint from collapsing three parameters onto one line.
     error: UserMessage? = null,
+    reloadFailed: Boolean = false,
+    onRefresh: () -> Unit = {},
     query: String = "",
     tag: String? = null,
     // 320 dp is too short to lay the empty state out at all; its test passes a roomy screen.
@@ -71,15 +75,20 @@ private fun NotesScreenUnderTest(
     SuperinTheme {
         Box(Modifier.fillMaxWidth().height(height)) {
             NotesScreen(
-                state = ScreenState.Data(NotesContent(notes, query = query, tag = tag), error = error),
+                state = ScreenState.Data(
+                    NotesContent(notes, query = query, tag = tag),
+                    error = error,
+                    reloadFailed = reloadFailed,
+                ),
                 highlightedNoteId = highlighted,
-                onRefresh = {},
+                onRefresh = onRefresh,
                 onSearch = {},
                 onSelectTag = {},
                 onCreate = { _, _, _, _ -> },
                 onUpdate = { _, _, _, _, _ -> },
                 onDelete = { _, _ -> },
                 onLoadMore = {},
+                onErrorShown = {},
             )
         }
     }
@@ -216,14 +225,15 @@ class NotesScreenTest {
         // own error row, so what it draws has to be this save's failure or nothing at all.
         val message = string(R.string.notes_note_not_found)
         compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, error = notFound()) }
-        // The screen's own inline row, once, under the list.
-        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+        val errorIcon = string(SdkR.string.superin_cd_error)
+        // The screen's own report is a snackbar: no inline icon.
+        compose.onNodeWithText(message).assertIsDisplayed()
 
         compose.onNodeWithText(string(R.string.notes_action_new)).performClick()
 
         // The sheet is open -- its Save button says so -- and carries no message of its own.
         compose.onNodeWithText(string(R.string.notes_action_save)).assertExists()
-        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -236,15 +246,41 @@ class NotesScreenTest {
         compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, error = notFound()) }
 
         compose.onNodeWithText("Note 1").performClick()
-        // Just the screen's own row so far: nothing has been attempted in this editor.
-        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+        val errorIcon = string(SdkR.string.superin_cd_error)
+        // Just the screen's snackbar so far: nothing has been attempted in this editor.
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(0)
 
         // Scrolled to first: Delete sits at the far end of a sheet taller than the window,
         // and a click on a node outside the root's bounds lands nowhere -- silently, which
         // is how this test first "passed" the code it was written to catch.
         compose.onNodeWithText(string(R.string.notes_action_delete)).performScrollTo().performClick()
 
-        compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
+        // The sheet's inline copy, and the snackbar behind the scrim steps aside.
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText(message).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a failed reload over standing content offers Retry in the snackbar, and Retry refreshes`() {
+        var refreshed = 0
+        compose.setContent {
+            NotesScreenUnderTest(rows(3), highlighted = null, error = notFound(), reloadFailed = true, onRefresh = {
+                refreshed++
+            })
+        }
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun `a failed action over standing content is a snackbar with no Retry`() {
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, error = notFound()) }
+
+        compose.onNodeWithText(string(R.string.notes_note_not_found)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
     }
 
     // System back, on the editor sheet's own dialog: where both M3's callback and the

@@ -15,6 +15,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -250,5 +252,37 @@ class RemindersViewModelTest {
             // List intact, error attached -- not blanked to ScreenState.Error.
             assertEquals(listOf("1"), data(vm).value.items.map { it.id })
             assertEquals(R.string.reminders_not_found, data(vm).error!!.res)
+            // An action's failure is not a reload: the snackbar must not offer Retry.
+            assertFalse(data(vm).reloadFailed)
+
+            vm.errorShown()
+            assertNull(data(vm).error)
+            assertEquals(listOf("1"), data(vm).value.items.map { it.id })
         }
+
+    @Test
+    fun `a failed refresh over a loaded list is a reload failure`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(
+                    """{"items":[${reminderJson("1", "2026-09-25T00:00:00Z")}]}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = RemindersViewModel(RemindersApi(http))
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(data(vm).reloadFailed)
+        assertEquals(listOf("1"), data(vm).value.items.map { it.id })
+    }
 }

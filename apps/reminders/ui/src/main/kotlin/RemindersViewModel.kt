@@ -7,6 +7,7 @@ import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
@@ -41,24 +42,25 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
     // Named launchGuarded rather than `run` so it does not shadow Kotlin's stdlib `run`
     // scope function inside this class. Every coroutine this ViewModel starts goes
     // through it, so the two error positions below are decided in exactly one place.
-    private inline fun launchGuarded(crossinline block: suspend () -> Unit): Job = viewModelScope.launch {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            // Rethrow before the Exception catch below: CancellationException IS an
-            // Exception, and Kotlin takes the first matching clause, so reversing
-            // this order would silently swallow cancellation and break structured
-            // concurrency.
-            throw e
-        } catch (e: Exception) {
-            // failing(), not a bare ScreenState.Error: a failure over a standing
-            // list -- a failed mutation, or a refresh that finds nothing wrong with
-            // what is already on screen -- must not blank it. Only a failure with
-            // nothing loaded yet becomes Error, which is the transition failing()
-            // encodes.
-            _state.update { it.failing(e.toUserMessage(REMINDERS_MESSAGES)) }
+    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                // Rethrow before the Exception catch below: CancellationException IS an
+                // Exception, and Kotlin takes the first matching clause, so reversing
+                // this order would silently swallow cancellation and break structured
+                // concurrency.
+                throw e
+            } catch (e: Exception) {
+                // failing(), not a bare ScreenState.Error: a failure over a standing
+                // list -- a failed mutation, or a refresh that finds nothing wrong with
+                // what is already on screen -- must not blank it. Only a failure with
+                // nothing loaded yet becomes Error, which is the transition failing()
+                // encodes.
+                _state.update { it.failing(e.toUserMessage(REMINDERS_MESSAGES), reload) }
+            }
         }
-    }
 
     /** Replaces the list with the server's own (already sorted) order -- unless a
      *  create/update/delete landed while the GET was in flight, in which case that
@@ -70,7 +72,7 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
         // Only refresh, not the mutations: each of those applies a result it already has
         // and shows no indicator of its own.
         _state.update { it.refreshing() }
-        refreshJob = launchGuarded {
+        refreshJob = launchGuarded(reload = true) {
             val page = api.list()
             if (mutationRevision != expectedRevision) return@launchGuarded
             _state.value = ScreenState.Data(RemindersContent(page.items))
@@ -99,6 +101,11 @@ class RemindersViewModel(private val api: RemindersApi) : ViewModel() {
         // retry beyond the user's own tap. [ScreenState.Data] is the only state a reload
         // would disturb, so it is the whole predicate.
         if (state.value !is ScreenState.Data) refresh()
+    }
+
+    /** The snackbar that showed [ScreenState.Data.error] has left; forget it. */
+    fun errorShown() {
+        _state.update { it.errorShown() }
     }
 
     fun create(input: ReminderIn, onSuccess: () -> Unit = {}) = launchGuarded {

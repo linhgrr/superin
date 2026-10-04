@@ -14,6 +14,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -337,6 +339,57 @@ class NotesViewModelTest {
         // A plain JVM unit test cannot render string resources, so this compares the id.
         assertEquals(listOf("a"), data(vm).value.notes.map { it.title })
         assertEquals(R.string.notes_note_not_found, data(vm).error!!.res)
+        // A failed edit is an action, not a reload: the snackbar must not offer Retry.
+        assertFalse(data(vm).reloadFailed)
+    }
+
+    @Test
+    fun `a failed refresh over a loaded list is a reload failure, and errorShown clears it`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(page(note("1", "a")), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+
+        vm.refresh()
+        idle()
+
+        assertTrue(data(vm).reloadFailed)
+        assertEquals(listOf("a"), data(vm).value.notes.map { it.title })
+
+        vm.errorShown()
+
+        assertNull(data(vm).error)
+        assertFalse(data(vm).reloadFailed)
+    }
+
+    @Test
+    fun `a failed load-more is an action failure, not a reload`() = runTest(dispatcher) {
+        var call = 0
+        val http = platformHttp(dispatcher) {
+            call++
+            if (call == 1) {
+                respond(page(note("1", "a"), next = "c"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond("", HttpStatusCode.InternalServerError)
+            }
+        }
+        val vm = NotesViewModel(NotesApi(http))
+        vm.refresh()
+        idle()
+
+        vm.loadMore()
+        idle()
+
+        assertNotNull(data(vm).error)
+        assertFalse(data(vm).reloadFailed)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.superin.apps.reminders
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -72,6 +73,8 @@ private fun onceReminder(id: String, text: String) = ReminderOut(
 private fun RemindersScreenUnderTest(
     items: List<ReminderOut>,
     error: UserMessage? = null,
+    reloadFailed: Boolean = false,
+    onRefresh: () -> Unit = {},
     editReminderId: String? = null,
     onCreate: (ReminderIn, () -> Unit) -> Unit = { _, _ -> },
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
@@ -79,11 +82,12 @@ private fun RemindersScreenUnderTest(
 ) {
     SuperinTheme {
         RemindersScreen(
-            state = ScreenState.Data(RemindersContent(items), error = error),
-            onRefresh = {},
+            state = ScreenState.Data(RemindersContent(items), error = error, reloadFailed = reloadFailed),
+            onRefresh = onRefresh,
             onCreate = onCreate,
             onUpdate = onUpdate,
             onDelete = onDelete,
+            onErrorShown = {},
             editReminderId = editReminderId,
         )
     }
@@ -260,9 +264,47 @@ class RemindersScreenTest {
         }
 
         compose.onNodeWithText("Stretch").assertIsDisplayed()
-        compose.onNodeWithText(
-            string(SdkR.string.superin_error_prefix, string(R.string.reminders_not_found)),
-        ).assertIsDisplayed()
+        // A snackbar, bare: an action's outcome, so no Retry and no "Error:" lead-in.
+        compose.onNodeWithText(string(R.string.reminders_not_found)).assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed reload over standing content offers Retry in the snackbar, and Retry refreshes`() {
+        var refreshed = 0
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = UserMessage(R.string.reminders_not_found),
+                reloadFailed = true,
+                onRefresh = { refreshed++ },
+            )
+        }
+
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun `an error replaces a showing Undo instead of queueing behind it`() {
+        val error = mutableStateOf<UserMessage?>(null)
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(dailyReminder("id-1", "Stretch")),
+                error = error.value,
+                onDelete = { _, done -> done() },
+            )
+        }
+        deleteButton(0).performClick()
+        compose.onNodeWithText(string(R.string.reminders_undo)).assertIsDisplayed()
+
+        error.value = UserMessage(R.string.reminders_not_found)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.reminders_undo)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.reminders_not_found)).assertIsDisplayed()
     }
 
     @Test
@@ -301,19 +343,21 @@ class RemindersScreenTest {
                 onUpdate = { _, _, _ -> },
             )
         }
-        // The screen's own row, from a failure before the editor was even opened.
-        compose.onNodeWithText(message, substring = true).assertIsDisplayed()
+        val errorIcon = string(SdkR.string.superin_cd_error)
+        // The snackbar, from a failure before the editor was even opened: no inline icon.
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(0)
 
         compose.onNodeWithText("Stretch").performClick()
-        // Nothing attempted in this editor yet, so it carries no message of its own --
-        // only the screen's row underneath, still the one before the sheet opened.
-        compose.onAllNodesWithText(message, substring = true).assertCountEquals(1)
+        // Nothing attempted in this editor yet, so it carries no message of its own.
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(0)
 
         compose.onNodeWithText(string(R.string.reminders_save)).performClick()
 
-        // Now the editor's own copy too: the sheet hides the screen's row behind the scrim,
-        // so a save that fails would otherwise report nothing at all.
-        compose.onAllNodesWithText(message, substring = true).assertCountEquals(2)
+        // Now the editor's own inline copy, and the snackbar behind the scrim steps aside
+        // so the failure is reported once, where the user is looking.
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText(message).assertCountEquals(1)
     }
 
     private fun deleteButton(row: Int) =
@@ -354,7 +398,7 @@ class RemindersScreenTest {
     @Test
     fun `a delete that never succeeds shows no snackbar`() {
         // What a failed delete looks like from here: RemindersViewModel.delete never calls
-        // onSuccess, and the error row is where the failure is reported.
+        // onSuccess, and the snackbar is where the failure is reported.
         compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"))) }
 
         deleteButton(0).performClick()
