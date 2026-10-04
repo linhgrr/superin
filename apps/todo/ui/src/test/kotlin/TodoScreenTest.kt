@@ -285,6 +285,18 @@ class TodoScreenTest {
     }
 
     @Test
+    fun `an empty list shows the title and the line that points at Superin`() {
+        val http = platformHttp(dispatcher) {
+            respond("""{"items":[],"next_cursor":null}""", HttpStatusCode.OK, JSON_HEADERS)
+        }
+        render(TodoViewModel(TodoApi(http)))
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.todo_empty)).assertExists()
+        compose.onNodeWithText(string(R.string.todo_empty_body)).assertExists()
+    }
+
+    @Test
     fun `a task with a deadline renders it in the device date and time format`() {
         val dueAt = "2000-01-02T03:04:00Z"
         val http = platformHttp(dispatcher) {

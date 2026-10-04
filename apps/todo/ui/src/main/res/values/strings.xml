@@ -11,6 +11,7 @@
     <string name="todo_filter_open">To do (%1$d)</string>
     <string name="todo_filter_done">Done (%1$d)</string>
     <string name="todo_empty">Nothing here yet</string>
+    <string name="todo_empty_body">Add one below, or just tell Superin.</string>
     <string name="todo_cd_delete">Delete %1$s</string>
     <string name="todo_cd_add">Add task</string>
     <string name="todo_due_at">Due %1$s</string>

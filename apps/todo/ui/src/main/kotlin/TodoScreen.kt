@@ -21,8 +21,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -67,9 +65,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.todo.generated.TodoTaskOut
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.isRefreshing
@@ -182,9 +182,11 @@ fun TodoScreen(
                             // PullToRefreshBox delivers its gesture through nested scroll
                             // alone -- no pointer input of its own -- so a non-scrollable
                             // child here would leave the pull with nothing to dispatch to.
-                            SuperinEmpty(
-                                stringResource(R.string.todo_empty),
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            IllustratedState(
+                                MascotPose.Rest,
+                                title = stringResource(R.string.todo_empty),
+                                body = stringResource(R.string.todo_empty_body),
+                                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                             )
                         } else {
                             TodoListSection(
@@ -295,6 +297,10 @@ private fun ColumnScope.TodoListSection(
     }
 }
 
+private val ProgressRingSize = 56.dp
+private val ComposerFieldMinHeight = 56.dp
+private val AddButtonSize = 44.dp
+
 @Composable
 private fun TodoProgressCard(doneCount: Int, total: Int) {
     // Guarded even though the caller never shows this card for an empty list:
@@ -309,12 +315,10 @@ private fun TodoProgressCard(doneCount: Int, total: Int) {
     // agrees with the total, so a one-task list has to read "0 of 1 task done".
     val progressDescription = pluralStringResource(R.plurals.todo_progress_cd, total, doneCount, total)
 
-    Card(
+    RaisedCard(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { contentDescription = progressDescription },
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(Spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -325,7 +329,7 @@ private fun TodoProgressCard(doneCount: Int, total: Int) {
                 )
                 CircularProgressIndicator(
                     progress = { fraction },
-                    modifier = Modifier.size(56.dp).clearAndSetSemantics {},
+                    modifier = Modifier.size(ProgressRingSize).clearAndSetSemantics {},
                 )
             }
             Spacer(Modifier.size(Spacing.md))
@@ -376,18 +380,15 @@ private fun TodoTaskRow(
     onClearDeadline: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            // The card already owns this row's background, so the highlight is its
-            // container colour rather than a Modifier.background underneath it --
-            // two backgrounds would leave the tint clipped to the card's corners.
-            containerColor = if (highlighted) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-        ),
+    RaisedCard(
+        // The card already owns this row's background, so the highlight is its
+        // container colour rather than a Modifier.background underneath it --
+        // two backgrounds would leave the tint clipped to the card's corners.
+        containerColor = if (highlighted) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
     ) {
         Column {
             Row(
@@ -547,7 +548,7 @@ private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String)
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Surface(
-            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            modifier = Modifier.weight(1f).heightIn(min = ComposerFieldMinHeight),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = MaterialTheme.shapes.extraLarge,
         ) {
@@ -572,7 +573,7 @@ private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String)
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
             // 44dp is the design's visual size, not the touch target -- see the
             // same treatment on the chat composer's send button.
-            modifier = Modifier.size(44.dp).minimumInteractiveComponentSize(),
+            modifier = Modifier.size(AddButtonSize).minimumInteractiveComponentSize(),
         ) {
             Icon(
                 painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
