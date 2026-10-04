@@ -10,10 +10,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -120,15 +119,14 @@ fun FirstAppsScreen(
     onStart: () -> Unit,
     onSkip: () -> Unit,
 ) {
-    CenteredColumn(SignedOutMaxWidth) {
+    CenteredColumn(SignedOutMaxWidth, Modifier.systemBarsPadding()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm)
-                        .navigationBarsPadding(),
+                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -140,7 +138,7 @@ fun FirstAppsScreen(
             },
         ) { padding ->
             LazyColumn(
-                Modifier.padding(padding).statusBarsPadding(),
+                Modifier.padding(padding),
                 contentPadding = PaddingValues(horizontal = Spacing.screenMargin),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {

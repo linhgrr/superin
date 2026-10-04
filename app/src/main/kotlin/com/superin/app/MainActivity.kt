@@ -89,13 +89,19 @@ private data class Tab(
 
 internal val SignedInMaxWidth = 840.dp
 internal val SignedOutMaxWidth = 600.dp
+
+/** A reading measure for the chat transcript inside the 840 dp shell column. */
+internal val ChatMaxWidth = 720.dp
 internal const val SHELL_CONTENT_TAG = "shell_content"
 
-/** R7-4: [content] in a centred column of at most [maxWidth], on the theme's surface so the gutters are not the window's. */
+/**
+ * R7-4: [content] in a centred column of at most [maxWidth], on the theme's surface so the gutters are not the window's.
+ * [modifier] lands on the outer box after the background, so insets pad the window's edges and the gutters stay painted.
+ */
 @Composable
-internal fun CenteredColumn(maxWidth: Dp, content: @Composable () -> Unit) {
+internal fun CenteredColumn(maxWidth: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).then(modifier),
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = maxWidth).fillMaxHeight()) { content() }
@@ -560,7 +566,7 @@ internal fun Shell(
                     composable("chat") {
                         // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = 720.dp)) {
+                            Box(Modifier.widthIn(max = ChatMaxWidth)) {
                                 ChatRoute(
                                     chatViewModel,
                                     platform = graph.platformContext,

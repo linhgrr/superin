@@ -118,8 +118,8 @@ fun IntroScreen(
     BackHandler(enabled = pager.currentPage in 1 until LAST_PAGE) {
         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
     }
-    CenteredColumn(SignedOutMaxWidth) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+    CenteredColumn(SignedOutMaxWidth, Modifier.systemBarsPadding()) {
+        Column(Modifier.fillMaxSize()) {
             HorizontalPager(pager, Modifier.weight(1f)) { page ->
                 when (page) {
                     0 -> IntroPage(
