@@ -79,6 +79,8 @@ class ChatPresentationTest {
         assertEquals("todo", appIdOfTool("todo.add", listOf("todo", "notes")))
         assertEquals("todo", appIdOfTool("todo__add", listOf("todo")))
         assertEquals("my.notes", appIdOfTool("my.notes.add", listOf("my", "my.notes")))
+        // The server's wire name turns every dot into `__`, the app id's own included.
+        assertEquals("my.notes", appIdOfTool("my__notes__add", listOf("my", "my.notes")))
         assertNull(appIdOfTool("todolist.add", listOf("todo")))
         assertNull(appIdOfTool("web_search", listOf("todo")))
     }
@@ -87,6 +89,8 @@ class ChatPresentationTest {
         assertEquals("todo.add", readableToolName("todo__add"))
         assertEquals("todo.add", readableToolName("todo.add"))
         assertEquals("web_search", readableToolName("web_search"))
+        assertEquals("my.notes.add", readableToolName("my__notes__add"))
+        assertEquals("todo.set_done", readableToolName("todo__set_done"))
     }
 
     @Test fun `a step reads its plugin's label, then the app's name, then the raw tool`() {

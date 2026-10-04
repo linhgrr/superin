@@ -42,11 +42,16 @@ fun chatStatus(state: ChatUiState, installedCount: Int?): ChatStatus {
  * an app id may itself contain the separator (`my.notes`); `startsWith("$id.")` keeps
  * `todolist.add` from being read as the `todo` app's.
  */
-fun appIdOfTool(tool: String, appIds: Collection<String>): String? =
-    appIds.filter { tool.startsWith("$it.") || tool.startsWith("${it}__") }.maxByOrNull { it.length }
+fun appIdOfTool(tool: String, appIds: Collection<String>): String? {
+    val name = readableToolName(tool)
+    return appIds.filter { name.startsWith("$it.") }.maxByOrNull { it.length }
+}
 
-/** `todo__add` -> `todo.add`; a name already readable, or a shell tool, is returned as is. */
-fun readableToolName(tool: String): String = if ('.' in tool) tool else tool.replaceFirst("__", ".")
+/**
+ * `todo__add` -> `todo.add`, `my__notes__add` -> `my.notes.add`: the inverse of the server's
+ * `wire_name`, which turns every dot into `__`. A readable name or a shell tool has none.
+ */
+fun readableToolName(tool: String): String = tool.replace("__", ".")
 
 /** What one step reads (spec §2.3): the plugin's own label, else "Used <app>", else the raw tool. */
 sealed interface StepLabel {
