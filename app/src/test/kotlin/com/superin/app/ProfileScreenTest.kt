@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -192,6 +193,18 @@ class ProfileScreenTest {
             .getUnclippedBoundsInRoot()
         val signOut = compose.onNodeWithText(string(R.string.settings_sign_out)).getUnclippedBoundsInRoot()
         assertTrue(header.top < terms.top && terms.top < delete.top && delete.top < signOut.top)
+
+        compose.onNodeWithText(string(R.string.settings_delete_account)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertExists()
+    }
+
+    @Test
+    fun `the Settings and Privacy section headers are headings`() {
+        showScreen()
+
+        compose.onNodeWithText(string(R.string.profile_section_settings)).assert(isHeading())
+        compose.onNodeWithText(string(R.string.profile_section_privacy)).assert(isHeading())
     }
 
     @Test
@@ -517,7 +530,7 @@ class ProfileScreenTest {
         var calls = 0
         show(onDeleteAccount = { calls++ })
 
-        // Scrolled to first, because the profile content scrolls and the delete card sits
+        // Scrolled to first, because the profile content scrolls and the delete row sits
         // below the fold on a phone-sized window: an un-scrolled click is injected
         // outside the viewport, hits nothing, and looks exactly like a dead button.
         compose.onNodeWithText(string(R.string.settings_delete_account))
@@ -526,8 +539,8 @@ class ProfileScreenTest {
         compose.waitForIdle()
 
         assertEquals(0, calls)
-        // The confirm label, not the delete label: the delete one is on both the card
-        // button and the dialog's title, so it matches two nodes once the dialog is up.
+        // The confirm label, not the delete label: the delete one is on both the row
+        // and the dialog's title, so it matches two nodes once the dialog is up.
         compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertExists()
     }
 

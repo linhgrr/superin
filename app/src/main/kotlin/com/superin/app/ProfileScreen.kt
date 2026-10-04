@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -157,7 +155,7 @@ fun ProfileRoute(
             appearance = choice
             appearanceStore.save(choice)
             // Recreates the Activity, as the language switch does; the stored value is what survives.
-            AppCompatDelegate.setDefaultNightMode(choice.nightMode)
+            applyAppearance(context, choice)
         },
         entitlement = entitlement,
         onSignOut = onSignOut,
@@ -229,7 +227,8 @@ fun ProfileScreen(
         ) {
             RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base)) {
                 Row(
-                    Modifier.padding(Spacing.base),
+                    // Merged, so TalkBack reads the plan pill with the account, not as a bare "Free".
+                    Modifier.padding(Spacing.base).semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val name = state.displayName?.takeIf { it.isNotBlank() }
@@ -442,20 +441,16 @@ private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, on
 
 /**
  * Reminders and Todo pushes silently never arrive while notifications are off, so this is
- * the one settings line in a card. The neutral container the other Profile cards use, with
+ * the one settings line in a card. The neutral raised card the other Profile cards use, with
  * only the headline in error: tertiary was green here and read as "all fine", and an error
- * container would be a second danger beside the delete card.
+ * container would be a second danger beside the Delete account row. [RaisedCard]'s onClick
+ * does not carry the button role on its own, so it is set here.
  */
 @Composable
 private fun NotificationsOffCard(onClick: () -> Unit) {
-    Card(
+    RaisedCard(
+        Modifier.fillMaxWidth().padding(vertical = Spacing.sm).semantics { role = Role.Button },
         onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = Spacing.sm)
-            .semantics { role = Role.Button },
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(Spacing.base)) {
             Text(
@@ -588,7 +583,12 @@ private fun AllowanceLines(entitlement: EntitlementOut) {
             (used.toFloat() / limit.coerceAtLeast(1)).coerceIn(0f, 1f),
             label = "allowanceUsed",
         )
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs))
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
+            // The default track is secondaryContainer, teal here: "0 / 100" would read as a full bar.
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
         // Absolute, in the device's zone: this card is read at leisure, not against a clock.
         // Time and date apart, each in its slot of the string: vi's combined format opens with
         // "lúc" of its own, which read "Làm mới lúc lúc 7:00 …" (F-Q1).

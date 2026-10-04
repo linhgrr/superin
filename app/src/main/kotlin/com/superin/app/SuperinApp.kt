@@ -1,7 +1,6 @@
 package com.superin.app
 
 import android.app.Application
-import androidx.appcompat.app.AppCompatDelegate
 import com.superin.app.auth.EncryptedTokenStore
 import com.superin.app.auth.PrefsDeviceIdStore
 import com.superin.app.push.NotificationPresenter
@@ -15,7 +14,8 @@ class SuperinApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Before any Activity exists, so the first frame is already in the chosen mode (spec §7).
-        AppCompatDelegate.setDefaultNightMode(AppearanceStore(this).load().nightMode)
+        // Re-synced at every start so a cleared-data install does not inherit a stale platform override.
+        applyAppearance(this, AppearanceStore(this).load())
         // The only place the graph's Android-shaped dependencies are built -- see
         // AppGraph for why they are its parameters rather than its work.
         val tokenStore = EncryptedTokenStore.create(this)
