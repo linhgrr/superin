@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -58,6 +59,11 @@ class FirstAppsLogicTest {
     @Test fun `a premium todo is excluded`() {
         val apps = listOf(app("todo", premium = true), app("reminders"))
         assertEquals(setOf("reminders"), firstAppsDefaults(apps, setOf("todo", "reminders")))
+    }
+
+    @Test fun `a premium app is selectable only when entitled`() {
+        assertTrue(selectable(app("notes", premium = true).copy(entitled = true)))
+        assertFalse(selectable(app("notes", premium = true)))
     }
 
     @Test fun `only a false-to-true edge is a fresh sign-in`() {
@@ -116,6 +122,22 @@ class FirstAppsScreenTest {
     @Test fun `start is disabled with nothing selected`() {
         showScreen(selected = emptySet())
         compose.onNodeWithText(string(R.string.first_apps_start)).assertIsNotEnabled()
+    }
+
+    @Test fun `an entitled premium app has an enabled row`() {
+        compose.setContent {
+            SuperinTheme {
+                FirstAppsScreen(
+                    listOf(app("notes", premium = true).copy(entitled = true)),
+                    bundled,
+                    emptySet(),
+                    {},
+                    {},
+                    {},
+                )
+            }
+        }
+        row("Notes").assertIsEnabled()
     }
 
     private fun gateVm(catalogue: String, status: HttpStatusCode = HttpStatusCode.OK) = storeViewModel(
@@ -185,5 +207,13 @@ class FirstAppsScreenTest {
         showGate(gateVm("{}", HttpStatusCode.InternalServerError)) { done++ }
         compose.waitForIdle()
         assertEquals(1, done)
+    }
+
+    @Test fun `a catalogue listing nothing the build bundles goes straight on`() {
+        var done = 0
+        showGate(gateVm("""[{"id":"chess","name":"Chess","icon":"x","premium":false,"installed":false}]""")) { done++ }
+        compose.waitForIdle()
+        assertEquals(1, done)
+        compose.onNodeWithText(string(R.string.first_apps_start)).assertDoesNotExist()
     }
 }

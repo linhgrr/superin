@@ -1,6 +1,8 @@
 package com.superin.app.auth
 
 import android.animation.ValueAnimator
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +125,30 @@ class IntroScreenTest {
         text(R.string.intro_next).performClick()
         compose.waitForIdle()
         compose.onNode(hasDescription(string(R.string.intro_page, 2, INTRO_PAGES))).assertExists()
+    }
+
+    @Test
+    fun `system back on a middle page returns to the previous one`() {
+        var owner: OnBackPressedDispatcherOwner? = null
+        compose.setContent {
+            owner = LocalOnBackPressedDispatcherOwner.current
+            SuperinTheme { IntroScreen(SignInUiState.Idle, false, listOf(TestAppEntry()), {}, {}) }
+        }
+        text(R.string.intro_next).performClick()
+        compose.waitForIdle()
+        text(R.string.intro_say_title).assertExists()
+
+        compose.runOnUiThread { owner!!.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        text(R.string.intro_meet_title).assertExists()
+    }
+
+    @Test
+    fun `an intro page title is a heading`() {
+        show()
+
+        text(R.string.intro_meet_title).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
 
     private fun showDemo(playing: Boolean, entries: List<AppEntry> = listOf(TestAppEntry())) {

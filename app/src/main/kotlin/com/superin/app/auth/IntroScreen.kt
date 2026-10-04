@@ -1,6 +1,7 @@
 package com.superin.app.auth
 
 import android.animation.ValueAnimator
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -109,6 +112,10 @@ fun IntroScreen(
     LaunchedEffect(pager.settledPage) {
         if (pager.settledPage == LAST_PAGE && !introSeen) onIntroSeen()
     }
+    // Back steps through the pages; the first page and sign-in (where a seen device lands) exit.
+    BackHandler(enabled = pager.currentPage in 1 until LAST_PAGE) {
+        scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         HorizontalPager(pager, Modifier.weight(1f)) { page ->
             when (page) {
@@ -130,7 +137,7 @@ fun IntroScreen(
                 else -> SignInContent(state, onSignIn, Modifier.fillMaxSize())
             }
         }
-        AnimatedVisibility(pager.currentPage < LAST_PAGE) {
+        AnimatedVisibility(pager.settledPage < LAST_PAGE) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
@@ -161,6 +168,7 @@ private fun IntroPage(art: @Composable () -> Unit, title: String, body: String) 
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
         Text(
             body,
@@ -227,7 +235,8 @@ internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modi
         thinking = false
         cardShown = true
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    // Reserve the final frame's height so the title below holds still while the beats land.
+    Column(modifier.fillMaxWidth().heightIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         if (typed > 0) {
             // The full prompt is what a screen reader gets; the typing is only for eyes.
             UserBubbleCard(Modifier.align(Alignment.End).semantics { contentDescription = prompt }) {
