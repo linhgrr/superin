@@ -1,7 +1,13 @@
 package com.superin.app.auth
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,22 +31,30 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
+import com.superin.app.chat.ThinkingDots
 import com.superin.app.chat.UserBubbleCard
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ActionCard
+import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
@@ -46,11 +62,16 @@ import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
 
 internal const val INTRO_PAGES = 4
+internal const val DEMO_CARD_TAG = "intro_demo_card"
+
+/** An upper bound, not the exact length: 64 typed characters plus the think beat. The demo ends sooner. */
+internal const val DEMO_TOTAL_MS = 64 * 35L + 900L
 private const val LAST_PAGE = INTRO_PAGES - 1
 
 /**
@@ -128,7 +149,7 @@ fun IntroScreen(
 @Composable
 private fun IntroPage(art: @Composable () -> Unit, title: String, body: String) {
     Column(
-        Modifier.fillMaxSize().padding(Spacing.screenMargin),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.screenMargin),
         verticalArrangement = Arrangement.spacedBy(Spacing.base, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -167,47 +188,111 @@ private fun PageDots(current: Int) {
 }
 
 /**
- * Page 2's art: the user's ask, then the card the agent answers with. Static for now; [playing] is
- * the hook for the motion (true only while this page is the settled one).
+ * Page 2 art: the user ask types itself, the agent thinks, and the card it answers with lands.
+ * [playing] is true only while this page is the settled one; off it, or with animators off, the
+ * demo is its final frame -- never half-typed.
  */
 @Composable
 internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modifier = Modifier) {
     val bundled = remember(entries) { entries.associateBy { it.appId } }
     val reminders = bundled["reminders"]
+    val prompt = stringResource(R.string.intro_demo_prompt)
+    val animate = playing && ValueAnimator.areAnimatorsEnabled()
+    var typed by remember(prompt) { mutableIntStateOf(if (animate) 0 else prompt.length) }
+    var thinking by remember { mutableStateOf(false) }
+    var cardShown by remember { mutableStateOf(!animate) }
+    LaunchedEffect(animate, prompt) {
+        if (!animate) {
+            typed = prompt.length
+            thinking = false
+            cardShown = true
+            return@LaunchedEffect
+        }
+        typed = 0
+        cardShown = false
+        while (typed < prompt.length) {
+            delay(TYPE_MS)
+            typed++
+        }
+        thinking = true
+        delay(THINK_MS)
+        thinking = false
+        cardShown = true
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         UserBubbleCard(Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.intro_demo_prompt), Modifier.padding(Spacing.base))
+            // The full prompt is what a screen reader gets; the typing is only for eyes.
+            Text(
+                prompt.take(typed),
+                Modifier.padding(Spacing.base).clearAndSetSemantics { contentDescription = prompt },
+            )
         }
-        ActionCard(
-            icon = appIconOf("reminders", bundled, null),
-            accent = accentOf("reminders", bundled),
-            appName = reminders?.let { stringResource(it.titleRes) }.orEmpty(),
-            event = stringResource(R.string.intro_demo_event),
-        ) {
-            Text(stringResource(R.string.intro_demo_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.intro_demo_when), style = MaterialTheme.typography.bodyMedium)
+        AnimatedVisibility(thinking) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                AgentAvatar(thinking = true, contentDescription = null)
+                ThinkingDots()
+            }
+        }
+        AnimatedVisibility(cardShown, enter = slideInVertically { it / 3 } + fadeIn()) {
+            ActionCard(
+                icon = appIconOf("reminders", bundled, null),
+                accent = accentOf("reminders", bundled),
+                appName = reminders?.let { stringResource(it.titleRes) }.orEmpty(),
+                event = stringResource(R.string.intro_demo_event),
+                modifier = Modifier.testTag(DEMO_CARD_TAG),
+            ) {
+                Text(stringResource(R.string.intro_demo_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.intro_demo_when), style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
 
-/** Page 3's art: the mascot with the apps fanned over it on an arc. Static for now, like [IntroDemo]. */
+private const val TYPE_MS = 35L
+private const val THINK_MS = 900L
+private const val TILE_STAGGER_MS = 90L
+
+/** Page 3 art: the mascot with the apps flying out of it to fan over it on an arc. */
 @Composable
 internal fun IntroAppsArt(entries: List<AppEntry>, playing: Boolean, modifier: Modifier = Modifier) {
     val bundled = remember(entries) { entries.associateBy { it.appId } }
     val tiles = entries.take(MAX_TILES)
+    val animate = playing && ValueAnimator.areAnimatorsEnabled()
+    val progress = remember(tiles.size) { List(tiles.size) { Animatable(if (animate) 0f else 1f) } }
+    LaunchedEffect(animate, progress) {
+        progress.forEachIndexed { i, p ->
+            if (!animate) {
+                p.snapTo(1f)
+            } else {
+                p.snapTo(0f)
+                launch {
+                    delay(TILE_STAGGER_MS * i)
+                    p.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                }
+            }
+        }
+    }
     Box(modifier.size(width = 280.dp, height = 220.dp), contentAlignment = Alignment.BottomCenter) {
         MascotArt(MascotPose.Happy, Modifier.size(140.dp))
         tiles.forEachIndexed { i, entry ->
             // 150 deg down to 30 deg, left to right; a lone tile sits straight up.
             val angle = Math.toRadians(if (tiles.size == 1) 90.0 else 150.0 - 120.0 * i / (tiles.size - 1))
+            val x = (ARC_RADIUS.value * cos(angle)).dp
+            val y = -(MASCOT_CENTRE.value + ARC_RADIUS.value * sin(angle) - TILE.value / 2).dp
+            val fromY = -(MASCOT_CENTRE.value - TILE.value / 2).dp // the mascot centre
             AppTile(
                 appIconOf(entry.appId, bundled, null),
                 accentOf(entry.appId, bundled),
                 TILE,
-                Modifier.align(Alignment.BottomCenter).offset(
-                    x = (ARC_RADIUS.value * cos(angle)).dp,
-                    y = -(MASCOT_CENTRE.value + ARC_RADIUS.value * sin(angle) - TILE.value / 2).dp,
-                ),
+                Modifier.align(Alignment.BottomCenter)
+                    .graphicsLayer { alpha = progress[i].value.coerceIn(0f, 1f) }
+                    .offset {
+                        val p = progress[i].value
+                        IntOffset((x * p).roundToPx(), (fromY + (y - fromY) * p).roundToPx())
+                    },
             )
         }
     }

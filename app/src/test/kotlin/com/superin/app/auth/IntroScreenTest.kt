@@ -1,16 +1,22 @@
 package com.superin.app.auth
 
+import android.animation.ValueAnimator
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.superin.app.R
 import com.superin.app.TestAppEntry
+import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -113,6 +119,73 @@ class IntroScreenTest {
         text(R.string.intro_next).performClick()
         compose.waitForIdle()
         compose.onNode(hasDescription(string(R.string.intro_page, 2, INTRO_PAGES))).assertExists()
+    }
+
+    private fun showDemo(playing: Boolean, entries: List<AppEntry> = listOf(TestAppEntry())) {
+        compose.setContent { SuperinTheme { IntroDemo(playing, entries) } }
+    }
+
+    private fun card() = compose.onNodeWithTag(DEMO_CARD_TAG)
+
+    private fun promptShown() = compose.onNode(hasDescription(string(R.string.intro_demo_prompt))).assertExists()
+
+    @Test
+    fun `with animators off the demo shows the prompt and the card at once`() {
+        setDurationScale(0f)
+        try {
+            showDemo(playing = true)
+            promptShown()
+            card().assertExists()
+        } finally {
+            setDurationScale(1f)
+        }
+    }
+
+    @Test
+    fun `a played demo starts without the card and ends with it`() {
+        compose.mainClock.autoAdvance = false
+        showDemo(playing = true)
+        card().assertDoesNotExist()
+
+        compose.mainClock.advanceTimeBy(DEMO_TOTAL_MS + 500)
+
+        card().assertExists()
+        promptShown()
+    }
+
+    @Test
+    fun `a demo that is not playing shows the final frame`() {
+        showDemo(playing = false)
+        promptShown()
+        card().assertExists()
+    }
+
+    @Test
+    fun `the demo card is named for the reminders entry`() {
+        showDemo(playing = false, entries = listOf(TestAppEntry("reminders")))
+        compose.onNode(hasText(string(R.string.app_name)), useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `swiping to the last page marks the intro seen once`() {
+        show()
+
+        repeat(INTRO_PAGES - 1) {
+            compose.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
+            ).performTouchInput {
+                swipeLeft()
+            }
+            compose.waitForIdle()
+        }
+
+        text(R.string.sign_in_google_button).assertExists()
+        assertEquals(1, introSeenCalls)
+    }
+
+    // The hidden static the system's "remove animations" setting ends up in; see InstallMomentTest.
+    private fun setDurationScale(scale: Float) {
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
     }
 
     private fun hasDescription(d: String) = SemanticsMatcher("description $d") {
