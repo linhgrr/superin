@@ -13,6 +13,7 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -148,9 +149,10 @@ class HabitsChatCardTest {
             val requests = mutableListOf<String>()
             val http = platformHttp(dispatcher) { request ->
                 requests += "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery}"
+                val on = request.method == HttpMethod.Put
                 respond(
-                    """{"id":"h1","name":"$NAME","streak":11,"checked_today":false,""" +
-                        """"week":[true,true,true,true,true,true,false]}""",
+                    """{"id":"h1","name":"$NAME","streak":${if (on) 12 else 11},"checked_today":$on,""" +
+                        """"week":[true,true,true,true,true,true,$on]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -168,6 +170,28 @@ class HabitsChatCardTest {
             advanceUntilIdle()
             assertEquals("PUT /v1/apps/habits/habits/h1/checkins/2026-10-05?today=2026-10-05", requests.last())
             assertTrue(vm.state.value.checked)
+        }
+
+    @Test
+    fun `after an action an older card draws the server's week, shifted to end on the card's day`() =
+        runTest(dispatcher) {
+            // The server's week ends Wednesday Oct 7: Oct 1 … Oct 7, with Monday Oct 5 now undone.
+            val http = platformHttp(dispatcher) {
+                respond(
+                    """{"id":"h1","name":"$NAME","streak":0,"checked_today":false,""" +
+                        """"week":[true,false,true,true,false,false,false]}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            }
+            // The card's week ends Monday Oct 5: Sep 29 … Oct 5, all checked when it was made.
+            val vm = HabitCardViewModel(HabitsApi(http), card()) { MONDAY.plusDays(2) }
+
+            vm.toggle()
+            advanceUntilIdle()
+
+            // Sep 29 and Sep 30 are older than the server's week, so they keep the card's dots.
+            assertEquals(listOf(true, true, true, false, true, true, false), vm.state.value.week)
         }
 
     @Test

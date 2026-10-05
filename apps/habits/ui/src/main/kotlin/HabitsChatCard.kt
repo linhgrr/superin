@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 internal enum class HabitCardEvent { CheckedIn, Created }
 
@@ -68,8 +69,8 @@ internal fun habitCardOf(card: ChatCard): HabitCard? {
 }
 
 /**
- * What the card draws. A card is the state at its creation (spec §7, as Todo's): an action changes
- * only its own day's dot, the last one, and the streak the server recomputed.
+ * What the card draws: the state at its creation (spec §7, as Todo's) until an action, then the
+ * HabitSummary that came back (spec §3.4) for every day the two weeks share.
  */
 internal data class HabitCardUi(
     val streak: Int,
@@ -106,8 +107,11 @@ internal class HabitCardViewModel(
                 } else {
                     api.undoCheckIn(card.habitId, card.day, today())
                 }
-                // Local: the server's row.week is relative to today, not to card.day.
-                _state.value = HabitCardUi(row.streak, before.week.dropLast(1) + target)
+                // row.week ends today, the card's week ends at card.day: shift it over, and keep the
+                // days before today - 6 that the server did not send.
+                val shift = ChronoUnit.DAYS.between(card.day, today()).toInt()
+                val week = before.week.mapIndexed { i, bit -> row.week.getOrElse(i - shift) { bit } }
+                _state.value = HabitCardUi(row.streak, week)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
