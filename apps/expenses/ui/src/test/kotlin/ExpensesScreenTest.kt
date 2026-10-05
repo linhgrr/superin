@@ -101,7 +101,7 @@ private fun ExpensesScreenUnderTest(
     onSelectCurrency: (String) -> Unit = {},
     onCreate: (ExpenseIn, () -> Unit) -> Unit = { _, _ -> },
     onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit = { _, _, _ -> },
-    onDelete: (ExpenseOut, () -> Unit) -> Unit = { _, _ -> },
+    onDelete: (ExpenseOut, (ExpenseOut) -> Unit) -> Unit = { _, _ -> },
     onRestore: (ExpenseOut) -> Unit = {},
 ) {
     SuperinTheme {
@@ -319,7 +319,7 @@ class ExpensesScreenTest {
     }
 
     @Test
-    fun `deleting from the editor calls onDelete, then the snackbar's Undo calls onRestore with that row`() {
+    fun `deleting from the editor, the snackbar's Undo calls onRestore with the row DELETE returned`() {
         var deleted: ExpenseOut? = null
         var restored: ExpenseOut? = null
         compose.setContent {
@@ -327,7 +327,7 @@ class ExpensesScreenTest {
                 ScreenState.Data(content()),
                 onDelete = { expense, onSuccess ->
                     deleted = expense
-                    onSuccess()
+                    onSuccess(expense.copy(amount = "20.00"))
                 },
                 onRestore = { restored = it },
             )
@@ -340,7 +340,7 @@ class ExpensesScreenTest {
         compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.expenses_deleted)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
-        assertEquals(GROCERIES, restored)
+        assertEquals(GROCERIES.copy(amount = "20.00"), restored)
     }
 
     @Test

@@ -48,6 +48,10 @@ private val LUNCH = ExpenseCard(
 private const val RESTORED_E1 =
     """{"id":"e1","amount":"14","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05","created_at":"2026-10-05T08:00:00Z"}"""
 
+// What DELETE answers: the row as the user last edited it (the card says 14), which is what Undo must restore.
+private const val DELETED_E1 =
+    """{"id":"e1","amount":"20","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05","created_at":"2026-10-05T08:00:00Z"}"""
+
 private const val NOT_FOUND = """{"error":{"code":"expenses_not_found","params":{},"request_id":"r"}}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -145,13 +149,13 @@ class ExpensesChatCardTest {
     }
 
     @Test
-    fun `Delete calls DELETE, shows Undo, and Undo POSTs restore with the card's own fields`() = runTest(dispatcher) {
+    fun `Undo POSTs restore with the row DELETE returned, not the card's snapshot`() = runTest(dispatcher) {
         val calls = mutableListOf<String>()
         var posted: String? = null
         val http = platformHttp(dispatcher) { request ->
             calls += "${request.method.value} ${request.url.encodedPath}"
             if (request.method == HttpMethod.Delete) {
-                respond("", HttpStatusCode.NoContent)
+                respond(DELETED_E1, HttpStatusCode.OK, JSON_HEADERS)
             } else {
                 posted = (request.body as TextContent).text
                 respond(RESTORED_E1, HttpStatusCode.OK, JSON_HEADERS)
@@ -171,7 +175,7 @@ class ExpensesChatCardTest {
             calls,
         )
         assertEquals(
-            """{"amount":"14","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05"}""",
+            """{"amount":"20","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05"}""",
             posted,
         )
     }
@@ -182,7 +186,7 @@ class ExpensesChatCardTest {
         val http = platformHttp(dispatcher) { request ->
             calls += request.method.value
             if (request.method == HttpMethod.Delete) {
-                respond("", HttpStatusCode.NoContent)
+                respond(DELETED_E1, HttpStatusCode.OK, JSON_HEADERS)
             } else {
                 respond(RESTORED_E1, HttpStatusCode.OK, JSON_HEADERS)
             }
@@ -214,7 +218,7 @@ class ExpensesChatCardTest {
     fun `an Undo past the 30-day window says so inline and the card stays deleted`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Delete) {
-                respond("", HttpStatusCode.NoContent)
+                respond(DELETED_E1, HttpStatusCode.OK, JSON_HEADERS)
             } else {
                 respond(NOT_FOUND, HttpStatusCode.NotFound, JSON_HEADERS)
             }

@@ -99,7 +99,9 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     fun update(id: String, input: ExpenseUpdate, onSuccess: () -> Unit = {}) =
         mutate(onSuccess) { api.update(id, input) }
 
-    fun delete(expense: ExpenseOut, onSuccess: () -> Unit = {}) = mutate(onSuccess) { api.delete(expense.id) }
+    /** [onDeleted] gets the row DELETE returned; Undo restores that one, not [expense]. */
+    fun delete(expense: ExpenseOut, onDeleted: (ExpenseOut) -> Unit = {}) =
+        mutate(onSuccess = {}) { onDeleted(api.delete(expense.id)) }
 
     fun restore(expense: ExpenseOut) = mutate(onSuccess = {}) { api.restore(expense.id, expense.toInput()) }
 
