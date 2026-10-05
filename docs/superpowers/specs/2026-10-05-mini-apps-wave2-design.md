@@ -90,15 +90,21 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
   is marked `ponytail:` with its upgrade path.
 - **Restore** (the Undo of a delete; Expenses, Shopping and Journal) is a single shape,
   the same one as Reminders: `POST /<plural>/{id}/restore`. The body is the full row. The
-  handler does **no pre-read**: it runs `ctx.repo(M).insert(id=PydanticObjectId(id),
-  **fields)` and maps `pymongo.errors.DuplicateKeyError` to `AppError("<id>_exists",
-  409)`.
+  handler calls `ctx.repo(M).restore(id, **fields)`.
+  - `ScopedRepo.delete` records an **id-only** marker,
+    `deleted_ids{user_id, collection, doc_id, expires_at}`, kept for 30 days and swept on
+    account deletion.
+  - `ScopedRepo.restore` re-creates the document under its id only by atomically claiming
+    that marker.
+  - Every other case answers the same 404 `<id>_not_found`: never existed, another user's
+    id, the caller's own live row, already restored, or past 30 days.
 
-  A pre-read would be a bug. `ScopedRepo.get` returns `None` for another user's live
-  row, so a collision would fall through to an unhandled 500.
+  A client can therefore never choose an `_id`. `_id` is collection-global, and an
+  unscoped "insert under this id" would confirm other users' ids and could squat ids not
+  yet minted (security review of 27ea408, Fable ruling in §7).
 
-  There is no soft delete and no deferred delete. Cards keep Undo indefinitely, as
-  Reminders does, and no list ever shows deleted rows.
+  There is no soft delete: the marker holds no content. There is no deferred delete. Undo
+  works for 30 days, and no list ever shows deleted rows.
 
 ### 1.5 Strings and Store
 
@@ -261,8 +267,9 @@ expense. With no params, the screen opens on the current month.
   logs more). Totals come from a `$group` aggregation through the scoped repo, so they
   stay correct even past the cap.
 - `POST /expenses` (201), `PATCH /expenses/{id}`, `DELETE /expenses/{id}` (204),
-  `POST /expenses/{id}/restore` (200; `expenses_exists` 409, per §1.4 "Restore").
-- Errors: `expenses_not_found` (404), `expenses_exists` (409), `expenses_bad_month` (422).
+  `POST /expenses/{id}/restore` (200, or 404 `expenses_not_found` per §1.4 "Restore").
+- Errors: `expenses_not_found` (404). A bad `month` is FastAPI's own 422 from
+  `Query(pattern=)`.
 
 ### 2.6 Tests that matter
 
@@ -458,7 +465,7 @@ back stack for nothing.
 - `POST /items` `{items: [ItemIn]}` (1–30) → `AddResult {added, already_listed, restored}`.
 - `PATCH /items/{id}`, `DELETE /items/{id}` (204), `POST /items/{id}/restore` (after a
   swipe Undo; §1.4 "Restore"), `POST /items/clear-checked` → `{removed: n}`.
-- Errors: `shopping_not_found`, `shopping_exists`, `shopping_list_full`.
+- Errors: `shopping_not_found`, `shopping_list_full`.
 
 ### 4.6 Tests that matter
 
@@ -541,7 +548,7 @@ project…", and that mock will be re-shot.
 - `GET /entries?month=YYYY-MM` → `{items}` (at most 300 per month, `ponytail:`).
 - `POST /entries` (201), `PATCH /entries/{id}`, `DELETE /entries/{id}` (204),
   `POST /entries/{id}/restore` (§1.4 "Restore").
-- Errors: `journal_not_found`, `journal_exists`, `journal_bad_month`.
+- Errors: `journal_not_found`. A bad `month` is FastAPI's own 422.
 
 ### 5.6 Tests that matter
 
@@ -582,9 +589,17 @@ Fable reviewed this spec in place of the owner, and its fixes are folded in abov
 - **Habit matching:** the model matches by meaning, the same as how Alexa, Dialogflow and
   Siri resolve an entity to an id. The server adds a casefold-exact guard, the rule
   Todoist quick-add uses. There is no fuzzy matching.
-- **Undo:** a single `POST …/restore`, insert then catch `DuplicateKeyError`. There is
-  no soft delete (Stripe `deleted`, Trello archive) and no deferred delete (Gmail "undo
-  send"): cards keep Undo indefinitely.
+- **Undo:** a single `POST …/restore` through `ScopedRepo.restore`.
+  - The first shape (insert under the client's id, catch `DuplicateKeyError`) failed a
+    security review: `_id` is collection-global and ObjectIds are predictable, so it
+    allowed existence probes and id squatting.
+  - It was replaced by id-only tombstones (`deleted_ids`, 30 days) that the owner claims
+    atomically, with one 404 for every other case.
+  - Prior art for this shape: Gmail and Drive trash (owner-scoped, 30 days, same id), S3
+    delete markers, GitHub "Restore branch" (the pointer only), and Firestore returning
+    the same denial for "not yours" and "missing".
+  - There is no soft delete with content, which the privacy policy forbids, and no
+    deferred delete.
 
 ## 8. Out of scope
 
