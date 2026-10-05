@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -387,12 +389,16 @@ private fun AddMoreTile(onClick: () -> Unit) {
             .clip(shape)
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
             .drawBehind {
-                val radius = CornerRadius(shape.topStart.toPx(size, this))
+                // The stroke is centred on the path, so inset by half of it or clip(shape) cuts it in two.
+                val stroke = 1.5.dp.toPx()
+                val radius = CornerRadius(shape.topStart.toPx(size, this) - stroke / 2)
                 drawRoundRect(
                     color = outline,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = Size(size.width - stroke, size.height - stroke),
                     cornerRadius = radius,
                     style = Stroke(
-                        width = 1.5.dp.toPx(),
+                        width = stroke,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
                     ),
                 )
