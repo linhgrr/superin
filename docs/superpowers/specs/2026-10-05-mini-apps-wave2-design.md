@@ -52,6 +52,7 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
   model already sees the local date in its system prompt. If `ctx.timezone is None` and
   the call needs the default date, the tool returns `{"error": "timezone_unknown"}`, the
   same as Reminders. A call that passes the date explicitly does not need the zone.
+- **No future dates from tools.** A date a tool writes may not be later than the user's local today (or UTC today + 1 day when the zone is unknown, which covers UTC+14). The tool returns `{"error": "future_date"}`. REST trusts the client, whose date pickers forbid future dates.
 - **REST** carries no timezone (`get_app_context` has none). The client sends its local
   date explicitly, either as a `day` field in the body or as a `today` query parameter.
   The server checks that a client `today` is within ±1 day of the server's UTC date, which
@@ -78,7 +79,7 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
 
 - Tool names are `<id>.<verb>`, and descriptions are English literals. List tools are
   `read_only=True`, capped at 50 rows, and return local dates. A result that can carry
-  long user text returns a 200-character excerpt, the same as Notes `EXCERPT_CHARS`.
+  long user text returns a 200-character excerpt, the same as Notes `EXCERPT_CHARS`. Descriptions are ASCII-only (`server/tests/test_plugin_conformance.py`): write symbols as words, e.g. "dollar sign means USD", "the dong sign or a trailing k/d on a Vietnamese amount means VND".
 - Tools that edit or delete take an id from the app's list tool. A missing id returns
   `{"error": "not_found"}`, as `reminders.delete` does. It does not raise: a raise
   becomes `tool_failed`, which the model cannot act on.
@@ -203,7 +204,7 @@ indexes: (user_id, spent_on -1, _id -1)
 
 | Tool | Behaviour | Card |
 |---|---|---|
-| `expenses.log(amount, currency, title, category, spent_on?)` | Logs one expense. The description says: *currency is the ISO code the user stated or that a symbol makes unambiguous ($→USD, €→EUR, £→GBP, ¥→JPY, ₫/đ→VND); if neither, ask the user — never guess*. | `logged` |
+| `expenses.log(amount, currency, title, category, spent_on?)` | Logs one expense. The description says: *currency is the ISO code the user stated or that a symbol makes unambiguous (the dollar, euro, pound, yen and dong signs map to USD, EUR, GBP, JPY and VND; worded in ASCII per §1.4); if neither, ask the user — never guess*. | `logged` |
 | `expenses.list(month?, category?, limit=20)` | read-only, newest first, `month` = `YYYY-MM` (default: the current local month). | — |
 | `expenses.summary(month?)` | read-only: per currency, the month total, totals by category, and the previous month's total. | — |
 | `expenses.update(expense_id, amount?, currency?, title?, category?, spent_on?)` | Partial update. | `updated` |
@@ -600,6 +601,8 @@ Fable reviewed this spec in place of the owner, and its fixes are folded in abov
     the same denial for "not yours" and "missing".
   - There is no soft delete with content, which the privacy policy forbids, and no
     deferred delete.
+- **Tool descriptions:** ASCII-only, because the plugin conformance test enforces it. The spec's first `$→USD … ₫/đ→VND` wording failed it during Expenses Task 2.
+- **Future dates:** tools refuse them (`future_date`). The final review of Expenses found a model could log a planned purchase into a month the screen cannot reach.
 
 ## 8. Out of scope
 
