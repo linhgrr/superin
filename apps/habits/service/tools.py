@@ -143,9 +143,10 @@ async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None 
     " asks to stop tracking it: this cannot be undone.",
 )
 async def habits_delete(ctx: AppContext, habit_id: str) -> dict:
-    if not await delete_habit(ctx, habit_id):
+    habit = await delete_habit(ctx, habit_id)
+    if habit is None:
         return {"error": "not_found"}
-    return {"deleted": habit_id}
+    return {"deleted": str(habit.id)}
 
 
 TOOLS = [habits_list, habits_create, habits_check_in, habits_undo_check_in, habits_delete]

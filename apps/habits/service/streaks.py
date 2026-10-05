@@ -96,13 +96,13 @@ async def create_habit(ctx: AppContext, name: str) -> Habit | None:
     return await ctx.repo(Habit).insert(name=name)
 
 
-async def delete_habit(ctx: AppContext, habit_id: str) -> bool:
-    # Read first: the cascade below must use the stored id, not whatever spelling the caller sent.
-    habit = await ctx.repo(Habit).get(habit_id)
-    if habit is None or not await ctx.repo(Habit).delete(str(habit.id)):
-        return False
-    await ctx.repo(CheckIn).find(CheckIn.habit_id == str(habit.id)).delete()
-    return True
+async def delete_habit(ctx: AppContext, habit_id: str) -> Habit | None:
+    """The deleted habit, its check-ins gone too; None if there was no such habit."""
+    habit = await ctx.repo(Habit).delete(habit_id)
+    if habit is not None:
+        # The stored id, not whatever spelling the caller sent.
+        await ctx.repo(CheckIn).find(CheckIn.habit_id == str(habit.id)).delete()
+    return habit
 
 
 async def add_day(ctx: AppContext, habit: Habit, day: date) -> Habit | None:

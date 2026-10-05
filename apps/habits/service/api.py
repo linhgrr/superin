@@ -57,7 +57,7 @@ async def patch_habit(habit_id: str, body: HabitIn, today: Today, ctx: AppContex
 
 @router.delete("/habits/{habit_id}", status_code=204)
 async def remove_habit(habit_id: str, ctx: AppContext = Ctx) -> Response:
-    if not await delete_habit(ctx, habit_id):
+    if await delete_habit(ctx, habit_id) is None:
         raise AppError("habits_not_found", status_code=404)
     return Response(status_code=204)
 
