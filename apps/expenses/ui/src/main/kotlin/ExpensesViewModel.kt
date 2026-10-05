@@ -103,7 +103,17 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     private fun load(reload: Boolean) {
         loadJob?.cancel()
         val target = month
-        loadJob = launchGuarded(reload) { show(target, api.month(target)) }
+        loadJob = launchGuarded(reload) {
+            try {
+                show(target, api.month(target))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed switch leaves the old month on screen; month must keep matching it.
+                (_state.value as? ScreenState.Data)?.let { month = it.value.month }
+                throw e
+            }
+        }
     }
 
     // A mutation is never cancelled: the write may already have happened. Its reload goes
@@ -121,8 +131,9 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         val currencies = page.totals.map { it.currency }
         val selected = chosenCurrency?.takeIf { it in currencies }
             ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
-        _state.value = ScreenState.Data(
-            ExpensesContent(target, YearMonth.from(today()), page.items, page.totals, page.previousTotals, selected),
-        )
+        val content =
+            ExpensesContent(target, YearMonth.from(today()), page.items, page.totals, page.previousTotals, selected)
+        // Keep an error a mutation raised while this load was in flight.
+        _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }
     }
 }

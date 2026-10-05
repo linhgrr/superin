@@ -55,7 +55,13 @@ class ExpensesViewModelTest {
 
     private fun idle() = dispatcher.scheduler.advanceUntilIdle()
 
-    private fun content(vm: ExpensesViewModel) = (vm.state.value as ScreenState.Data<ExpensesContent>).value
+    private fun data(vm: ExpensesViewModel): ScreenState.Data<ExpensesContent> {
+        val state = vm.state.value
+        check(state is ScreenState.Data) { "expected Data, was $state" }
+        return state
+    }
+
+    private fun content(vm: ExpensesViewModel) = data(vm).value
 
     /** Answers GET ?month=YYYY-MM from [months] (an unknown month is empty) and records every request. */
     private class Server(val months: Map<String, String> = emptyMap()) {
@@ -196,19 +202,37 @@ class ExpensesViewModelTest {
     @Test
     fun `delete then restore puts the same row back under its id`() = runTest(dispatcher) {
         val bills = row("id1", "14.00", category = "bills")
-        val server = Server(mapOf("2026-10" to month(listOf(bills))))
-        val vm = vmOver(server, writeAnswer = bills)
+        var deleted = false
+        val log = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            val body = request.body.toByteArray().decodeToString()
+            log += "${request.method.value} ${request.url.encodedPath} $body".trim()
+            when {
+                request.method == HttpMethod.Delete -> deleted = true
+                request.method == HttpMethod.Post -> deleted = false
+            }
+            val answer = if (request.method ==
+                HttpMethod.Get
+            ) {
+                month(if (deleted) emptyList() else listOf(bills))
+            } else {
+                bills
+            }
+            respond(answer, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
         vm.refresh()
         idle()
         val expense = content(vm).items.single()
 
         vm.delete(expense)
         idle()
+        assertTrue(content(vm).items.isEmpty())
         vm.restore(expense)
         idle()
 
-        assertTrue(server.log.any { it.startsWith("DELETE $EXPENSES/id1") })
-        val restore = server.log.single { it.contains("/id1/restore") }
+        assertTrue(log.any { it.startsWith("DELETE $EXPENSES/id1") })
+        val restore = log.single { it.contains("/id1/restore") }
         assertTrue(restore, restore.startsWith("POST"))
         listOf(
             "amount\":\"14.00",
@@ -218,6 +242,68 @@ class ExpensesViewModelTest {
             "spent_on\":\"2026-10-05",
         )
             .forEach { assertTrue("$it in $restore", restore.contains(it)) }
+        assertEquals(listOf("id1"), content(vm).items.map { it.id })
+    }
+
+    @Test
+    fun `a failed month switch leaves the month matching what is on screen`() = runTest(dispatcher) {
+        val gets = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            val m = request.url.parameters["month"]!!
+            gets += m
+            if (m == "2026-10") {
+                respond(month(listOf(row("1", "1"))), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond(
+                    """{"error":{"code":"internal_error","params":{}}}""",
+                    HttpStatusCode.InternalServerError,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+
+        vm.previousMonth()
+        idle()
+        assertEquals(oct, content(vm).month)
+        vm.previousMonth()
+        idle()
+
+        assertEquals(listOf("2026-10", "2026-09", "2026-09"), gets)
+    }
+
+    @Test
+    fun `a mutation is never cancelled by a month switch, and the newest month wins`() = runTest(dispatcher) {
+        val held = CompletableDeferred<Unit>()
+        var posts = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                posts++
+                held.await()
+                respond(row("1", "1"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                val m = request.url.parameters["month"]
+                respond(month(listOf(row("in-$m", "1", day = "$m-01"))), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+        var done = 0
+
+        vm.create(ExpenseIn("1", "USD", "T", ExpenseIn.Category.food, "2026-10-05")) { done++ }
+        dispatcher.scheduler.runCurrent()
+        vm.showMonth(YearMonth.of(2026, 9))
+        idle()
+        held.complete(Unit)
+        idle()
+
+        assertEquals(1, done)
+        assertEquals(1, posts)
+        assertEquals(YearMonth.of(2026, 9), content(vm).month)
+        assertEquals(listOf("in-2026-09"), content(vm).items.map { it.id })
     }
 
     @Test
@@ -241,7 +327,7 @@ class ExpensesViewModelTest {
         vm.update("1", ExpenseUpdate(title = "New")) { done = true }
         idle()
 
-        val state = vm.state.value as ScreenState.Data<ExpensesContent>
+        val state = data(vm)
         assertEquals(listOf("1"), state.value.items.map { it.id })
         assertEquals(UserMessage(R.string.expenses_not_found), state.error)
         assertFalse(done)
