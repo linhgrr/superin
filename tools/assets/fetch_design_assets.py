@@ -73,6 +73,8 @@ PLUGIN_ICONS = {
     "apps/expenses/ui/src/main/res/drawable/expenses_ic_entertainment.xml": "movie",
     "apps/expenses/ui/src/main/res/drawable/expenses_ic_health.xml": "health_and_safety",
     "apps/expenses/ui/src/main/res/drawable/expenses_ic_other.xml": "category",
+    "apps/habits/ui/src/main/res/drawable/habits_ic_app.xml": "local_fire_department",
+    "apps/habits/ui/src/main/res/drawable/habits_ic_check.xml": "check",
 }
 
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL

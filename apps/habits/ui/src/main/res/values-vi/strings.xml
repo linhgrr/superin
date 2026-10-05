@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="habits_title">Habits</string>
+    <!-- Cửa hàng -->
+    <string name="habits_store_description">Điểm danh bằng tin nhắn, giữ vững mọi chuỗi ngày.</string>
+    <string name="habits_ability_check_in">Điểm danh thói quen bằng tin nhắn</string>
+    <string name="habits_ability_streaks">Đếm chuỗi ngày: hiện tại, dài nhất và tổng số</string>
+    <string name="habits_ability_create">Bắt đầu theo dõi một thói quen hằng ngày mới</string>
+    <string name="habits_prompt_check_in">Đã uống đủ 8 ly nước</string>
+    <string name="habits_prompt_start">Mình muốn bắt đầu một thói quen hằng ngày:</string>
+    <string name="habits_data_habits">Các thói quen bạn theo dõi và những ngày bạn điểm danh</string>
+    <!-- Mỗi tool trong service/tools.py một nhãn; AppEntryConformanceTest kiểm tra. -->
+    <string name="habits_tool_list">Đã xem các thói quen</string>
+    <string name="habits_tool_create">Đã bắt đầu theo dõi một thói quen</string>
+    <string name="habits_tool_check_in">Đã điểm danh</string>
+    <string name="habits_tool_undo_check_in">Đã bỏ một lần điểm danh</string>
+    <string name="habits_tool_delete">Đã xoá một thói quen</string>
+    <!-- Lỗi: mỗi mã AppError trong apps/habits/service/api.py một chuỗi (check_isolation.py). -->
+    <string name="habits_not_found">Thói quen này không còn nữa.</string>
+    <string name="habits_limit_reached">Bạn theo dõi được tối đa 50 thói quen. Xoá bớt một cái để thêm mới.</string>
+    <string name="habits_bad_day">Chỉ điểm danh được cho hôm nay hoặc 6 ngày trước đó. Ngày trên điện thoại có đúng không?</string>
+    <!-- Màn hình -->
+    <string name="habits_add">Thêm thói quen</string>
+    <string name="habits_empty_title">Chưa có thói quen nào</string>
+    <string name="habits_empty_body">Nhấn + để bắt đầu, hoặc kể với Superin hôm nay bạn đã làm gì.</string>
+    <plurals name="habits_done_today">
+        <item quantity="other">Hôm nay đã xong %1$d/%2$d</item>
+    </plurals>
+    <plurals name="habits_streak">
+        <item quantity="other">Chuỗi %d ngày</item>
+    </plurals>
+    <!-- Trình đặt tên -->
+    <string name="habits_editor_new">Thói quen mới</string>
+    <string name="habits_editor_rename">Đổi tên thói quen</string>
+    <string name="habits_field_name">Tên</string>
+    <string name="habits_save">Lưu</string>
+    <!-- Bảng chi tiết -->
+    <string name="habits_stat_streak">Chuỗi hiện tại</string>
+    <string name="habits_stat_best">Chuỗi dài nhất</string>
+    <string name="habits_stat_total">Lần điểm danh</string>
+    <string name="habits_last_12_weeks">12 tuần qua</string>
+    <plurals name="habits_grid_description">
+        <item quantity="other">%d lần điểm danh trong 12 tuần qua</item>
+    </plurals>
+    <string name="habits_rename">Đổi tên</string>
+    <string name="habits_delete">Xoá</string>
+    <string name="habits_delete_title">Xoá thói quen này?</string>
+    <string name="habits_delete_body">Toàn bộ lịch sử điểm danh của nó cũng bị xoá. Không thể hoàn tác.</string>
+    <string name="habits_delete_confirm">Xoá thói quen</string>
+    <string name="habits_cancel">Huỷ</string>
+    <!-- Thẻ trong chat -->
+    <string name="habits_card_checked_in">Đã điểm danh</string>
+    <string name="habits_card_created">Đã tạo thói quen</string>
+    <string name="habits_undo">Hoàn tác</string>
+    <string name="habits_check_in">Điểm danh</string>
+</resources>

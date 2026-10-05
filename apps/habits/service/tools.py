@@ -1,0 +1,152 @@
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from server.sdk import AppContext, tool
+
+from .models import Habit, HabitName
+from .streaks import (
+    add_day,
+    all_habits,
+    create_habit,
+    delete_habit,
+    in_window,
+    named,
+    remove_day,
+    streak,
+    summaries,
+    summary,
+    weeks,
+)
+
+_DAY = " day is the user's local date, YYYY-MM-DD, today or up to 6 days back; leave it out for today."
+
+
+def _today(ctx: AppContext) -> date | None:
+    # Every date-relative answer here (the streak, the window, the dots) needs the user's today,
+    # so a call without a zone is refused even when it names a day (spec §1.2).
+    return datetime.now(ZoneInfo(ctx.timezone)).date() if ctx.timezone else None
+
+
+async def _row(ctx: AppContext, habit: Habit, today: date) -> dict:
+    return (await summary(ctx, habit, today)).model_dump(mode="json")
+
+
+async def _card(ctx: AppContext, habit: Habit, day: date, today: date, event: str) -> dict:
+    # Habits' own keys, read only by its ChatCard (apps/habits/ui). Data and codes, never prose.
+    # The dots are anchored at the check-in day, so the card stays the picture of that check-in.
+    week = (await weeks(ctx, [str(habit.id)], day))[str(habit.id)]
+    return {
+        "app_id": "habits",
+        "title": habit.name,
+        "params": {
+            "habitId": str(habit.id),
+            "day": day.isoformat(),
+            "streak": str(streak(habit, today)),
+            "week": "".join("1" if on else "0" for on in week),
+            "event": event,
+        },
+    }
+
+
+@tool(
+    "habits.list",
+    "List the user's habits: id, name, streak (consecutive days; still alive when the last check-in was"
+    " yesterday), checked_today, and week (the last 7 days, oldest first, true where checked in).",
+    read_only=True,
+)
+async def habits_list(ctx: AppContext) -> list[dict] | dict:
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    return [s.model_dump(mode="json") for s in await summaries(ctx, await all_habits(ctx), today)]
+
+
+@tool(
+    "habits.create",
+    "Start tracking a new daily habit without checking it in, e.g. when the user says they want to"
+    " meditate daily. Call habits.list first: if a habit with that meaning exists, use it instead.",
+)
+async def habits_create(ctx: AppContext, name: HabitName) -> dict:
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    existing = named(await all_habits(ctx), name)
+    if existing is not None:
+        return {**await _row(ctx, existing, today), "created": False}
+    habit = await create_habit(ctx, name)
+    if habit is None:
+        return {"error": "limit_reached"}
+    out = {**await _row(ctx, habit, today), "created": True}
+    out["display"] = await _card(ctx, habit, today, today, "created")
+    return out
+
+
+@tool(
+    "habits.check_in",
+    "Record that the user did a habit. Call habits.list first and pass the habit_id of the habit that"
+    " matches in meaning; pass name only when none matches, and a habit with that name is created and"
+    " checked in. A second check-in on the same day changes nothing." + _DAY,
+)
+async def habits_check_in(
+    ctx: AppContext,
+    habit_id: str | None = None,
+    name: HabitName | None = None,
+    day: date | None = None,
+) -> dict:
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    day = day or today
+    if not in_window(day, today):
+        return {"error": "bad_day"}
+    created = False
+    if habit_id is not None:
+        habit = await ctx.repo(Habit).get(habit_id)
+        if habit is None:
+            return {"error": "not_found"}
+    elif name is not None:
+        # A free guard for when the model skipped habits.list (spec §3.3).
+        habit = named(await all_habits(ctx), name)
+        if habit is None:
+            habit = await create_habit(ctx, name)
+            if habit is None:
+                return {"error": "limit_reached"}
+            created = True
+    else:
+        return {"error": "habit_id_or_name_required"}
+    checked = await add_day(ctx, habit, day)
+    if checked is None:  # deleted while this ran
+        return {"error": "not_found"}
+    out = {**await _row(ctx, checked, today), "day": day.isoformat(), "created": created}
+    out["display"] = await _card(ctx, checked, day, today, "checked_in")
+    return out
+
+
+@tool("habits.undo_check_in", "Remove a check-in, by the habit's id (from habits.list)." + _DAY)
+async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None = None) -> dict:
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    day = day or today
+    if not in_window(day, today):
+        return {"error": "bad_day"}
+    habit = await ctx.repo(Habit).get(habit_id)
+    undone = await remove_day(ctx, habit, day) if habit is not None else None
+    if undone is None:
+        return {"error": "not_found"}
+    return {**await _row(ctx, undone, today), "day": day.isoformat()}
+
+
+@tool(
+    "habits.delete",
+    "Delete a habit and its whole check-in history, by its id (from habits.list). Only when the user"
+    " asks to stop tracking it: this cannot be undone.",
+)
+async def habits_delete(ctx: AppContext, habit_id: str) -> dict:
+    habit = await delete_habit(ctx, habit_id)
+    if habit is None:
+        return {"error": "not_found"}
+    return {"deleted": str(habit.id)}
+
+
+TOOLS = [habits_list, habits_create, habits_check_in, habits_undo_check_in, habits_delete]
