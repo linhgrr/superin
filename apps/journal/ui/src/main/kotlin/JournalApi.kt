@@ -1,61 +1,44 @@
 package com.superin.apps.journal
 
+import com.superin.apps.journal.generated.EntryIn
+import com.superin.apps.journal.generated.EntryMonth
+import com.superin.apps.journal.generated.EntryOut
+import com.superin.apps.journal.generated.EntryRestore
+import com.superin.apps.journal.generated.EntryUpdate
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.UserMessage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import java.time.YearMonth
 
-/**
- * Hand-written so a freshly stamped plugin compiles before anyone has run codegen --
- * and the one thing to replace **before the first commit**.
- *
- * `tools/codegen/generate.py` writes these same two shapes into
- * `com.superin.apps.journal.generated` from the OpenAPI schema, so leaving these here
- * means CI's codegen-drift step reports two files the author never wrote, and keeping
- * both means two `JournalItemOut` types in sibling packages with the explicit import
- * winning in one file only. Run codegen, import the generated pair here and in
- * `JournalViewModel.kt` and `JournalScreen.kt`, then delete these two and the
- * `kotlinx.serialization` imports above that only they used: the wire format gets
- * exactly one source. README §"Thêm một app con (plugin) mới" step 1.
- */
-@Serializable
-data class JournalItemOut(
-    val id: String,
-    val title: String,
-    @SerialName("created_at") val createdAt: String,
-)
+private const val ENTRIES_PATH = "/v1/apps/journal/entries"
 
-@Serializable
-data class JournalItemPage(
-    val items: List<JournalItemOut>,
-    // Null on the last page. The comment is also what keeps ktlint from collapsing a
-    // two-property signature onto one line, which for a long app id would then be the
-    // line that breaks max_line_length.
-    @SerialName("next_cursor") val nextCursor: String? = null,
-)
+// Journal's own error codes (apps/journal/service/api.py). The SDK maps only the platform's.
+internal val JOURNAL_MESSAGES = mapOf("journal_not_found" to UserMessage(R.string.journal_not_found))
 
-// A constant rather than a literal at the one call site: ktlint puts the first line of
-// an expression body beside the signature, and that line grows with the app id until it
-// breaks max_line_length. Every path this plugin adds belongs here for the same reason.
-private const val ITEMS_PATH = "/v1/apps/journal/items"
-
-// Always constructed from the PlatformHttp handed down by AppEntry.Content()'s
-// PlatformContext -- never a new one. That instance owns the single per-process
-// HttpClient and sets the base URL, the device id and the auth refresh;
-// check_isolation.py fails a plugin that builds its own.
+// Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
+// PlatformHttp turns a non-2xx into an ApiException carrying the backend code.
 class JournalApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
-    // No `limit`: the endpoint's own default (server/pagination.py's DEFAULT_LIMIT)
-    // decides the page size, so the client has one fewer knob to disagree with it on.
-    //
-    // No status-code handling either: PlatformHttp's response validator turns any
-    // non-2xx into an ApiException carrying the backend's parsed error code before
-    // .body() would run. Let it propagate to the ViewModel, which maps the code
-    // through toUserMessage().
-    suspend fun list(cursor: String?): JournalItemPage = client.get(ITEMS_PATH) {
-        url { cursor?.let { parameters.append("cursor", it) } }
-    }.body()
+    /** One month, newest day first and newest written first within a day (<= 300 rows server-side). */
+    suspend fun month(month: YearMonth): EntryMonth =
+        client.get(ENTRIES_PATH) { url { parameters.append("month", month.toString()) } }.body()
+
+    suspend fun create(input: EntryIn): EntryOut = client.post(ENTRIES_PATH) { setBody(input) }.body()
+
+    suspend fun update(id: String, input: EntryUpdate): EntryOut =
+        client.patch("$ENTRIES_PATH/$id") { setBody(input) }.body()
+
+    /** The row as it was when deleted, edits included: the only body [restore] may be given. */
+    suspend fun delete(id: String): EntryOut = client.delete("$ENTRIES_PATH/$id").body()
+
+    /** Undo of a delete: back under [id] with its times, so a chat card that names it stays right. */
+    suspend fun restore(id: String, input: EntryRestore): EntryOut =
+        client.post("$ENTRIES_PATH/$id/restore") { setBody(input) }.body()
 }

@@ -75,6 +75,12 @@ PLUGIN_ICONS = {
     "apps/expenses/ui/src/main/res/drawable/expenses_ic_other.xml": "category",
     "apps/habits/ui/src/main/res/drawable/habits_ic_app.xml": "local_fire_department",
     "apps/habits/ui/src/main/res/drawable/habits_ic_check.xml": "check",
+    "apps/journal/ui/src/main/res/drawable/journal_ic_app.xml": "auto_stories",
+    "apps/journal/ui/src/main/res/drawable/journal_ic_great.xml": "sentiment_very_satisfied",
+    "apps/journal/ui/src/main/res/drawable/journal_ic_good.xml": "sentiment_satisfied",
+    "apps/journal/ui/src/main/res/drawable/journal_ic_okay.xml": "sentiment_neutral",
+    "apps/journal/ui/src/main/res/drawable/journal_ic_low.xml": "sentiment_dissatisfied",
+    "apps/journal/ui/src/main/res/drawable/journal_ic_bad.xml": "sentiment_very_dissatisfied",
 }
 
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL

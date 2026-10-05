@@ -2,148 +2,127 @@ package com.superin.apps.journal
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.apps.journal.generated.EntryIn
+import com.superin.apps.journal.generated.EntryMonth
+import com.superin.apps.journal.generated.EntryOut
+import com.superin.apps.journal.generated.EntryUpdate
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
 
 /**
- * Everything this screen needs alongside its list travels in here, not on
- * [ScreenState]'s branches -- that is what keeps the platform's state type cheap to
- * change. Must be effectively immutable: [ScreenState.Data] is only structurally
- * compared, so a mutated-and-re-emitted list recomposes nothing.
- *
- * @param hasMore true while the server has more items than [items] holds. The cursor
- *   itself stays private to [JournalViewModel] -- a fetch parameter, not something the
- *   screen needs -- so this Boolean is the one bit of paging state the payload carries.
+ * One month of entries in the server's order. Never re-sorted or patched here: a write reloads the
+ * month (<= 300 rows, unpaginated), so the screen and the server cannot disagree.
  */
-data class JournalContent(val items: List<JournalItemOut>, val hasMore: Boolean = false)
+data class JournalContent(
+    val month: YearMonth,
+    val currentMonth: YearMonth,
+    val entries: List<EntryOut>,
+) {
+    val canGoNext: Boolean get() = month < currentMonth
+}
 
-class JournalViewModel(private val api: JournalApi) : ViewModel() {
+class JournalViewModel(private val api: JournalApi, private val today: () -> LocalDate = LocalDate::now) :
+    ViewModel() {
     private val _state = MutableStateFlow<ScreenState<JournalContent>>(ScreenState.Loading)
     val state: StateFlow<ScreenState<JournalContent>> = _state
 
-    // The server-issued cursor for the next page. Deliberately not part of
-    // JournalContent: refresh() and loadMore() carry it forward without a state write
-    // of their own, and only the Boolean it implies goes out in the payload.
-    private var cursor: String? = null
+    private var month: YearMonth = YearMonth.from(today())
 
-    // Named launchGuarded rather than `run` so it does not shadow Kotlin's stdlib `run`
-    // scope function inside this class. Every coroutine this ViewModel starts goes
-    // through it, so the two error positions below are decided in exactly one place.
-    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit) {
+    // Cancelled by every newer load or mutation, so a slower, older GET can never land last.
+    private var loadJob: Job? = null
+
+    // The write in flight, if any; see mutate().
+    private var mutation: Job? = null
+
+    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
-                // Rethrow before the Exception catch below: CancellationException IS an
-                // Exception, and Kotlin takes the first matching clause, so reversing
-                // this order would silently swallow cancellation and break structured
-                // concurrency.
                 throw e
             } catch (e: Exception) {
-                // failing(), not a bare ScreenState.Error: a failure over a standing
-                // list -- a failed mutation, or a refresh that finds nothing wrong with
-                // what is already on screen -- must not blank it. Only a failure with
-                // nothing loaded yet becomes Error, which is the transition failing()
-                // encodes. Once this plugin raises an AppError("journal_..."), pass
-                // its code -> UserMessage map to toUserMessage(): the SDK maps only the
-                // platform's own vocabulary and never learns a plugin's codes.
-                // `reload` marks a failed refresh, which the screen's snackbar answers with
-                // Retry; a failed action keeps its own control and gets none.
-                _state.update { it.failing(e.toUserMessage(), reload) }
+                _state.update { it.failing(e.toUserMessage(JOURNAL_MESSAGES), reload) }
             }
         }
+
+    fun refresh() {
+        _state.update { it.refreshing() }
+        load(reload = true)
     }
 
-    /** The snackbar that showed [ScreenState.Data.error] has left; forget it. */
+    fun refreshIfUnloaded() {
+        if (state.value !is ScreenState.Data) refresh()
+    }
+
+    fun showMonth(target: YearMonth) {
+        val clamped = minOf(target, YearMonth.from(today()))
+        if (clamped == month && state.value is ScreenState.Data) return
+        month = clamped
+        refresh()
+    }
+
+    fun previousMonth() = showMonth(month.minusMonths(1))
+
+    fun nextMonth() = showMonth(month.plusMonths(1))
+
     fun errorShown() {
         _state.update { it.errorShown() }
     }
 
-    /** Replaces the list with the first page. */
-    fun refresh() = launchGuarded(reload = true) {
-        // Only refresh, not the mutations: each of those applies a result it already has
-        // and shows no indicator of its own.
-        _state.update { it.refreshing() }
-        val page = api.list(cursor = null)
-        cursor = page.nextCursor
-        _state.value = ScreenState.Data(JournalContent(page.items, page.nextCursor != null))
-    }
+    fun create(input: EntryIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) { api.create(input) }
 
-    /**
-     * Loads the list only if there is nothing loaded yet.
-     *
-     * For a caller whose effect re-runs while this ViewModel does not. `JournalAppEntry`
-     * builds it with `viewModel { }`, scoping it to the `NavBackStackEntry`, which survives
-     * a configuration change -- rotation, fold, split-screen resize, dark-mode toggle --
-     * while the composition around it is rebuilt. Unguarded, each of those costs a request
-     * and, since [refresh] sets the refreshing flag, paints a pull indicator over a list
-     * nobody asked to reload.
-     *
-     * Here rather than as an `if` in the screen: *when* a load is needed is a fact about
-     * this ViewModel's state, not a rendering decision. [ScreenState.Data] -- a list
-     * standing on screen -- is the only state a reload would disturb, so it is the whole
-     * predicate; see the comment in the body.
-     */
-    fun refreshIfUnloaded() {
-        // Not `is ScreenState.Loading`: [ScreenState.Error] is "a first load that produced
-        // nothing to keep" by its own KDoc, which is equally unloaded -- so treating it as
-        // loaded would leave a launch that failed offline stuck on the error screen with no
-        // retry beyond the user's own tap. [ScreenState.Data] is the only state a reload
-        // would disturb, so it is the whole predicate.
-        if (state.value !is ScreenState.Data) refresh()
-    }
+    fun update(id: String, input: EntryUpdate, onSuccess: () -> Unit = {}) = mutate(onSuccess) { api.update(id, input) }
 
-    fun loadMore() {
-        val requestCursor = cursor ?: return
-        launchGuarded {
-            val page = api.list(cursor = requestCursor)
-            // A refresh landed while this page was in flight and reset the cursor chain,
-            // so this response belongs to a pagination sequence that no longer exists.
-            // Dropping it is not a lost page: the refreshed first page is what the user
-            // is looking at, and appending page three to it would leave page two missing
-            // for the session.
-            if (cursor != requestCursor) return@launchGuarded
-            // Read fresh, after the await, not captured before launchGuarded started: a
-            // mutation racing this load-more must not be clobbered by a stale snapshot.
-            val current = (_state.value as? ScreenState.Data)?.value?.items.orEmpty()
-            // Append rather than replace, and guard against a double-tap appending the
-            // same page twice.
-            val known = current.mapTo(mutableSetOf()) { it.id }
-            val merged = current + page.items.filterNot { it.id in known }
-            cursor = page.nextCursor
-            _state.value = ScreenState.Data(JournalContent(merged, page.nextCursor != null))
+    /** [onDeleted] gets the row DELETE returned; Undo restores that one, not [entry]. */
+    fun delete(entry: EntryOut, onDeleted: (EntryOut) -> Unit = {}) =
+        mutate(onSuccess = {}) { onDeleted(api.delete(entry.id)) }
+
+    fun restore(entry: EntryOut) = mutate(onSuccess = {}) { api.restore(entry.id, entry.toRestore()) }
+
+    private fun load(reload: Boolean) {
+        loadJob?.cancel()
+        val target = month
+        loadJob = launchGuarded(reload) {
+            try {
+                show(target, api.month(target))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed switch leaves the old month on screen; month must keep matching it.
+                (_state.value as? ScreenState.Data)?.let { month = it.value.month }
+                throw e
+            }
         }
     }
 
-    // No mutation is stamped above on purpose -- this generator only knows a read path --
-    // but four rules govern whichever one you add here, because getting them wrong is
-    // invisible until a row silently disappears. apps/todo/ui is the worked example.
-    //
-    // 1. A mutation applies what its own response already told it, locally. It does not
-    //    reload.
-    // 2. Reloading page one is not merely costly, it is wrong: a row on a later page is
-    //    absent from page one, so a merge that keeps the ids it already has keeps a
-    //    deleted row forever and shows a stale value for one that changed since. Only a
-    //    create prepended to the front is safe that way, and only because the server
-    //    sorts newest first.
-    // 3. Any affordance that starts a mutation must be gated on `state is
-    //    ScreenState.Data`: a helper that applies a mutation's result has nothing to
-    //    apply it to otherwise, and typically no error to surface when it silently
-    //    no-ops.
-    // 4. The new method reaches the UI as one more callback parameter on JournalScreen,
-    //    filled in by JournalRoute with a `vm::` reference. Never by handing the Screen --
-    //    or any composable under it -- this ViewModel: the moment one does, every preview
-    //    and every state-literal test of that screen needs a live ViewModel, an API and a
-    //    transport to exist at all, which is what the JournalScreen previews demonstrate
-    //    is otherwise free. If the method needs a continuation (a "clear the draft after
-    //    the create landed"), give it an `onSuccess: () -> Unit = {}` parameter and let
-    //    the callback carry both, rather than moving the screen's own state up here.
+    // A mutation is never cancelled: the write may already have happened. Its reload goes
+    // through load(), which cancels any older in-flight GET so that the newest month wins.
+    // One at a time: a write while another is in flight is dropped, so a double tap on Save
+    // cannot POST the same entry twice. A failed write ends the job, which releases the guard.
+    private fun mutate(onSuccess: () -> Unit, call: suspend () -> Unit) {
+        if (mutation?.isActive == true) return
+        mutation = launchGuarded {
+            call()
+            onSuccess()
+            load(reload = false)
+        }
+    }
+
+    // Not `apply`: a member by that name would shadow the stdlib scope function in this class.
+    private fun show(target: YearMonth, page: EntryMonth) {
+        val content = JournalContent(target, YearMonth.from(today()), page.items)
+        // Keep an error a mutation raised while this load was in flight.
+        _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }
+    }
 }

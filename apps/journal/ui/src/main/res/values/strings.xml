@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="journal_title">Journal</string>
-    <string name="journal_empty">Nothing here yet</string>
     <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
          in values-vi/, before anyone can install this plugin. -->
     <string name="journal_store_description">One line about what Journal does.</string>
@@ -14,4 +13,20 @@
     <string name="journal_data_items">Your Journal items, stored in your Superin account</string>
     <string name="journal_tool_list">Checked your Journal</string>
     <string name="journal_not_found">That entry no longer exists.</string>
+    <!-- A mood: its chip label, its heading ("Great day") and its subline ("Mood · Happy"), spec §5.3. -->
+    <string name="journal_mood_great">Great</string>
+    <string name="journal_mood_good">Good</string>
+    <string name="journal_mood_okay">Okay</string>
+    <string name="journal_mood_low">Low</string>
+    <string name="journal_mood_bad">Bad</string>
+    <string name="journal_heading_great">Great day</string>
+    <string name="journal_heading_good">Good day</string>
+    <string name="journal_heading_okay">Okay day</string>
+    <string name="journal_heading_low">Low day</string>
+    <string name="journal_heading_bad">Bad day</string>
+    <string name="journal_subline_great">Mood · Happy</string>
+    <string name="journal_subline_good">Mood · Content</string>
+    <string name="journal_subline_okay">Mood · Neutral</string>
+    <string name="journal_subline_low">Mood · Down</string>
+    <string name="journal_subline_bad">Mood · Upset</string>
 </resources>
