@@ -127,7 +127,8 @@ internal class ShoppingCardViewModel(private val api: ShoppingApi) : ViewModel()
 
 @Composable
 internal fun ShoppingChatCardRoute(card: ShoppingCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
-    // Per card (spec §1.3): two cards that list one item are two cards.
+    // Per card (spec §1.3): two cards that list one item are two cards. Cards with no id (history from
+    // before the platform stamped one) fall back to the first item, so two such cards share state.
     val vm = viewModel(key = "shopping-card:${card.cardId ?: "${card.rows.first().itemId}:added"}") {
         ShoppingCardViewModel(ShoppingApi(platform.http))
     }

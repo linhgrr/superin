@@ -1,9 +1,11 @@
 package com.superin.apps.shopping
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -213,6 +215,48 @@ class ShoppingChatCardTest {
             assertEquals(listOf(EGGS, MILK), requests)
             assertEquals(setOf(EGGS, MILK), vm.state.value.checked)
         }
+
+    @Test
+    fun `a tick is the server's answer, not the request - a row the server leaves unticked ends unticked`() =
+        runTest(dispatcher) {
+            val http = platformHttp(dispatcher) { respond(rowJson(EGGS, false), HttpStatusCode.OK, JSON_HEADERS) }
+            val vm = ShoppingCardViewModel(ShoppingApi(http))
+
+            vm.toggle(EGGS)
+            assertEquals(setOf(EGGS), vm.state.value.checked)
+            advanceUntilIdle()
+
+            assertEquals(ShoppingCardUi(), vm.state.value)
+        }
+
+    @Test
+    fun `two cards listing the same first item keep their own ticks`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            respond(
+                rowJson(EGGS, asksChecked(request.body.toByteArray().decodeToString())),
+                HttpStatusCode.OK,
+                JSON_HEADERS,
+            )
+        }
+        val first = checkNotNull(shoppingCardOf(chatCard(cardParams()).copy(id = "card-1")))
+        val second = checkNotNull(shoppingCardOf(chatCard(cardParams()).copy(id = "card-2")))
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    ShoppingChatCardRoute(first, PlatformContext(http), onOpen = null)
+                    ShoppingChatCardRoute(second, PlatformContext(http), onOpen = null)
+                }
+            }
+        }
+        val eggs = hasText("Eggs") and isToggleable()
+
+        compose.onAllNodes(eggs)[0].performClick()
+        advanceUntilIdle()
+        compose.waitForIdle()
+
+        compose.onAllNodes(eggs)[0].assertIsOn()
+        compose.onAllNodes(eggs)[1].assertIsOff()
+    }
 
     @Test
     fun `AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse`() {
