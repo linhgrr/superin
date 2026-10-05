@@ -1,10 +1,13 @@
 package com.superin.apps.journal
 
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import java.time.LocalDate
+import java.time.YearMonth
 
 class JournalAppEntry : AppEntry {
     override val appId = "journal"
@@ -37,6 +40,12 @@ class JournalAppEntry : AppEntry {
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
-        // Task 4 replaces this with JournalRoute.
+        // `entryId` and `day` are Journal's own keys, set by its chat card
+        // (apps/journal/service/tools.py `_card`); the platform never reads them.
+        JournalRoute(
+            viewModel { JournalViewModel(JournalApi(platform.http)) },
+            focusEntryId = params["entryId"],
+            focusMonth = params["day"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
+        )
     }
 }

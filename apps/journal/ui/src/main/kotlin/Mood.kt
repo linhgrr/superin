@@ -2,7 +2,18 @@ package com.superin.apps.journal
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import com.superin.apps.journal.generated.EntryOut
+import com.superin.platform.sdk.ui.AccentColors
 
 /**
  * The server's mood codes (apps/journal/service/models.py `Mood`), best first: the score the trend
@@ -64,5 +75,33 @@ internal enum class Mood(
 
         /** Total: the generated enum is closed over the same five codes. */
         fun of(entry: EntryOut): Mood = entries.first { it.wire == entry.mood.value }
+    }
+}
+
+/**
+ * A mood's tile colours (plan Ruling 8, after the brainstorm mock's tiles). The `*Fixed` pairs are
+ * the ones `AppAccent.colors()` uses: the same in light and dark, and checked at AA.
+ */
+@Composable
+internal fun Mood.colors(): AccentColors {
+    val scheme = MaterialTheme.colorScheme
+    return when (this) {
+        Mood.Great -> AccentColors(scheme.tertiaryFixed, scheme.onTertiaryFixed)
+        Mood.Good -> AccentColors(scheme.primaryFixed, scheme.onPrimaryFixed)
+        Mood.Okay -> AccentColors(scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
+        Mood.Low -> AccentColors(scheme.errorContainer, scheme.onErrorContainer)
+        Mood.Bad -> AccentColors(scheme.error, scheme.onError)
+    }
+}
+
+/** A mood's glyph on its colour. Decorative: the heading beside it names the mood. */
+@Composable
+internal fun MoodTile(mood: Mood, size: Dp, modifier: Modifier = Modifier) {
+    val colors = mood.colors()
+    Box(
+        modifier.size(size).background(colors.container, MaterialTheme.shapes.medium),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(mood.icon), contentDescription = null, tint = colors.onContainer)
     }
 }

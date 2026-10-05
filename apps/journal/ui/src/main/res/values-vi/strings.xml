@@ -27,4 +27,26 @@
     <string name="journal_subline_okay">Tâm trạng · Bình thản</string>
     <string name="journal_subline_low">Tâm trạng · Trầm xuống</string>
     <string name="journal_subline_bad">Tâm trạng · Bực bội</string>
+
+    <!-- Xem values/strings.xml. -->
+    <string name="journal_mood_trend">Xu hướng tâm trạng</string>
+    <plurals name="journal_trend_summary">
+        <item quantity="other">%1$d ngày đã ghi · chủ yếu %2$s</item>
+    </plurals>
+    <string name="journal_empty_title">Tháng này chưa có trang nhật ký nào</string>
+    <string name="journal_empty_body">Cứ kể với Superin về ngày của bạn, hoặc chạm + để viết.</string>
+    <string name="journal_today">Hôm nay</string>
+    <string name="journal_yesterday">Hôm qua</string>
+    <string name="journal_day_time">%1$s · %2$s</string>
+    <string name="journal_add">Viết nhật ký</string>
+    <string name="journal_deleted">Đã xóa trang nhật ký</string>
+    <string name="journal_undo">Hoàn tác</string>
+
+    <string name="journal_editor_new">Trang nhật ký mới</string>
+    <string name="journal_editor_edit">Sửa trang nhật ký</string>
+    <string name="journal_field_text">Nội dung</string>
+    <string name="journal_field_mood">Tâm trạng</string>
+    <string name="journal_field_date">Ngày</string>
+    <string name="journal_save">Lưu</string>
+    <string name="journal_delete">Xóa</string>
 </resources>
