@@ -182,8 +182,6 @@ async def test_without_a_zone_the_bound_is_utc_today_plus_one(expenses_client, e
 
     monkeypatch.setattr(t, "datetime", Frozen)
     c = ctx(expenses_user, timezone=None)
-    assert await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", date(2026, 10, 7)) == {
-        "error": "future_date"
-    }
+    assert await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", date(2026, 10, 7)) == {"error": "future_date"}
     ok = await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", date(2026, 10, 6))
     assert ok["spent_on"] == "2026-10-06"
