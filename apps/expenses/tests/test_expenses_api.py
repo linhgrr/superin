@@ -21,7 +21,6 @@ async def test_create_then_read_the_month(expenses_client):
     assert row["amount"] == "14.00" and row["currency"] == "USD" and row["spent_on"] == "2026-10-05"
     month = (await expenses_client.get(BASE, params={"month": "2026-10"})).json()
     assert [i["id"] for i in month["items"]] == [row["id"]]
-    assert (await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch())).status_code == 404
     assert month["totals"] == [
         {"currency": "USD", "total": "14.00", "by_category": [{"category": "food", "total": "14.00"}]}
     ]
@@ -113,6 +112,7 @@ async def test_delete_then_restore_keeps_the_id(expenses_client):
     assert restored.json()["id"] == row["id"]
     month = (await expenses_client.get(BASE, params={"month": "2026-10"})).json()
     assert [i["id"] for i in month["items"]] == [row["id"]]
+    assert (await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch())).status_code == 404
 
 
 def _without_request_id(resp) -> dict:

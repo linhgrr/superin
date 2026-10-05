@@ -1,7 +1,8 @@
 from datetime import timedelta
 
 import pytest
-from beanie import Document
+from beanie import Document, PydanticObjectId
+from pydantic import ValidationError
 
 from server.errors import AppError
 from server.models import DeletedId
@@ -30,7 +31,7 @@ async def things(clean_db):
 
     client = AsyncIOMotorClient(Settings().mongodb_uri)
     try:
-        await init_beanie(database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing])
+        await init_beanie(database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing, Other])
         yield
     finally:
         client.close()
@@ -155,3 +156,51 @@ async def test_the_tombstone_holds_ids_only(things):
     raw = await DeletedId.get_motor_collection().find_one({})
     assert set(raw) == {"_id", "user_id", "collection", "doc_id", "expires_at"}
     assert raw["collection"] == "test.things" and raw["doc_id"] == thing.id
+
+
+async def test_insert_refuses_a_caller_chosen_id(things):
+    with pytest.raises(TypeError):
+        await AppContext(user_id="alice").repo(Thing).insert(id=PydanticObjectId(), label="x")
+
+
+async def test_a_restore_with_bad_fields_leaves_the_marker_claimable(things):
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Thing).insert(label="mine")
+    await ctx.repo(Thing).delete(str(thing.id))
+    with pytest.raises(ValidationError):
+        await ctx.repo(Thing).restore(str(thing.id), label=None)
+    assert (await ctx.repo(Thing).restore(str(thing.id), label="mine")).id == thing.id
+
+
+async def test_delete_removes_its_marker_if_account_deletion_crosses_the_write(things, monkeypatch):
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Thing).insert(label="mine")
+    calls = 0
+
+    async def deletion_fence(_user_id):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise AppError("invalid_token", status_code=401)
+
+    monkeypatch.setattr("server.account_state.ensure_account_active", deletion_fence)
+    with pytest.raises(AppError):
+        await ctx.repo(Thing).delete(str(thing.id))
+    assert await DeletedId.find_all().count() == 0
+
+
+class Other(Document):
+    user_id: str
+
+    class Settings:
+        name = "test.others"
+
+
+async def test_a_marker_from_one_collection_cannot_restore_into_another(things):
+    from server.models import DeletedId as Marker
+
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Thing).insert(label="mine")
+    await ctx.repo(Thing).delete(str(thing.id))
+    assert await ctx.repo(Other).restore(str(thing.id)) is None
+    assert await Marker.find_all().count() == 1

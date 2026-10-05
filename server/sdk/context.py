@@ -55,10 +55,16 @@ class ScopedRepo(Generic[TDoc]):
         return await self.find_one(self._model.id == oid)
 
     async def insert(self, **fields) -> TDoc:
+        # _id is collection-global, so a caller-chosen one can probe or squat other users' ids.
+        # Restoring a deleted document under its id goes through restore(), nowhere else.
+        if "id" in fields:
+            raise TypeError("insert() mints its own id; use restore() to bring back a deleted document")
+        return await self._save(self._model(user_id=self._user_id, **fields))
+
+    async def _save(self, doc: TDoc) -> TDoc:
         from server.account_state import ensure_account_active
 
         await ensure_account_active(self._user_id)
-        doc = self._model(user_id=self._user_id, **fields)
         await doc.insert()
         try:
             await ensure_account_active(self._user_id)
@@ -106,12 +112,18 @@ class ScopedRepo(Generic[TDoc]):
         # a caller mint one for an id that is not theirs, and restore() would become a probe again.
         # ponytail: two writes, no transaction (standalone Mongo); if this one fails, that one Undo
         # answers 404 and nothing the user wanted to keep is lost.
-        await DeletedId(
+        marker = await DeletedId(
             user_id=self._user_id,
             collection=self._model.get_settings().name,
             doc_id=oid,
             expires_at=utc_now() + RESTORE_WINDOW,
         ).insert()
+        try:
+            await ensure_account_active(self._user_id)
+        except AppError:
+            # Deletion raced past the sweep; do not leave an id behind for a gone account.
+            await DeletedId.get_motor_collection().delete_one({"_id": marker.id})
+            raise
         return True
 
     async def restore(self, doc_id: str, **fields) -> TDoc | None:
@@ -129,6 +141,8 @@ class ScopedRepo(Generic[TDoc]):
             oid = PydanticObjectId(doc_id)
         except (InvalidId, ValueError):
             return None
+        # Built before the claim: bad fields must raise while the user's one Undo is still unspent.
+        doc = self._model(user_id=self._user_id, id=oid, **fields)
         claimed = await DeletedId.get_motor_collection().find_one_and_delete(
             {
                 "user_id": self._user_id,
@@ -140,7 +154,7 @@ class ScopedRepo(Generic[TDoc]):
         )
         if claimed is None:
             return None
-        return await self.insert(id=oid, **fields)
+        return await self._save(doc)
 
     async def count(self, *clauses) -> int:
         return await self.find(*clauses).count()
