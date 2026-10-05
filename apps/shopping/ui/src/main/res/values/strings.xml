@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shopping_title">Shopping</string>
-    <string name="shopping_empty">Nothing here yet</string>
     <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
          in values-vi/, before anyone can install this plugin. -->
     <string name="shopping_store_description">One line about what Shopping does.</string>
@@ -16,4 +15,15 @@
     <!-- Errors: one per AppError code in apps/shopping/service/api.py (check_isolation.py). -->
     <string name="shopping_not_found">That item is no longer on your list.</string>
     <string name="shopping_list_full">Your list holds up to 300 items. Clear what you bought to add more.</string>
+    <!-- Aisles, in the server's shelf order (apps/shopping/service/models.py Aisle) -->
+    <string name="shopping_aisle_produce">Produce</string>
+    <string name="shopping_aisle_dairy_eggs">Dairy &amp; eggs</string>
+    <string name="shopping_aisle_meat_fish">Meat &amp; fish</string>
+    <string name="shopping_aisle_bakery">Bakery</string>
+    <string name="shopping_aisle_pantry">Pantry</string>
+    <string name="shopping_aisle_frozen">Frozen</string>
+    <string name="shopping_aisle_drinks">Drinks</string>
+    <string name="shopping_aisle_household">Household</string>
+    <string name="shopping_aisle_personal_care">Personal care</string>
+    <string name="shopping_aisle_other">Other</string>
 </resources>

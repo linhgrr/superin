@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shopping_title">Shopping</string>
-    <string name="shopping_empty">Chưa có gì ở đây</string>
     <!-- Placeholder: xem values/strings.xml. -->
     <string name="shopping_store_description">Một dòng mô tả Shopping.</string>
     <!-- Placeholder: xem values/strings.xml. -->
@@ -14,4 +13,15 @@
     <!-- Lỗi: mỗi mã AppError trong apps/shopping/service/api.py một chuỗi (check_isolation.py). -->
     <string name="shopping_not_found">Món này không còn trong danh sách.</string>
     <string name="shopping_list_full">Danh sách chứa được tối đa 300 món. Hãy dọn các món đã mua để thêm mới.</string>
+    <!-- Quầy hàng, theo thứ tự của server (apps/shopping/service/models.py Aisle) -->
+    <string name="shopping_aisle_produce">Rau củ quả</string>
+    <string name="shopping_aisle_dairy_eggs">Sữa &amp; trứng</string>
+    <string name="shopping_aisle_meat_fish">Thịt &amp; cá</string>
+    <string name="shopping_aisle_bakery">Bánh mì &amp; bánh ngọt</string>
+    <string name="shopping_aisle_pantry">Đồ khô</string>
+    <string name="shopping_aisle_frozen">Đồ đông lạnh</string>
+    <string name="shopping_aisle_drinks">Đồ uống</string>
+    <string name="shopping_aisle_household">Đồ gia dụng</string>
+    <string name="shopping_aisle_personal_care">Chăm sóc cá nhân</string>
+    <string name="shopping_aisle_other">Khác</string>
 </resources>
