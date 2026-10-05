@@ -1,6 +1,7 @@
 package com.superin.apps.expenses
 
 import com.superin.apps.expenses.generated.ExpenseIn
+import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
@@ -202,6 +203,8 @@ class ExpensesViewModelTest {
     @Test
     fun `delete then restore puts the same row back under its id`() = runTest(dispatcher) {
         val bills = row("id1", "14.00", category = "bills")
+        // What the server answers for DELETE: the row as last edited, which is not what `expense` holds.
+        val edited = row("id1", "20.00", category = "bills")
         var deleted = false
         val log = mutableListOf<String>()
         val http = platformHttp(dispatcher) { request ->
@@ -211,12 +214,10 @@ class ExpensesViewModelTest {
                 request.method == HttpMethod.Delete -> deleted = true
                 request.method == HttpMethod.Post -> deleted = false
             }
-            val answer = if (request.method ==
-                HttpMethod.Get
-            ) {
-                month(if (deleted) emptyList() else listOf(bills))
-            } else {
-                bills
+            val answer = when (request.method) {
+                HttpMethod.Get -> month(if (deleted) emptyList() else listOf(bills))
+                HttpMethod.Delete -> edited
+                else -> bills
             }
             respond(answer, HttpStatusCode.OK, JSON_HEADERS)
         }
@@ -225,17 +226,18 @@ class ExpensesViewModelTest {
         idle()
         val expense = content(vm).items.single()
 
-        vm.delete(expense)
+        var removed: ExpenseOut? = null
+        vm.delete(expense) { removed = it }
         idle()
         assertTrue(content(vm).items.isEmpty())
-        vm.restore(expense)
+        vm.restore(removed!!)
         idle()
 
         assertTrue(log.any { it.startsWith("DELETE $EXPENSES/id1") })
         val restore = log.single { it.contains("/id1/restore") }
         assertTrue(restore, restore.startsWith("POST"))
         listOf(
-            "amount\":\"14.00",
+            "amount\":\"20.00",
             "currency\":\"USD",
             "title\":\"Tid1",
             "category\":\"bills",

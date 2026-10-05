@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -7,13 +9,50 @@ from .ledger import month_of, month_range, previous_month, totals
 from .models import Amount, Category, Currency, Expense, ExpenseTitle, Month, to_mongo, to_out
 
 _CURRENCY = (
-    " currency is the ISO 4217 code the user stated, or that a symbol in the message makes"
-    " unambiguous (dollar sign = USD, euro sign = EUR, pound sign = GBP, yen sign = JPY,"
-    " dong sign or a trailing d/dong = VND). If the user gave neither,"
-    " ask them which currency before calling -- never guess."
+    " currency is the ISO 4217 code of the currency the user named in this message."
+    " currency_evidence is the amount with its currency exactly as the user typed it, such as"
+    ' "$14", "14 usd", "14 dollars", "50.000d" or "50k dong", or the user\'s own answer when you'
+    " asked which currency. A currency is named only by its sign, its code or its name: a trailing"
+    " k means thousand, not a currency, and what you know about the user is not something they"
+    " typed. If this message names no currency, do not call this tool: ask the user which"
+    " currency -- never guess -- then call it with their answer as currency_evidence."
+    " The result ask_currency means the same: ask."
 )
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
+
+
+def _plain(text: str) -> str:
+    # Case, diacritics and spacing do not count: "50.000 Dong" with a stroke and "50.000 dong" are one quote.
+    folded = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
+    return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
+
+
+# Over _plain(evidence): a sign or a word for a currency. k is thousand, not a currency.
+# A d-sign may follow a digit or digit+k (50kd). Codes are not here: _names_currency accepts only
+# the code of the currency being logged, after a non-letter or digit+k (50kvnd, 14USD).
+_NAMES_A_CURRENCY = re.compile(
+    r"[$€£¥₫₩₹฿]"
+    r"|(?:(?<=\d)|(?<=\dk))\s?(?:d|do|do la|dola)\b"  # 50.000d, 50kd, 14 do (keyboards without the stroke)
+    r"|\b(?:dollars?|bucks|euros?|pounds?|quid|yen|yuan|rmb|dong|won|rupees?|rupiah|baht|ringgit|pesos?|francs?)\b"
+)
+
+
+def _names_currency(evidence: str, message: str | None, currency: str) -> bool:
+    # ponytail: the marker is not reconciled with `currency` ("$14" + VND passes); add a sign->code
+    # map if a slip ever shows. Words are not reconciled either: a digit then "d" ("3d printer") and
+    # "won" in "I won 50" pass, but each needs an unusual quote; reconcile words with `currency`
+    # like the code check, or use the sign->code map.
+    # ponytail: the haystack is this message only (spec section 2); widen to this conversation's user
+    # lines (run_turn already holds history) if re-asking on every "30k" proves too noisy.
+    plain = _plain(evidence)
+    if message is not None and plain not in _plain(message):
+        return False  # not what the user typed
+    # A code counts only when it is the currency being logged ("KFC", "ATM" and "500 THB" for VND are not).
+    return bool(
+        _NAMES_A_CURRENCY.search(plain)
+        or re.search(rf"(?:(?<![a-z])|(?<=\dk)){re.escape(currency.casefold())}(?![a-z])", plain)
+    )
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -69,10 +108,13 @@ async def expenses_log(
     ctx: AppContext,
     amount: Amount,
     currency: Currency,
+    currency_evidence: str,
     title: ExpenseTitle,
     category: Category,
     spent_on: date | None = None,
 ) -> dict:
+    if not _names_currency(currency_evidence, ctx.user_message, currency):
+        return {"error": "ask_currency"}
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}
     day = spent_on or _today(ctx)
@@ -153,7 +195,7 @@ async def expenses_update(
 
 @tool("expenses.delete", "Delete an expense by its id (from expenses.list).")
 async def expenses_delete(ctx: AppContext, expense_id: str) -> dict:
-    if not await ctx.repo(Expense).delete(expense_id):
+    if await ctx.repo(Expense).delete(expense_id) is None:
         return {"error": "not_found"}
     return {"deleted": expense_id}
 

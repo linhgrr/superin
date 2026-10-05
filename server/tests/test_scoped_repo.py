@@ -113,6 +113,18 @@ async def test_delete_then_restore_returns_the_row_under_its_own_id_once(things)
     assert await ctx.repo(Thing).restore(str(thing.id), label="mine") is None  # the tombstone is consumed
 
 
+async def test_delete_returns_the_deleted_document_and_none_otherwise(things):
+    alice, bob = AppContext(user_id="alice"), AppContext(user_id="bob")
+    thing = await alice.repo(Thing).insert(label="mine")
+    assert await bob.repo(Thing).delete(str(thing.id)) is None
+    assert await alice.repo(Thing).delete("0" * 24) is None
+    assert await alice.repo(Thing).delete("garbage") is None
+    assert await DeletedId.find_all().count() == 0  # a marker only when a document came back
+    gone = await alice.repo(Thing).delete(str(thing.id))
+    assert gone is not None and gone.id == thing.id and gone.label == "mine"
+    assert await DeletedId.find_all().count() == 1
+
+
 async def test_restore_refuses_every_id_this_user_did_not_delete(things):
     alice, bob = AppContext(user_id="alice"), AppContext(user_id="bob")
     live = await alice.repo(Thing).insert(label="live")

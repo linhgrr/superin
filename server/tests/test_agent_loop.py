@@ -52,6 +52,15 @@ async def todo_list(ctx: AppContext) -> list:
     return []
 
 
+SEEN: list[str | None] = []
+
+
+@tool("todo.peek", "records the chat message it answers", read_only=True)
+async def todo_peek(ctx: AppContext) -> dict:
+    SEEN.append(ctx.user_message)
+    return {}
+
+
 @pytest.fixture
 async def agent_db(clean_db):
     client = AsyncIOMotorClient(Settings().mongodb_uri)
@@ -104,6 +113,19 @@ async def test_a_tool_call_emits_started_finished_and_a_card(agent_db):
     assert "card" in types
     card = next(e for e in events if e.type == "card")
     assert card.card.title == "Mua sữa"
+
+
+async def test_a_tool_sees_the_chat_message_it_answers(agent_db):
+    SEEN.clear()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.peek"), {})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    await _collect(
+        run_turn(CTX, ChatRequest(message="ăn trưa 50k"), [todo_peek.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    assert SEEN == ["ăn trưa 50k"]
+    assert CTX.user_message is None
 
 
 async def test_a_failing_tool_does_not_end_the_turn(agent_db):
@@ -531,6 +553,8 @@ async def test_the_model_is_told_what_superin_is(agent_db):
     # about its own name and never named the product. The definition above was
     # already there -- being present is not the same as being the answer.
     assert "describe that product rather than yourself" in prompt
+    # Expenses logged VND from memory on its first day: what the model recalls is not what was said.
+    assert "rather than fill it in from memory" in prompt
 
 
 async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):

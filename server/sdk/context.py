@@ -95,7 +95,8 @@ class ScopedRepo(Generic[TDoc]):
                 raise
         return self._model.model_validate(raw) if raw is not None else None
 
-    async def delete(self, doc_id: str) -> bool:
+    async def delete(self, doc_id: str) -> TDoc | None:
+        """The deleted document, or None for missing/malformed/another user's -- the same collapse as get()."""
         from server.account_state import ensure_account_active
         from server.models import RESTORE_WINDOW, DeletedId
         from server.sdk.datetime_utils import utc_now
@@ -103,11 +104,11 @@ class ScopedRepo(Generic[TDoc]):
         try:
             oid = PydanticObjectId(doc_id)
         except (InvalidId, ValueError):
-            return False
+            return None
         await ensure_account_active(self._user_id)
-        result = await self._model.get_motor_collection().delete_one({"_id": oid, "user_id": self._user_id})
-        if result.deleted_count != 1:
-            return False
+        raw = await self._model.get_motor_collection().find_one_and_delete({"_id": oid, "user_id": self._user_id})
+        if raw is None:
+            return None
         # Only after a delete that really deleted: a marker written for a 0-count delete would let
         # a caller mint one for an id that is not theirs, and restore() would become a probe again.
         # ponytail: two writes, no transaction (standalone Mongo); if this one fails, that one Undo
@@ -124,7 +125,7 @@ class ScopedRepo(Generic[TDoc]):
             # Deletion raced past the sweep; do not leave an id behind for a gone account.
             await DeletedId.get_motor_collection().delete_one({"_id": marker.id})
             raise
-        return True
+        return self._model.model_validate(raw)
 
     async def restore(self, doc_id: str, **fields) -> TDoc | None:
         """Put back a document this user deleted within RESTORE_WINDOW, under its own id.
@@ -172,6 +173,11 @@ class AppContext:
     app_id: str | None = None
     # The chat request's IANA zone (already validated), when this ctx serves a chat turn.
     timezone: str | None = None
+    # The chat message this tool call answers; set by run_turn for chat turns only, None on REST,
+    # triggers and the notification composer. For checking that an argument quotes the user
+    # (Expenses' currency_evidence, Journal's verbatim text), never for parsing the message in the
+    # model's place.
+    user_message: str | None = None
 
     def repo(self, model: type[TDoc]) -> ScopedRepo[TDoc]:
         return ScopedRepo(model, self.user_id)

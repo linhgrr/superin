@@ -22,7 +22,14 @@ from server.tests.lifespan import LifespanManager
 
 CHAT_USER = "dev-expenses-e2e"
 EXPENSES = "/v1/apps/expenses/expenses"
-ARGS = {"amount": "14.00", "currency": "USD", "title": "Lunch", "category": "food", "spent_on": "2026-10-05"}
+ARGS = {
+    "amount": "14.00",
+    "currency": "USD",
+    "currency_evidence": "14 usd",
+    "title": "Lunch",
+    "category": "food",
+    "spent_on": "2026-10-05",
+}
 
 
 @pytest.fixture
@@ -42,7 +49,10 @@ async def chat_client(clean_db):
         # Absent tool (lapsed test): just answer rather than asking for a tool nobody offered.
         if answered or wire_name("expenses.log") not in names:
             return ModelResponse(parts=[TextPart("Logged.")])
-        return ModelResponse(parts=[ToolCallPart(wire_name("expenses.log"), ARGS)])
+        # A model that guesses: it logs "50k" as dong, evidence and all.
+        guess = ARGS | {"amount": "50", "currency": "VND", "currency_evidence": "50k"}
+        args = guess if "50k" in str(messages) else ARGS
+        return ModelResponse(parts=[ToolCallPart(wire_name("expenses.log"), args)])
 
     app = create_app(settings=make_settings())
     app.state.model = FunctionModel(log_then_answer)
@@ -87,3 +97,12 @@ async def test_a_lapsed_subscription_takes_the_expenses_tools_away(chat_client):
 
     assert offered
     assert all(not any(name.startswith("expenses__") for name in names) for names in offered)
+
+
+async def test_a_guess_never_reaches_the_ledger(chat_client):
+    client, _ = chat_client
+    resp = await client.post("/v1/chat", json={"message": "ăn trưa 50k"})
+    events = sse_events(resp.text)
+    assert [e["type"] for e in events][-1] == "done"
+    assert not [e for e in events if e["type"] == "card"]
+    assert (await client.get(EXPENSES, params={"month": "2026-10"})).json()["items"] == []
