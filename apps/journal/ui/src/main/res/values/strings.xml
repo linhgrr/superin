@@ -12,7 +12,7 @@
     <string name="journal_data_entries">The text, mood and date of each journal entry you save</string>
     <!-- One label per tool in apps/journal/service/tools.py. -->
     <string name="journal_tool_write">Saved a journal entry</string>
-    <string name="journal_tool_list">Read your journal</string>
+    <string name="journal_tool_list">Looked through your journal</string>
     <string name="journal_tool_update">Updated a journal entry</string>
     <string name="journal_tool_delete">Deleted a journal entry</string>
 
