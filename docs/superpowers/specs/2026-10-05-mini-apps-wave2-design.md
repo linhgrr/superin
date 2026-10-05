@@ -206,7 +206,7 @@ indexes: (user_id, spent_on -1, _id -1)
 
 | Tool | Behaviour | Card |
 |---|---|---|
-| `expenses.log(amount, currency, currency_evidence, title, category, spent_on?)` | Logs one expense. The description says (ASCII per §1.4): *currency is the ISO code of the currency the user named in this message; currency_evidence is the amount with its currency exactly as typed (or the user's answer to an ask); a currency is named only by its sign, code or name, a trailing k means thousand, not a currency, and what you know about the user is not something they typed; if the message names none, ask — never guess*. The server returns `ask_currency` when the evidence is not in the message or names no currency. | | `logged` |
+| `expenses.log(amount, currency, currency_evidence, title, category, spent_on?)` | Logs one expense. The description says (ASCII per §1.4): *currency is the ISO code of the currency the user named in this message; currency_evidence is the amount with its currency exactly as typed (or the user's answer to an ask); a currency is named only by its sign, code or name, a trailing k means thousand, not a currency, and what you know about the user is not something they typed; if the message names none, ask — never guess*. The server returns `ask_currency` when the evidence is not in the message or names no currency. | `logged` |
 | `expenses.list(month?, category?, limit=20)` | read-only, newest first, `month` = `YYYY-MM` (default: the current local month). | — |
 | `expenses.summary(month?)` | read-only: per currency, the month total, totals by category, and the previous month's total. | — |
 | `expenses.update(expense_id, amount?, currency?, title?, category?, spent_on?)` | Partial update. | `updated` |

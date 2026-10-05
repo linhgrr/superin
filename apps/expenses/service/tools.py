@@ -28,25 +28,27 @@ def _plain(text: str) -> str:
     return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
 
 
-# Over _plain(evidence): a sign, a code or a word for a currency. k is thousand, not a currency.
+# Over _plain(evidence): a sign or a word for a currency. k is thousand, not a currency.
+# Codes are not here: _names_currency accepts only the code of the currency being logged.
 _NAMES_A_CURRENCY = re.compile(
     r"[$€£¥₫₩₹฿]"
     r"|(?<=\d)\s?(?:d|do|do la|dola)\b"  # 50.000d, 14 do (Vietnamese keyboards without the stroke)
-    r"|\b(?:usd|eur|gbp|jpy|vnd|cny|krw|thb|sgd|aud|cad|inr|idr|myr|php|hkd|twd|chf|nzd)\b"
     r"|\b(?:dollars?|bucks|euros?|pounds?|quid|yen|yuan|rmb|dong|won|rupees?|rupiah|baht|ringgit|pesos?|francs?)\b"
 )
-_ISO_CODE = re.compile(r"(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])")  # raw evidence: any code typed as a code (THB, CHF)
 
 
-def _names_currency(evidence: str, message: str | None) -> bool:
+def _names_currency(evidence: str, message: str | None, currency: str) -> bool:
     # ponytail: the marker is not reconciled with `currency` ("$14" + VND passes); add a sign->code
-    # map if a slip ever shows.
+    # map if a slip ever shows. Words are not reconciled either: a digit then "d" ("3d printer") and
+    # "won" in "I won 50" pass, but each needs an unusual quote; reconcile words with `currency`
+    # like the code check, or use the sign->code map.
     # ponytail: the haystack is this message only (spec section 2); widen to this conversation's user
     # lines (run_turn already holds history) if re-asking on every "30k" proves too noisy.
     plain = _plain(evidence)
     if message is not None and plain not in _plain(message):
         return False  # not what the user typed
-    return bool(_NAMES_A_CURRENCY.search(plain) or _ISO_CODE.search(evidence))
+    # A code counts only when it is the currency being logged ("KFC", "ATM" and "500 THB" for VND are not).
+    return bool(_NAMES_A_CURRENCY.search(plain) or re.search(rf"\b{currency.casefold()}\b", plain))
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -107,7 +109,7 @@ async def expenses_log(
     category: Category,
     spent_on: date | None = None,
 ) -> dict:
-    if not _names_currency(currency_evidence, ctx.user_message):
+    if not _names_currency(currency_evidence, ctx.user_message, currency):
         return {"error": "ask_currency"}
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}

@@ -178,15 +178,20 @@ async def test_log_accepts_a_currency_the_user_typed(expenses_client, expenses_u
     assert out["currency"] == currency
 
 
-async def _asks(expenses_user, message, evidence):
+async def _asks(expenses_user, message, evidence, currency="VND"):
     c = ctx(expenses_user, user_message=message)
-    out = await tools().expenses_log(c, Decimal("50"), "VND", evidence, "x", "food", date(2026, 10, 5))
+    out = await tools().expenses_log(c, Decimal("50"), currency, evidence, "x", "food", date(2026, 10, 5))
     assert out == {"error": "ask_currency"}
     assert await tools().expenses_list(c, month="2026-10") == []
 
 
 async def test_a_trailing_k_is_thousand_not_a_currency(expenses_client, expenses_user):
     await _asks(expenses_user, "ăn trưa 50k", "50k")
+
+
+async def test_an_uppercase_word_is_not_a_currency_code_unless_it_is_the_currency(expenses_client, expenses_user):
+    await _asks(expenses_user, "ăn KFC 50k", "KFC 50k")
+    await _asks(expenses_user, "pay 500 THB", "500 THB", currency="VND")  # a code, but not the one being logged
 
 
 async def test_log_asks_when_the_evidence_is_not_in_the_message(expenses_client, expenses_user):
