@@ -21,6 +21,7 @@ async def test_create_then_read_the_month(expenses_client):
     assert row["amount"] == "14.00" and row["currency"] == "USD" and row["spent_on"] == "2026-10-05"
     month = (await expenses_client.get(BASE, params={"month": "2026-10"})).json()
     assert [i["id"] for i in month["items"]] == [row["id"]]
+    assert (await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch())).status_code == 404
     assert month["totals"] == [
         {"currency": "USD", "total": "14.00", "by_category": [{"category": "food", "total": "14.00"}]}
     ]
@@ -114,18 +115,28 @@ async def test_delete_then_restore_keeps_the_id(expenses_client):
     assert [i["id"] for i in month["items"]] == [row["id"]]
 
 
-async def test_restore_over_a_live_row_is_409(expenses_client):
-    row = (await expenses_client.post(BASE, json=lunch())).json()
-    clash = await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch())
-    assert clash.status_code == 409
-    assert clash.json()["error"]["code"] == "expenses_exists"
+def _without_request_id(resp) -> dict:
+    body = resp.json()
+    body["error"].pop("request_id", None)
+    return body
 
 
-async def test_restore_colliding_with_another_users_row_is_409_not_500(expenses_client, entitled_user):
-    row = (await expenses_client.post(BASE, json=lunch())).json()
+async def test_restore_never_confirms_an_id(expenses_client, entitled_user):
     other = await entitled_user("dev-expenses-other")
-    clash = await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch(), headers=other)
-    assert clash.status_code == 409
+    mine = (await expenses_client.post(BASE, json=lunch())).json()
+    never = await expenses_client.post(f"{BASE}/{'0' * 24}/restore", json=lunch())
+    own_live = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch())
+    theirs_live = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch(), headers=other)
+    assert (await expenses_client.delete(f"{BASE}/{mine['id']}")).status_code == 204
+    theirs_deleted = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch(), headers=other)
+    for resp in (never, own_live, theirs_live, theirs_deleted):
+        assert resp.status_code == 404
+        assert _without_request_id(resp) == _without_request_id(never)
+    assert never.json()["error"]["code"] == "expenses_not_found"
+    # The squat attempt created nothing, and the owner's Undo still works.
+    assert (await expenses_client.get(BASE, params={"month": "2026-10"}, headers=other)).json()["items"] == []
+    back = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch())
+    assert back.status_code == 200 and back.json()["id"] == mine["id"]
 
 
 async def test_restore_rejects_a_malformed_id(expenses_client):

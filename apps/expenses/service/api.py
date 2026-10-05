@@ -1,8 +1,6 @@
 from typing import Annotated
 
-from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, Path, Query, Response
-from pymongo.errors import DuplicateKeyError
 
 from server.sdk import AppContext, AppError, get_app_context
 
@@ -58,11 +56,9 @@ async def delete_expense(expense_id: str, ctx: AppContext = Ctx) -> Response:
 
 @router.post("/expenses/{expense_id}/restore", response_model=ExpenseOut)
 async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContext = Ctx) -> ExpenseOut:
-    # Undo of a delete, back under its own id so a chat card that names it stays right. No
-    # pre-read: ScopedRepo.get returns None for another user's live row, so a collision has to
-    # be caught on the insert itself (spec §1.4 "Restore").
-    try:
-        expense = await ctx.repo(Expense).insert(id=PydanticObjectId(expense_id), **body.model_dump())
-    except DuplicateKeyError:
-        raise AppError("expenses_exists", status_code=409) from None
+    # Only an expense this user deleted can come back under its id (ScopedRepo.restore); any
+    # other id is the same 404, so restore can neither probe nor squat ids.
+    expense = await ctx.repo(Expense).restore(expense_id, **body.model_dump())
+    if expense is None:
+        raise AppError("expenses_not_found", status_code=404)
     return to_out(expense)

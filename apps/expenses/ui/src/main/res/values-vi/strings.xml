@@ -12,5 +12,4 @@
     <string name="expenses_data_items">Các mục Expenses của bạn, lưu trong tài khoản Superin</string>
     <string name="expenses_tool_list">Đã xem Expenses</string>
     <string name="expenses_not_found">Khoản chi này không còn nữa.</string>
-    <string name="expenses_exists">Khoản chi này đã được khôi phục rồi.</string>
 </resources>
