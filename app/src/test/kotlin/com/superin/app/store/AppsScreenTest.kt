@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -640,6 +641,33 @@ class AppsScreenTest {
         compose.onNodeWithText(string(R.string.apps_action_browse_store)).performClick()
 
         assertEquals(1, browseCount)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp") // tall enough that the lazy grid composes the last cell
+    fun `the grid ends with an Add more tile that opens the Store`() {
+        show(viewModel())
+
+        compose.onNodeWithText(string(R.string.apps_add_more)).performClick()
+
+        assertEquals(1, browseCount)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp")
+    fun `the Add more tile is one clickable node at least 48dp tall`() {
+        show(viewModel())
+
+        compose.onNode(hasText(string(R.string.apps_add_more)) and hasClickAction())
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun `an empty list has no Add more tile`() {
+        show(storeViewModel(platformHttp(dispatcher) { respond("[]", HttpStatusCode.OK, JSON_HEADERS) }))
+
+        compose.onNodeWithText(string(R.string.apps_add_more)).assertDoesNotExist()
     }
 
     @Test

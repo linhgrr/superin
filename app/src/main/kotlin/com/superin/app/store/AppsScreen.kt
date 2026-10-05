@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -334,6 +335,7 @@ private fun AppsData(
                             onUninstall = { onUninstall(app.id) },
                         )
                     }
+                    item(key = "add-more") { AddMoreTile(onClick = onBrowseStore) }
                 }
             }
         }
@@ -361,6 +363,27 @@ private fun RecentActivityCard(
         rows.forEach { row -> ActivityRow(row, bundled, apps, onClick = { onRow(row) }) }
         TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.apps_see_all_activity))
+        }
+    }
+}
+
+/** The last cell of My apps: the Store keeps growing, so there is always more to add. */
+@Composable
+private fun AddMoreTile(onClick: () -> Unit) {
+    val label = stringResource(R.string.apps_add_more)
+    RaisedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 148.dp).semantics {
+            semanticsOnClick(label = label, action = null)
+        },
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(Spacing.base),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add), contentDescription = null)
+            Text(label, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
