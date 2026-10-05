@@ -1,18 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="journal_title">Journal</string>
-    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
-         in values-vi/, before anyone can install this plugin. -->
-    <string name="journal_store_description">One line about what Journal does.</string>
-    <!-- Placeholders, like the description above: what this app lets Superin do, two
-         example requests, what it stores, and the label for each tool. -->
-    <string name="journal_ability_list">Show your Journal items</string>
-    <string name="journal_ability_more">One more thing Journal lets Superin do</string>
-    <string name="journal_prompt_list">What is in my Journal?</string>
-    <string name="journal_prompt_more">An example request for Journal</string>
-    <string name="journal_data_items">Your Journal items, stored in your Superin account</string>
-    <string name="journal_tool_list">Checked your Journal</string>
-    <string name="journal_not_found">That entry no longer exists.</string>
+    <!-- The Store row. No number of apps and no calendar claims (spec §1). -->
+    <string name="journal_store_description">Write your day in one message and watch your mood across the month.</string>
+    <string name="journal_ability_write">Save a journal entry from one message, in your own words</string>
+    <string name="journal_ability_trend">See your mood trend month by month</string>
+    <string name="journal_ability_edit">Fix or delete an entry</string>
+    <!-- Prompts: the first fills the composer, the second sends at once. -->
+    <string name="journal_prompt_write">Journal: finished the project and went for a run</string>
+    <string name="journal_prompt_month">How has my mood been this month?</string>
+    <string name="journal_data_entries">The text, mood and date of each journal entry you save</string>
+    <!-- One label per tool in apps/journal/service/tools.py. -->
+    <string name="journal_tool_write">Saved a journal entry</string>
+    <string name="journal_tool_list">Read your journal</string>
+    <string name="journal_tool_update">Updated a journal entry</string>
+    <string name="journal_tool_delete">Deleted a journal entry</string>
+
     <!-- A mood: its chip label, its heading ("Great day") and its subline ("Mood · Happy"), spec §5.3. -->
     <string name="journal_mood_great">Great</string>
     <string name="journal_mood_good">Good</string>
@@ -55,4 +58,11 @@
     <string name="journal_field_date">Date</string>
     <string name="journal_save">Save</string>
     <string name="journal_delete">Delete</string>
+
+    <!-- Chat card (slide 8): the event after "Journal ✓". -->
+    <string name="journal_card_saved">Entry saved</string>
+    <string name="journal_card_updated">Entry updated</string>
+
+    <!-- Error codes from apps/journal/service/api.py. -->
+    <string name="journal_not_found">That entry no longer exists.</string>
 </resources>
