@@ -75,8 +75,14 @@ private val CategoryTileSize = 40.dp
  */
 @Composable
 fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: YearMonth?) {
-    // A card's Edit lands here with the expense's month; jump there once per arrival.
-    LaunchedEffect(editMonth) { if (editMonth != null) vm.showMonth(editMonth) else vm.refreshIfUnloaded() }
+    // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
+    // effect and saved, so recreating the Activity does not snap the user back to it.
+    var pendingMonth by rememberSaveable(editMonth) { mutableStateOf(editMonth?.toString()) }
+    LaunchedEffect(editMonth) {
+        val month = pendingMonth
+        pendingMonth = null
+        if (month != null) vm.showMonth(YearMonth.parse(month)) else vm.refreshIfUnloaded()
+    }
     var pendingEdit by rememberSaveable(editExpenseId) { mutableStateOf(editExpenseId) }
     ExpensesScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
