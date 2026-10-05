@@ -121,7 +121,11 @@ fun HabitsScreen(
     LaunchedEffect(openHabitId, habits) {
         val id = openHabitId ?: return@LaunchedEffect
         val index = habits.orEmpty().indexOfFirst { it.id == id }
-        if (index < 0) return@LaunchedEffect
+        if (index < 0) {
+            // Loaded and not listed (deleted since the card): drop the id, or it lingers across reloads.
+            if (habits != null) onOpenConsumed()
+            return@LaunchedEffect
+        }
         listState.animateScrollToItem(index)
         onOpenHabit(id)
         onOpenConsumed()

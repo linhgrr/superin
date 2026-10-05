@@ -3,12 +3,20 @@ package com.superin.apps.habits
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.apps.habits.generated.HabitSummary
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -65,21 +74,29 @@ class HabitsScreenTest {
     /** A dot, by the date its description reads in the test's locale. */
     private fun dot(day: LocalDate) = compose.onNodeWithContentDescription(dateFormat.format(day))
 
-    private fun setScreen(habits: List<HabitSummary>, openHabitId: String? = null, height: Dp = 640.dp) {
+    private var shown: ScreenState<HabitsContent> by mutableStateOf(ScreenState.Loading)
+
+    private fun setScreen(
+        habits: List<HabitSummary>,
+        openHabitId: String? = null,
+        height: Dp = 640.dp,
+        onCreate: (String, () -> Unit) -> Unit = { name, done ->
+            calls += "create $name"
+            done()
+        },
+    ) {
+        shown = ScreenState.Data(HabitsContent(habits, TODAY))
         compose.setContent {
             SuperinTheme {
                 Box(Modifier.fillMaxWidth().height(height)) {
                     HabitsScreen(
-                        state = ScreenState.Data(HabitsContent(habits, TODAY)),
+                        state = shown,
                         openHabitId = openHabitId,
                         onOpenConsumed = { calls += "consumed" },
                         onRefresh = {},
                         onToggle = { id, day, on -> calls += "toggle $id $day $on" },
                         onOpenHabit = { calls += "open $it" },
-                        onCreate = { name, done ->
-                            calls += "create $name"
-                            done()
-                        },
+                        onCreate = onCreate,
                         onRename = { id, name, done ->
                             calls += "rename $id $name"
                             done()
@@ -147,5 +164,77 @@ class HabitsScreenTest {
 
         compose.onNodeWithText("Habit 25", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(listOf("open h25", "consumed"), calls)
+    }
+
+    @Test
+    fun `a card's habit that is not listed is dropped once the list is loaded`() {
+        setScreen(listOf(habit("h1", "Read")), openHabitId = "gone")
+
+        compose.waitForIdle()
+
+        assertEquals(listOf("consumed"), calls)
+    }
+
+    @Test
+    fun `a deep link opens its habit once, even across a recreation`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SuperinTheme {
+                // The Route's one-shot: the id is consumed into saved state.
+                var pending by rememberSaveable { mutableStateOf<String?>("h2") }
+                HabitsScreen(
+                    state = ScreenState.Data(HabitsContent(listOf(habit("h1", "Read"), habit("h2", "Run")), TODAY)),
+                    openHabitId = pending,
+                    onOpenConsumed = {
+                        calls += "consumed"
+                        pending = null
+                    },
+                    onRefresh = {},
+                    onToggle = { _, _, _ -> },
+                    onOpenHabit = { calls += "open $it" },
+                    onCreate = { _, _ -> },
+                    onRename = { _, _, _ -> },
+                    onErrorShown = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        assertEquals(listOf("open h2", "consumed"), calls)
+    }
+
+    @Test
+    fun `a failed save keeps the editor open and shows its error once`() {
+        val failure = UserMessage(R.string.habits_limit_reached)
+        setScreen(
+            emptyList(),
+            onCreate = { name, _ ->
+                calls += "create $name"
+                shown = ScreenState.Data(HabitsContent(emptyList(), TODAY), error = failure)
+            },
+        )
+        compose.onNodeWithContentDescription(string(R.string.habits_add)).performClick()
+        compose.onNodeWithText(string(R.string.habits_field_name)).performTextInput("Read")
+        compose.onNodeWithText(string(R.string.habits_save)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.habits_save)).assertIsDisplayed()
+        // Inline in the sheet; the screen's snackbar is suppressed, so it is not drawn twice.
+        compose.onAllNodesWithText(string(R.string.habits_limit_reached)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a read-only body has inert dots that still state their day`() {
+        compose.setContent {
+            SuperinTheme {
+                HabitBody("Read", streak = 1, week = List(7) { it == 6 }, anchor = TODAY, onToggle = null)
+            }
+        }
+
+        dot(TODAY).assertHasNoClickAction().assertIsOn()
+        dot(TODAY.minusDays(1)).assertHasNoClickAction().assertIsOff()
     }
 }
