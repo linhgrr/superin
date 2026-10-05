@@ -1,0 +1,145 @@
+package com.superin.apps.expenses
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.superin.apps.expenses.generated.CurrencyTotal
+import com.superin.apps.expenses.generated.ExpenseIn
+import com.superin.apps.expenses.generated.ExpenseMonth
+import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.platform.sdk.toUserMessage
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.errorShown
+import com.superin.platform.sdk.ui.failing
+import com.superin.platform.sdk.ui.refreshing
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+/**
+ * One month of expenses as the server sums it. Totals are never recomputed here: a mutation
+ * reloads the month (<= 500 rows, unpaginated), so the screen and the server cannot disagree
+ * about a sum.
+ */
+data class ExpensesContent(
+    val month: YearMonth,
+    val currentMonth: YearMonth,
+    val items: List<ExpenseOut>,
+    val totals: List<CurrencyTotal>,
+    val previousTotals: List<CurrencyTotal>,
+    val selectedCurrency: String?,
+) {
+    val currencies: List<String> get() = totals.map { it.currency }
+    val selectedTotal: CurrencyTotal? get() = totals.firstOrNull { it.currency == selectedCurrency }
+    val previousTotal: CurrencyTotal? get() = previousTotals.firstOrNull { it.currency == selectedCurrency }
+    val canGoNext: Boolean get() = month < currentMonth
+}
+
+class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> LocalDate = LocalDate::now) :
+    ViewModel() {
+    private val _state = MutableStateFlow<ScreenState<ExpensesContent>>(ScreenState.Loading)
+    val state: StateFlow<ScreenState<ExpensesContent>> = _state
+
+    private var month: YearMonth = YearMonth.from(today())
+    private var chosenCurrency: String? = null
+
+    // Cancelled by every newer load or mutation, so a slower, older GET can never land last.
+    private var loadJob: Job? = null
+
+    // The write in flight, if any; see mutate().
+    private var mutation: Job? = null
+
+    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.failing(e.toUserMessage(EXPENSES_MESSAGES), reload) }
+            }
+        }
+
+    fun refresh() {
+        _state.update { it.refreshing() }
+        load(reload = true)
+    }
+
+    fun refreshIfUnloaded() {
+        if (state.value !is ScreenState.Data) refresh()
+    }
+
+    fun showMonth(target: YearMonth) {
+        val clamped = minOf(target, YearMonth.from(today()))
+        if (clamped == month && state.value is ScreenState.Data) return
+        month = clamped
+        refresh()
+    }
+
+    fun previousMonth() = showMonth(month.minusMonths(1))
+
+    fun nextMonth() = showMonth(month.plusMonths(1))
+
+    fun selectCurrency(code: String) {
+        chosenCurrency = code
+        _state.update { s -> if (s is ScreenState.Data) s.copy(value = s.value.copy(selectedCurrency = code)) else s }
+    }
+
+    fun errorShown() {
+        _state.update { it.errorShown() }
+    }
+
+    fun create(input: ExpenseIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) { api.create(input) }
+
+    fun update(id: String, input: ExpenseUpdate, onSuccess: () -> Unit = {}) =
+        mutate(onSuccess) { api.update(id, input) }
+
+    fun delete(expense: ExpenseOut, onSuccess: () -> Unit = {}) = mutate(onSuccess) { api.delete(expense.id) }
+
+    fun restore(expense: ExpenseOut) = mutate(onSuccess = {}) { api.restore(expense.id, expense.toInput()) }
+
+    private fun load(reload: Boolean) {
+        loadJob?.cancel()
+        val target = month
+        loadJob = launchGuarded(reload) {
+            try {
+                show(target, api.month(target))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed switch leaves the old month on screen; month must keep matching it.
+                (_state.value as? ScreenState.Data)?.let { month = it.value.month }
+                throw e
+            }
+        }
+    }
+
+    // A mutation is never cancelled: the write may already have happened. Its reload goes
+    // through load(), which cancels any older in-flight GET so that the newest month wins.
+    // One at a time: a write while another is in flight is dropped, so a double tap on Save
+    // cannot POST the same expense twice.
+    private fun mutate(onSuccess: () -> Unit, call: suspend () -> Unit) {
+        if (mutation?.isActive == true) return
+        mutation = launchGuarded {
+            call()
+            onSuccess()
+            load(reload = false)
+        }
+    }
+
+    // Not `apply`: a member by that name would shadow the stdlib scope function in this class.
+    private fun show(target: YearMonth, page: ExpenseMonth) {
+        val currencies = page.totals.map { it.currency }
+        val selected = chosenCurrency?.takeIf { it in currencies }
+            ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
+        val content =
+            ExpensesContent(target, YearMonth.from(today()), page.items, page.totals, page.previousTotals, selected)
+        // Keep an error a mutation raised while this load was in flight.
+        _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }
+    }
+}

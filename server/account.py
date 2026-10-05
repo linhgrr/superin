@@ -26,6 +26,7 @@ from server.billing_routes import get_play_verifier
 from server.config import Settings
 from server.logging_config import get_logger
 from server.models import (
+    DeletedId,
     Device,
     Entitlement,
     NotificationPref,
@@ -64,6 +65,7 @@ _CORE_OWNED: list[type[Document]] = [
     NotificationPref,
     NotifiedEvent,
     ScheduledJob,
+    DeletedId,
 ]
 
 

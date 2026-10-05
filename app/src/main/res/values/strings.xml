@@ -24,6 +24,7 @@
     <string name="apps_empty_body">Each app you install gives Superin a new ability</string>
     <string name="apps_proactive_notifications">Proactive notifications</string>
     <string name="apps_action_browse_store">Browse the Store</string>
+    <string name="apps_add_more">Add more</string>
     <string name="apps_uninstall_title">Remove %1$s?</string>
     <string name="apps_uninstall_body">Your data is kept.</string>
     <string name="cd_app_options">Options for %1$s</string>

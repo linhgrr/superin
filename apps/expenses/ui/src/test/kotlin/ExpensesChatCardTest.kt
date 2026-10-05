@@ -1,0 +1,241 @@
+package com.superin.apps.expenses
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+private val TODAY = LocalDate.of(2026, 10, 5)
+
+private val LUNCH = ExpenseCard(
+    expenseId = "e1",
+    title = "Lunch",
+    amount = "14",
+    currency = "USD",
+    category = ExpenseCategory.Food,
+    spentOn = TODAY,
+    monthTotal = "326.50",
+    event = ExpenseCardEvent.Logged,
+)
+
+private const val RESTORED_E1 =
+    """{"id":"e1","amount":"14","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05","created_at":"2026-10-05T08:00:00Z"}"""
+
+private const val NOT_FOUND = """{"error":{"code":"expenses_not_found","params":{},"request_id":"r"}}"""
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// en-rUS pins "$14.00", "September" and the English strings.
+@Config(sdk = [36], application = android.app.Application::class, qualifiers = "en-rUS")
+class ExpensesChatCardTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val compose = createComposeRule(dispatcher)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun show(
+        card: ExpenseCard,
+        ui: ExpenseCardUi = ExpenseCardUi(),
+        onOpen: (() -> Unit)? = {},
+        onUndo: () -> Unit = {},
+    ) = compose.setContent { SuperinTheme { ExpensesChatCard(card, ui, TODAY, onOpen, {}, onUndo) } }
+
+    @Test
+    fun `params parse into the card, and a card missing a key or with a bad date falls back to null`() {
+        val params = mapOf(
+            "expenseId" to "e1",
+            "amount" to "14",
+            "currency" to "USD",
+            "category" to "food",
+            "spentOn" to "2026-10-05",
+            "monthTotal" to "326.50",
+            "event" to "updated",
+        )
+        val card = ChatCard(appId = "expenses", title = "Lunch", params = params)
+
+        assertEquals(LUNCH.copy(event = ExpenseCardEvent.Updated), expenseCardOf(card))
+        assertEquals(ExpenseCardEvent.Logged, expenseCardOf(card.copy(params = params - "event"))?.event)
+        for (key in params.keys - "event") {
+            assertNull(key, expenseCardOf(card.copy(params = params - key)))
+        }
+        assertNull(expenseCardOf(card.copy(params = params + ("spentOn" to "yesterday"))))
+        assertNull(expenseCardOf(card.copy(params = params + ("amount" to "lots"))))
+        assertNull(expenseCardOf(card.copy(params = null)))
+    }
+
+    @Test
+    fun `shows the amount, title, category and day pills and the month line like the mock`() {
+        show(LUNCH)
+        for (text in listOf("$14.00", "Lunch", "Food", "Today", "This month on food: $326.50", "Expense logged")) {
+            compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a card from an earlier month says that month`() {
+        show(LUNCH.copy(spentOn = LocalDate.of(2026, 9, 28)))
+        compose.onNodeWithText("September on food: $326.50", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the updated event reads Expense updated`() {
+        show(LUNCH.copy(event = ExpenseCardEvent.Updated))
+        compose.onNodeWithText("Expense updated", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Edit and the card itself call onOpen`() {
+        var opened = 0
+        show(LUNCH, onOpen = { opened++ })
+        compose.onNodeWithText(string(R.string.expenses_card_edit)).performClick()
+        compose.onNodeWithText("Lunch", useUnmergedTree = true).performClick()
+        assertEquals(2, opened)
+    }
+
+    @Test
+    fun `a deleted card shows Undo only and ignores taps`() {
+        var opened = 0
+        var undone = 0
+        show(LUNCH, ExpenseCardUi(deleted = true), onOpen = { opened++ }, onUndo = { undone++ })
+        compose.onNodeWithText(string(R.string.expenses_deleted), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_card_edit)).assertDoesNotExist()
+        compose.onNodeWithText("Lunch", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(0, opened)
+        assertEquals(1, undone)
+    }
+
+    @Test
+    fun `an error shows inline`() {
+        show(LUNCH, ExpenseCardUi(error = UserMessage(R.string.expenses_not_found)))
+        compose.onNodeWithText(string(R.string.expenses_not_found), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Delete calls DELETE, shows Undo, and Undo POSTs restore with the card's own fields`() = runTest(dispatcher) {
+        val calls = mutableListOf<String>()
+        var posted: String? = null
+        val http = platformHttp(dispatcher) { request ->
+            calls += "${request.method.value} ${request.url.encodedPath}"
+            if (request.method == HttpMethod.Delete) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                posted = (request.body as TextContent).text
+                respond(RESTORED_E1, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = ExpenseCardViewModel(ExpensesApi(http), LUNCH)
+
+        vm.delete()
+        advanceUntilIdle()
+        assertEquals(ExpenseCardUi(deleted = true), vm.state.value)
+        vm.undo()
+        advanceUntilIdle()
+
+        assertEquals(ExpenseCardUi(), vm.state.value)
+        assertEquals(
+            listOf("DELETE /v1/apps/expenses/expenses/e1", "POST /v1/apps/expenses/expenses/e1/restore"),
+            calls,
+        )
+        assertEquals(
+            """{"amount":"14","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05"}""",
+            posted,
+        )
+    }
+
+    @Test
+    fun `a double tap on Delete or Undo sends one request`() = runTest(dispatcher) {
+        val calls = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            calls += request.method.value
+            if (request.method == HttpMethod.Delete) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(RESTORED_E1, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = ExpenseCardViewModel(ExpensesApi(http), LUNCH)
+
+        vm.delete()
+        vm.delete()
+        advanceUntilIdle()
+        vm.undo()
+        vm.undo()
+        advanceUntilIdle()
+
+        assertEquals(listOf("DELETE", "POST"), calls)
+    }
+
+    @Test
+    fun `a failed delete shows the plugin's message inline and keeps the actions`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { respond(NOT_FOUND, HttpStatusCode.NotFound, JSON_HEADERS) }
+        val vm = ExpenseCardViewModel(ExpensesApi(http), LUNCH)
+
+        vm.delete()
+        advanceUntilIdle()
+
+        assertEquals(ExpenseCardUi(error = UserMessage(R.string.expenses_not_found)), vm.state.value)
+    }
+
+    @Test
+    fun `an Undo past the 30-day window says so inline and the card stays deleted`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Delete) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(NOT_FOUND, HttpStatusCode.NotFound, JSON_HEADERS)
+            }
+        }
+        val vm = ExpenseCardViewModel(ExpensesApi(http), LUNCH)
+
+        vm.delete()
+        advanceUntilIdle()
+        vm.undo()
+        advanceUntilIdle()
+
+        assertEquals(ExpenseCardUi(deleted = true, error = UserMessage(R.string.expenses_not_found)), vm.state.value)
+        assertFalse(vm.state.value.pending)
+    }
+
+    @Test
+    fun `AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse`() {
+        val http = platformHttp(dispatcher) { respond("", HttpStatusCode.NoContent) }
+        val card = ChatCard(appId = "expenses", title = "Lunch", params = mapOf("expenseId" to "e1"))
+        compose.setContent { SuperinTheme { ExpensesAppEntry().ChatCard(card, PlatformContext(http), null) } }
+        compose.onNodeWithText("Lunch", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_card_edit)).assertDoesNotExist()
+    }
+}

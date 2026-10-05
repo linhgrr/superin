@@ -53,6 +53,8 @@ ICONS = [
     "expand_more",
     "add",
     "remove",
+    "chevron_left",
+    "chevron_right",
 ]
 
 # Icons a plugin owns rather than the SDK: an app's own identity, shipped in its
@@ -63,6 +65,14 @@ PLUGIN_ICONS = {
     "apps/todo/ui/src/main/res/drawable/todo_ic_app.xml": "task_alt",
     "apps/reminders/ui/src/main/res/drawable/reminders_ic_app.xml": "alarm",
     "apps/notes/ui/src/main/res/drawable/notes_ic_app.xml": "sticky_note_2",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_app.xml": "account_balance_wallet",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_food.xml": "restaurant",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_transport.xml": "directions_car",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_shopping.xml": "shopping_bag",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_bills.xml": "receipt_long",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_entertainment.xml": "movie",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_health.xml": "health_and_safety",
+    "apps/expenses/ui/src/main/res/drawable/expenses_ic_other.xml": "category",
     "apps/habits/ui/src/main/res/drawable/habits_ic_app.xml": "local_fire_department",
     "apps/habits/ui/src/main/res/drawable/habits_ic_check.xml": "check",
 }

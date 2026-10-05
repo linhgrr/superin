@@ -1,0 +1,44 @@
+package com.superin.apps.expenses
+
+import com.superin.apps.expenses.generated.ExpenseIn
+import com.superin.apps.expenses.generated.ExpenseMonth
+import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.UserMessage
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import java.time.YearMonth
+
+private const val EXPENSES_PATH = "/v1/apps/expenses/expenses"
+
+// Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
+internal val EXPENSES_MESSAGES = mapOf("expenses_not_found" to UserMessage(R.string.expenses_not_found))
+
+// Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
+// PlatformHttp turns a non-2xx into an ApiException carrying the backend code.
+class ExpensesApi(http: PlatformHttp) {
+    private val client: HttpClient = http.client
+
+    /** One month, unpaginated (<= 500 rows server-side), with its totals and the previous month's. */
+    suspend fun month(month: YearMonth): ExpenseMonth =
+        client.get(EXPENSES_PATH) { url { parameters.append("month", month.toString()) } }.body()
+
+    suspend fun create(input: ExpenseIn): ExpenseOut = client.post(EXPENSES_PATH) { setBody(input) }.body()
+
+    suspend fun update(id: String, input: ExpenseUpdate): ExpenseOut =
+        client.patch("$EXPENSES_PATH/$id") { setBody(input) }.body()
+
+    suspend fun delete(id: String) {
+        client.delete("$EXPENSES_PATH/$id")
+    }
+
+    /** Undo of a delete: back under [id], so a chat card that names it stays right. */
+    suspend fun restore(id: String, input: ExpenseIn): ExpenseOut =
+        client.post("$EXPENSES_PATH/$id/restore") { setBody(input) }.body()
+}
