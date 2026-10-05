@@ -26,4 +26,27 @@
     <string name="shopping_aisle_household">Household</string>
     <string name="shopping_aisle_personal_care">Personal care</string>
     <string name="shopping_aisle_other">Other</string>
+    <!-- Screen -->
+    <string name="shopping_add_hint">Add items…</string>
+    <string name="shopping_add">Add</string>
+    <string name="shopping_empty_title">Nothing to buy</string>
+    <string name="shopping_empty_body">Type what you need above, or tell Superin.</string>
+    <string name="shopping_bought">Bought · %d</string>
+    <string name="shopping_clear">Clear</string>
+    <string name="shopping_delete">Delete</string>
+    <string name="shopping_deleted">Item removed</string>
+    <string name="shopping_undo">Undo</string>
+    <plurals name="shopping_clear_title">
+        <item quantity="one">Clear %d bought item?</item>
+        <item quantity="other">Clear %d bought items?</item>
+    </plurals>
+    <string name="shopping_clear_body">They come off your list for good.</string>
+    <string name="shopping_clear_confirm">Clear all</string>
+    <string name="shopping_cancel">Cancel</string>
+    <!-- Item editor -->
+    <string name="shopping_editor_title">Edit item</string>
+    <string name="shopping_field_name">Name</string>
+    <string name="shopping_field_quantity">Quantity</string>
+    <string name="shopping_field_aisle">Aisle</string>
+    <string name="shopping_save">Save</string>
 </resources>

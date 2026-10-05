@@ -24,4 +24,26 @@
     <string name="shopping_aisle_household">Đồ gia dụng</string>
     <string name="shopping_aisle_personal_care">Chăm sóc cá nhân</string>
     <string name="shopping_aisle_other">Khác</string>
+    <!-- Màn hình -->
+    <string name="shopping_add_hint">Thêm món…</string>
+    <string name="shopping_add">Thêm</string>
+    <string name="shopping_empty_title">Chưa cần mua gì</string>
+    <string name="shopping_empty_body">Gõ món cần mua ở trên, hoặc nhắn cho Superin.</string>
+    <string name="shopping_bought">Đã mua · %d</string>
+    <string name="shopping_clear">Dọn</string>
+    <string name="shopping_delete">Xoá</string>
+    <string name="shopping_deleted">Đã xoá món</string>
+    <string name="shopping_undo">Hoàn tác</string>
+    <plurals name="shopping_clear_title">
+        <item quantity="other">Dọn %d món đã mua?</item>
+    </plurals>
+    <string name="shopping_clear_body">Các món này sẽ bị xoá hẳn khỏi danh sách.</string>
+    <string name="shopping_clear_confirm">Dọn hết</string>
+    <string name="shopping_cancel">Huỷ</string>
+    <!-- Trình sửa món -->
+    <string name="shopping_editor_title">Sửa món</string>
+    <string name="shopping_field_name">Tên</string>
+    <string name="shopping_field_quantity">Số lượng</string>
+    <string name="shopping_field_aisle">Quầy hàng</string>
+    <string name="shopping_save">Lưu</string>
 </resources>
