@@ -68,7 +68,7 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
   keys: ids, enum codes, ISO dates, and numbers as strings. There are at most 10 keys of
   at most 200 characters each (`ChatCard`). `title` is the user's own data, never backend
   prose. The event is a code that the client words (`logged`, `updated`, `checked_in`,
-  `added`, `saved`).
+  `added`, `saved`). A card's params are display data, never the source of a write: a card that deletes keeps what DELETE returned and sends that back on Undo.
 - Every card is an `ActionCard` from `:platform-sdk`. Its per-card ViewModel is keyed by
   `ChatCard.id`, falling back to `<item id>:<event>` for a null id, as Todo does.
 - A card whose params do not parse falls back to `DefaultChatCard`, as Todo does.
@@ -79,10 +79,11 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
 
 - Tool names are `<id>.<verb>`, and descriptions are English literals. List tools are
   `read_only=True`, capped at 50 rows, and return local dates. A result that can carry
-  long user text returns a 200-character excerpt, the same as Notes `EXCERPT_CHARS`. Descriptions are ASCII-only (`server/tests/test_plugin_conformance.py`): write symbols as words, e.g. "dollar sign means USD", "the dong sign or a trailing k/d on a Vietnamese amount means VND".
+  long user text returns a 200-character excerpt, the same as Notes `EXCERPT_CHARS`. Descriptions are ASCII-only (`server/tests/test_plugin_conformance.py`): write symbols as words, e.g. "dollar sign means USD", "the dong sign or a trailing d on a Vietnamese amount means VND; a trailing k means thousand, not a currency".
 - Tools that edit or delete take an id from the app's list tool. A missing id returns
   `{"error": "not_found"}`, as `reminders.delete` does. It does not raise: a raise
   becomes `tool_failed`, which the model cannot act on.
+- **A tool never takes from memory or locale a fact the user did not type.** Where a required field can be guessed (Expenses' currency), the tool takes `<field>_evidence: str`: the exact characters of the user's message that name it. The server checks that the evidence is in `ctx.user_message` (the current chat message, set by the platform for chat turns; None on REST, triggers and the notification composer) and that it actually names the thing; otherwise it returns `{"error": "ask_<field>"}` and the description tells the model to ask. A description alone does not hold: Expenses said "never guess" and the model logged VND from memory on its first day.
 - REST routes live under `/v1/apps/<id>` (mounted by the platform, gated on install and
   entitlement) and take `Depends(get_app_context)`. Errors are `AppError("<id>_…")`, each
   with a string resource of the same name in the plugin's `values/` and `values-vi/`, and
@@ -92,6 +93,7 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
 - **Restore** (the Undo of a delete; Expenses, Shopping and Journal) is a single shape,
   the same one as Reminders: `POST /<plural>/{id}/restore`. The body is the full row. The
   handler calls `ctx.repo(M).restore(id, **fields)`.
+  - `DELETE /<plural>/{id}` answers **200 with the deleted row** (`<X>Out`) wherever the app offers Undo; `ScopedRepo.delete` returns the deleted document (`find_one_and_delete`), None where it used to return False. That row is the only body a client may send to `restore` — never a chat card's params, a list row loaded earlier, or any snapshot: the user may have edited the item since (Expenses, 2026-10-05: a card restored $14 over an edit to $20). A DELETE with no Undo (Habits' `DELETE /habits/{id}`) stays 204.
   - `ScopedRepo.delete` records an **id-only** marker,
     `deleted_ids{user_id, collection, doc_id, expires_at}`, kept for 30 days and swept on
     account deletion.
@@ -204,7 +206,7 @@ indexes: (user_id, spent_on -1, _id -1)
 
 | Tool | Behaviour | Card |
 |---|---|---|
-| `expenses.log(amount, currency, title, category, spent_on?)` | Logs one expense. The description says: *currency is the ISO code the user stated or that a symbol makes unambiguous (the dollar, euro, pound, yen and dong signs map to USD, EUR, GBP, JPY and VND; worded in ASCII per §1.4); if neither, ask the user — never guess*. | `logged` |
+| `expenses.log(amount, currency, currency_evidence, title, category, spent_on?)` | Logs one expense. The description says (ASCII per §1.4): *currency is the ISO code of the currency the user named in this message; currency_evidence is the amount with its currency exactly as typed (or the user's answer to an ask); a currency is named only by its sign, code or name, a trailing k means thousand, not a currency, and what you know about the user is not something they typed; if the message names none, ask — never guess*. The server returns `ask_currency` when the evidence is not in the message or names no currency. | | `logged` |
 | `expenses.list(month?, category?, limit=20)` | read-only, newest first, `month` = `YYYY-MM` (default: the current local month). | — |
 | `expenses.summary(month?)` | read-only: per currency, the month total, totals by category, and the previous month's total. | — |
 | `expenses.update(expense_id, amount?, currency?, title?, category?, spent_on?)` | Partial update. | `updated` |
@@ -222,7 +224,7 @@ Header "Expenses ✓ Expense logged" (or "Expense updated"). Below it:
 - the title;
 - pills: the category label, and the day ("Today", "Yesterday", or the medium date);
 - "This month on food: $326.50", or "September on food: …" when `spentOn` is not in the
-  current month. It is a snapshot from when the card was emitted.
+  current month. It is a snapshot from when the card was emitted; the card keeps the row DELETE returned, and Undo restores that row.
 
 Actions:
 - **Edit** opens the screen at that expense with its editor open. The whole card is
@@ -267,7 +269,7 @@ expense. With no params, the screen opens on the current month.
   total}] }`. At most 500 items per month (`ponytail:` → cursor pagination when someone
   logs more). Totals come from a `$group` aggregation through the scoped repo, so they
   stay correct even past the cap.
-- `POST /expenses` (201), `PATCH /expenses/{id}`, `DELETE /expenses/{id}` (204),
+- `POST /expenses` (201), `PATCH /expenses/{id}`, `DELETE /expenses/{id}` (200, the deleted `ExpenseOut`),
   `POST /expenses/{id}/restore` (200, or 404 `expenses_not_found` per §1.4 "Restore").
 - Errors: `expenses_not_found` (404). A bad `month` is FastAPI's own 422 from
   `Query(pattern=)`.
@@ -464,7 +466,7 @@ back stack for nothing.
 
 - `GET /items` → `{items}` (all, at most 300).
 - `POST /items` `{items: [ItemIn]}` (1–30) → `AddResult {added, already_listed, restored}`.
-- `PATCH /items/{id}`, `DELETE /items/{id}` (204), `POST /items/{id}/restore` (after a
+- `PATCH /items/{id}`, `DELETE /items/{id}` (200, the deleted `ItemOut`), `POST /items/{id}/restore` (after a
   swipe Undo; §1.4 "Restore"), `POST /items/clear-checked` → `{removed: n}`.
 - Errors: `shopping_not_found`, `shopping_list_full`.
 
@@ -547,7 +549,7 @@ project…", and that mock will be re-shot.
 ### 5.5 REST — `/v1/apps/journal`
 
 - `GET /entries?month=YYYY-MM` → `{items}` (at most 300 per month, `ponytail:`).
-- `POST /entries` (201), `PATCH /entries/{id}`, `DELETE /entries/{id}` (204),
+- `POST /entries` (201), `PATCH /entries/{id}`, `DELETE /entries/{id}` (200, the deleted `EntryOut`),
   `POST /entries/{id}/restore` (§1.4 "Restore").
 - Errors: `journal_not_found`. A bad `month` is FastAPI's own 422.
 
@@ -603,6 +605,8 @@ Fable reviewed this spec in place of the owner, and its fixes are folded in abov
     deferred delete.
 - **Tool descriptions:** ASCII-only, because the plugin conformance test enforces it. The spec's first `$→USD … ₫/đ→VND` wording failed it during Expenses Task 2.
 - **Future dates:** tools refuse them (`future_date`). The final review of Expenses found a model could log a planned purchase into a month the screen cannot reach.
+- **Guessable fields:** evidence parameter checked against `ctx.user_message` (Anthropic Citations shape: the API validates cited text against the source); memory is never evidence; k is thousand. Prior art also: Rasa/Dialogflow required slots reprompt and never fill from the profile; Stripe requires `currency` with no account default.
+- **Undo body:** what DELETE returned (Postgres `DELETE … RETURNING`, MongoDB `findOneAndDelete`, Stripe's DELETE returns the object); card params are display.
 
 ## 8. Out of scope
 
