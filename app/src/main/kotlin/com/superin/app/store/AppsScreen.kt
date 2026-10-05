@@ -1,5 +1,6 @@
 package com.superin.app.store
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +37,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -367,24 +374,35 @@ private fun RecentActivityCard(
     }
 }
 
-/** The last cell of My apps: the Store keeps growing, so there is always more to add. */
+/** The last cell of My apps, drawn as the spec's dashed outline: the Store keeps growing, so there is always more to add. */
 @Composable
 private fun AddMoreTile(onClick: () -> Unit) {
     val label = stringResource(R.string.apps_add_more)
-    RaisedCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 148.dp).semantics {
-            semanticsOnClick(label = label, action = null)
-        },
+    val outline = MaterialTheme.colorScheme.outline
+    val shape = MaterialTheme.shapes.large
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 148.dp)
+            .clip(shape)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .drawBehind {
+                val radius = CornerRadius(shape.topStart.toPx(size, this))
+                drawRoundRect(
+                    color = outline,
+                    cornerRadius = radius,
+                    style = Stroke(
+                        width = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
+            }
+            .padding(Spacing.base),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(Spacing.base),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add), contentDescription = null)
-            Text(label, style = MaterialTheme.typography.titleSmall)
-        }
+        Icon(painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add), contentDescription = null)
+        Text(label, style = MaterialTheme.typography.titleSmall)
     }
 }
 
