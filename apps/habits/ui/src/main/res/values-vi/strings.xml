@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="habits_title">Habits</string>
-    <string name="habits_empty">Chưa có gì ở đây</string>
     <!-- Placeholder: xem values/strings.xml. -->
     <string name="habits_store_description">Một dòng mô tả Habits.</string>
     <!-- Placeholder: xem values/strings.xml. -->

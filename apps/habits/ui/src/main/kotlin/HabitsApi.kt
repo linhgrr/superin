@@ -1,61 +1,66 @@
 package com.superin.apps.habits
 
+import com.superin.apps.habits.generated.HabitIn
+import com.superin.apps.habits.generated.HabitStats
+import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.UserMessage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import java.time.LocalDate
+
+private const val HABITS_PATH = "/v1/apps/habits/habits"
+
+// Habits' own error codes (apps/habits/service/api.py). The SDK maps only the platform's.
+internal val HABITS_MESSAGES = mapOf(
+    "habits_not_found" to UserMessage(R.string.habits_not_found),
+    "habits_limit_reached" to UserMessage(R.string.habits_limit_reached),
+    "habits_bad_day" to UserMessage(R.string.habits_bad_day),
+)
 
 /**
- * Hand-written so a freshly stamped plugin compiles before anyone has run codegen --
- * and the one thing to replace **before the first commit**.
+ * Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
+ * PlatformHttp turns a non-2xx into an ApiException carrying the backend code.
  *
- * `tools/codegen/generate.py` writes these same two shapes into
- * `com.superin.apps.habits.generated` from the OpenAPI schema, so leaving these here
- * means CI's codegen-drift step reports two files the author never wrote, and keeping
- * both means two `HabitsItemOut` types in sibling packages with the explicit import
- * winning in one file only. Run codegen, import the generated pair here and in
- * `HabitsViewModel.kt` and `HabitsScreen.kt`, then delete these two and the
- * `kotlinx.serialization` imports above that only they used: the wire format gets
- * exactly one source. README §"Thêm một app con (plugin) mới" step 1.
+ * Every call that answers with a streak or dots sends the device's `today`: REST carries no zone,
+ * so the client says what day it is (spec §1.2).
  */
-@Serializable
-data class HabitsItemOut(
-    val id: String,
-    val title: String,
-    @SerialName("created_at") val createdAt: String,
-)
-
-@Serializable
-data class HabitsItemPage(
-    val items: List<HabitsItemOut>,
-    // Null on the last page. The comment is also what keeps ktlint from collapsing a
-    // two-property signature onto one line, which for a long app id would then be the
-    // line that breaks max_line_length.
-    @SerialName("next_cursor") val nextCursor: String? = null,
-)
-
-// A constant rather than a literal at the one call site: ktlint puts the first line of
-// an expression body beside the signature, and that line grows with the app id until it
-// breaks max_line_length. Every path this plugin adds belongs here for the same reason.
-private const val ITEMS_PATH = "/v1/apps/habits/items"
-
-// Always constructed from the PlatformHttp handed down by AppEntry.Content()'s
-// PlatformContext -- never a new one. That instance owns the single per-process
-// HttpClient and sets the base URL, the device id and the auth refresh;
-// check_isolation.py fails a plugin that builds its own.
 class HabitsApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
-    // No `limit`: the endpoint's own default (server/pagination.py's DEFAULT_LIMIT)
-    // decides the page size, so the client has one fewer knob to disagree with it on.
-    //
-    // No status-code handling either: PlatformHttp's response validator turns any
-    // non-2xx into an ApiException carrying the backend's parsed error code before
-    // .body() would run. Let it propagate to the ViewModel, which maps the code
-    // through toUserMessage().
-    suspend fun list(cursor: String?): HabitsItemPage = client.get(ITEMS_PATH) {
-        url { cursor?.let { parameters.append("cursor", it) } }
+    /** Every habit (<= 50 server-side), in creation order. */
+    suspend fun list(today: LocalDate): List<HabitSummary> =
+        client.get(HABITS_PATH) { parameter("today", today) }.body()
+
+    suspend fun create(name: String, today: LocalDate): HabitSummary = client.post(HABITS_PATH) {
+        parameter("today", today)
+        setBody(HabitIn(name = name))
     }.body()
+
+    suspend fun rename(id: String, name: String, today: LocalDate): HabitSummary = client.patch("$HABITS_PATH/$id") {
+        parameter("today", today)
+        setBody(HabitIn(name = name))
+    }.body()
+
+    /** The habit and its whole history; there is no undo (spec §3.5). */
+    suspend fun delete(id: String) {
+        client.delete("$HABITS_PATH/$id")
+    }
+
+    /** Streak, best, total and the check-in days of the last 84. */
+    suspend fun stats(id: String, today: LocalDate): HabitStats =
+        client.get("$HABITS_PATH/$id/stats") { parameter("today", today) }.body()
+
+    suspend fun checkIn(id: String, day: LocalDate, today: LocalDate): HabitSummary =
+        client.put("$HABITS_PATH/$id/checkins/$day") { parameter("today", today) }.body()
+
+    suspend fun undoCheckIn(id: String, day: LocalDate, today: LocalDate): HabitSummary =
+        client.delete("$HABITS_PATH/$id/checkins/$day") { parameter("today", today) }.body()
 }

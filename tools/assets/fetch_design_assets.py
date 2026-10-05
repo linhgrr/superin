@@ -63,6 +63,8 @@ PLUGIN_ICONS = {
     "apps/todo/ui/src/main/res/drawable/todo_ic_app.xml": "task_alt",
     "apps/reminders/ui/src/main/res/drawable/reminders_ic_app.xml": "alarm",
     "apps/notes/ui/src/main/res/drawable/notes_ic_app.xml": "sticky_note_2",
+    "apps/habits/ui/src/main/res/drawable/habits_ic_app.xml": "local_fire_department",
+    "apps/habits/ui/src/main/res/drawable/habits_ic_check.xml": "check",
 }
 
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL

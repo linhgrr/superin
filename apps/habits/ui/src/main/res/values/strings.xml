@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="habits_title">Habits</string>
-    <string name="habits_empty">Nothing here yet</string>
     <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
          in values-vi/, before anyone can install this plugin. -->
     <string name="habits_store_description">One line about what Habits does.</string>

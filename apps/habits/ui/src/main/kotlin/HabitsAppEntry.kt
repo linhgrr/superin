@@ -1,7 +1,6 @@
 package com.superin.apps.habits
 
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
@@ -38,15 +37,6 @@ class HabitsAppEntry : AppEntry {
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
-        // `params` are this plugin's own keys, carried uninterpreted from whatever
-        // ChatCard the user tapped. Unused until this plugin emits a card that points
-        // at something; read them in a LaunchedEffect(params), never on every
-        // recomposition.
-        // The Route, not the Screen: the Screen is a pure function of state (see
-        // HabitsScreen.kt), so it is the Route that owns the ViewModel. `viewModel { }`
-        // scopes it to this plugin's NavBackStackEntry, which is right for a plugin --
-        // the shell's own ViewModels are Activity-scoped for a navigation reason of
-        // their own, see MainActivity.openTab.
-        HabitsRoute(viewModel { HabitsViewModel(HabitsApi(platform.http)) })
+        // Task 4 replaces this with HabitsRoute.
     }
 }

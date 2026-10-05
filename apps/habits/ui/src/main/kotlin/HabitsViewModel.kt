@@ -2,148 +2,162 @@ package com.superin.apps.habits
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.apps.habits.generated.HabitStats
+import com.superin.apps.habits.generated.HabitSummary
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.errorShown
 import com.superin.platform.sdk.ui.failing
 import com.superin.platform.sdk.ui.refreshing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+/** The write key of a habit not created yet: a stored id is a Mongo ObjectId, never empty. */
+private const val NEW = ""
+
+/** The open detail sheet: which habit, and its stats once they land or why they did not. */
+data class HabitDetail(
+    val habitId: String,
+    val stats: HabitStats? = null,
+    val error: UserMessage? = null,
+)
 
 /**
- * Everything this screen needs alongside its list travels in here, not on
- * [ScreenState]'s branches -- that is what keeps the platform's state type cheap to
- * change. Must be effectively immutable: [ScreenState.Data] is only structurally
- * compared, so a mutated-and-re-emitted list recomposes nothing.
- *
- * @param hasMore true while the server has more items than [items] holds. The cursor
- *   itself stays private to [HabitsViewModel] -- a fetch parameter, not something the
- *   screen needs -- so this Boolean is the one bit of paging state the payload carries.
+ * The habits as the server summarised them for [today]. Streaks and dots are never computed here
+ * (spec §3.2): a write shows the row the server answered with, then reloads.
  */
-data class HabitsContent(val items: List<HabitsItemOut>, val hasMore: Boolean = false)
+data class HabitsContent(
+    val habits: List<HabitSummary>,
+    val today: LocalDate,
+    val detail: HabitDetail? = null,
+) {
+    val doneToday: Int get() = habits.count { it.checkedToday }
+}
 
-class HabitsViewModel(private val api: HabitsApi) : ViewModel() {
+class HabitsViewModel(private val api: HabitsApi, private val today: () -> LocalDate = LocalDate::now) :
+    ViewModel() {
     private val _state = MutableStateFlow<ScreenState<HabitsContent>>(ScreenState.Loading)
     val state: StateFlow<ScreenState<HabitsContent>> = _state
 
-    // The server-issued cursor for the next page. Deliberately not part of
-    // HabitsContent: refresh() and loadMore() carry it forward without a state write
-    // of their own, and only the Boolean it implies goes out in the payload.
-    private var cursor: String? = null
+    // Cancelled by every newer load, so a slower, older GET can never land last.
+    private var loadJob: Job? = null
+    private var statsJob: Job? = null
 
-    // Named launchGuarded rather than `run` so it does not shadow Kotlin's stdlib `run`
-    // scope function inside this class. Every coroutine this ViewModel starts goes
-    // through it, so the two error positions below are decided in exactly one place.
-    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit) {
+    // Writes in flight, by habit id (NEW for a create). A second write on a habit while one is in
+    // flight is dropped: a double tap on Save cannot create two habits, and two check-ins on one
+    // habit never race each other's streak recompute on the server (streaks.py `_recompute`).
+    private val writing = mutableSetOf<String>()
+
+    private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
-                // Rethrow before the Exception catch below: CancellationException IS an
-                // Exception, and Kotlin takes the first matching clause, so reversing
-                // this order would silently swallow cancellation and break structured
-                // concurrency.
                 throw e
             } catch (e: Exception) {
-                // failing(), not a bare ScreenState.Error: a failure over a standing
-                // list -- a failed mutation, or a refresh that finds nothing wrong with
-                // what is already on screen -- must not blank it. Only a failure with
-                // nothing loaded yet becomes Error, which is the transition failing()
-                // encodes. Once this plugin raises an AppError("habits_..."), pass
-                // its code -> UserMessage map to toUserMessage(): the SDK maps only the
-                // platform's own vocabulary and never learns a plugin's codes.
-                // `reload` marks a failed refresh, which the screen's snackbar answers with
-                // Retry; a failed action keeps its own control and gets none.
-                _state.update { it.failing(e.toUserMessage(), reload) }
+                _state.update { it.failing(e.toUserMessage(HABITS_MESSAGES), reload) }
             }
         }
+
+    fun refresh() {
+        _state.update { it.refreshing() }
+        load(reload = true)
     }
 
-    /** The snackbar that showed [ScreenState.Data.error] has left; forget it. */
+    /** On arrival and on every return: also reloads a list read on an earlier day, whose dots are a day off. */
+    fun refreshIfUnloaded() {
+        val shown = state.value
+        if (shown !is ScreenState.Data || shown.value.today != today()) refresh()
+    }
+
     fun errorShown() {
         _state.update { it.errorShown() }
     }
 
-    /** Replaces the list with the first page. */
-    fun refresh() = launchGuarded(reload = true) {
-        // Only refresh, not the mutations: each of those applies a result it already has
-        // and shows no indicator of its own.
-        _state.update { it.refreshing() }
-        val page = api.list(cursor = null)
-        cursor = page.nextCursor
-        _state.value = ScreenState.Data(HabitsContent(page.items, page.nextCursor != null))
+    fun create(name: String, onSuccess: () -> Unit = {}) = mutate(NEW, onSuccess) { put(api.create(name, it)) }
+
+    fun rename(id: String, name: String, onSuccess: () -> Unit = {}) =
+        mutate(id, onSuccess) { put(api.rename(id, name, it)) }
+
+    /** Checks [day] in when [checked], out otherwise. */
+    fun toggle(id: String, day: LocalDate, checked: Boolean) = mutate(id, onSuccess = {}) {
+        put(if (checked) api.checkIn(id, day, it) else api.undoCheckIn(id, day, it))
     }
 
-    /**
-     * Loads the list only if there is nothing loaded yet.
-     *
-     * For a caller whose effect re-runs while this ViewModel does not. `HabitsAppEntry`
-     * builds it with `viewModel { }`, scoping it to the `NavBackStackEntry`, which survives
-     * a configuration change -- rotation, fold, split-screen resize, dark-mode toggle --
-     * while the composition around it is rebuilt. Unguarded, each of those costs a request
-     * and, since [refresh] sets the refreshing flag, paints a pull indicator over a list
-     * nobody asked to reload.
-     *
-     * Here rather than as an `if` in the screen: *when* a load is needed is a fact about
-     * this ViewModel's state, not a rendering decision. [ScreenState.Data] -- a list
-     * standing on screen -- is the only state a reload would disturb, so it is the whole
-     * predicate; see the comment in the body.
-     */
-    fun refreshIfUnloaded() {
-        // Not `is ScreenState.Loading`: [ScreenState.Error] is "a first load that produced
-        // nothing to keep" by its own KDoc, which is equally unloaded -- so treating it as
-        // loaded would leave a launch that failed offline stuck on the error screen with no
-        // retry beyond the user's own tap. [ScreenState.Data] is the only state a reload
-        // would disturb, so it is the whole predicate.
-        if (state.value !is ScreenState.Data) refresh()
-    }
-
-    fun loadMore() {
-        val requestCursor = cursor ?: return
-        launchGuarded {
-            val page = api.list(cursor = requestCursor)
-            // A refresh landed while this page was in flight and reset the cursor chain,
-            // so this response belongs to a pagination sequence that no longer exists.
-            // Dropping it is not a lost page: the refreshed first page is what the user
-            // is looking at, and appending page three to it would leave page two missing
-            // for the session.
-            if (cursor != requestCursor) return@launchGuarded
-            // Read fresh, after the await, not captured before launchGuarded started: a
-            // mutation racing this load-more must not be clobbered by a stale snapshot.
-            val current = (_state.value as? ScreenState.Data)?.value?.items.orEmpty()
-            // Append rather than replace, and guard against a double-tap appending the
-            // same page twice.
-            val known = current.mapTo(mutableSetOf()) { it.id }
-            val merged = current + page.items.filterNot { it.id in known }
-            cursor = page.nextCursor
-            _state.value = ScreenState.Data(HabitsContent(merged, page.nextCursor != null))
+    fun delete(id: String) = mutate(id, onSuccess = {}) {
+        api.delete(id)
+        edit { c ->
+            c.copy(habits = c.habits.filterNot { h -> h.id == id }, detail = c.detail?.takeIf { d -> d.habitId != id })
         }
     }
 
-    // No mutation is stamped above on purpose -- this generator only knows a read path --
-    // but four rules govern whichever one you add here, because getting them wrong is
-    // invisible until a row silently disappears. apps/todo/ui is the worked example.
-    //
-    // 1. A mutation applies what its own response already told it, locally. It does not
-    //    reload.
-    // 2. Reloading page one is not merely costly, it is wrong: a row on a later page is
-    //    absent from page one, so a merge that keeps the ids it already has keeps a
-    //    deleted row forever and shows a stale value for one that changed since. Only a
-    //    create prepended to the front is safe that way, and only because the server
-    //    sorts newest first.
-    // 3. Any affordance that starts a mutation must be gated on `state is
-    //    ScreenState.Data`: a helper that applies a mutation's result has nothing to
-    //    apply it to otherwise, and typically no error to surface when it silently
-    //    no-ops.
-    // 4. The new method reaches the UI as one more callback parameter on HabitsScreen,
-    //    filled in by HabitsRoute with a `vm::` reference. Never by handing the Screen --
-    //    or any composable under it -- this ViewModel: the moment one does, every preview
-    //    and every state-literal test of that screen needs a live ViewModel, an API and a
-    //    transport to exist at all, which is what the HabitsScreen previews demonstrate
-    //    is otherwise free. If the method needs a continuation (a "clear the draft after
-    //    the create landed"), give it an `onSuccess: () -> Unit = {}` parameter and let
-    //    the callback carry both, rather than moving the screen's own state up here.
+    fun openHabit(id: String) {
+        statsJob?.cancel()
+        edit { it.copy(detail = HabitDetail(id)) }
+        statsJob = viewModelScope.launch {
+            val detail = try {
+                HabitDetail(id, stats = api.stats(id, today()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                HabitDetail(id, error = e.toUserMessage(HABITS_MESSAGES))
+            }
+            edit { c -> if (c.detail?.habitId == id) c.copy(detail = detail) else c }
+        }
+    }
+
+    fun closeHabit() {
+        statsJob?.cancel()
+        edit { it.copy(detail = null) }
+    }
+
+    private fun load(reload: Boolean) {
+        loadJob?.cancel()
+        loadJob = launchGuarded(reload) {
+            val day = today()
+            show(api.list(day), day)
+        }
+    }
+
+    // A write is never cancelled: it may already have happened. Its reload goes through load(),
+    // which cancels any older in-flight GET, so the list ends on what the server holds.
+    private fun mutate(key: String, onSuccess: () -> Unit, call: suspend (LocalDate) -> Unit) {
+        if (!writing.add(key)) return
+        launchGuarded {
+            try {
+                call(today())
+            } finally {
+                writing.remove(key)
+            }
+            onSuccess()
+            load(reload = false)
+        }
+    }
+
+    /** The row a write answered with, in its place, or appended for a new habit. The reload settles the rest. */
+    private fun put(row: HabitSummary) = edit { c ->
+        val at = c.habits.indexOfFirst { it.id == row.id }
+        c.copy(habits = if (at < 0) c.habits + row else c.habits.toMutableList().apply { set(at, row) })
+    }
+
+    private inline fun edit(crossinline change: (HabitsContent) -> HabitsContent) {
+        _state.update { s -> if (s is ScreenState.Data) s.copy(value = change(s.value)) else s }
+    }
+
+    // Not `apply`: a member by that name would shadow the stdlib scope function in this class.
+    private fun show(habits: List<HabitSummary>, day: LocalDate) {
+        _state.update { s ->
+            val shown = s as? ScreenState.Data
+            // An open sheet stays while its habit is still listed. An error a write raised while
+            // this load was in flight stays too.
+            val detail = shown?.value?.detail?.takeIf { d -> habits.any { it.id == d.habitId } }
+            ScreenState.Data(HabitsContent(habits, day, detail), error = shown?.error)
+        }
+    }
 }
