@@ -29,10 +29,11 @@ def _plain(text: str) -> str:
 
 
 # Over _plain(evidence): a sign or a word for a currency. k is thousand, not a currency.
-# Codes are not here: _names_currency accepts only the code of the currency being logged.
+# A d-sign may follow a digit or digit+k (50kd). Codes are not here: _names_currency accepts only
+# the code of the currency being logged, after a non-letter or digit+k (50kvnd, 14USD).
 _NAMES_A_CURRENCY = re.compile(
     r"[$€£¥₫₩₹฿]"
-    r"|(?<=\d)\s?(?:d|do|do la|dola)\b"  # 50.000d, 14 do (Vietnamese keyboards without the stroke)
+    r"|(?:(?<=\d)|(?<=\dk))\s?(?:d|do|do la|dola)\b"  # 50.000d, 50kd, 14 do (keyboards without the stroke)
     r"|\b(?:dollars?|bucks|euros?|pounds?|quid|yen|yuan|rmb|dong|won|rupees?|rupiah|baht|ringgit|pesos?|francs?)\b"
 )
 
@@ -48,7 +49,10 @@ def _names_currency(evidence: str, message: str | None, currency: str) -> bool:
     if message is not None and plain not in _plain(message):
         return False  # not what the user typed
     # A code counts only when it is the currency being logged ("KFC", "ATM" and "500 THB" for VND are not).
-    return bool(_NAMES_A_CURRENCY.search(plain) or re.search(rf"\b{currency.casefold()}\b", plain))
+    return bool(
+        _NAMES_A_CURRENCY.search(plain)
+        or re.search(rf"(?:(?<![a-z])|(?<=\dk)){re.escape(currency.casefold())}(?![a-z])", plain)
+    )
 
 
 def _today(ctx: AppContext) -> date | None:

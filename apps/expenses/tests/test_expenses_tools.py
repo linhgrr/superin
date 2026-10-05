@@ -169,6 +169,12 @@ async def test_the_log_description_tells_the_model_to_ask_for_a_missing_currency
         ("500 THB", "500 THB", "THB"),
         ("vnd", "vnd", "VND"),
         ("50.000 Đồng", "50.000 dong", "VND"),
+        ("ăn trưa 50kđ", "50kđ", "VND"),
+        ("ăn trưa 50k đ", "50k đ", "VND"),
+        ("cafe 30kd", "30kd", "VND"),
+        ("ăn 50kvnd", "50kvnd", "VND"),
+        ("ăn 50VND", "50VND", "VND"),
+        ("lunch 14USD", "14USD", "USD"),
     ],
 )
 async def test_log_accepts_a_currency_the_user_typed(expenses_client, expenses_user, message, evidence, currency):
@@ -191,6 +197,9 @@ async def test_a_trailing_k_is_thousand_not_a_currency(expenses_client, expenses
 
 async def test_an_uppercase_word_is_not_a_currency_code_unless_it_is_the_currency(expenses_client, expenses_user):
     await _asks(expenses_user, "ăn KFC 50k", "KFC 50k")
+    await _asks(expenses_user, "cafe 1tr", "1tr")
+    await _asks(expenses_user, "ăn 50VND", "50VND", currency="USD")  # a code, but not the one being logged
+    await _asks(expenses_user, "tax vndx 5", "vndx 5")  # a longer word, not the code
     await _asks(expenses_user, "pay 500 THB", "500 THB", currency="VND")  # a code, but not the one being logged
 
 
