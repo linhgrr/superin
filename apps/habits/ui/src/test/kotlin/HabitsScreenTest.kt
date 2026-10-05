@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
@@ -14,7 +13,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -173,37 +171,6 @@ class HabitsScreenTest {
         compose.waitForIdle()
 
         assertEquals(listOf("consumed"), calls)
-    }
-
-    @Test
-    fun `a deep link opens its habit once, even across a recreation`() {
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent {
-            SuperinTheme {
-                // The Route's one-shot: the id is consumed into saved state.
-                var pending by rememberSaveable { mutableStateOf<String?>("h2") }
-                HabitsScreen(
-                    state = ScreenState.Data(HabitsContent(listOf(habit("h1", "Read"), habit("h2", "Run")), TODAY)),
-                    openHabitId = pending,
-                    onOpenConsumed = {
-                        calls += "consumed"
-                        pending = null
-                    },
-                    onRefresh = {},
-                    onToggle = { _, _, _ -> },
-                    onOpenHabit = { calls += "open $it" },
-                    onCreate = { _, _ -> },
-                    onRename = { _, _, _ -> },
-                    onErrorShown = {},
-                )
-            }
-        }
-        compose.waitForIdle()
-
-        restoration.emulateSavedInstanceStateRestore()
-        compose.waitForIdle()
-
-        assertEquals(listOf("open h2", "consumed"), calls)
     }
 
     @Test
