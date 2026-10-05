@@ -137,7 +137,8 @@ async def test_unknown_ids_and_a_call_with_no_habit_say_so(tools, habits_user):
 async def test_delete_takes_the_history_with_it(tools, habits_user):
     c = ctx(habits_user)
     out = await tools.habits_check_in(c, name="Read")
-    assert await tools.habits_delete(c, out["id"]) == {"deleted": out["id"]}
+    # Another spelling of the same id: the cascade and the answer use the stored one.
+    assert await tools.habits_delete(c, out["id"].upper()) == {"deleted": out["id"]}
     assert await tools.habits_list(c) == []
     assert await models().CheckIn.find_all().count() == 0
 
