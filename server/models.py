@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from beanie import Document
+from beanie import Document, PydanticObjectId
 from pydantic import Field
 from pymongo import IndexModel
 
@@ -113,6 +113,34 @@ class AccountDeletion(Document):
         name = "account_deletions"
         indexes = [
             IndexModel([("user_id", 1)], unique=True),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
+        ]
+
+
+# How long a deleted plugin document can still be put back by ScopedRepo.restore. The window
+# lives here rather than in the TTL index, which expires each marker at its own expires_at, so
+# changing it never needs a collMod.
+RESTORE_WINDOW = timedelta(days=30)
+
+
+class DeletedId(Document):
+    """This user deleted this plugin document, so ScopedRepo.restore may re-create it under its
+    own id. Ids only, never content: the document itself is erased at delete time.
+
+    It exists so that restore never lets a caller choose an _id. _id is collection-global, so an
+    unscoped "insert under this id" would confirm another user's ids (409 vs 200) and could
+    squat ids that have not been minted yet.
+    """
+
+    user_id: str
+    collection: str
+    doc_id: PydanticObjectId
+    expires_at: datetime
+
+    class Settings:
+        name = "deleted_ids"
+        indexes = [
+            IndexModel([("user_id", 1), ("collection", 1), ("doc_id", 1)]),
             IndexModel([("expires_at", 1)], expireAfterSeconds=0),
         ]
 
@@ -230,6 +258,7 @@ CORE_DOCUMENTS = [
     RefreshToken,
     RefreshTokenFamily,
     AccountDeletion,
+    DeletedId,
     Entitlement,
     UserMemory,
     Device,
