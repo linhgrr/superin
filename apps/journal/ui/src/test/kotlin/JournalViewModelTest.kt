@@ -429,4 +429,34 @@ class JournalViewModelTest {
         assertEquals(YearMonth.of(2026, 8), content(vm).month)
         assertEquals(listOf("in-2026-08"), content(vm).entries.map { it.id })
     }
+
+    @Test
+    fun `a write's reload cancels an older GET of the same month, so pre-write data never lands last`() =
+        runTest(dispatcher) {
+            val held = CompletableDeferred<Unit>()
+            var gets = 0
+            val http = platformHttp(dispatcher) { request ->
+                if (request.method == HttpMethod.Get) {
+                    if (++gets == 1) {
+                        held.await()
+                        respond(month(row("old")), HttpStatusCode.OK, JSON_HEADERS)
+                    } else {
+                        respond(month(row("new")), HttpStatusCode.OK, JSON_HEADERS)
+                    }
+                } else {
+                    respond(row("new"), HttpStatusCode.OK, JSON_HEADERS)
+                }
+            }
+            val vm = JournalViewModel(JournalApi(http), clock)
+            vm.refresh()
+            dispatcher.scheduler.runCurrent()
+
+            vm.create(RUN)
+            idle()
+            assertEquals(listOf("new"), content(vm).entries.map { it.id })
+            held.complete(Unit)
+            idle()
+
+            assertEquals(listOf("new"), content(vm).entries.map { it.id })
+        }
 }

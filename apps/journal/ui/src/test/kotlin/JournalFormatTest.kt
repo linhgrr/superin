@@ -35,6 +35,14 @@ class JournalFormatTest {
     }
 
     @Test
+    fun `trendPoints plots by the entry's day, not the UTC date it was written`() {
+        // Written 00:30 on 1 Oct in UTC+7 = 17:30 UTC on 30 Sep: still the 1st's point.
+        val late = entry("2026-10-01", EntryOut.Mood.great, createdAt = "2026-09-30T17:30:00Z")
+
+        assertEquals(listOf(1 to 5f), trendPoints(listOf(late)))
+    }
+
+    @Test
     fun `a month with no entries has no points`() {
         assertEquals(emptyList<Pair<Int, Float>>(), trendPoints(emptyList()))
     }
