@@ -1,11 +1,15 @@
 package com.superin.apps.shopping
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.DefaultChatCard
 
 class ShoppingAppEntry : AppEntry {
     override val appId = "shopping"
@@ -19,12 +23,13 @@ class ShoppingAppEntry : AppEntry {
     override val accent = AppAccent.Primary
 
     override val abilities = listOf(
-        R.string.shopping_ability_list,
-        R.string.shopping_ability_more,
+        R.string.shopping_ability_add,
+        R.string.shopping_ability_aisles,
+        R.string.shopping_ability_check,
     )
 
     override val prompts = listOf(
-        AppPrompt(R.string.shopping_prompt_list, sendNow = true),
+        AppPrompt(R.string.shopping_prompt_add, sendNow = true),
         AppPrompt(R.string.shopping_prompt_more),
     )
 
@@ -32,8 +37,22 @@ class ShoppingAppEntry : AppEntry {
 
     // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
     override fun toolLabel(tool: String): Int? = when (tool) {
+        "shopping.add" -> R.string.shopping_tool_add
         "shopping.list" -> R.string.shopping_tool_list
+        "shopping.check" -> R.string.shopping_tool_check
+        "shopping.remove" -> R.string.shopping_tool_remove
+        "shopping.clear_checked" -> R.string.shopping_tool_clear_checked
         else -> null
+    }
+
+    @Composable
+    override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
+        val shopping = shoppingCardOf(card)
+        if (shopping == null) {
+            DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
+        } else {
+            ShoppingChatCardRoute(shopping, platform, onOpen)
+        }
     }
 
     @Composable

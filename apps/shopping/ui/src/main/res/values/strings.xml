@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shopping_title">Shopping</string>
-    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
-         in values-vi/, before anyone can install this plugin. -->
-    <string name="shopping_store_description">One line about what Shopping does.</string>
-    <!-- Placeholders, like the description above: what this app lets Superin do, two
-         example requests, what it stores, and the label for each tool. -->
-    <string name="shopping_ability_list">Show your Shopping items</string>
-    <string name="shopping_ability_more">One more thing Shopping lets Superin do</string>
-    <string name="shopping_prompt_list">What is in my Shopping?</string>
-    <string name="shopping_prompt_more">An example request for Shopping</string>
-    <string name="shopping_data_items">Your Shopping items, stored in your Superin account</string>
-    <string name="shopping_tool_list">Checked your Shopping</string>
+    <!-- Store -->
+    <string name="shopping_store_description">Text what you need to buy. It lands on one list, sorted by aisle.</string>
+    <string name="shopping_ability_add">Add several things to buy in one message</string>
+    <string name="shopping_ability_aisles">Sort your list by supermarket aisle</string>
+    <string name="shopping_ability_check">Tick things off as you buy them</string>
+    <string name="shopping_prompt_add">Add eggs, milk and bread</string>
+    <string name="shopping_prompt_more">Add to my shopping list:</string>
+    <string name="shopping_data_items">The items, quantities and aisles on your list</string>
+    <!-- One label per tool in service/tools.py; AppEntryConformanceTest checks the pair. -->
+    <string name="shopping_tool_add">Added to your shopping list</string>
+    <string name="shopping_tool_list">Checked your shopping list</string>
+    <string name="shopping_tool_check">Ticked items off your list</string>
+    <string name="shopping_tool_remove">Removed items from your list</string>
+    <string name="shopping_tool_clear_checked">Cleared what you bought</string>
     <!-- Errors: one per AppError code in apps/shopping/service/api.py (check_isolation.py). -->
     <string name="shopping_not_found">That item is no longer on your list.</string>
     <string name="shopping_list_full">Your list holds up to 300 items. Clear what you bought to add more.</string>
@@ -49,4 +52,15 @@
     <string name="shopping_field_quantity">Quantity</string>
     <string name="shopping_field_aisle">Aisle</string>
     <string name="shopping_save">Save</string>
+    <!-- Chat card (slide 7; the body heading replaces the mock's "Groceries", spec §4.3) -->
+    <plurals name="shopping_card_added">
+        <item quantity="one">%d item added</item>
+        <item quantity="other">%d items added</item>
+    </plurals>
+    <string name="shopping_card_already">Already on your list</string>
+    <string name="shopping_list_title">Shopping list</string>
+    <plurals name="shopping_card_more">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
 </resources>
