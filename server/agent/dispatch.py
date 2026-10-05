@@ -81,7 +81,9 @@ async def dispatch(
     try:
         # The platform, not the plugin, says which app this call acts for: the tool's
         # `<app_id>.` prefix (enforced by the loader). AppContext.schedule scopes on it.
-        result = await tool_def.fn(replace(ctx, app_id=_app_id(tool_def)), **validated.model_dump())
+        # Field by field, not model_dump(): a parameter typed as a model (shopping.add's list of
+        # items) reaches the tool as that model, not as a dict its annotation says it is not.
+        result = await tool_def.fn(replace(ctx, app_id=_app_id(tool_def)), **dict(validated))
     except Exception:
         # Structured, and deliberately without the exception message: a
         # tool's message can carry another user's data or internal detail,
