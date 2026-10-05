@@ -200,6 +200,16 @@ internal fun EntryEditorSheet(
     }
 }
 
+/** No date after [today] (spec §5.4), the bound the tools enforce with future_date; UTC midnights, as the picker. */
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun notAfter(today: LocalDate): SelectableDates = object : SelectableDates {
+    private val todayMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
+
+    override fun isSelectableYear(year: Int) = year <= today.year
+}
+
 /** The DatePicker speaks UTC midnights, so the LocalDate goes through UTC both ways. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,15 +219,10 @@ private fun EntryDatePickerDialog(
     onDismiss: () -> Unit,
     onPick: (LocalDate) -> Unit,
 ) {
-    val todayMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     val state = rememberDatePickerState(
         initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         // No future dates (spec §5.4), the same bound the tools enforce with future_date.
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
-
-            override fun isSelectableYear(year: Int) = year <= today.year
-        },
+        selectableDates = notAfter(today),
     )
     // Confirm reuses Save, as ExpenseEditor's picker does; back or a tap outside cancels.
     DatePickerDialog(

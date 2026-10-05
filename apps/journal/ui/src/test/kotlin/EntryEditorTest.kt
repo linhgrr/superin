@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 class EntryEditorTest {
     private val day = LocalDate.of(2026, 10, 5)
@@ -49,5 +50,17 @@ class EntryEditorTest {
             updatedAt = "2026-10-05T08:00:00Z",
         )
         assertEquals(EntryDraft("Ran 5k", Mood.Low, LocalDate.of(2026, 10, 2)), EntryDraft.of(stored))
+    }
+
+    @Test
+    fun `the picker offers today and earlier, never a later day or year`() {
+        val selectable = notAfter(day)
+        fun millis(d: LocalDate) = d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        assertTrue(selectable.isSelectableDate(millis(day)))
+        assertTrue(selectable.isSelectableDate(millis(day.minusDays(1))))
+        assertFalse(selectable.isSelectableDate(millis(day.plusDays(1))))
+        assertTrue(selectable.isSelectableYear(day.year))
+        assertFalse(selectable.isSelectableYear(day.year + 1))
     }
 }
