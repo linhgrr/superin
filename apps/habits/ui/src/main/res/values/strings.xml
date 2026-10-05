@@ -17,4 +17,22 @@
     <string name="habits_not_found">That habit no longer exists.</string>
     <string name="habits_limit_reached">You can track up to 50 habits. Delete one to add another.</string>
     <string name="habits_bad_day">Check-ins are for today or the 6 days before. Is your phone\'s date right?</string>
+
+    <!-- Screen -->
+    <string name="habits_add">Add habit</string>
+    <string name="habits_empty_title">No habits yet</string>
+    <string name="habits_empty_body">Tap + to start one, or tell Superin what you did today.</string>
+    <plurals name="habits_done_today">
+        <item quantity="one">%1$d of %2$d done today</item>
+        <item quantity="other">%1$d of %2$d done today</item>
+    </plurals>
+    <plurals name="habits_streak">
+        <item quantity="one">%d-day streak</item>
+        <item quantity="other">%d-day streak</item>
+    </plurals>
+    <!-- Name editor -->
+    <string name="habits_editor_new">New habit</string>
+    <string name="habits_editor_rename">Rename habit</string>
+    <string name="habits_field_name">Name</string>
+    <string name="habits_save">Save</string>
 </resources>

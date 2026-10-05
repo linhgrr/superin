@@ -1,0 +1,151 @@
+package com.superin.apps.habits
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.superin.apps.habits.generated.HabitSummary
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+private val TODAY = LocalDate.of(2026, 10, 5)
+
+/** A HabitSummary literal; [week] is seven 0/1 digits, oldest first. */
+private fun habit(id: String, name: String, streak: Int = 0, week: String = "0000000") = HabitSummary(
+    id = id,
+    name = name,
+    streak = streak,
+    checkedToday = week.last() == '1',
+    week = week.map { it == '1' },
+)
+
+/**
+ * The real screen from a state literal, recording what it calls back with. No ViewModel and no
+ * transport: [HabitsScreen] takes the deep link and every action as plain data.
+ */
+@RunWith(RobolectricTestRunner::class)
+// Plain Application: this test needs Resources and nothing the real app builds in onCreate().
+@Config(application = android.app.Application::class)
+class HabitsScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val calls = mutableListOf<String>()
+
+    private val resources get() = RuntimeEnvironment.getApplication().resources
+
+    private fun string(id: Int) = resources.getString(id)
+
+    private fun plural(id: Int, count: Int, vararg args: Any) = resources.getQuantityString(id, count, *args)
+
+    private val dateFormat
+        get() = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(resources.configuration.locales[0])
+
+    /** A dot, by the date its description reads in the test's locale. */
+    private fun dot(day: LocalDate) = compose.onNodeWithContentDescription(dateFormat.format(day))
+
+    private fun setScreen(habits: List<HabitSummary>, openHabitId: String? = null, height: Dp = 640.dp) {
+        compose.setContent {
+            SuperinTheme {
+                Box(Modifier.fillMaxWidth().height(height)) {
+                    HabitsScreen(
+                        state = ScreenState.Data(HabitsContent(habits, TODAY)),
+                        openHabitId = openHabitId,
+                        onOpenConsumed = { calls += "consumed" },
+                        onRefresh = {},
+                        onToggle = { id, day, on -> calls += "toggle $id $day $on" },
+                        onOpenHabit = { calls += "open $it" },
+                        onCreate = { name, done ->
+                            calls += "create $name"
+                            done()
+                        },
+                        onRename = { id, name, done ->
+                            calls += "rename $id $name"
+                            done()
+                        },
+                        onErrorShown = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the header counts today's check-ins and each habit shows its name and streak`() {
+        setScreen(listOf(habit("h1", "Read", streak = 3, week = "0000111"), habit("h2", "Run")))
+
+        compose.onNodeWithText(plural(R.plurals.habits_done_today, 2, 1, 2)).assertIsDisplayed()
+        compose.onNodeWithText("Read", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(plural(R.plurals.habits_streak, 3, 3), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `each dot toggles its own day`() {
+        setScreen(listOf(habit("h1", "Read", streak = 1, week = "0000001")))
+
+        dot(TODAY).assertIsOn()
+        dot(TODAY.minusDays(1)).assertIsOff().performClick()
+        dot(TODAY).performClick()
+
+        assertEquals(listOf("toggle h1 2026-10-04 true", "toggle h1 2026-10-05 false"), calls)
+    }
+
+    @Test
+    fun `tapping a habit opens it`() {
+        setScreen(listOf(habit("h1", "Read")))
+
+        compose.onNodeWithText("Read", useUnmergedTree = true).performClick()
+
+        assertEquals(listOf("open h1"), calls)
+    }
+
+    @Test
+    fun `no habits shows the empty state and the add button`() {
+        setScreen(emptyList())
+
+        compose.onNodeWithText(string(R.string.habits_empty_title)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(R.string.habits_add)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the add button opens a blank editor whose Save creates the trimmed name`() {
+        setScreen(emptyList())
+        compose.onNodeWithContentDescription(string(R.string.habits_add)).performClick()
+        compose.onNodeWithText(string(R.string.habits_save)).assertIsNotEnabled()
+
+        compose.onNodeWithText(string(R.string.habits_field_name)).performTextInput("  Read  ")
+        compose.onNodeWithText(string(R.string.habits_save)).performClick()
+
+        assertEquals(listOf("create Read"), calls)
+        compose.onNodeWithText(string(R.string.habits_save)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a habit a chat card points at is scrolled to and opened, once`() {
+        setScreen((1..30).map { habit("h$it", "Habit $it") }, openHabitId = "h25", height = 320.dp)
+
+        compose.onNodeWithText("Habit 25", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf("open h25", "consumed"), calls)
+    }
+}

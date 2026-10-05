@@ -1,6 +1,7 @@
 package com.superin.apps.habits
 
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
@@ -37,6 +38,7 @@ class HabitsAppEntry : AppEntry {
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
-        // Task 4 replaces this with HabitsRoute.
+        // `habitId` is Habits' own key, set by its chat card (apps/habits/service/tools.py `_card`).
+        HabitsRoute(viewModel { HabitsViewModel(HabitsApi(platform.http)) }, openHabitId = params["habitId"])
     }
 }

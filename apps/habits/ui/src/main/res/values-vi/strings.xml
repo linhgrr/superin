@@ -15,4 +15,20 @@
     <string name="habits_not_found">Thói quen này không còn nữa.</string>
     <string name="habits_limit_reached">Bạn theo dõi được tối đa 50 thói quen. Xoá bớt một cái để thêm mới.</string>
     <string name="habits_bad_day">Chỉ điểm danh được cho hôm nay hoặc 6 ngày trước đó. Ngày trên điện thoại có đúng không?</string>
+
+    <!-- Màn hình -->
+    <string name="habits_add">Thêm thói quen</string>
+    <string name="habits_empty_title">Chưa có thói quen nào</string>
+    <string name="habits_empty_body">Nhấn + để bắt đầu, hoặc kể với Superin hôm nay bạn đã làm gì.</string>
+    <plurals name="habits_done_today">
+        <item quantity="other">Hôm nay đã xong %1$d/%2$d</item>
+    </plurals>
+    <plurals name="habits_streak">
+        <item quantity="other">Chuỗi %d ngày</item>
+    </plurals>
+    <!-- Trình đặt tên -->
+    <string name="habits_editor_new">Thói quen mới</string>
+    <string name="habits_editor_rename">Đổi tên thói quen</string>
+    <string name="habits_field_name">Tên</string>
+    <string name="habits_save">Lưu</string>
 </resources>
