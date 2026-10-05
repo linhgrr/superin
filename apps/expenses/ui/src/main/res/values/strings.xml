@@ -14,4 +14,11 @@
     <string name="expenses_data_items">Your Expenses items, stored in your Superin account</string>
     <string name="expenses_tool_list">Checked your Expenses</string>
     <string name="expenses_not_found">That expense no longer exists.</string>
+    <string name="expenses_category_food">Food</string>
+    <string name="expenses_category_transport">Transport</string>
+    <string name="expenses_category_shopping">Shopping</string>
+    <string name="expenses_category_bills">Bills</string>
+    <string name="expenses_category_entertainment">Entertainment</string>
+    <string name="expenses_category_health">Health</string>
+    <string name="expenses_category_other">Other</string>
 </resources>
