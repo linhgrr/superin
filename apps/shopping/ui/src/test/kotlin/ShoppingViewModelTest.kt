@@ -420,4 +420,32 @@ class ShoppingViewModelTest {
         assertEquals(UserMessage(R.string.shopping_not_found), data(vm).error)
         assertEquals(listOf("i1"), ids(vm))
     }
+
+    @Test
+    fun `a write's reload cancels an older GET still in flight, so the stale list never lands last`() =
+        runTest(dispatcher) {
+            val backend = Backend().apply { listed = page(item("stale")) }
+            val vm = backend.vm()
+            val g1 = CompletableDeferred<Unit>()
+            backend.hold = HttpMethod.Get to g1
+
+            vm.refresh()
+            dispatcher.scheduler.runCurrent()
+            // g1 read STALE before it was held. The write's reload reads FRESH.
+            backend.hold = null
+            backend.listed = page(item("fresh"))
+            vm.setChecked("i1", true)
+            idle()
+            assertEquals(listOf("fresh"), ids(vm))
+            g1.complete(Unit)
+            idle()
+
+            assertEquals(listOf("fresh"), ids(vm))
+        }
+
+    @Test
+    fun `every generated aisle maps to itself, and an unknown one falls back to Other`() {
+        assertTrue(ShoppingItemOut.Aisle.entries.all { ShoppingAisle.of(it.value).wire == it.value })
+        assertEquals(ShoppingAisle.Other, ShoppingAisle.of("nope"))
+    }
 }
