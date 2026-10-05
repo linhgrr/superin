@@ -1,23 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="habits_title">Habits</string>
-    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
-         in values-vi/, before anyone can install this plugin. -->
-    <string name="habits_store_description">One line about what Habits does.</string>
-    <!-- Placeholders, like the description above: what this app lets Superin do, two
-         example requests, what it stores, and the label for each tool. -->
-    <string name="habits_ability_list">Show your Habits items</string>
-    <string name="habits_ability_more">One more thing Habits lets Superin do</string>
-    <string name="habits_prompt_list">What is in my Habits?</string>
-    <string name="habits_prompt_more">An example request for Habits</string>
-    <string name="habits_data_items">Your Habits items, stored in your Superin account</string>
-    <string name="habits_tool_list">Checked your Habits</string>
-
+    <!-- Store -->
+    <string name="habits_store_description">Check in by text and keep every streak going.</string>
+    <string name="habits_ability_check_in">Check in on a habit by text</string>
+    <string name="habits_ability_streaks">Count your streaks: current, best and total</string>
+    <string name="habits_ability_create">Start tracking a new daily habit</string>
+    <string name="habits_prompt_check_in">Drank 8 glasses of water</string>
+    <string name="habits_prompt_start">I want to start a daily habit:</string>
+    <string name="habits_data_habits">The habits you track and the days you check in</string>
+    <!-- One label per tool in service/tools.py; AppEntryConformanceTest checks the pair. -->
+    <string name="habits_tool_list">Checked your habits</string>
+    <string name="habits_tool_create">Started tracking a habit</string>
+    <string name="habits_tool_check_in">Logged a check-in</string>
+    <string name="habits_tool_undo_check_in">Removed a check-in</string>
+    <string name="habits_tool_delete">Deleted a habit</string>
     <!-- Errors: one per AppError code in apps/habits/service/api.py (check_isolation.py). -->
     <string name="habits_not_found">That habit no longer exists.</string>
     <string name="habits_limit_reached">You can track up to 50 habits. Delete one to add another.</string>
     <string name="habits_bad_day">Check-ins are for today or the 6 days before. Is your phone\'s date right?</string>
-
     <!-- Screen -->
     <string name="habits_add">Add habit</string>
     <string name="habits_empty_title">No habits yet</string>
@@ -50,4 +51,9 @@
     <string name="habits_delete_body">Its whole check-in history goes with it. This can\'t be undone.</string>
     <string name="habits_delete_confirm">Delete habit</string>
     <string name="habits_cancel">Cancel</string>
+    <!-- Chat card (slide 6, word for word) -->
+    <string name="habits_card_checked_in">Check-in logged</string>
+    <string name="habits_card_created">Habit created</string>
+    <string name="habits_undo">Undo</string>
+    <string name="habits_check_in">Check in</string>
 </resources>

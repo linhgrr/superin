@@ -1,11 +1,15 @@
 package com.superin.apps.habits
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.DefaultChatCard
 
 class HabitsAppEntry : AppEntry {
     override val appId = "habits"
@@ -16,24 +20,39 @@ class HabitsAppEntry : AppEntry {
 
     override val descriptionRes = R.string.habits_store_description
 
-    override val accent = AppAccent.Primary
+    override val accent = AppAccent.Tertiary
 
     override val abilities = listOf(
-        R.string.habits_ability_list,
-        R.string.habits_ability_more,
+        R.string.habits_ability_check_in,
+        R.string.habits_ability_streaks,
+        R.string.habits_ability_create,
     )
 
     override val prompts = listOf(
-        AppPrompt(R.string.habits_prompt_list, sendNow = true),
-        AppPrompt(R.string.habits_prompt_more),
+        AppPrompt(R.string.habits_prompt_check_in, sendNow = true),
+        AppPrompt(R.string.habits_prompt_start),
     )
 
-    override val dataUse = listOf(R.string.habits_data_items)
+    override val dataUse = listOf(R.string.habits_data_habits)
 
     // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
     override fun toolLabel(tool: String): Int? = when (tool) {
         "habits.list" -> R.string.habits_tool_list
+        "habits.create" -> R.string.habits_tool_create
+        "habits.check_in" -> R.string.habits_tool_check_in
+        "habits.undo_check_in" -> R.string.habits_tool_undo_check_in
+        "habits.delete" -> R.string.habits_tool_delete
         else -> null
+    }
+
+    @Composable
+    override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
+        val habit = habitCardOf(card)
+        if (habit == null) {
+            DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
+        } else {
+            HabitsChatCardRoute(habit, platform, onOpen)
+        }
     }
 
     @Composable
