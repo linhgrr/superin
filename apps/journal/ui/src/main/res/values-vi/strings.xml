@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_title">Journal</string>
+    <string name="journal_empty">Chưa có gì ở đây</string>
+    <!-- Placeholder: xem values/strings.xml. -->
+    <string name="journal_store_description">Một dòng mô tả Journal.</string>
+    <!-- Placeholder: xem values/strings.xml. -->
+    <string name="journal_ability_list">Hiện các mục Journal của bạn</string>
+    <string name="journal_ability_more">Một việc nữa Journal giúp Superin làm</string>
+    <string name="journal_prompt_list">Trong Journal của mình có gì?</string>
+    <string name="journal_prompt_more">Một câu ví dụ cho Journal</string>
+    <string name="journal_data_items">Các mục Journal của bạn, lưu trong tài khoản Superin</string>
+    <string name="journal_tool_list">Đã xem Journal</string>
+    <string name="journal_not_found">Trang nhật ký này không còn nữa.</string>
+</resources>

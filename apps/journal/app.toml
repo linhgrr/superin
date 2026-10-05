@@ -1,0 +1,5 @@
+id = "journal"
+name = "Journal"
+icon = "📔"
+premium = true
+collections = ["journal.entries"]

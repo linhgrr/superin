@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_title">Journal</string>
+    <string name="journal_empty">Nothing here yet</string>
+    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
+         in values-vi/, before anyone can install this plugin. -->
+    <string name="journal_store_description">One line about what Journal does.</string>
+    <!-- Placeholders, like the description above: what this app lets Superin do, two
+         example requests, what it stores, and the label for each tool. -->
+    <string name="journal_ability_list">Show your Journal items</string>
+    <string name="journal_ability_more">One more thing Journal lets Superin do</string>
+    <string name="journal_prompt_list">What is in my Journal?</string>
+    <string name="journal_prompt_more">An example request for Journal</string>
+    <string name="journal_data_items">Your Journal items, stored in your Superin account</string>
+    <string name="journal_tool_list">Checked your Journal</string>
+    <string name="journal_not_found">That entry no longer exists.</string>
+</resources>
