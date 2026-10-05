@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -322,16 +323,21 @@ private fun ItemRow(
     val swipe = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     val scope = rememberCoroutineScope()
     val deleteLabel = stringResource(R.string.shopping_delete)
+    // SwipeToDismissBox re-runs its effect when the onDismiss instance changes, so keep one instance.
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val onDismiss: (SwipeToDismissBoxValue) -> Unit = remember(swipe, scope) {
+        {
+            currentOnDelete()
+            // Back in place should the row stay: the ViewModel drops a delete while a write on it is in flight.
+            scope.launch { swipe.reset() }
+        }
+    }
     SwipeToDismissBox(
         state = swipe,
         backgroundContent = { DeleteBackground() },
         modifier = modifier,
         enableDismissFromStartToEnd = false,
-        onDismiss = {
-            onDelete()
-            // Back in place should the row stay: the ViewModel drops a delete while a write on it is in flight.
-            scope.launch { swipe.reset() }
-        },
+        onDismiss = onDismiss,
     ) {
         Row(
             Modifier

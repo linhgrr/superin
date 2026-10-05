@@ -31,10 +31,10 @@ def _squash(text: str) -> str:
 
 
 def _typed(quantity: str | None, message: str | None) -> bool:
-    # ponytail: substring evidence, so a bare digit matches any digit in the message; require a word
-    # boundary around the quantity if an invented "1" ever shows up on device.
     # The evidence rule (spec section 1.4) for the one field here the model could invent ("milk" ->
     # "1 litre"): a quantity counts only when the user typed it. Off a chat turn there is no message.
+    # ponytail: substring evidence, so a bare digit matches any digit in the message; require a word
+    # boundary around the quantity if an invented "1" ever shows up on device.
     return quantity is None or message is None or _squash(quantity) in _squash(message)
 
 
@@ -73,7 +73,7 @@ async def shopping_add(ctx: AppContext, items: AddItems) -> dict:
     "shopping.list",
     "List the user's shopping list by aisle: each item's id, name, quantity and checked (bought)."
     " Bought items are left out unless include_checked is true. At most 50 items; more is how many"
-    " were left out.",
+    " further items were not shown.",
     read_only=True,
 )
 async def shopping_list(ctx: AppContext, include_checked: bool = False) -> dict:
