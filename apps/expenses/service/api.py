@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query
 
 from server.sdk import AppContext, AppError, get_app_context
 
@@ -47,11 +47,13 @@ async def update_expense(expense_id: str, body: ExpenseUpdate, ctx: AppContext =
     return to_out(expense)
 
 
-@router.delete("/expenses/{expense_id}", status_code=204)
-async def delete_expense(expense_id: str, ctx: AppContext = Ctx) -> Response:
-    if not await ctx.repo(Expense).delete(expense_id):
+@router.delete("/expenses/{expense_id}", response_model=ExpenseOut)
+async def delete_expense(expense_id: str, ctx: AppContext = Ctx) -> ExpenseOut:
+    # The row as it was: the only body a client may send to /restore (spec section 1.4).
+    expense = await ctx.repo(Expense).delete(expense_id)
+    if expense is None:
         raise AppError("expenses_not_found", status_code=404)
-    return Response(status_code=204)
+    return to_out(expense)
 
 
 @router.post("/expenses/{expense_id}/restore", response_model=ExpenseOut)

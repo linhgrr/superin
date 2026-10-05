@@ -105,7 +105,8 @@ async def test_patch_unknown_or_malformed_is_404(expenses_client):
 
 async def test_delete_then_restore_keeps_the_id(expenses_client):
     row = (await expenses_client.post(BASE, json=lunch())).json()
-    assert (await expenses_client.delete(f"{BASE}/{row['id']}")).status_code == 204
+    deleted = await expenses_client.delete(f"{BASE}/{row['id']}")
+    assert deleted.status_code == 200 and deleted.json()["id"] == row["id"]
     assert (await expenses_client.delete(f"{BASE}/{row['id']}")).status_code == 404
     restored = await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch())
     assert restored.status_code == 200
@@ -113,6 +114,17 @@ async def test_delete_then_restore_keeps_the_id(expenses_client):
     month = (await expenses_client.get(BASE, params={"month": "2026-10"})).json()
     assert [i["id"] for i in month["items"]] == [row["id"]]
     assert (await expenses_client.post(f"{BASE}/{row['id']}/restore", json=lunch())).status_code == 404
+
+
+async def test_delete_returns_the_row_as_edited_so_undo_keeps_the_edit(expenses_client):
+    row = (await expenses_client.post(BASE, json=lunch())).json()
+    assert (await expenses_client.patch(f"{BASE}/{row['id']}", json={"amount": "20"})).status_code == 200
+    gone = (await expenses_client.delete(f"{BASE}/{row['id']}")).json()
+    assert gone["amount"] == "20"
+    body = {k: gone[k] for k in ("amount", "currency", "title", "category", "spent_on")}
+    assert (await expenses_client.post(f"{BASE}/{row['id']}/restore", json=body)).status_code == 200
+    month = (await expenses_client.get(BASE, params={"month": "2026-10"})).json()
+    assert [i["amount"] for i in month["items"]] == ["20"]
 
 
 def _without_request_id(resp) -> dict:
@@ -127,7 +139,7 @@ async def test_restore_never_confirms_an_id(expenses_client, entitled_user):
     never = await expenses_client.post(f"{BASE}/{'0' * 24}/restore", json=lunch())
     own_live = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch())
     theirs_live = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch(), headers=other)
-    assert (await expenses_client.delete(f"{BASE}/{mine['id']}")).status_code == 204
+    assert (await expenses_client.delete(f"{BASE}/{mine['id']}")).status_code == 200
     theirs_deleted = await expenses_client.post(f"{BASE}/{mine['id']}/restore", json=lunch(), headers=other)
     for resp in (never, own_live, theirs_live, theirs_deleted):
         assert resp.status_code == 404

@@ -34,9 +34,8 @@ class ExpensesApi(http: PlatformHttp) {
     suspend fun update(id: String, input: ExpenseUpdate): ExpenseOut =
         client.patch("$EXPENSES_PATH/$id") { setBody(input) }.body()
 
-    suspend fun delete(id: String) {
-        client.delete("$EXPENSES_PATH/$id")
-    }
+    /** The row as it was when deleted, edits included: the only body [restore] may be given. */
+    suspend fun delete(id: String): ExpenseOut = client.delete("$EXPENSES_PATH/$id").body()
 
     /** Undo of a delete: back under [id], so a chat card that names it stays right. */
     suspend fun restore(id: String, input: ExpenseIn): ExpenseOut =

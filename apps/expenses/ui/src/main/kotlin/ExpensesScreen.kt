@@ -122,7 +122,7 @@ fun ExpensesScreen(
     onSelectCurrency: (String) -> Unit,
     onCreate: (ExpenseIn, () -> Unit) -> Unit,
     onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit,
-    onDelete: (ExpenseOut, () -> Unit) -> Unit,
+    onDelete: (ExpenseOut, (ExpenseOut) -> Unit) -> Unit,
     onRestore: (ExpenseOut) -> Unit,
     onErrorShown: () -> Unit,
 ) {
@@ -174,13 +174,13 @@ fun ExpensesScreen(
     val undoLabel = stringResource(R.string.expenses_undo)
     fun delete(expense: ExpenseOut) {
         actionAttempted = true
-        onDelete(expense) {
+        onDelete(expense) { removed ->
             closeEditor()
             scope.launch {
                 // Replace rather than queue, and Long explicitly: M3 makes an action snackbar Indefinite.
                 snackbar.currentSnackbarData?.dismiss()
                 val result = snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long)
-                if (result == SnackbarResult.ActionPerformed) onRestore(expense)
+                if (result == SnackbarResult.ActionPerformed) onRestore(removed)
             }
         }
     }

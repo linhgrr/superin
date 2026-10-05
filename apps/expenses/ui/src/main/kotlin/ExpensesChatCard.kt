@@ -20,7 +20,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.superin.apps.expenses.generated.ExpenseIn
+import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
@@ -81,31 +81,26 @@ internal data class ExpenseCardUi(
 )
 
 /**
- * One card's expense: delete it and put it back. Undo restores the card's own snapshot (the
- * card already carries every field) under the same id, which is what the user saw when they
- * pressed Delete. A ViewModel, not remembered state, so that a request in flight outlives the
- * card scrolling away.
+ * One card's expense: delete it and put it back. The card's params are display data and are never
+ * sent back: the expense may have been edited since the chat logged it, so Undo restores the row
+ * DELETE returned, under the same id. A ViewModel, not remembered state, so that a request in
+ * flight outlives the card scrolling away.
  */
 internal class ExpenseCardViewModel(private val api: ExpensesApi, private val card: ExpenseCard) : ViewModel() {
     private val _state = MutableStateFlow(ExpenseCardUi())
     val state: StateFlow<ExpenseCardUi> = _state.asStateFlow()
 
+    private var removed: ExpenseOut? = null
+
     fun delete() = launchGuarded {
-        api.delete(card.expenseId)
+        removed = api.delete(card.expenseId)
         _state.value = ExpenseCardUi(deleted = true)
     }
 
     fun undo() = launchGuarded {
-        api.restore(
-            card.expenseId,
-            ExpenseIn(
-                amount = card.amount,
-                currency = card.currency,
-                title = card.title,
-                category = ExpenseIn.Category.entries.first { it.value == card.category.wire },
-                spentOn = card.spentOn.toString(),
-            ),
-        )
+        val row = removed ?: return@launchGuarded
+        api.restore(row.id, row.toInput())
+        removed = null
         _state.value = ExpenseCardUi()
     }
 
