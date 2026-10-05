@@ -1,16 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="expenses_title">Expenses</string>
-    <string name="expenses_empty">Chưa có gì ở đây</string>
-    <!-- Placeholder: xem values/strings.xml. -->
-    <string name="expenses_store_description">Một dòng mô tả Expenses.</string>
-    <!-- Placeholder: xem values/strings.xml. -->
-    <string name="expenses_ability_list">Hiện các mục Expenses của bạn</string>
-    <string name="expenses_ability_more">Một việc nữa Expenses giúp Superin làm</string>
-    <string name="expenses_prompt_list">Trong Expenses của mình có gì?</string>
-    <string name="expenses_prompt_more">Một câu ví dụ cho Expenses</string>
-    <string name="expenses_data_items">Các mục Expenses của bạn, lưu trong tài khoản Superin</string>
-    <string name="expenses_tool_list">Đã xem Expenses</string>
+    <string name="expenses_store_description">Nhắn để ghi chi tiêu và xem tiền của bạn đi đâu mỗi tháng.</string>
+    <string name="expenses_tool_list">Đã xem các khoản chi</string>
     <string name="expenses_not_found">Khoản chi này không còn nữa.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
@@ -38,4 +30,19 @@
     <string name="expenses_delete">Xoá</string>
     <string name="expenses_deleted">Đã xoá khoản chi</string>
     <string name="expenses_undo">Hoàn tác</string>
+    <string name="expenses_ability_log">Ghi một khoản chi chỉ bằng một tin nhắn</string>
+    <string name="expenses_ability_month">Xem chi tiêu tháng này theo danh mục</string>
+    <string name="expenses_ability_edit">Sửa hoặc xoá một khoản chi</string>
+    <string name="expenses_prompt_log">Ăn trưa hết 50k</string>
+    <string name="expenses_prompt_food">Tháng này mình tiêu bao nhiêu cho ăn uống?</string>
+    <string name="expenses_data_expenses">Số tiền, loại tiền, mô tả, danh mục và ngày của mỗi khoản chi bạn ghi</string>
+    <string name="expenses_tool_log">Đã ghi khoản chi</string>
+    <string name="expenses_tool_summary">Đã cộng chi tiêu</string>
+    <string name="expenses_tool_update">Đã sửa khoản chi</string>
+    <string name="expenses_tool_delete">Đã xoá khoản chi</string>
+    <string name="expenses_card_logged">Đã ghi khoản chi</string>
+    <string name="expenses_card_updated">Đã sửa khoản chi</string>
+    <string name="expenses_card_this_month">Tháng này cho %1$s: %2$s</string>
+    <string name="expenses_card_month">%1$s cho %2$s: %3$s</string>
+    <string name="expenses_card_edit">Sửa</string>
 </resources>

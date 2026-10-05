@@ -1,18 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="expenses_title">Expenses</string>
-    <string name="expenses_empty">Nothing here yet</string>
-    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
-         in values-vi/, before anyone can install this plugin. -->
-    <string name="expenses_store_description">One line about what Expenses does.</string>
-    <!-- Placeholders, like the description above: what this app lets Superin do, two
-         example requests, what it stores, and the label for each tool. -->
-    <string name="expenses_ability_list">Show your Expenses items</string>
-    <string name="expenses_ability_more">One more thing Expenses lets Superin do</string>
-    <string name="expenses_prompt_list">What is in my Expenses?</string>
-    <string name="expenses_prompt_more">An example request for Expenses</string>
-    <string name="expenses_data_items">Your Expenses items, stored in your Superin account</string>
-    <string name="expenses_tool_list">Checked your Expenses</string>
+    <string name="expenses_store_description">Log what you spend by text and see where your money goes each month.</string>
+    <string name="expenses_tool_list">Looked at your expenses</string>
     <string name="expenses_not_found">That expense no longer exists.</string>
     <string name="expenses_category_food">Food</string>
     <string name="expenses_category_transport">Transport</string>
@@ -40,4 +30,19 @@
     <string name="expenses_delete">Delete</string>
     <string name="expenses_deleted">Expense deleted</string>
     <string name="expenses_undo">Undo</string>
+    <string name="expenses_ability_log">Log an expense from one message</string>
+    <string name="expenses_ability_month">Show this month\'s spending by category</string>
+    <string name="expenses_ability_edit">Fix or delete an expense</string>
+    <string name="expenses_prompt_log">Spent $14 on lunch</string>
+    <string name="expenses_prompt_food">How much did I spend on food this month?</string>
+    <string name="expenses_data_expenses">The amount, currency, description, category and date of each expense you log</string>
+    <string name="expenses_tool_log">Logged an expense</string>
+    <string name="expenses_tool_summary">Added up your spending</string>
+    <string name="expenses_tool_update">Updated an expense</string>
+    <string name="expenses_tool_delete">Deleted an expense</string>
+    <string name="expenses_card_logged">Expense logged</string>
+    <string name="expenses_card_updated">Expense updated</string>
+    <string name="expenses_card_this_month">This month on %1$s: %2$s</string>
+    <string name="expenses_card_month">%1$s on %2$s: %3$s</string>
+    <string name="expenses_card_edit">Edit</string>
 </resources>

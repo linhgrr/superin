@@ -293,7 +293,7 @@ private fun ExpensesList(
 }
 
 @Composable
-private fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale): String = when (relativeDay(day, today)) {
+internal fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale): String = when (relativeDay(day, today)) {
     RelativeDay.Today -> stringResource(R.string.expenses_today)
     RelativeDay.Yesterday -> stringResource(R.string.expenses_yesterday)
     RelativeDay.Other -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
