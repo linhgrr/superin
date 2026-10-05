@@ -74,13 +74,14 @@ class JournalChatCardTest {
         compose.setContent { SuperinTheme { JournalChatCard(card, TODAY, onOpen) } }
 
     @Test
-    fun `params parse into the card, and a missing key, a bad day or an unknown mood give null`() {
+    fun `params parse into the card, and a missing key, a bad day, an unknown mood or an unknown event give null`() {
         val card = ChatCard(appId = "journal", title = SAID, params = PARAMS)
 
         assertEquals(SAVED, entryCardOf(card))
         assertEquals(EntryCardEvent.Updated, entryCardOf(card.copy(params = PARAMS + ("event" to "updated")))?.event)
-        assertEquals(EntryCardEvent.Saved, entryCardOf(card.copy(params = PARAMS - "event"))?.event)
-        for (key in PARAMS.keys - "event") {
+        // Strict: an event a newer server added ("deleted") must not read as "Entry saved".
+        assertNull(entryCardOf(card.copy(params = PARAMS + ("event" to "deleted"))))
+        for (key in PARAMS.keys) {
             assertNull(key, entryCardOf(card.copy(params = PARAMS - key)))
         }
         assertNull(entryCardOf(card.copy(params = PARAMS + ("day" to "yesterday"))))

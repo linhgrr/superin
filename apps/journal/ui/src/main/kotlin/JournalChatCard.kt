@@ -55,7 +55,12 @@ internal fun entryCardOf(card: ChatCard): EntryCard? {
         mood = p["mood"]?.let { Mood.of(it) } ?: return null,
         day = p["day"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null,
         excerpt = p["excerpt"] ?: return null,
-        event = if (p["event"] == "updated") EntryCardEvent.Updated else EntryCardEvent.Saved,
+        // Strict, like mood: an event this build does not know must not read as "Entry saved".
+        event = when (p["event"]) {
+            "saved" -> EntryCardEvent.Saved
+            "updated" -> EntryCardEvent.Updated
+            else -> return null
+        },
     )
 }
 
