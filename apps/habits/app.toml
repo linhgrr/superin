@@ -1,0 +1,5 @@
+id = "habits"
+name = "Habits"
+icon = "🔥"
+premium = false
+collections = ["habits.habits", "habits.checkins"]

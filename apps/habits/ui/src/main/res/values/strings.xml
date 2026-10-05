@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="habits_title">Habits</string>
+    <string name="habits_empty">Nothing here yet</string>
+    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
+         in values-vi/, before anyone can install this plugin. -->
+    <string name="habits_store_description">One line about what Habits does.</string>
+    <!-- Placeholders, like the description above: what this app lets Superin do, two
+         example requests, what it stores, and the label for each tool. -->
+    <string name="habits_ability_list">Show your Habits items</string>
+    <string name="habits_ability_more">One more thing Habits lets Superin do</string>
+    <string name="habits_prompt_list">What is in my Habits?</string>
+    <string name="habits_prompt_more">An example request for Habits</string>
+    <string name="habits_data_items">Your Habits items, stored in your Superin account</string>
+    <string name="habits_tool_list">Checked your Habits</string>
+
+    <!-- Errors: one per AppError code in apps/habits/service/api.py (check_isolation.py). -->
+    <string name="habits_not_found">That habit no longer exists.</string>
+    <string name="habits_limit_reached">You can track up to 50 habits. Delete one to add another.</string>
+    <string name="habits_bad_day">Check-ins are for today or the 6 days before. Is your phone\'s date right?</string>
+</resources>
