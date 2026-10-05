@@ -1,0 +1,363 @@
+package com.superin.apps.expenses
+
+import androidx.activity.ComponentDialog
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
+import com.superin.apps.expenses.generated.CategoryTotal
+import com.superin.apps.expenses.generated.CurrencyTotal
+import com.superin.apps.expenses.generated.ExpenseIn
+import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import java.time.LocalDate
+import java.time.YearMonth
+import com.superin.platform.sdk.R as SdkR
+
+private val TODAY = LocalDate.of(2026, 10, 5)
+private val OCTOBER = YearMonth.of(2026, 10)
+
+private fun expense(
+    id: String,
+    amount: String,
+    title: String,
+    day: String = "2026-10-05",
+    category: ExpenseOut.Category = ExpenseOut.Category.food,
+    currency: String = "USD",
+) = ExpenseOut(id, amount, currency, title, category, day, createdAt = "${day}T09:00:00Z")
+
+private fun total(currency: String, total: String, vararg byCategory: Pair<CategoryTotal.Category, String>) =
+    CurrencyTotal(currency, total, byCategory.map { (category, sum) -> CategoryTotal(category, sum) })
+
+// One USD month in the server's order (newest day first, largest category first):
+// food 14.50 + 312.00 = 326.50, bills 290.00, 616.50 in all.
+private val LUNCH = expense("e1", "14.50", "Lunch")
+private val GROCERIES = expense("e2", "312.00", "Groceries", day = "2026-10-04")
+private val POWER = expense("e3", "290.00", "Electricity", day = "2026-10-01", category = ExpenseOut.Category.bills)
+private val USD_ITEMS = listOf(LUNCH, GROCERIES, POWER)
+private val USD = total(
+    "USD",
+    "616.50",
+    CategoryTotal.Category.food to "326.50",
+    CategoryTotal.Category.bills to "290.00",
+)
+
+private fun content(
+    items: List<ExpenseOut> = USD_ITEMS,
+    totals: List<CurrencyTotal> = listOf(USD),
+    previous: List<CurrencyTotal> = emptyList(),
+    selected: String? = "USD",
+) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected)
+
+/** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
+@Composable
+private fun ExpensesScreenUnderTest(
+    state: ScreenState<ExpensesContent>,
+    // The comment keeps ktlint from collapsing these parameters onto one line.
+    editExpenseId: String? = null,
+    onEditConsumed: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onPreviousMonth: () -> Unit = {},
+    onSelectCurrency: (String) -> Unit = {},
+    onCreate: (ExpenseIn, () -> Unit) -> Unit = { _, _ -> },
+    onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit = { _, _, _ -> },
+    onDelete: (ExpenseOut, () -> Unit) -> Unit = { _, _ -> },
+    onRestore: (ExpenseOut) -> Unit = {},
+) {
+    SuperinTheme {
+        ExpensesScreen(
+            state = state,
+            today = TODAY,
+            editExpenseId = editExpenseId,
+            onEditConsumed = onEditConsumed,
+            onRefresh = onRefresh,
+            onPreviousMonth = onPreviousMonth,
+            onNextMonth = {},
+            onSelectCurrency = onSelectCurrency,
+            onCreate = onCreate,
+            onUpdate = onUpdate,
+            onDelete = onDelete,
+            onRestore = onRestore,
+            onErrorShown = {},
+        )
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// Plain Application: resources only. en-rUS pins "$616.50", "September" and "Oct 1"; the
+// height lets a three-day month lay out below the summary without scrolling the list.
+@Config(sdk = [36], application = android.app.Application::class, qualifiers = "en-rUS-h1000dp")
+class ExpensesScreenTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val compose = createComposeRule(dispatcher)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
+
+    private fun top(text: String, substring: Boolean = false): Dp =
+        compose.onAllNodesWithText(text, substring = substring).onFirst().getUnclippedBoundsInRoot().top
+
+    private fun saveButton() = compose.onNodeWithText(string(R.string.expenses_save)).performScrollTo()
+
+    @Test
+    fun `shows the month, the total and the category bars largest first`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content())) }
+
+        compose.onNodeWithText("October 2026").assertIsDisplayed()
+        compose.onNodeWithText("$616.50").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_by_category)).assertIsDisplayed()
+        compose.onNodeWithText("$326.50").assertIsDisplayed()
+        compose.onAllNodesWithText("Food").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Bills").onFirst().assertIsDisplayed()
+        // $326.50 is only the food bar's; the first $290.00 is the bills bar's, above the Electricity row.
+        assertTrue(top("$326.50") < top("$290.00"))
+        assertTrue(top("Food") < top("Bills"))
+    }
+
+    @Test
+    fun `the comparison line shows the difference with the previous month, and is absent without one`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(previous = listOf(total("USD", "520.30")))),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state) }
+
+        compose.onNodeWithText("↑ $96.20 vs September").assertIsDisplayed()
+
+        state = ScreenState.Data(content(previous = listOf(total("USD", "700.00"))))
+        compose.onNodeWithText("↓ $83.50 vs September").assertIsDisplayed()
+
+        // A previous month in another currency is no comparison for this one.
+        state = ScreenState.Data(content(previous = listOf(total("VND", "50000"))))
+        compose.onAllNodesWithText("vs", substring = true).assertCountEquals(0)
+
+        state = ScreenState.Data(content())
+        compose.onAllNodesWithText("vs", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `currency chips appear only when the month has two currencies, and tapping one selects it`() {
+        val pho = expense("e4", "50000", "Phở", currency = "VND")
+        val vnd = total("VND", "50000", CategoryTotal.Category.food to "50000")
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        var selected: String? = null
+        compose.setContent { ExpensesScreenUnderTest(state, onSelectCurrency = { selected = it }) }
+
+        compose.onNodeWithText("USD").assertDoesNotExist()
+
+        state = ScreenState.Data(content(items = listOf(pho) + USD_ITEMS, totals = listOf(USD, vnd)))
+        compose.onNodeWithText("USD").assertIsDisplayed()
+        // Only the selected currency's rows are listed.
+        compose.onNodeWithText("Lunch").assertIsDisplayed()
+        compose.onNodeWithText("Phở").assertDoesNotExist()
+
+        compose.onNodeWithText("VND").performClick()
+        assertEquals("VND", selected)
+    }
+
+    @Test
+    fun `items are grouped under Today, Yesterday and a date`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content())) }
+
+        val today = top(string(R.string.expenses_today))
+        val yesterday = top(string(R.string.expenses_yesterday))
+        val october1 = top("Oct 1", substring = true)
+        // Each header sits right above its own day's row.
+        assertTrue(today < top("Lunch"))
+        assertTrue(top("Lunch") < yesterday)
+        assertTrue(yesterday < top("Groceries"))
+        assertTrue(top("Groceries") < october1)
+        assertTrue(october1 < top("Electricity"))
+    }
+
+    @Test
+    fun `an empty month shows the empty state and still allows adding`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = emptyList(), totals = emptyList(), selected = null)),
+            )
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_empty_title)).assertIsDisplayed()
+        // Still a month the user can step back from.
+        compose.onNodeWithText("October 2026").assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_editor_new)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `next month is disabled on the current month`() {
+        var previous = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content()), onPreviousMonth = { previous++ })
+        }
+
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_month_next)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_month_previous)).performClick()
+        assertEquals(1, previous)
+    }
+
+    @Test
+    fun `tapping a row opens the editor filled with that expense, and Save calls onUpdate with the edited fields`() {
+        var updated: Pair<String, ExpenseUpdate>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onUpdate = { id, body, onSuccess ->
+                    updated = id to body
+                    onSuccess()
+                },
+            )
+        }
+
+        compose.onNodeWithText("Lunch").performClick()
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("14.50")).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Lunch")).performTextReplacement("Team lunch")
+        saveButton().performClick()
+
+        val body = ExpenseUpdate("14.50", "USD", "Team lunch", ExpenseUpdate.Category.food, "2026-10-05")
+        assertEquals("e1" to body, updated)
+        // Closed by onSuccess.
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the add button opens a blank editor whose Save stays disabled until amount and title are valid`() {
+        var created: ExpenseIn? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onCreate = { input, onSuccess ->
+                    created = input
+                    onSuccess()
+                },
+            )
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.expenses_add)).performClick()
+        saveButton().assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.expenses_field_amount)).performTextInput("14")
+        saveButton().assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.expenses_field_title)).performTextInput("Lunch")
+        saveButton().assertIsEnabled().performClick()
+
+        // USD is the month's newest expense's currency; today and the first category are the defaults.
+        assertEquals(ExpenseIn("14", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05"), created)
+        compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `deleting from the editor calls onDelete, then the snackbar's Undo calls onRestore with that row`() {
+        var deleted: ExpenseOut? = null
+        var restored: ExpenseOut? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onDelete = { expense, onSuccess ->
+                    deleted = expense
+                    onSuccess()
+                },
+                onRestore = { restored = it },
+            )
+        }
+
+        compose.onNodeWithText("Groceries").performClick()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performScrollTo().performClick()
+
+        assertEquals(GROCERIES, deleted)
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_deleted)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(GROCERIES, restored)
+    }
+
+    @Test
+    fun `editExpenseId opens that expense's editor once it is loaded, and only once`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Loading)
+        // What ExpensesRoute does with the id: hand it down until the Screen consumes it.
+        var pending by mutableStateOf<String?>("e2")
+        var consumed = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                state,
+                editExpenseId = pending,
+                onEditConsumed = {
+                    consumed++
+                    pending = null
+                },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
+
+        state = ScreenState.Data(content())
+        compose.onNode(hasSetTextAction() and hasText("Groceries")).assertIsDisplayed()
+        assertEquals(1, consumed)
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        // A reload delivers a fresh list; the card's edit has been spent.
+        state = ScreenState.Data(content(items = USD_ITEMS.reversed()))
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
+        assertEquals(1, consumed)
+    }
+
+    @Test
+    fun `the first load failing shows the error with Retry`() {
+        var refreshed = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Error(UserMessage(R.string.expenses_not_found)), onRefresh = {
+                refreshed++
+            })
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_not_found)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(R.string.expenses_add)).assertDoesNotExist()
+        compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
+        assertEquals(1, refreshed)
+    }
+}
