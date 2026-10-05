@@ -106,6 +106,7 @@ internal class HabitCardViewModel(
                 } else {
                     api.undoCheckIn(card.habitId, card.day, today())
                 }
+                // Local: the server's row.week is relative to today, not to card.day.
                 _state.value = HabitCardUi(row.streak, before.week.dropLast(1) + target)
             } catch (e: CancellationException) {
                 throw e

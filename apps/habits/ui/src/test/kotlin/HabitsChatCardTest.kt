@@ -1,6 +1,8 @@
 package com.superin.apps.habits
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -12,6 +14,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -163,7 +166,7 @@ class HabitsChatCardTest {
 
             vm.toggle()
             advanceUntilIdle()
-            assertTrue(requests.last(), requests.last().startsWith("PUT /v1/apps/habits/habits/h1/checkins/2026-10-05"))
+            assertEquals("PUT /v1/apps/habits/habits/h1/checkins/2026-10-05?today=2026-10-05", requests.last())
             assertTrue(vm.state.value.checked)
         }
 
@@ -185,6 +188,41 @@ class HabitsChatCardTest {
         assertFalse(vm.state.value.pending)
         assertEquals(UserMessage(R.string.habits_not_found), vm.state.value.error)
     }
+
+    @Test
+    fun `a toggle tapped while the request is in flight sends nothing more and disables the action`() =
+        runTest(dispatcher) {
+            val requests = mutableListOf<String>()
+            val gate = CompletableDeferred<Unit>()
+            val http = platformHttp(dispatcher) { request ->
+                requests += "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery}"
+                gate.await()
+                respond(
+                    """{"id":"h1","name":"$NAME","streak":12,"checked_today":true,""" +
+                        """"week":[true,true,true,true,true,true,true]}""",
+                    HttpStatusCode.OK,
+                    JSON_HEADERS,
+                )
+            }
+            val card = card(cardParams(week = "1111110"))
+            val vm = HabitCardViewModel(HabitsApi(http), card) { MONDAY }
+            compose.setContent {
+                SuperinTheme {
+                    HabitsChatCard(card, vm.state.collectAsState().value, MONDAY, onToggle = vm::toggle, onOpen = {})
+                }
+            }
+
+            vm.toggle()
+            vm.toggle()
+            advanceUntilIdle()
+            compose.waitForIdle()
+
+            compose.onNodeWithText(string(R.string.habits_check_in)).assertIsNotEnabled()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, requests.size)
+            assertTrue(vm.state.value.checked)
+        }
 
     @Test
     fun `AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse`() {
