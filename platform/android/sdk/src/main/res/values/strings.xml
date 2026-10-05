@@ -39,4 +39,6 @@
     <string name="superin_action_keep_editing">Keep editing</string>
     <string name="superin_action_open">Open</string>
     <string name="superin_agent_name" translatable="false">Superin</string>
+    <string name="superin_month_previous">Previous month</string>
+    <string name="superin_month_next">Next month</string>
 </resources>
