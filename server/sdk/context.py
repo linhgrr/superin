@@ -55,10 +55,16 @@ class ScopedRepo(Generic[TDoc]):
         return await self.find_one(self._model.id == oid)
 
     async def insert(self, **fields) -> TDoc:
+        # _id is collection-global, so a caller-chosen one can probe or squat other users' ids.
+        # Restoring a deleted document under its id goes through restore(), nowhere else.
+        if fields.keys() & {"id", "_id"}:
+            raise TypeError("insert() mints its own id; use restore() to bring back a deleted document")
+        return await self._save(self._model(user_id=self._user_id, **fields))
+
+    async def _save(self, doc: TDoc) -> TDoc:
         from server.account_state import ensure_account_active
 
         await ensure_account_active(self._user_id)
-        doc = self._model(user_id=self._user_id, **fields)
         await doc.insert()
         try:
             await ensure_account_active(self._user_id)
@@ -91,6 +97,8 @@ class ScopedRepo(Generic[TDoc]):
 
     async def delete(self, doc_id: str) -> bool:
         from server.account_state import ensure_account_active
+        from server.models import RESTORE_WINDOW, DeletedId
+        from server.sdk.datetime_utils import utc_now
 
         try:
             oid = PydanticObjectId(doc_id)
@@ -98,7 +106,55 @@ class ScopedRepo(Generic[TDoc]):
             return False
         await ensure_account_active(self._user_id)
         result = await self._model.get_motor_collection().delete_one({"_id": oid, "user_id": self._user_id})
-        return result.deleted_count == 1
+        if result.deleted_count != 1:
+            return False
+        # Only after a delete that really deleted: a marker written for a 0-count delete would let
+        # a caller mint one for an id that is not theirs, and restore() would become a probe again.
+        # ponytail: two writes, no transaction (standalone Mongo); if this one fails, that one Undo
+        # answers 404 and nothing the user wanted to keep is lost.
+        marker = await DeletedId(
+            user_id=self._user_id,
+            collection=self._model.get_settings().name,
+            doc_id=oid,
+            expires_at=utc_now() + RESTORE_WINDOW,
+        ).insert()
+        try:
+            await ensure_account_active(self._user_id)
+        except AppError:
+            # Deletion raced past the sweep; do not leave an id behind for a gone account.
+            await DeletedId.get_motor_collection().delete_one({"_id": marker.id})
+            raise
+        return True
+
+    async def restore(self, doc_id: str, **fields) -> TDoc | None:
+        """Put back a document this user deleted within RESTORE_WINDOW, under its own id.
+
+        None for every other id: never existed, malformed, another user's (live or deleted),
+        the caller's own live row, already restored, expired. It is one indexed query either
+        way, so a caller cannot tell those cases apart -- the same rule as get(). Claiming the
+        marker is atomic, so a double tap restores once.
+        """
+        from server.models import DeletedId
+        from server.sdk.datetime_utils import utc_now
+
+        try:
+            oid = PydanticObjectId(doc_id)
+        except (InvalidId, ValueError):
+            return None
+        # Built before the claim: bad fields must raise while the user's one Undo is still unspent.
+        doc = self._model(user_id=self._user_id, id=oid, **fields)
+        claimed = await DeletedId.get_motor_collection().find_one_and_delete(
+            {
+                "user_id": self._user_id,
+                "collection": self._model.get_settings().name,
+                "doc_id": oid,
+                # The TTL monitor only runs about once a minute; an expired marker is not a claim.
+                "expires_at": {"$gt": utc_now()},
+            }
+        )
+        if claimed is None:
+            return None
+        return await self._save(doc)
 
     async def count(self, *clauses) -> int:
         return await self.find(*clauses).count()

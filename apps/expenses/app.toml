@@ -1,0 +1,5 @@
+id = "expenses"
+name = "Expenses"
+icon = "💸"
+premium = true
+collections = ["expenses.expenses"]

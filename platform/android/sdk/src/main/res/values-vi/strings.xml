@@ -32,4 +32,6 @@
     <string name="superin_action_discard">Bỏ</string>
     <string name="superin_action_keep_editing">Tiếp tục sửa</string>
     <string name="superin_action_open">Mở</string>
+    <string name="superin_month_previous">Tháng trước</string>
+    <string name="superin_month_next">Tháng sau</string>
 </resources>
