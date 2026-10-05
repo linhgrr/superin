@@ -1,0 +1,191 @@
+package com.superin.apps.habits
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.superin.apps.habits.generated.HabitSummary
+import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.SectionHeader
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinLoading
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
+
+/** The grid's span (spec §3.5); all of it lies inside the 84 days the stats route returns. */
+private const val GRID_WEEKS = 12L
+
+/**
+ * Twelve columns of seven days, oldest first. A column is one week starting on [firstDay], and the
+ * last one holds [today]. Days after today are null: nothing to draw yet.
+ */
+internal fun twelveWeeks(today: LocalDate, firstDay: DayOfWeek): List<List<LocalDate?>> {
+    val thisWeek = today.with(TemporalAdjusters.previousOrSame(firstDay))
+    return (GRID_WEEKS - 1 downTo 0L).map { back ->
+        val start = thisWeek.minusWeeks(back)
+        (0L..6L).map { offset -> start.plusDays(offset).takeUnless { it.isAfter(today) } }
+    }
+}
+
+/**
+ * A habit's detail (spec §3.5): its streak, best streak and total, the last twelve weeks, Rename
+ * and Delete. Delete asks first: a habit's history cannot be brought back.
+ *
+ * @param error a failed Delete standing over the list, drawn here because the scrim hides the
+ *   screen's snackbar. [HabitsScreen] passes it only once Delete was tried.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HabitSheet(
+    habit: HabitSummary,
+    detail: HabitDetail,
+    today: LocalDate,
+    error: UserMessage?,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.screenMargin)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            Text(
+                habit.name,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            val stats = detail.stats
+            if (stats != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    StatTile(stats.streak, R.string.habits_stat_streak, Modifier.weight(1f))
+                    StatTile(stats.bestStreak, R.string.habits_stat_best, Modifier.weight(1f))
+                    StatTile(stats.total, R.string.habits_stat_total, Modifier.weight(1f))
+                }
+                SectionHeader(stringResource(R.string.habits_last_12_weeks))
+                CheckInGrid(stats.days, today)
+            } else if (detail.error == null) {
+                SuperinLoading()
+            }
+            (detail.error ?: error)?.let { SuperinInlineError(it) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.habits_delete)) }
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = onRename, shape = PillShape) {
+                    Text(stringResource(R.string.habits_rename))
+                }
+            }
+        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            // Back or a tap outside reads as Cancel.
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.habits_delete_title)) },
+            text = { Text(stringResource(R.string.habits_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.habits_delete_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.habits_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun StatTile(value: Int, @StringRes label: Int, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
+            .padding(Spacing.md)
+            // One stop for TalkBack: "12, Current streak".
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Text(value.toString(), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CheckInGrid(days: List<String>, today: LocalDate) {
+    val locale = LocalConfiguration.current.locales[0]
+    val weeks = remember(today, locale) { twelveWeeks(today, WeekFields.of(locale).firstDayOfWeek) }
+    val checked = remember(days) { days.map(LocalDate::parse).toSet() }
+    // The drawn days only: the stats route's 84 can reach up to six days before the first column.
+    val shown = weeks.sumOf { week -> week.count { it != null && it in checked } }
+    val description = pluralStringResource(R.plurals.habits_grid_description, shown, shown)
+    // One description for the whole grid: 84 squares read one by one would be noise.
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        weeks.forEach { week ->
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                week.forEach { day ->
+                    val cell = Modifier.fillMaxWidth().aspectRatio(1f)
+                    Box(
+                        if (day == null) {
+                            cell
+                        } else {
+                            cell.background(
+                                if (day in checked) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                MaterialTheme.shapes.extraSmall,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}

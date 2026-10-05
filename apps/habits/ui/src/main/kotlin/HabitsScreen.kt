@@ -67,8 +67,10 @@ fun HabitsRoute(vm: HabitsViewModel, openHabitId: String?) {
         onRefresh = vm::refresh,
         onToggle = vm::toggle,
         onOpenHabit = vm::openHabit,
+        onCloseHabit = vm::closeHabit,
         onCreate = vm::create,
         onRename = vm::rename,
+        onDelete = vm::delete,
         onErrorShown = vm::errorShown,
     )
 }
@@ -89,8 +91,10 @@ fun HabitsScreen(
     onRefresh: () -> Unit,
     onToggle: (String, LocalDate, Boolean) -> Unit,
     onOpenHabit: (String) -> Unit,
+    onCloseHabit: () -> Unit,
     onCreate: (String, () -> Unit) -> Unit,
     onRename: (String, String, () -> Unit) -> Unit,
+    onDelete: (String) -> Unit,
     onErrorShown: () -> Unit,
 ) {
     val data = state as? ScreenState.Data
@@ -104,7 +108,11 @@ fun HabitsScreen(
     var name by rememberSaveable { mutableStateOf("") }
     // Whether this editor tried a save; only then is the standing error its own.
     var editAttempted by rememberSaveable(target) { mutableStateOf(false) }
-    val inlineError = target != null && editAttempted
+    // The open sheet (the ViewModel's), and whether it tried a Delete: the same rule.
+    val detail = data?.value?.detail
+    val sheetHabit = habits?.find { it.id == detail?.habitId }
+    var deleteAttempted by rememberSaveable(detail?.habitId) { mutableStateOf(false) }
+    val inlineError = (target != null && editAttempted) || (sheetHabit != null && deleteAttempted)
 
     fun openEditor(id: String, start: String) {
         target = id
@@ -116,6 +124,11 @@ fun HabitsScreen(
     fun closeEditor() {
         target = null
         if (editAttempted) onErrorShown()
+    }
+
+    fun closeSheet() {
+        onCloseHabit()
+        if (deleteAttempted) onErrorShown()
     }
 
     LaunchedEffect(openHabitId, habits) {
@@ -223,6 +236,25 @@ fun HabitsScreen(
             onDismiss = ::closeEditor,
         )
     }
+
+    if (data != null && detail != null && sheetHabit != null) {
+        HabitSheet(
+            habit = sheetHabit,
+            detail = detail,
+            today = data.value.today,
+            error = if (deleteAttempted) data.error else null,
+            // Hands over to the name editor rather than stacking a second sheet on this one.
+            onRename = {
+                closeSheet()
+                openEditor(sheetHabit.id, sheetHabit.name)
+            },
+            onDelete = {
+                deleteAttempted = true
+                onDelete(sheetHabit.id)
+            },
+            onDismiss = ::closeSheet,
+        )
+    }
 }
 
 @Composable
@@ -304,8 +336,10 @@ private fun HabitsScreenPreview(darkTheme: Boolean, empty: Boolean = false, erro
             onRefresh = {},
             onToggle = { _, _, _ -> },
             onOpenHabit = {},
+            onCloseHabit = {},
             onCreate = { _, _ -> },
             onRename = { _, _, _ -> },
+            onDelete = {},
             onErrorShown = {},
         )
     }

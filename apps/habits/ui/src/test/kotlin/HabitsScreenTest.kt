@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.superin.apps.habits.generated.HabitStats
 import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
@@ -78,12 +80,14 @@ class HabitsScreenTest {
         habits: List<HabitSummary>,
         openHabitId: String? = null,
         height: Dp = 640.dp,
+        // The open sheet, as the ViewModel would hold it.
+        detail: HabitDetail? = null,
         onCreate: (String, () -> Unit) -> Unit = { name, done ->
             calls += "create $name"
             done()
         },
     ) {
-        shown = ScreenState.Data(HabitsContent(habits, TODAY))
+        shown = ScreenState.Data(HabitsContent(habits, TODAY, detail))
         compose.setContent {
             SuperinTheme {
                 Box(Modifier.fillMaxWidth().height(height)) {
@@ -94,16 +98,63 @@ class HabitsScreenTest {
                         onRefresh = {},
                         onToggle = { id, day, on -> calls += "toggle $id $day $on" },
                         onOpenHabit = { calls += "open $it" },
+                        onCloseHabit = { calls += "close" },
                         onCreate = onCreate,
                         onRename = { id, name, done ->
                             calls += "rename $id $name"
                             done()
                         },
+                        onDelete = { calls += "delete $it" },
                         onErrorShown = {},
                     )
                 }
             }
         }
+    }
+
+    private val stats = HabitStats(streak = 3, bestStreak = 5, total = 9, days = listOf("2026-10-04", "2026-10-05"))
+
+    @Test
+    fun `an open habit's sheet shows its streak, best and total, and counts the grid's check-ins`() {
+        setScreen(listOf(habit("h1", "Read", streak = 3, week = "0000011")), detail = HabitDetail("h1", stats))
+
+        compose.onNode(hasText("3") and hasText(string(R.string.habits_stat_streak))).assertIsDisplayed()
+        compose.onNode(hasText("5") and hasText(string(R.string.habits_stat_best))).assertIsDisplayed()
+        compose.onNode(hasText("9") and hasText(string(R.string.habits_stat_total))).assertIsDisplayed()
+        compose.onNodeWithContentDescription(plural(R.plurals.habits_grid_description, 2, 2)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Delete asks first, and only the confirmation deletes`() {
+        setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
+
+        compose.onNodeWithText(string(R.string.habits_delete)).performClick()
+        compose.onNodeWithText(string(R.string.habits_cancel)).performClick()
+        assertEquals(emptyList<String>(), calls)
+
+        compose.onNodeWithText(string(R.string.habits_delete)).performClick()
+        compose.onNodeWithText(string(R.string.habits_delete_confirm)).performClick()
+        assertEquals(listOf("delete h1"), calls)
+    }
+
+    @Test
+    fun `Rename closes the sheet and opens the editor on the habit's name`() {
+        setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
+
+        compose.onNodeWithText(string(R.string.habits_rename)).performClick()
+
+        assertEquals(listOf("close"), calls)
+        compose.onNodeWithText(string(R.string.habits_editor_rename)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `stats that could not load say why inside the sheet`() {
+        setScreen(
+            listOf(habit("h1", "Read")),
+            detail = HabitDetail("h1", error = UserMessage(R.string.habits_not_found)),
+        )
+
+        compose.onNodeWithText(string(R.string.habits_not_found)).assertIsDisplayed()
     }
 
     @Test

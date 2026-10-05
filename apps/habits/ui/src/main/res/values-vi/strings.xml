@@ -31,4 +31,18 @@
     <string name="habits_editor_rename">Đổi tên thói quen</string>
     <string name="habits_field_name">Tên</string>
     <string name="habits_save">Lưu</string>
+    <!-- Bảng chi tiết -->
+    <string name="habits_stat_streak">Chuỗi hiện tại</string>
+    <string name="habits_stat_best">Chuỗi dài nhất</string>
+    <string name="habits_stat_total">Lần điểm danh</string>
+    <string name="habits_last_12_weeks">12 tuần qua</string>
+    <plurals name="habits_grid_description">
+        <item quantity="other">%d lần điểm danh trong 12 tuần qua</item>
+    </plurals>
+    <string name="habits_rename">Đổi tên</string>
+    <string name="habits_delete">Xoá</string>
+    <string name="habits_delete_title">Xoá thói quen này?</string>
+    <string name="habits_delete_body">Toàn bộ lịch sử điểm danh của nó cũng bị xoá. Không thể hoàn tác.</string>
+    <string name="habits_delete_confirm">Xoá thói quen</string>
+    <string name="habits_cancel">Huỷ</string>
 </resources>
