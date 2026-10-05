@@ -57,7 +57,7 @@ class ScopedRepo(Generic[TDoc]):
     async def insert(self, **fields) -> TDoc:
         # _id is collection-global, so a caller-chosen one can probe or squat other users' ids.
         # Restoring a deleted document under its id goes through restore(), nowhere else.
-        if "id" in fields:
+        if fields.keys() & {"id", "_id"}:
             raise TypeError("insert() mints its own id; use restore() to bring back a deleted document")
         return await self._save(self._model(user_id=self._user_id, **fields))
 

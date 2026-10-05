@@ -161,6 +161,9 @@ async def test_the_tombstone_holds_ids_only(things):
 async def test_insert_refuses_a_caller_chosen_id(things):
     with pytest.raises(TypeError):
         await AppContext(user_id="alice").repo(Thing).insert(id=PydanticObjectId(), label="x")
+    # Beanie populates by name with an id -> _id alias, so _id= is the same bypass.
+    with pytest.raises(TypeError):
+        await AppContext(user_id="alice").repo(Thing).insert(_id=PydanticObjectId(), label="x")
 
 
 async def test_a_restore_with_bad_fields_leaves_the_marker_claimable(things):
