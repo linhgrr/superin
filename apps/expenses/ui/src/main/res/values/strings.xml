@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expenses_title">Expenses</string>
+    <string name="expenses_empty">Nothing here yet</string>
+    <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
+         in values-vi/, before anyone can install this plugin. -->
+    <string name="expenses_store_description">One line about what Expenses does.</string>
+    <!-- Placeholders, like the description above: what this app lets Superin do, two
+         example requests, what it stores, and the label for each tool. -->
+    <string name="expenses_ability_list">Show your Expenses items</string>
+    <string name="expenses_ability_more">One more thing Expenses lets Superin do</string>
+    <string name="expenses_prompt_list">What is in my Expenses?</string>
+    <string name="expenses_prompt_more">An example request for Expenses</string>
+    <string name="expenses_data_items">Your Expenses items, stored in your Superin account</string>
+    <string name="expenses_tool_list">Checked your Expenses</string>
+    <string name="expenses_not_found">That expense no longer exists.</string>
+    <string name="expenses_exists">That expense is already back.</string>
+</resources>
