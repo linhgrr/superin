@@ -22,6 +22,8 @@ Money = Annotated[DecimalAnnotation, *_STRING]
 Amount = Annotated[DecimalAnnotation, Field(gt=0, max_digits=12, decimal_places=2), *_STRING]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 ExpenseTitle = Annotated[str, Field(min_length=1, max_length=120)]
+# Adding a value breaks every installed client older than the change (the generated Kotlin enum is
+# closed): ship the client first, or make the output models' `category` a plain `str`.
 Category = Literal["food", "transport", "shopping", "bills", "entertainment", "health", "other"]
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 Month = Annotated[str, Field(pattern=MONTH_PATTERN)]

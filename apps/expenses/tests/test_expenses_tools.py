@@ -69,7 +69,7 @@ async def test_list_is_scoped_to_a_month_and_a_category_and_capped(expenses_clie
     c = ctx(expenses_user)
     for i in range(3):
         await t.expenses_log(c, Decimal("1"), "USD", f"Bus {i}", "transport", date(2026, 10, 2 + i))
-    await t.expenses_log(c, Decimal("9"), "USD", "Dinner", "food", date(2026, 10, 9))
+    await t.expenses_log(c, Decimal("9"), "USD", "Dinner", "food", date(2026, 10, 1))
     await t.expenses_log(c, Decimal("9"), "USD", "Old dinner", "food", date(2026, 9, 9))
     rows = await t.expenses_list(c, month="2026-10", category="transport", limit=2)
     assert [r["title"] for r in rows] == ["Bus 2", "Bus 1"]
@@ -158,3 +158,32 @@ async def test_the_log_description_tells_the_model_to_ask_for_a_missing_currency
 async def test_five_tools_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
     assert {"expenses.log", "expenses.list", "expenses.summary", "expenses.update", "expenses.delete"} <= names
+
+
+async def test_tools_refuse_a_future_date_against_the_users_today(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    monkeypatch.setattr(t, "_today", lambda c: date(2026, 10, 5))
+    c = ctx(expenses_user)
+    tomorrow = date(2026, 10, 6)
+    assert await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", tomorrow) == {"error": "future_date"}
+    ok = await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", date(2026, 10, 5))
+    assert ok["spent_on"] == "2026-10-05"
+    assert await t.expenses_update(c, ok["id"], spent_on=tomorrow) == {"error": "future_date"}
+    assert (await t.expenses_update(c, ok["id"], spent_on=date(2026, 10, 4)))["spent_on"] == "2026-10-04"
+
+
+async def test_without_a_zone_the_bound_is_utc_today_plus_one(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 5, 12, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(t, "datetime", Frozen)
+    c = ctx(expenses_user, timezone=None)
+    assert await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", date(2026, 10, 7)) == {
+        "error": "future_date"
+    }
+    ok = await t.expenses_log(c, Decimal("3"), "USD", "Coffee", "food", date(2026, 10, 6))
+    assert ok["spent_on"] == "2026-10-06"

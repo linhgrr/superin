@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, tool
@@ -12,12 +12,17 @@ _CURRENCY = (
     " dong sign or a trailing d/dong = VND). If the user gave neither,"
     " ask them which currency before calling -- never guess."
 )
-_DAY = " spent_on is the user's local date, YYYY-MM-DD; leave it out for today."
+_DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
 
 
 def _today(ctx: AppContext) -> date | None:
     return datetime.now(ZoneInfo(ctx.timezone)).date() if ctx.timezone else None
+
+
+def _is_future(ctx: AppContext, day: date) -> bool:
+    # Without a zone the bound is UTC today + 1 day, which covers UTC+14.
+    return day > (_today(ctx) or datetime.now(UTC).date() + timedelta(days=1))
 
 
 def _row(expense: Expense) -> dict:
@@ -68,6 +73,8 @@ async def expenses_log(
     category: Category,
     spent_on: date | None = None,
 ) -> dict:
+    if spent_on is not None and _is_future(ctx, spent_on):
+        return {"error": "future_date"}
     day = spent_on or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
@@ -131,6 +138,8 @@ async def expenses_update(
     category: Category | None = None,
     spent_on: date | None = None,
 ) -> dict:
+    if spent_on is not None and _is_future(ctx, spent_on):
+        return {"error": "future_date"}
     given = {"amount": amount, "currency": currency, "title": title, "category": category, "spent_on": spent_on}
     fields = {k: v for k, v in given.items() if v is not None}
     repo = ctx.repo(Expense)
