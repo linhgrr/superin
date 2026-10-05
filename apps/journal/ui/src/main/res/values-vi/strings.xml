@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_title">Journal</string>
+    <string name="journal_store_description">Viết về ngày của bạn trong một tin nhắn và xem tâm trạng thay đổi suốt tháng.</string>
+    <string name="journal_ability_write">Lưu một trang nhật ký từ một tin nhắn, đúng lời bạn viết</string>
+    <string name="journal_ability_trend">Xem xu hướng tâm trạng theo từng tháng</string>
+    <string name="journal_ability_edit">Sửa hoặc xóa một trang nhật ký</string>
+    <string name="journal_prompt_write">Nhật ký: hôm nay xong dự án và đi chạy bộ</string>
+    <string name="journal_prompt_month">Tháng này tâm trạng mình thế nào?</string>
+    <string name="journal_data_entries">Nội dung, tâm trạng và ngày của mỗi trang nhật ký bạn lưu</string>
+    <string name="journal_tool_write">Đã lưu trang nhật ký</string>
+    <string name="journal_tool_list">Đã đọc nhật ký</string>
+    <string name="journal_tool_update">Đã sửa trang nhật ký</string>
+    <string name="journal_tool_delete">Đã xóa trang nhật ký</string>
+
+    <string name="journal_mood_great">Tuyệt</string>
+    <string name="journal_mood_good">Vui</string>
+    <string name="journal_mood_okay">Ổn</string>
+    <string name="journal_mood_low">Buồn</string>
+    <string name="journal_mood_bad">Tệ</string>
+    <string name="journal_heading_great">Ngày tuyệt vời</string>
+    <string name="journal_heading_good">Ngày vui</string>
+    <string name="journal_heading_okay">Ngày bình thường</string>
+    <string name="journal_heading_low">Ngày buồn</string>
+    <string name="journal_heading_bad">Ngày tệ</string>
+    <string name="journal_subline_great">Tâm trạng · Hạnh phúc</string>
+    <string name="journal_subline_good">Tâm trạng · Hài lòng</string>
+    <string name="journal_subline_okay">Tâm trạng · Bình thản</string>
+    <string name="journal_subline_low">Tâm trạng · Trầm xuống</string>
+    <string name="journal_subline_bad">Tâm trạng · Bực bội</string>
+
+    <string name="journal_mood_trend">Xu hướng tâm trạng</string>
+    <!-- Tiếng Việt chỉ có một dạng số nhiều. -->
+    <plurals name="journal_trend_summary">
+        <item quantity="other">%1$d ngày đã ghi · chủ yếu %2$s</item>
+    </plurals>
+    <string name="journal_empty_title">Tháng này chưa có trang nhật ký nào</string>
+    <string name="journal_empty_body">Cứ kể với Superin về ngày của bạn, hoặc chạm + để viết.</string>
+    <string name="journal_today">Hôm nay</string>
+    <string name="journal_yesterday">Hôm qua</string>
+    <string name="journal_day_time">%1$s · %2$s</string>
+    <string name="journal_add">Viết nhật ký</string>
+    <string name="journal_deleted">Đã xóa trang nhật ký</string>
+    <string name="journal_undo">Hoàn tác</string>
+
+    <string name="journal_editor_new">Trang nhật ký mới</string>
+    <string name="journal_editor_edit">Sửa trang nhật ký</string>
+    <string name="journal_field_text">Nội dung</string>
+    <string name="journal_field_mood">Tâm trạng</string>
+    <string name="journal_field_date">Ngày</string>
+    <string name="journal_save">Lưu</string>
+    <string name="journal_delete">Xóa</string>
+
+    <string name="journal_card_saved">Đã lưu trang nhật ký</string>
+    <string name="journal_card_updated">Đã sửa trang nhật ký</string>
+
+    <string name="journal_not_found">Trang nhật ký này không còn nữa.</string>
+</resources>
