@@ -307,6 +307,41 @@ class ExpensesViewModelTest {
     }
 
     @Test
+    fun `a second write while one is in flight is ignored, so a double tap records one expense`() =
+        runTest(dispatcher) {
+            val held = CompletableDeferred<Unit>()
+            var posts = 0
+            val http = platformHttp(dispatcher) { request ->
+                if (request.method == HttpMethod.Post) {
+                    posts++
+                    held.await()
+                    respond(row("1", "14.00"), HttpStatusCode.OK, JSON_HEADERS)
+                } else {
+                    respond(month(emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+                }
+            }
+            val vm = ExpensesViewModel(ExpensesApi(http), clock)
+            vm.refresh()
+            idle()
+            val lunch = ExpenseIn("14.00", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05")
+            var done = 0
+
+            vm.create(lunch) { done++ }
+            dispatcher.scheduler.runCurrent()
+            vm.create(lunch) { done++ }
+            idle()
+            held.complete(Unit)
+            idle()
+
+            assertEquals(1, posts)
+            assertEquals(1, done)
+            // Released once it lands: the next write goes through.
+            vm.create(lunch) { done++ }
+            idle()
+            assertEquals(2, posts)
+        }
+
+    @Test
     fun `a failed mutation keeps the list and carries the plugin message`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Get) {

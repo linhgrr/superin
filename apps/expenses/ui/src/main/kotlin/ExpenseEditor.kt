@@ -199,6 +199,8 @@ internal fun ExpenseEditorSheet(
                     .fillMaxWidth()
                     // Role.Button: not one by shape, but it opens a picker like one.
                     .clickable(role = Role.Button) { picking = true }
+                    // Inside the clickable, so the whole 48dp it reserves is the touch target.
+                    .minimumInteractiveComponentSize()
                     .padding(vertical = Spacing.sm),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,

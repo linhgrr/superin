@@ -270,16 +270,21 @@ private fun ExpensesList(
     onOpen: (ExpenseOut) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Two currencies are never summed: the list, like the total, is the selected one's.
-    val shown = content.items.filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
+    // Two currencies are never summed: the list, like the total, is the selected one's. The
+    // server sends the month newest day first, so grouping keeps the days in order. Totals
+    // are a key too: they decide whether the month has two currencies.
+    val days = remember(content.items, content.totals, content.selectedCurrency) {
+        content.items
+            .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
+            .groupBy { it.spentOn }
+    }
     LazyColumn(
         modifier,
         // The last row scrolls clear of the FAB.
         contentPadding = PaddingValues(bottom = FabClearance),
     ) {
         item(key = "summary") { MonthSummary(content, locale, onSelectCurrency) }
-        // The server sends the month newest day first, so grouping keeps the days in order.
-        shown.groupBy { it.spentOn }.forEach { (day, rows) ->
+        days.forEach { (day, rows) ->
             // A day is never an ObjectId, so it cannot collide with a row's key.
             item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), Modifier.animateItem()) }
             items(rows, key = { it.id }) { ExpenseRow(it, locale, { onOpen(it) }, Modifier.animateItem()) }
@@ -324,6 +329,8 @@ private fun MonthSummary(content: ExpensesContent, locale: Locale, onSelectCurre
 @Composable
 private fun ComparisonLine(current: CurrencyTotal, previous: CurrencyTotal, previousMonth: YearMonth, locale: Locale) {
     val difference = BigDecimal(current.total) - BigDecimal(previous.total)
+    // An unchanged month has no direction to point; "↑ $0.00" would read as a rise.
+    if (difference.signum() == 0) return
     // LLLL: the standalone month name, which reads right mid-sentence in both languages.
     val monthName = DateTimeFormatter.ofPattern("LLLL", locale).format(previousMonth)
     Text(

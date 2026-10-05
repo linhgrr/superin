@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
@@ -175,6 +178,10 @@ class ExpensesScreenTest {
 
         state = ScreenState.Data(content())
         compose.onAllNodesWithText("vs", substring = true).assertCountEquals(0)
+
+        // An unchanged month points nowhere: no "↑ $0.00".
+        state = ScreenState.Data(content(previous = listOf(total("USD", "616.50"))))
+        compose.onAllNodesWithText("vs", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -278,6 +285,8 @@ class ExpensesScreenTest {
         }
 
         compose.onNodeWithContentDescription(string(R.string.expenses_add)).performClick()
+        // The date row opens a picker, so it is a full touch target.
+        compose.onNodeWithText(string(R.string.expenses_field_date)).assertHeightIsAtLeast(48.dp)
         saveButton().assertIsNotEnabled()
         compose.onNodeWithText(string(R.string.expenses_field_amount)).performTextInput("14")
         saveButton().assertIsNotEnabled()
@@ -287,6 +296,26 @@ class ExpensesScreenTest {
         // USD is the month's newest expense's currency; today and the first category are the defaults.
         assertEquals(ExpenseIn("14", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05"), created)
         compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a save that fails keeps the sheet open and shows the error inside it`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        compose.setContent {
+            // Never calls onSuccess, which is what a failed update looks like from here.
+            ExpensesScreenUnderTest(state, onUpdate = { _, _, _ -> })
+        }
+        val errorIcon = string(SdkR.string.superin_cd_error)
+
+        compose.onNodeWithText("Lunch").performClick()
+        saveButton().performClick()
+        // What the ViewModel's failing() emits: the month stands, carrying the message.
+        state = ScreenState.Data(content(), error = UserMessage(R.string.expenses_not_found))
+
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription(errorIcon, useUnmergedTree = true).assertCountEquals(1)
+        // Once, inside the sheet: the snackbar behind the scrim steps aside.
+        compose.onAllNodesWithText(string(R.string.expenses_not_found)).assertCountEquals(1)
     }
 
     @Test

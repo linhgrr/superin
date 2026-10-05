@@ -51,6 +51,9 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     // Cancelled by every newer load or mutation, so a slower, older GET can never land last.
     private var loadJob: Job? = null
 
+    // The write in flight, if any; see mutate().
+    private var mutation: Job? = null
+
     private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
@@ -118,8 +121,11 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     // A mutation is never cancelled: the write may already have happened. Its reload goes
     // through load(), which cancels any older in-flight GET so that the newest month wins.
+    // One at a time: a write while another is in flight is dropped, so a double tap on Save
+    // cannot POST the same expense twice.
     private fun mutate(onSuccess: () -> Unit, call: suspend () -> Unit) {
-        launchGuarded {
+        if (mutation?.isActive == true) return
+        mutation = launchGuarded {
             call()
             onSuccess()
             load(reload = false)
