@@ -124,4 +124,6 @@ async def _recompute(ctx: AppContext, habit: Habit) -> Habit | None:
     days = [c.day for c in await ctx.repo(CheckIn).find(CheckIn.habit_id == str(habit.id)).to_list()]
     # ponytail: last write wins -- two writes racing on one habit can leave its counters a step
     # behind until its next write; a version check on the update if that ever shows up.
+    # A check-in racing a delete: add_day can insert a row for a habit deleted in between. It is a stray
+    # row only (scoped, and never read: every read names a live habit_id); a cascade re-check after insert.
     return await ctx.repo(Habit).update(str(habit.id), to_mongo(runs(days)._asdict()))
