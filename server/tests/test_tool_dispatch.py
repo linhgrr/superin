@@ -1,4 +1,7 @@
+import json
 from datetime import UTC, datetime
+
+from pydantic import BaseModel
 
 from server.agent.dispatch import dispatch
 from server.sdk import AppContext, UtcMillis, tool
@@ -116,3 +119,29 @@ async def test_a_naive_datetime_argument_is_read_in_the_users_timezone():
     result = await dispatch(when.__tool__, ctx, {"at": "2026-09-25T11:32:00"})
     assert result.ok
     assert result.payload == {"at": datetime(2026, 9, 25, 4, 32, tzinfo=UTC)}
+
+
+class _Line(BaseModel):
+    name: str
+    qty: int = 1
+
+
+@tool("t.lines", "take a list of objects")
+async def lines(ctx: AppContext, items: list[_Line]) -> dict:
+    # Attribute access: this fails on a dict, which is what model_dump() used to hand over.
+    return {"names": [i.name for i in items], "qty": [i.qty for i in items]}
+
+
+async def test_a_list_of_objects_reaches_the_tool_as_its_models():
+    # shopping.add is the first tool shaped like this: its schema carries the item under $defs.
+    assert lines.__tool__.params_schema["properties"]["items"]["items"] == {"$ref": "#/$defs/_Line"}
+    result = await dispatch(lines.__tool__, CTX, {"items": [{"name": "eggs"}, {"name": "milk", "qty": 2}]})
+    assert result.ok, result.serialized
+    assert result.payload == {"names": ["eggs", "milk"], "qty": [1, 2]}
+
+
+async def test_a_bad_object_in_the_list_is_refused_with_its_path():
+    result = await dispatch(lines.__tool__, CTX, {"items": [{"name": "eggs"}, {"qty": 2}]})
+    assert not result.ok and result.error_code == "tool_invalid_arguments"
+    # The path is what the model reads to fix its call: the second item's name.
+    assert json.loads(result.serialized) == {"error": "invalid_arguments", "fields": ["items.1.name"]}

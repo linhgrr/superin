@@ -1,0 +1,5 @@
+id = "shopping"
+name = "Shopping"
+icon = "🛒"
+premium = false
+collections = ["shopping.items"]

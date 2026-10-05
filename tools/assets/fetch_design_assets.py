@@ -81,6 +81,17 @@ PLUGIN_ICONS = {
     "apps/journal/ui/src/main/res/drawable/journal_ic_okay.xml": "sentiment_neutral",
     "apps/journal/ui/src/main/res/drawable/journal_ic_low.xml": "sentiment_dissatisfied",
     "apps/journal/ui/src/main/res/drawable/journal_ic_bad.xml": "sentiment_very_dissatisfied",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_app.xml": "shopping_cart",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_produce.xml": "nutrition",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_dairy_eggs.xml": "egg",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_meat_fish.xml": "set_meal",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_bakery.xml": "bakery_dining",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_pantry.xml": "kitchen",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_frozen.xml": "ac_unit",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_drinks.xml": "local_drink",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_household.xml": "cleaning_services",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_personal_care.xml": "spa",
+    "apps/shopping/ui/src/main/res/drawable/shopping_ic_other.xml": "category",
 }
 
 # Icons whose meaning flips in a right-to-left layout. The app ships no RTL

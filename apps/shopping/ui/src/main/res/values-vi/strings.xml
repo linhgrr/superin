@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shopping_title">Shopping</string>
+    <!-- Cửa hàng -->
+    <string name="shopping_store_description">Nhắn những gì cần mua. Mọi thứ vào một danh sách, xếp theo quầy hàng.</string>
+    <string name="shopping_ability_add">Thêm nhiều món cần mua trong một tin nhắn</string>
+    <string name="shopping_ability_aisles">Xếp danh sách theo quầy trong siêu thị</string>
+    <string name="shopping_ability_check">Đánh dấu từng món khi đã mua</string>
+    <string name="shopping_prompt_add">Thêm trứng, sữa và bánh mì</string>
+    <string name="shopping_prompt_more">Thêm vào danh sách mua sắm:</string>
+    <string name="shopping_data_items">Các món, số lượng và quầy hàng trong danh sách của bạn</string>
+    <!-- Mỗi tool trong service/tools.py một nhãn; AppEntryConformanceTest kiểm tra từng cặp. -->
+    <string name="shopping_tool_add">Đã thêm vào danh sách mua sắm</string>
+    <string name="shopping_tool_list">Đã xem danh sách mua sắm</string>
+    <string name="shopping_tool_check">Đã đánh dấu món trong danh sách</string>
+    <string name="shopping_tool_remove">Đã bỏ món khỏi danh sách</string>
+    <string name="shopping_tool_clear_checked">Đã dọn các món đã mua</string>
+    <!-- Lỗi: mỗi mã AppError trong apps/shopping/service/api.py một chuỗi (check_isolation.py). -->
+    <string name="shopping_not_found">Món này không còn trong danh sách.</string>
+    <string name="shopping_list_full">Danh sách chứa được tối đa 300 món. Hãy dọn các món đã mua để thêm mới.</string>
+    <!-- Quầy hàng, theo thứ tự của server (apps/shopping/service/models.py Aisle) -->
+    <string name="shopping_aisle_produce">Rau củ quả</string>
+    <string name="shopping_aisle_dairy_eggs">Sữa &amp; trứng</string>
+    <string name="shopping_aisle_meat_fish">Thịt &amp; cá</string>
+    <string name="shopping_aisle_bakery">Bánh mì &amp; bánh ngọt</string>
+    <string name="shopping_aisle_pantry">Đồ khô</string>
+    <string name="shopping_aisle_frozen">Đồ đông lạnh</string>
+    <string name="shopping_aisle_drinks">Đồ uống</string>
+    <string name="shopping_aisle_household">Đồ gia dụng</string>
+    <string name="shopping_aisle_personal_care">Chăm sóc cá nhân</string>
+    <string name="shopping_aisle_other">Khác</string>
+    <!-- Màn hình -->
+    <string name="shopping_add_hint">Thêm món…</string>
+    <string name="shopping_add">Thêm</string>
+    <string name="shopping_empty_title">Chưa cần mua gì</string>
+    <string name="shopping_empty_body">Gõ món cần mua ở trên, hoặc nhắn cho Superin.</string>
+    <string name="shopping_bought">Đã mua · %d</string>
+    <string name="shopping_clear">Dọn</string>
+    <string name="shopping_delete">Xoá</string>
+    <string name="shopping_deleted">Đã xoá món</string>
+    <string name="shopping_undo">Hoàn tác</string>
+    <plurals name="shopping_clear_title">
+        <item quantity="other">Dọn %d món đã mua?</item>
+    </plurals>
+    <string name="shopping_clear_body">Các món này sẽ bị xoá hẳn khỏi danh sách.</string>
+    <string name="shopping_clear_confirm">Dọn hết</string>
+    <string name="shopping_cancel">Huỷ</string>
+    <!-- Trình sửa món -->
+    <string name="shopping_editor_title">Sửa món</string>
+    <string name="shopping_field_name">Tên</string>
+    <string name="shopping_field_quantity">Số lượng</string>
+    <string name="shopping_field_aisle">Quầy hàng</string>
+    <string name="shopping_save">Lưu</string>
+    <!-- Thẻ chat (slide 7) -->
+    <plurals name="shopping_card_added">
+        <item quantity="other">Đã thêm %d món</item>
+    </plurals>
+    <string name="shopping_card_already">Đã có trong danh sách</string>
+    <string name="shopping_list_title">Danh sách mua sắm</string>
+    <plurals name="shopping_card_more">
+        <item quantity="other">+%d món nữa</item>
+    </plurals>
+</resources>

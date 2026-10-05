@@ -421,7 +421,7 @@ index (user_id, checked, aisle, created_at)
 
 | Tool | Behaviour | Card |
 |---|---|---|
-| `shopping.add(items: [{name, quantity?, aisle}])` | Adds 1–30 items. The description says: *split the user's message into one item per thing to buy; pick the aisle a supermarket would shelve it in*. Returns `added`, `already_listed` and `restored` ids. | `added` |
+| `shopping.add(items: [{name, quantity?, aisle}])` | Adds 1–30 items. The description says: *split the user's message into one item per thing to buy; pick the aisle a supermarket would shelve it in*. Returns `added`, `already_listed` and `restored`, each a list of `{id, name, quantity}`. | `added` |
 | `shopping.list(include_checked=false)` | read-only, grouped by aisle. | — |
 | `shopping.check(item_ids, checked=true)` | "Got the milk". | — |
 | `shopping.remove(item_ids)` | Removes items. | — |
@@ -445,9 +445,8 @@ Header "Shopping ✓ 3 items added" (plurals; "Already on your list" when nothin
 added). The card body's heading is the client string `shopping_list_title`, "Shopping
 list"; it is not `ChatCard.title`. The mock says "Groceries", so the mock will be
 re-shot. Each row is a checkbox, toggled as in Todo's card: a per-card ViewModel and
-`PATCH /items/{id}`. The action is **Open**, which opens the app with no params:
-Shopping's `Content` ignores them, and eight Base64url-encoded names would bloat the
-back stack for nothing.
+`PATCH /items/{id}`. The action is **Open**. It carries the card's params like every card (the shell routes with
+them); Shopping's `Content` ignores them.
 
 ### 4.4 Screen (layout B)
 
