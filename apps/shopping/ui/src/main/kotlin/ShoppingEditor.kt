@@ -1,11 +1,5 @@
 package com.superin.apps.shopping
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,7 +13,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.IntSize
 import com.superin.apps.shopping.generated.ShoppingItemOut
 import com.superin.apps.shopping.generated.ShoppingItemPatch
 import com.superin.platform.sdk.UserMessage
@@ -29,7 +22,7 @@ import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
-import com.superin.platform.sdk.ui.theme.Motion
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import java.io.Serializable
@@ -39,10 +32,6 @@ private const val QUANTITY_MAX = 40
 
 /** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
 private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
-
-/** A row that comes and goes (the inline error) eases in and out with the app's motion. */
-private val RowEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
-private val RowExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
 
 /**
  * What the editor's fields hold, as typed. [Serializable] so [ShoppingScreen] keeps it across a
@@ -131,30 +120,32 @@ internal fun ShoppingItemEditor(
                 style = MaterialTheme.typography.labelLarge,
                 modifier = ScreenEdge,
             )
-            // Wrapping, not scrolling, as ExpenseEditorSheet's categories: ten never hide off-screen.
-            FlowRow(
-                ScreenEdge.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                // Kept, so two wrapped rows of capsules never touch, whatever the chip's touch box does.
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                ShoppingAisle.entries.forEach { aisle ->
-                    CapsuleChip(
-                        selected = draft.aisle == aisle,
-                        onClick = { onDraft(draft.copy(aisle = aisle)) },
-                        label = stringResource(aisle.label),
-                        leadingIcon = {
-                            Icon(
-                                painterResource(aisle.icon),
-                                contentDescription = null,
-                                Modifier.size(FilterChipDefaults.IconSize),
-                            )
-                        },
-                    )
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                // Wrapping, not scrolling, as ExpenseEditorSheet's categories: ten never hide off-screen.
+                FlowRow(
+                    ScreenEdge.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    ShoppingAisle.entries.forEach { aisle ->
+                        CapsuleChip(
+                            selected = draft.aisle == aisle,
+                            onClick = { onDraft(draft.copy(aisle = aisle)) },
+                            label = stringResource(aisle.label),
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(aisle.icon),
+                                    contentDescription = null,
+                                    Modifier.size(FilterChipDefaults.IconSize),
+                                )
+                            },
+                        )
+                    }
                 }
-            }
-            AnimatedVisibility(error != null, enter = RowEnter, exit = RowExit) {
-                error?.let { SuperinInlineError(it, ScreenEdge) }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
             Row(ScreenEdge.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Button(onClick = onSave, enabled = draft.canSave, shape = PillShape) {

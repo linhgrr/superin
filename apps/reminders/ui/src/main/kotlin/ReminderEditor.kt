@@ -1,12 +1,14 @@
 package com.superin.apps.reminders
 
 import android.text.format.DateFormat
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,10 +58,12 @@ import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -83,9 +87,10 @@ private const val MAX_MONTH_DAY = 31
 /** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
 private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
 
-/** A row that comes and goes (an error, a row the repeat kind brings in) eases in and out. */
-private val RowEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
-private val RowExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
+/** A text that changes in place cross-fades, and its line's height eases to the new text's. */
+private fun AnimatedContentTransitionScope<*>.textSwap(): ContentTransform =
+    fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+        SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
 
 /**
  * The reminder editor: one sheet for creating and for editing, in the shape
@@ -142,33 +147,38 @@ fun ReminderEditor(
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            Row(ScreenEdge, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) }
-                Text(
-                    stringResource(if (isNew) R.string.reminders_add else R.string.reminders_edit),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
-                )
-                Button(
-                    onClick = { onSave(draft) },
-                    enabled = problem == null,
-                    shape = PillShape,
-                ) { Text(stringResource(R.string.reminders_save)) }
-            }
+            // No spacedBy here: the rows below bring their own gap, so the gap opens and closes
+            // with them instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                Row(ScreenEdge, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) }
+                    Text(
+                        stringResource(if (isNew) R.string.reminders_add else R.string.reminders_edit),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                    )
+                    Button(
+                        onClick = { onSave(draft) },
+                        enabled = problem == null,
+                        shape = PillShape,
+                    ) { Text(stringResource(R.string.reminders_save)) }
+                }
 
-            AnimatedVisibility(error != null, enter = RowEnter, exit = RowExit) {
-                error?.let { SuperinInlineError(it, ScreenEdge) }
-            }
-            // EMPTY_TEXT is hidden: a pristine, just-opened form has blank text by
-            // construction, and greeting the user with "Write 1-200 characters" before
-            // they have touched anything reads as a rejection of nothing. Save stays
-            // disabled either way -- `enabled` above uses the full `problem`, not this
-            // filtered one. TEXT_TOO_LONG still shows: that one only appears once the
-            // user has actually typed past the limit.
-            val shownProblem = problem?.takeIf { it != DraftProblem.EMPTY_TEXT }
-            AnimatedVisibility(shownProblem != null, enter = RowEnter, exit = RowExit) {
-                shownProblem?.let { SuperinInlineError(UserMessage(errorRes(it)), ScreenEdge) }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
+                // EMPTY_TEXT is hidden: a pristine, just-opened form has blank text by
+                // construction, and greeting the user with "Write 1-200 characters" before
+                // they have touched anything reads as a rejection of nothing. Save stays
+                // disabled either way -- `enabled` above uses the full `problem`, not this
+                // filtered one. TEXT_TOO_LONG still shows: that one only appears once the
+                // user has actually typed past the limit. Keyed on the message, so a new
+                // problem cross-fades in place and one with the same words does not flicker.
+                val problemMessage = problem?.takeIf { it != DraftProblem.EMPTY_TEXT }?.let(::errorRes)
+                AnimatedRow(problemMessage, topGap = Spacing.md) { held ->
+                    AnimatedContent(held, transitionSpec = { textSwap() }, label = "problem") { shown ->
+                        SuperinInlineError(UserMessage(shown), ScreenEdge.semanticsOnlyWhen(shown == held))
+                    }
+                }
             }
 
             // Fields inside an inset group with no outline (spec §4 editor sheets).
@@ -183,25 +193,27 @@ fun ReminderEditor(
                 )
             }
 
-            // The repeat rule in one column, so its rows share the margin and the gaps. Each row a
-            // kind brings in eases in and out with it rather than jumping (the motion rule).
-            Column(ScreenEdge, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            // The repeat rule in one column, so its rows share the margin. Each row a kind brings
+            // in eases in and out with it, carrying its own gap (the motion rule), so the column
+            // has no spacedBy of its own.
+            Column(ScreenEdge) {
                 RepeatKindRow(selected = draft.kind, onSelect = { draft = draft.copy(kind = it) })
-                AnimatedVisibility(draft.kind != RepeatKind.ONCE, enter = RowEnter, exit = RowExit) {
+                // The last repeating kind is held through the exit, so the stepper never says "Once".
+                AnimatedRow(draft.kind.takeIf { it != RepeatKind.ONCE }, topGap = Spacing.md) { kind ->
                     IntervalStepper(
-                        kind = draft.kind,
+                        kind = kind,
                         interval = draft.interval,
                         onChange = { draft = draft.copy(interval = it) },
                     )
                 }
-                AnimatedVisibility(draft.kind == RepeatKind.WEEK, enter = RowEnter, exit = RowExit) {
+                AnimatedRow(draft.kind.takeIf { it == RepeatKind.WEEK }, topGap = Spacing.md) {
                     WeekdayRow(
                         selected = draft.weekdays,
                         locale = locale,
                         onToggle = { day -> draft = draft.copy(weekdays = draft.weekdays.toggled(day)) },
                     )
                 }
-                AnimatedVisibility(draft.kind == RepeatKind.MONTH, enter = RowEnter, exit = RowExit) {
+                AnimatedRow(draft.kind.takeIf { it == RepeatKind.MONTH }, topGap = Spacing.md) {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         Text(
                             stringResource(R.string.reminders_field_month_day),
@@ -334,7 +346,7 @@ private fun IntervalStepper(kind: RepeatKind, interval: Int, onChange: (Int) -> 
         RepeatKind.DAY -> stringResource(R.string.reminders_interval_days, interval)
         RepeatKind.WEEK -> stringResource(R.string.reminders_interval_weeks, interval)
         RepeatKind.MONTH -> stringResource(R.string.reminders_interval_months, interval)
-        // Never rendered: the caller only shows this stepper for a repeating kind.
+        // Never rendered: the caller holds the last repeating kind, even while the stepper exits.
         RepeatKind.ONCE -> ""
     }
     StepperRow(
@@ -365,12 +377,7 @@ private fun StepperRow(
                 contentDescription = stringResource(R.string.reminders_decrease),
             )
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f),
-        )
+        SwapText(label, Modifier.weight(1f), contentAlignment = Alignment.Center)
         IconButton(onClick = onIncrease, enabled = canIncrease) {
             Icon(
                 painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
@@ -386,7 +393,7 @@ private fun WeekdayRow(selected: Set<Int>, locale: Locale, onToggle: (Int) -> Un
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        // Kept, so two wrapped rows of capsules never touch, whatever the chip's touch box does.
+        // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         // 0 = Monday .. 6 = Sunday, the server's own numbering (see ReminderDraft's KDoc);
@@ -410,8 +417,23 @@ private fun EditorFieldRow(label: String, value: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        // "Date" for a one-off, "Starts on" for a rule: the label cross-fades as the kind changes.
+        SwapText(label)
         Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** A bodyLarge line that cross-fades when [text] changes; only the current text is spoken. */
+@Composable
+private fun SwapText(text: String, modifier: Modifier = Modifier, contentAlignment: Alignment = Alignment.TopStart) {
+    AnimatedContent(
+        text,
+        modifier,
+        transitionSpec = { textSwap() },
+        contentAlignment = contentAlignment,
+        label = "text",
+    ) { shown ->
+        Text(shown, Modifier.semanticsOnlyWhen(shown == text), style = MaterialTheme.typography.bodyLarge)
     }
 }
 

@@ -1,15 +1,12 @@
 package com.superin.apps.expenses
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +57,7 @@ import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -360,12 +358,12 @@ private fun MonthSummary(
 ) {
     // No spacedBy: a hidden piece must leave no gap, so each piece carries its own spacing.
     Column(modifier) {
-        AnimatedVisibility(content.currencies.size >= 2, enter = SummaryEnter, exit = SummaryExit) {
+        AnimatedRow(content.currencies.takeIf { it.size >= 2 }) { currencies ->
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                content.currencies.forEach { code ->
+                currencies.forEach { code ->
                     CapsuleChip(code == content.selectedCurrency, onClick = { onSelectCurrency(code) }, label = code)
                 }
             }
@@ -396,14 +394,9 @@ private fun MonthSummary(
                 )
             }
         }
-        AnimatedVisibility(total.byCategory.isNotEmpty(), enter = SummaryEnter, exit = SummaryExit) {
-            CategoryCard(total, locale)
-        }
+        AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, locale) }
     }
 }
-
-private val SummaryEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
-private val SummaryExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
 
 /**
  * "↑ $96.20 vs September", or null when there is nothing to say: an unchanged month has no

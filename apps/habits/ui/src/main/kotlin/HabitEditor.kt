@@ -1,11 +1,5 @@
 package com.superin.apps.habits
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,13 +11,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.IntSize
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
-import com.superin.platform.sdk.ui.theme.Motion
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 
@@ -32,10 +25,6 @@ internal const val HABIT_NAME_MAX = 80
 
 /** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
 private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
-
-/** A row that comes and goes (the inline error) eases in and out with the app's motion. */
-private val RowEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
-private val RowExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
 
 /**
  * One sheet for naming a new habit and renaming one, in NotesEditorSheet's shape: the name lives in
@@ -70,24 +59,26 @@ internal fun HabitNameEditor(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = ScreenEdge.semantics { heading() },
             )
-            // The field inside an inset group with no outline (spec §4 editor sheets).
-            InsetGroup {
-                TextField(
-                    value = name,
-                    onValueChange = { onNameChange(it.take(HABIT_NAME_MAX)) },
-                    label = { Text(stringResource(R.string.habits_field_name)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
-                    colors = insetFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            AnimatedVisibility(error != null, enter = RowEnter, exit = RowExit) {
-                error?.let { SuperinInlineError(it, ScreenEdge) }
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                // The field inside an inset group with no outline (spec §4 editor sheets).
+                InsetGroup {
+                    TextField(
+                        value = name,
+                        onValueChange = { onNameChange(it.take(HABIT_NAME_MAX)) },
+                        label = { Text(stringResource(R.string.habits_field_name)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
+                        colors = insetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
             Row(ScreenEdge.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Button(onClick = onSave, enabled = canSave, shape = PillShape) {

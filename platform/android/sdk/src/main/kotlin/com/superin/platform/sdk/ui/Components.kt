@@ -199,8 +199,7 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
  * A chip as spec §4 draws it: a capsule (shapes.small) with a gray fill, tint-soft with tint text
  * when selected, and no outline. The two colours ease rather than snap. M3's FilterChip underneath
  * keeps its selected semantics and its leading icon slot; the 48 dp touch target is added here.
- * So the touch target is 48 dp tall around the capsule: a wrapping FlowRow of these needs no
- * verticalArrangement spacing, or the visible gap between rows grows to about 20 dp.
+ * The 48 dp layout box keeps wrapped rows apart; a FlowRow may add `Spacing.xs`.
  * Multi-select semantics (FilterChip: a toggle, not a radio): a single-choice row uses CapsuleSegmentedControl.
  */
 @Composable

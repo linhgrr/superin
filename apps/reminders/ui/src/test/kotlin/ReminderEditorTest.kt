@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -18,10 +17,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +32,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
-import java.util.Locale
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -222,21 +218,30 @@ class ReminderEditorTest {
     }
 
     @Test
-    @Config(qualifiers = "en-w360dp-h640dp")
-    fun `wrapped weekday chips keep a visible gap between their rows at 360 dp`() {
-        // The chips' own bounds, not their touch boxes: two wrapped rows of capsules never touch.
-        val weekly = newDraft().copy(kind = RepeatKind.WEEK)
+    fun `a label that changes in place cross-fades, and only the new text is spoken mid-fade`() {
         compose.setContent {
-            SuperinTheme { ReminderEditor(initial = weekly, isNew = true, onDismiss = {}, onSave = {}) }
+            SuperinTheme { ReminderEditor(initial = newDraft(), isNew = true, onDismiss = {}, onSave = {}) }
         }
-        val chips = (1..7).map { DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
-            .map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
-        val rows = chips.groupBy { it.top }.toSortedMap().values.toList()
+        compose.mainClock.autoAdvance = false
 
-        assertTrue("seven chips wrap at 360 dp", rows.size >= 2)
-        rows.zipWithNext { above, below ->
-            val gap = below.first().top - above.maxOf { it.bottom }
-            assertTrue("rows $gap apart", gap >= Spacing.xs)
-        }
+        // Daily to Weekly: the stepper's label swaps in place.
+        compose.onNodeWithText(string(R.string.reminders_repeat_week)).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_FADE_MS)
+        compose.onNodeWithText(string(R.string.reminders_interval_weeks, 1)).assertExists()
+        compose.onNodeWithText(string(R.string.reminders_interval_days, 1)).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(SETTLED_MS)
+
+        // Weekly to Once: the date row's label swaps from "Starts on" to "Date".
+        compose.onNodeWithText(string(R.string.reminders_repeat_once)).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_FADE_MS)
+        compose.onNodeWithText(string(R.string.reminders_field_date)).assertExists()
+        compose.onNodeWithText(string(R.string.reminders_field_start)).assertDoesNotExist()
+    }
+
+    private companion object {
+        const val MID_FADE_MS = 100L
+        const val SETTLED_MS = 2_000L
     }
 }

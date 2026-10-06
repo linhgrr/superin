@@ -27,8 +27,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
 
 /**
- * The entry editor's mood row (carry 6): five chips wrapped "Bad" / "Tệ" alone onto a second row.
- * Rendered directly, with no ViewModel, so the plain v1 rule is enough.
+ * The entry editor's mood picker (carry 6): at 360 dp in Vietnamese, at text scale 1.0 and 1.3, the
+ * five moods are equal segments on one row with no label cut short; and a tap selects a mood and
+ * writes it into the draft. Rendered directly, with no ViewModel, so the plain v1 rule is enough.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)

@@ -1,11 +1,5 @@
 package com.superin.apps.expenses
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +24,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntSize
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
@@ -41,7 +34,7 @@ import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
-import com.superin.platform.sdk.ui.theme.Motion
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -57,10 +50,6 @@ import java.util.Locale
 
 /** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
 private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
-
-/** A row that comes and goes (the inline error) eases in and out with the app's motion. */
-private val RowEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
-private val RowExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
 
 /**
  * What the editor's fields hold, as typed. [Serializable] so [ExpensesScreen] keeps it across a
@@ -204,7 +193,7 @@ internal fun ExpenseEditorSheet(
             FlowRow(
                 ScreenEdge.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                // Kept, so two wrapped rows of capsules never touch, whatever the chip's touch box does.
+                // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 ExpenseCategory.entries.forEach { category ->
@@ -223,29 +212,30 @@ internal fun ExpenseEditorSheet(
                 }
             }
 
-            InsetGroup {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        // Role.Button: not one by shape, but it opens a picker like one.
-                        .clickable(role = Role.Button) { picking = true }
-                        // Inside the clickable, so the whole 48dp it reserves is the touch target.
-                        .minimumInteractiveComponentSize()
-                        .padding(horizontal = Spacing.base, vertical = Spacing.sm),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                InsetGroup {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            // Role.Button: not one by shape, but it opens a picker like one.
+                            .clickable(role = Role.Button) { picking = true }
+                            // Inside the clickable, so the whole 48dp it reserves is the touch target.
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
-            }
-
-            AnimatedVisibility(error != null, enter = RowEnter, exit = RowExit) {
-                error?.let { SuperinInlineError(it, ScreenEdge) }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
 
             Row(ScreenEdge.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
