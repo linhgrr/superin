@@ -33,6 +33,7 @@
     <string name="store_filter_installed">Installed</string>
     <string name="store_badge_premium">Premium</string>
     <string name="store_all_apps">All apps</string>
+    <string name="store_featured">Featured</string>
     <string name="store_detail_abilities">With this app, Superin can…</string>
     <string name="store_detail_prompts">Try saying…</string>
     <string name="store_detail_data">What it uses</string>

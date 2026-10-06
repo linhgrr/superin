@@ -107,6 +107,9 @@ fun StoreRoute(
     )
 }
 
+private const val SEGMENT_ALL = 0
+private const val SEGMENT_INSTALLED = 1
+
 /**
  * @param bundled app id -> that plugin's `AppEntry`, for the plugins this build actually
  *   ships. An id absent from the map is an app the server offers and this APK has no
@@ -115,9 +118,6 @@ fun StoreRoute(
  *   does not have. Told to update rather than hidden: a user who heard about a feature
  *   should learn why it is missing instead of finding nothing.
  */
-private const val SEGMENT_ALL = 0
-private const val SEGMENT_INSTALLED = 1
-
 @Composable
 fun StoreScreen(
     state: ScreenState<StoreContent>,
@@ -179,6 +179,8 @@ private fun StoreData(
     // Saveable: a rotation must not silently drop the user back to "All".
     var segment by rememberSaveable { mutableIntStateOf(SEGMENT_ALL) }
     val visibleApps = if (segment == SEGMENT_INSTALLED) content.apps.filter { it.installed } else content.apps
+    // Hidden off "All". Task 6's search hides it while a query is typed, by gating it here too.
+    val featured = featuredApp(content.apps, bundled).takeIf { segment == SEGMENT_ALL }
     val refreshState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -206,6 +208,19 @@ private fun StoreData(
                     onSelect = { segment = it },
                     modifier = Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
                 )
+            }
+            featured?.let { app ->
+                item(key = "featured") {
+                    FeaturedCard(
+                        app = app,
+                        entry = bundled.getValue(app.id),
+                        bundled = bundled,
+                        busy = app.id in content.pending,
+                        onOpenDetails = { onOpenDetails(app.id) },
+                        onAction = { onInstall(app.id) },
+                        modifier = Modifier.padding(vertical = Spacing.sm),
+                    )
+                }
             }
             if (segment == SEGMENT_ALL) {
                 item(key = "all-apps") { StoreSectionTitle(stringResource(R.string.store_all_apps)) }

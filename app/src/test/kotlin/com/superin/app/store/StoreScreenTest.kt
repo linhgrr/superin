@@ -10,8 +10,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +28,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
@@ -49,6 +54,7 @@ import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.ui.LocalChromeInsets
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -99,7 +105,7 @@ import com.superin.platform.sdk.R as SdkR
 // (EncryptedTokenStoreTest covers exactly that -- Robolectric does not shadow
 // AndroidKeyStore, so the token store falls back to memory), but it would still
 // stand up an HTTP client and a device id this test never uses.
-@Config(application = android.app.Application::class)
+@Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
 class StoreScreenTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -162,9 +168,18 @@ class StoreScreenTest {
 
     // A button that is mid-install draws a spinner instead of its label and keeps the label as
     // its description, so both shapes are one button to a test.
-    private fun installButtons() = compose.onAllNodes(hasText(installLabel) or hasContentDescription(installLabel))
+    // The Featured card repeats an app's name and Install; a list lookup must skip it.
+    private val inFeatured = hasTestTag(STORE_FEATURED_TAG) or hasAnyAncestor(hasTestTag(STORE_FEATURED_TAG))
 
-    private fun spinners() = compose.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+    private fun inList(matcher: SemanticsMatcher) = matcher and !inFeatured
+
+    private fun installButtons() = compose.onAllNodes(
+        inList(
+            hasText(installLabel) or hasContentDescription(installLabel),
+        ),
+    )
+
+    private fun spinners() = compose.onAllNodes(inList(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)))
 
     private fun viewModel(): StoreViewModel {
         // Two apps, neither installed, so both rows render the same "Install" label and
@@ -256,15 +271,16 @@ class StoreScreenTest {
 
     @Test
     fun `a row no longer quotes prompts, which live in the detail sheet`() {
-        // Spec §3: the italic example prompts leave the row. Todo (PreviewEntry, two prompts) is
-        // installed, so it is a row and never the Featured card (Task 5), which features Notes --
-        // an entry with no prompts. No quote anywhere therefore means none in the rows.
-        val vm = mixedViewModel()
-        showStore(vm, withPrompts)
+        // Spec §3: the italic example prompts leave the row. Both apps carry prompts, so the first
+        // is the Featured card (which quotes one) and both are rows: only the rows are asserted bare.
+        val vm = viewModel()
+        showStore(vm, withPrompts + ("notes" to PreviewEntry))
         vm.refresh()
         compose.waitForIdle()
+        val quote = hasText(quoted(R.string.apps_action_details))
 
-        compose.onAllNodesWithText(quoted(R.string.apps_action_details), useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodes(quote and inFeatured, useUnmergedTree = true).assertCountEquals(1) // the matcher sees quotes
+        compose.onAllNodes(inList(quote), useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -276,6 +292,9 @@ class StoreScreenTest {
         val all = compose.onNode(hasText(string(R.string.store_filter_all)) and isSelectable())
         val installed = compose.onNode(hasText(string(R.string.store_filter_installed)) and isSelectable())
         all.assertIsSelected()
+        all.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        installed.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        compose.onNode(inList(hasText("Notes"))).assertIsDisplayed()
 
         installed.performClick()
         compose.waitForIdle()
@@ -283,6 +302,75 @@ class StoreScreenTest {
         installed.assertIsSelected()
         compose.onNodeWithText("Todo").assertIsDisplayed()
         compose.onAllNodesWithText("Notes").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Featured shows the first bundled app not yet installed, with its first prompt`() {
+        val vm = viewModel()
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(
+            hasText(string(R.string.store_featured)) and inFeatured,
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        compose.onNode(
+            hasText(string(PreviewEntry.titleRes)) and inFeatured,
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        compose.onNode(hasText(quoted(R.string.apps_action_details)) and inFeatured, useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `Featured skips an installed app`() {
+        val vm = mixedViewModel() // todo installed, notes not
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasText("Notes") and inFeatured, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasText("Todo") and inFeatured, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `no app left to feature hides the card`() {
+        val vm = lockedViewModel() // its one app is installed
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasTestTag(STORE_FEATURED_TAG)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Featured shows on All only`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasText(string(R.string.store_filter_installed)) and isSelectable()).performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasTestTag(STORE_FEATURED_TAG)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Featured's Install installs that app, and its tap opens the detail sheet`() {
+        val vm = viewModel()
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasText(installLabel) and inFeatured).performClick()
+        compose.waitForIdle()
+        assertEquals(setOf("todo"), (vm.state.value as ScreenState.Data).value.pending)
+
+        compose.onNode(hasTestTag(STORE_FEATURED_TAG)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
     }
 
     @Test
@@ -339,7 +427,7 @@ class StoreScreenTest {
         showStore(vm, withPrompts) { text, sendNow -> prompts += text to sendNow }
         vm.refresh()
         compose.waitForIdle()
-        compose.onNodeWithText(string(PreviewEntry.titleRes)).performClick()
+        compose.onNode(inList(hasText(string(PreviewEntry.titleRes)))).performClick()
         compose.waitForIdle()
 
         compose.onNode(hasText(quoted(R.string.apps_action_details)) and hasAnyAncestor(isDialog()))
@@ -360,7 +448,7 @@ class StoreScreenTest {
         vm.refresh()
         compose.waitForIdle()
 
-        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+        compose.onAllNodes(inList(hasText(installLabel))).assertCountEquals(1)
         compose.onNodeWithText(string(R.string.store_needs_update), useUnmergedTree = true).assertExists()
         // Nothing to open either: its card is not a way into a sheet about code this build lacks.
         compose.onNodeWithText("Notes").assertHasNoClickAction()
@@ -387,7 +475,7 @@ class StoreScreenTest {
         compose.waitForIdle()
 
         compose.onAllNodesWithText(openLabel).assertCountEquals(1)
-        compose.onAllNodesWithText(installLabel).assertCountEquals(1)
+        compose.onAllNodes(inList(hasText(installLabel))).assertCountEquals(1)
 
         compose.onNodeWithText(openLabel).performClick()
         assertEquals("todo", opened)
@@ -514,7 +602,7 @@ class StoreScreenTest {
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).assertDoesNotExist()
         compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
             .assertDoesNotExist()
-        compose.onNodeWithText("Todo").assertIsDisplayed()
+        compose.onNode(inList(hasText("Todo"))).assertIsDisplayed()
     }
 
     @Test
@@ -561,7 +649,7 @@ class StoreScreenTest {
         showStore(vm, withPrompts)
         vm.refresh()
         compose.waitForIdle()
-        compose.onNodeWithText(string(PreviewEntry.titleRes)).performClick()
+        compose.onNode(inList(hasText(string(PreviewEntry.titleRes)))).performClick()
         compose.waitForIdle()
 
         compose.onNode(hasText(installLabel) and hasAnyAncestor(isDialog())).performScrollTo().performClick()
@@ -618,7 +706,7 @@ class StoreScreenTest {
         vm.refresh()
         compose.waitForIdle()
 
-        val card = compose.onNode(hasText("Notes") and hasClickAction()).fetchSemanticsNode()
+        val card = compose.onNode(inList(hasText("Notes") and hasClickAction())).fetchSemanticsNode()
 
         assertEquals(string(R.string.apps_action_details), card.config[SemanticsActions.OnClick].label)
     }
@@ -648,7 +736,7 @@ class StoreScreenTest {
         // instead, to "No…". The name matters more than the badge, and neither may break.
         showPremiumRow("Notes")
 
-        compose.onNodeWithText(string(R.string.test_app_notes), useUnmergedTree = true).assertOneWholeLine()
+        compose.onNode(inList(hasText(string(R.string.test_app_notes))), useUnmergedTree = true).assertOneWholeLine()
         compose.onNodeWithText(string(R.string.store_badge_premium), useUnmergedTree = true).assertOneWholeLine()
     }
 
@@ -668,7 +756,7 @@ class StoreScreenTest {
         assertTrue(
             "the badge is squeezed in beside the name",
             badge.getUnclippedBoundsInRoot().top >=
-                compose.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot().bottom,
+                compose.onNode(inList(hasText(name)), useUnmergedTree = true).getUnclippedBoundsInRoot().bottom,
         )
     }
 
@@ -677,8 +765,8 @@ class StoreScreenTest {
     fun `a bundled app shows its plugin's title in the app language, not the catalogue's name`() {
         showPremiumRow("Catalogue name")
 
-        compose.onNodeWithText(string(R.string.test_app_notes), useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Catalogue name", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(inList(hasText(string(R.string.test_app_notes))), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(inList(hasText("Catalogue name")), useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** One premium, uninstalled, bundled row -- so it carries the Install button. */

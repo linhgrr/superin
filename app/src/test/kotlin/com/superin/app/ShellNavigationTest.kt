@@ -41,6 +41,7 @@ import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.NotificationsViewModel
+import com.superin.app.store.STORE_FEATURED_TAG
 import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
@@ -168,7 +169,7 @@ private class OneReplyChatApi(private val history: ChatApi, private val beforeRe
 // and this test's whole point is a graph made of fakes. The real one would start here
 // -- `create` falls back to memory where AndroidKeyStore is unshadowed -- which is
 // exactly why the reason has to be stated as the fakes and not as a crash.
-@Config(application = android.app.Application::class)
+@Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
 class ShellNavigationTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -275,9 +276,11 @@ class ShellNavigationTest {
         compose.waitForIdle()
     }
 
-    /** For a button the taller Store cards can push below the fold of a short test window. */
-    private fun scrollAndTap(labelRes: Int) {
-        compose.onNodeWithText(string(labelRes)).performScrollTo().performClick()
+    private val inFeatured = hasTestTag(STORE_FEATURED_TAG) or hasAnyAncestor(hasTestTag(STORE_FEATURED_TAG))
+
+    /** Notes is the catalogue's one uninstalled bundled app, so the Featured card's Install is Notes'. */
+    private fun tapFeaturedInstall() {
+        compose.onNode(hasText(string(R.string.action_install)) and inFeatured).performClick()
         compose.waitForIdle()
     }
 
@@ -585,7 +588,7 @@ class ShellNavigationTest {
     fun `a premium Install finishes itself once the purchase verifies`() {
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         // The refusal opened the paywall rather than an error on the Store.
         compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
 
@@ -602,7 +605,7 @@ class ShellNavigationTest {
         premium = true // the fake server accepts Notes' install
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         val prompt = string(R.string.billing_title)
         compose.onNodeWithText(
             string(R.string.store_installed_banner).format(string(R.string.test_app_notes), prompt),
@@ -626,7 +629,7 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        compose.onNodeWithText(string(R.string.test_app_notes)).performScrollTo().performClick()
+        compose.onNode(hasText(string(R.string.test_app_notes)) and !inFeatured).performScrollTo().performClick()
         compose.waitForIdle()
         val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
@@ -644,7 +647,7 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         compose.onNodeWithText(string(R.string.store_installed_try)).assertIsDisplayed()
 
         tap(R.string.tab_chat)
@@ -657,7 +660,7 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         compose.onNodeWithText(string(R.string.store_installed_try)).assertIsDisplayed()
         // A second install lands while the first banner is still up, so its banner is queued.
         storeViewModel.install("notes")
@@ -690,7 +693,7 @@ class ShellNavigationTest {
         // Notes must not be installed behind the user's back.
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
         compose.waitForIdle()
         tap(R.string.tab_profile)
