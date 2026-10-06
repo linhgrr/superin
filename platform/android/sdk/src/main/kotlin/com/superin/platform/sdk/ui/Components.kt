@@ -1,7 +1,6 @@
 package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,9 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +56,7 @@ fun IllustratedState(
         Text(
             title,
             Modifier.padding(top = Spacing.base),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
         if (body != null) {
@@ -116,7 +115,7 @@ fun SettingsRow(
 }
 
 /**
- * Spec §9's raised content: `surfaceContainerLowest` on the canvas with a 1 dp `outlineVariant` edge, no shadow.
+ * Flat raised content: card fill on the grouped background, 24 dp corners, no border, no shadow (spec §2).
  * [enabled] only matters with an [onClick]: a busy card keeps its click node but is disabled.
  */
 @Composable
@@ -124,21 +123,21 @@ fun RaisedCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    containerColor: Color = SuperinTheme.colors.card,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = CardDefaults.outlinedCardColors(containerColor = containerColor)
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val colors = CardDefaults.cardColors(containerColor = containerColor)
+    val elevation = CardDefaults.cardElevation(0.dp)
     if (onClick == null) {
-        OutlinedCard(modifier, shape = MaterialTheme.shapes.large, colors = colors, border = border, content = content)
+        Card(modifier, shape = MaterialTheme.shapes.large, colors = colors, elevation = elevation, content = content)
     } else {
-        OutlinedCard(
+        Card(
             onClick,
             modifier,
             enabled,
             shape = MaterialTheme.shapes.large,
             colors = colors,
-            border = border,
+            elevation = elevation,
             content = content,
         )
     }
@@ -154,11 +153,12 @@ enum class StatusTone { Neutral, Positive, Attention }
  */
 @Composable
 fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+    // Neutral reads `label`, not label2: label2 on grayFill is 4.13:1, under AA.
+    val colors = SuperinTheme.colors
     val (container, content) = when (tone) {
-        StatusTone.Neutral -> scheme.surfaceContainerHigh to scheme.onSurfaceVariant
-        StatusTone.Positive -> scheme.tertiaryFixed to scheme.onTertiaryFixed
-        StatusTone.Attention -> scheme.errorContainer to scheme.onErrorContainer
+        StatusTone.Neutral -> colors.grayFill to colors.label
+        StatusTone.Positive -> colors.tintSoft to colors.tint
+        StatusTone.Attention -> colors.redSoft to colors.red
     }
     Text(
         text,
@@ -186,8 +186,7 @@ fun SuggestionCard(
         onClick = onClick,
         modifier = modifier.heightIn(min = 88.dp),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = SuperinTheme.colors.card,
     ) {
         Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             leading?.invoke()

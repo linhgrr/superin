@@ -1,8 +1,12 @@
 package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -18,15 +22,17 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 /**
- * "‹ October 2026 ›" for a screen that reads one month at a time (Expenses, Journal). The
- * caller owns the month and decides whether a later one exists; this only draws it and
- * forwards the taps.
+ * "‹ October 2026 ›" in a gray capsule, for a screen that reads one month at a time (Expenses,
+ * Journal). The caller owns the month and decides whether a later one exists; this only draws it
+ * and forwards the taps. The capsule is 36 dp tall; the chevrons keep their 48 dp touch targets.
  */
 @Composable
 fun MonthSwitcher(
@@ -42,21 +48,32 @@ fun MonthSwitcher(
     val label = remember(month, locale) {
         DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month).replaceFirstChar { it.titlecase(locale) }
     }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onPrevious) {
-            Icon(painterResource(R.drawable.superin_ic_chevron_left), stringResource(R.string.superin_month_previous))
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            textAlign = TextAlign.Center,
-        )
-        IconButton(onClick = onNext, enabled = canGoNext) {
-            Icon(painterResource(R.drawable.superin_ic_chevron_right), stringResource(R.string.superin_month_next))
+    Box(modifier.fillMaxWidth().heightIn(min = TOUCH_TARGET), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.fillMaxWidth().height(CAPSULE_HEIGHT).background(SuperinTheme.colors.grayFill, PillShape),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onPrevious) {
+                Icon(
+                    painterResource(R.drawable.superin_ic_chevron_left),
+                    stringResource(R.string.superin_month_previous),
+                )
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f).semantics { heading() },
+                textAlign = TextAlign.Center,
+            )
+            IconButton(onClick = onNext, enabled = canGoNext) {
+                Icon(painterResource(R.drawable.superin_ic_chevron_right), stringResource(R.string.superin_month_next))
+            }
         }
     }
 }
+
+private val TOUCH_TARGET = 48.dp
+private val CAPSULE_HEIGHT = 36.dp
 
 @Preview(name = "Month switcher, light", showBackground = true)
 @Composable

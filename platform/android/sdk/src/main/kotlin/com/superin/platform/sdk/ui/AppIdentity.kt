@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.AppIconShape
 import com.superin.platform.sdk.ui.theme.Hues
 
 /** What an app's tile draws: an asset this build ships, or the catalogue's emoji. */
@@ -99,7 +100,7 @@ fun AppGlyph(icon: AppIcon, tint: Color, style: TextStyle, modifier: Modifier = 
 }
 
 /**
- * An app's rounded accent tile: a drawable glyph at 60% of the tile, an emoji at half its
+ * An app's squircle accent tile (white glyph on its hue): a drawable glyph at 60% of the tile, an emoji at half its
  * height in sp, so both scale with [size] rather than with the text scale.
  */
 @Composable
@@ -107,7 +108,7 @@ fun AppTile(icon: AppIcon, accent: AppAccent, size: Dp, modifier: Modifier = Mod
     val colors = accent.colors()
     val emojiSize = with(LocalDensity.current) { (size * 0.5f).toSp() }
     Box(
-        modifier.size(size).background(colors.container, MaterialTheme.shapes.medium),
+        modifier.size(size).background(colors.container, AppIconShape),
         contentAlignment = Alignment.Center,
     ) {
         AppGlyph(

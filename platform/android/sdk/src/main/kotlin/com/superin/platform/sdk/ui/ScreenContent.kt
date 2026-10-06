@@ -1,6 +1,7 @@
 package com.superin.platform.sdk.ui
 
 import android.animation.ValueAnimator
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -32,6 +33,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.theme.AppIconShape
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -120,36 +122,43 @@ fun SuperinSkeleton(modifier: Modifier = Modifier, animate: Boolean = ValueAnima
                 contentDescription = loadingLabel
                 progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
             },
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         // Button only on the first couple, matching a real Store list where the top rows
         // carry an Install/Open action.
-        repeat(SKELETON_CARDS) { index -> SkeletonCard(brush, showButton = index < 2) }
+        repeat(SKELETON_CARDS) { index -> SkeletonCard(brush, index, showButton = index < 2) }
     }
 }
 
-/** One placeholder row in the shape of a Store/Apps card: tile, two text lines, an action. */
+/** One placeholder row of an inset group, in the shape of a Store/Apps row: tile, two text lines, an action. */
 @Composable
-private fun SkeletonCard(brush: Brush, showButton: Boolean) {
-    Column(
-        Modifier.fillMaxWidth().padding(Spacing.base),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).background(brush, MaterialTheme.shapes.large))
+private fun SkeletonCard(brush: Brush, index: Int, showButton: Boolean) {
+    Column(Modifier.fillMaxWidth().insetGroupItem(index, SKELETON_CARDS)) {
+        if (index > 0) InsetSeparator(startIndent = SKELETON_SEPARATOR_INDENT)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.base, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(SKELETON_TILE).background(brush, AppIconShape))
             Column(
-                Modifier.weight(1f).padding(start = Spacing.base),
+                Modifier.weight(1f).padding(start = Spacing.md),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 Box(Modifier.fillMaxWidth(0.55f).height(14.dp).background(brush, MaterialTheme.shapes.small))
                 Box(Modifier.fillMaxWidth(0.8f).height(12.dp).background(brush, MaterialTheme.shapes.small))
             }
-        }
-        if (showButton) {
-            Box(Modifier.align(Alignment.End).fillMaxWidth(0.4f).height(32.dp).background(brush, PillShape))
+            if (showButton) {
+                Box(Modifier.size(SKELETON_BUTTON_WIDTH, SKELETON_BUTTON_HEIGHT).background(brush, PillShape))
+            }
         }
     }
 }
+
+private val SKELETON_TILE = 52.dp
+private val SKELETON_BUTTON_WIDTH = 68.dp
+private val SKELETON_BUTTON_HEIGHT = 30.dp
+
+/** Row inset + tile + gap: where the text starts, so the separator lines up with it (spec §2). */
+private val SKELETON_SEPARATOR_INDENT = 80.dp
 
 private const val SKELETON_CARDS = 4
 
@@ -160,7 +169,7 @@ private const val SKELETON_SWEEP = 1200f
 @Composable
 private fun SuperinSkeletonPreviewLight() = SuperinSkeletonPreview(darkTheme = false)
 
-@Preview(name = "Skeleton, dark", showBackground = true, widthDp = 360)
+@Preview(name = "Skeleton, dark", showBackground = true, widthDp = 360, uiMode = UI_MODE_NIGHT_YES)
 @Composable
 private fun SuperinSkeletonPreviewDark() = SuperinSkeletonPreview(darkTheme = true)
 

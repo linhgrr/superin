@@ -116,6 +116,20 @@ class ComponentsTest {
     }
 
     @Test
+    fun `status pill tones keep their text`() {
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    StatusPill("Active", StatusTone.Positive)
+                    StatusPill("Premium ended", StatusTone.Attention)
+                    StatusPill("Not installed", StatusTone.Neutral)
+                }
+            }
+        }
+        listOf("Active", "Premium ended", "Not installed").forEach { compose.onNodeWithText(it).assertExists() }
+    }
+
+    @Test
     fun `a suggestion card is one button that reads its text`() {
         var tapped = false
         compose.setContent { SuperinTheme { SuggestionCard("Plan my day tomorrow", onClick = { tapped = true }) } }
