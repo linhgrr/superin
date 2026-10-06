@@ -1,9 +1,8 @@
-package com.superin.app.store
+package com.superin.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import com.superin.app.R
 import com.superin.platform.sdk.ui.StatusPill
 import com.superin.platform.sdk.ui.StatusTone
 

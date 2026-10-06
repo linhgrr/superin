@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.superin.app.PreviewEntry
 import com.superin.app.R
+import com.superin.app.StoreAction
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals

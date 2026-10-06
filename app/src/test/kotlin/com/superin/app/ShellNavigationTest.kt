@@ -1,12 +1,5 @@
 package com.superin.app
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -56,7 +49,6 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.TokenPair
-import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -119,7 +111,7 @@ private const val SENT = "them viec"
 
 /** A Notes entry that offers one prompt, which is what the install banner suggests. */
 private class PromptingEntry(id: String) : AppEntry by TestAppEntry(id) {
-    override val prompts = listOf(AppPrompt(R.string.billing_title, sendNow = false))
+    override val prompts = listOf(AppPrompt(R.string.billing_hero_title, sendNow = false))
 }
 
 /** Gives `todo.add` a label that exists, so an Activity row's text is knowable. */
@@ -472,7 +464,8 @@ class ShellNavigationTest {
 
     @Test
     fun `Chat draws under the floating bar and keeps its composer above it`() {
-        // F3 migrated Chat (spec §2): no interim padding, so its frame runs to the window's bottom.
+        // Every route draws under the floating bar and pads by `LocalChromeInsets` (spec §2), so Chat's
+        // frame runs to the window's bottom.
         start()
 
         val chat = compose.onNodeWithTag(CHAT_SCREEN_TAG).getUnclippedBoundsInRoot()
@@ -536,7 +529,8 @@ class ShellNavigationTest {
 
     @Test
     fun `a plugin route draws under the floating bar and keeps its content above it`() {
-        // F4 migrated plugin routes (spec §2): no interim padding, so the plugin runs to the window's bottom.
+        // Every route draws under the floating bar and pads by `LocalChromeInsets` (spec §2), so the
+        // plugin runs to the window's bottom.
         start()
         openTodoFromTheStore()
 
@@ -549,34 +543,37 @@ class ShellNavigationTest {
     }
 
     @Test
-    fun `under the interim padding a screen's own imePadding lands on the keyboard, not a bar above it`() {
-        // Spec §2: the bottom is ime.union(chrome), never the sum. Robolectric has no keyboard, so a
-        // fixed inset stands in for WindowInsets.ime -- imePadding() is windowInsetsPadding(ime).
-        val keyboard = 300.dp
-        compose.setContent {
-            CompositionLocalProvider(LocalChromeInsets provides WindowInsets(bottom = TabBarClearance)) {
-                Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets(bottom = keyboard)).testTag("screen"))
-                }
-            }
-        }
-
-        val screen = compose.onNodeWithTag("screen").getUnclippedBoundsInRoot()
-        val root = compose.onRoot().getUnclippedBoundsInRoot()
-        assertEquals((root.bottom - keyboard).value, screen.bottom.value, 1f)
-    }
-
-    @Test
-    fun `the floating bar never covers Activity`() {
+    fun `Activity draws under the floating bar and keeps its rows above it`() {
+        // Every route draws under the floating bar and pads by `LocalChromeInsets` (spec §4), so
+        // Activity's list runs to the window's bottom.
         start()
         openActivityFromMyApps()
 
-        // The list fills the route, so its bottom is the route's -- the two rows alone end high up.
         val list = compose.onNode(
             hasScrollAction() and hasAnyDescendant(hasText("Buy milk")),
         ).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals(root.bottom.value, list.bottom.value, 0.5f)
+        val row = compose.onNodeWithText("Buy milk").getUnclippedBoundsInRoot()
+        assertTrue("row ends at ${row.bottom}, bar starts at ${barTop()}", row.bottom <= barTop())
+    }
 
-        assertTrue("Activity ends at ${list.bottom}, bar starts at ${barTop()}", list.bottom <= barTop())
+    @Test
+    fun `Activity has a Back circle over its large title, and Back returns to My apps`() {
+        start()
+        openActivityFromMyApps()
+
+        val back = compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back))
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val title = compose.onNode(hasText(string(R.string.activity_title)) and isHeading()).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.top}, Back ends at ${back.bottom}", title.top >= back.bottom)
+        // A detail, not an app: there is nothing to ask Superin about here.
+        compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText(string(R.string.apps_title)) and isHeading()).assertIsDisplayed()
     }
 
     @Test
@@ -650,7 +647,7 @@ class ShellNavigationTest {
         tap(R.string.tab_store)
         tapFeaturedInstall()
         // The refusal opened the paywall rather than an error on the Store.
-        compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.billing_hero_title)).assertIsDisplayed()
 
         tap(R.string.billing_subscribe)
 
@@ -666,7 +663,7 @@ class ShellNavigationTest {
         start()
         tap(R.string.tab_store)
         tapFeaturedInstall()
-        val prompt = string(R.string.billing_title)
+        val prompt = string(R.string.billing_hero_title)
         compose.onNodeWithText(
             string(R.string.store_installed_banner).format(string(R.string.test_app_notes), prompt),
         ).assertIsDisplayed()
@@ -739,7 +736,7 @@ class ShellNavigationTest {
         tap(R.string.tab_profile)
         compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.billing_hero_title)).assertIsDisplayed()
 
         tap(R.string.billing_subscribe)
 
@@ -754,7 +751,7 @@ class ShellNavigationTest {
         start()
         tap(R.string.tab_store)
         tapFeaturedInstall()
-        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.billing_cd_close)).performClick()
         compose.waitForIdle()
         tap(R.string.tab_profile)
         compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
@@ -764,6 +761,21 @@ class ShellNavigationTest {
 
         compose.onNodeWithText(string(R.string.billing_success_title)).assertIsDisplayed()
         assertEquals(listOf(HttpStatusCode.Forbidden), notesInstalls)
+    }
+
+    @Test
+    fun `the paywall closes from its Close circle, which has no Ask Superin beside it`() {
+        start()
+        tap(R.string.tab_profile)
+        compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.billing_cd_close))
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText(string(R.string.profile_title)) and isHeading()).assertIsDisplayed()
     }
 
     @Test

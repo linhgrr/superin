@@ -3,6 +3,8 @@ package com.superin.platform.sdk.ui
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,11 +30,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedEnabled
 import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -72,7 +77,10 @@ fun MonthSwitcher(
             AnimatedContent(
                 label,
                 modifier = Modifier.weight(1f),
-                transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
+                transitionSpec = {
+                    fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                        SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                },
                 label = "month",
             ) { shown ->
                 // The outgoing label only fades on screen: one month spoken, and only it is the heading.
@@ -80,13 +88,17 @@ fun MonthSwitcher(
                 Text(
                     shown,
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.fillMaxWidth()
-                        .then(if (current) Modifier.semantics { heading() } else Modifier)
-                        .semanticsOnlyWhen(current),
+                    modifier = Modifier.semanticsOnlyWhen(current)
+                        .fillMaxWidth()
+                        .then(if (current) Modifier.semantics { heading() } else Modifier),
                     textAlign = TextAlign.Center,
                 )
             }
-            IconButton(onClick = onNext, enabled = canGoNext) {
+            IconButton(
+                onClick = onNext,
+                enabled = canGoNext,
+                colors = IconButtonDefaults.iconButtonColors().animatedEnabled(canGoNext),
+            ) {
                 Icon(painterResource(R.drawable.superin_ic_chevron_right), stringResource(R.string.superin_month_next))
             }
         }

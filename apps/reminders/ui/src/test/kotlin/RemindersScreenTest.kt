@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -249,10 +251,7 @@ class RemindersScreenTest {
             )
         }
 
-        // Every row's delete button carries the same resource -- the brief pins a plain
-        // "Delete reminder", not one carrying the row's own text -- so row order is what
-        // picks row 1's button out of the set.
-        compose.onAllNodesWithContentDescription(string(R.string.reminders_delete))[0].performClick()
+        compose.onNodeWithContentDescription(string(R.string.reminders_cd_delete, "Stretch")).performClick()
 
         assertEquals("id-1", deletedId)
     }
@@ -417,8 +416,20 @@ class RemindersScreenTest {
         compose.onAllNodesWithText(message).assertCountEquals(1)
     }
 
+    // Each row's description names its reminder ("Delete Stretch"); the shared prefix finds them all, in row order.
     private fun deleteButton(row: Int) =
-        compose.onAllNodesWithContentDescription(string(R.string.reminders_delete))[row]
+        compose.onAllNodes(hasContentDescription(string(R.string.reminders_cd_delete, ""), substring = true))[row]
+
+    @Test
+    fun `each delete names its own reminder`() {
+        // Carry 7: TalkBack read "Delete reminder" on every row.
+        compose.setContent {
+            RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"), onceReminder("id-2", "Pay rent")))
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.reminders_cd_delete, "Stretch")).assertExists()
+        compose.onNodeWithContentDescription(string(R.string.reminders_cd_delete, "Pay rent")).assertExists()
+    }
 
     @Test
     fun `a delete that succeeds says so`() {

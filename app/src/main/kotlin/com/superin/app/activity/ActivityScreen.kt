@@ -1,38 +1,21 @@
 package com.superin.app.activity
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
@@ -42,17 +25,23 @@ import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 import java.time.LocalDate
 import java.time.ZoneId
-import com.superin.platform.sdk.R as SdkR
 
 /** The ViewModel is the shell's, like the Store's; every visit refreshes, so a return shows what happened since. */
 @Composable
@@ -61,7 +50,6 @@ fun ActivityRoute(
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     entitledAppIds: Set<String>?,
-    onBack: () -> Unit,
     onOpen: (ActivityTarget) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -73,7 +61,6 @@ fun ActivityRoute(
         zone = remember { ZoneId.systemDefault() },
         // Once per visit: a screen left open across midnight keeps yesterday's labels until re-entry. Accepted.
         today = remember { LocalDate.now() },
-        onBack = onBack,
         onRefresh = vm::refresh,
         onLoadMore = vm::loadMore,
         onRow = { row -> onOpen(activityTarget(row, entitledAppIds, bundled.keys)) },
@@ -81,7 +68,10 @@ fun ActivityRoute(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Activity in the flat-frosted frame (spec §4): under the shell's Back circle ([com.superin.app.DetailChrome]), a
+ * large title, then each day's header over that day's rows as one inset group.
+ */
 @Composable
 fun ActivityScreen(
     state: ScreenState<ActivityContent>,
@@ -89,7 +79,6 @@ fun ActivityScreen(
     apps: List<StoreAppOut>,
     zone: ZoneId,
     today: LocalDate,
-    onBack: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onRow: (ActivityOut) -> Unit,
@@ -97,87 +86,73 @@ fun ActivityScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     val data = state as? ScreenState.Data
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = { Text(stringResource(R.string.activity_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painterResource(SdkR.drawable.superin_ic_arrow_back),
-                            contentDescription = stringResource(SdkR.string.superin_cd_back),
-                        )
-                    }
-                },
-            )
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                Column(Modifier.fillMaxSize()) {
-                    PullToRefreshBox(
-                        isRefreshing = state.isRefreshing,
-                        onRefresh = onRefresh,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (content.items.isEmpty()) {
-                            // Scrollable so the pull still reaches PullToRefreshBox -- see AppsScreen.
-                            Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(
-                                    pose = MascotPose.Rest,
-                                    title = stringResource(R.string.activity_empty_title),
-                                    body = stringResource(R.string.activity_empty_body),
-                                )
-                            }
-                        } else {
-                            ActivityList(content, bundled, apps, zone, today, onLoadMore, onRow)
-                        }
-                    }
-                }
+    val title = stringResource(R.string.activity_title)
+    SuperinScaffold(snackbarHostState = snackbar) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = title,
+        ) { content, _ ->
+            SuperinRefreshBox(state.isRefreshing, onRefresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
+                ActivityList(content, title, bundled, apps, zone, today, padding, onLoadMore, onRow)
             }
         }
-        SuperinMessageSnackbar(
-            data?.error,
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    SuperinMessageSnackbar(
+        data?.error,
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ActivityList(
     content: ActivityContent,
+    title: String,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     zone: ZoneId,
     today: LocalDate,
+    padding: PaddingValues,
     onLoadMore: () -> Unit,
     onRow: (ActivityOut) -> Unit,
 ) {
     val days = remember(content.items, zone) { activityDays(content.items, zone) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        days.forEach { (day, rows) ->
-            stickyHeader(key = day.toString()) {
-                Text(
-                    dayLabel(day, today, zone),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .semantics { heading() }
-                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
-                )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        item(key = "title") { LargeTitle(title) }
+        if (days.isEmpty()) {
+            // An item, so the pull still reaches the refresh box through the list's nested scroll.
+            item(key = "empty") {
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        pose = MascotPose.Rest,
+                        title = stringResource(R.string.activity_empty_title),
+                        body = stringResource(R.string.activity_empty_body),
+                    )
+                }
             }
-            items(rows, key = { it.id }) { ActivityRow(it, bundled, apps, onClick = { onRow(it) }) }
+        }
+        days.forEach { (day, rows) ->
+            item(key = "day-$day") { SectionHeader(dayLabel(day, today, zone), rowMotion()) }
+            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                Column(rowMotion().insetGroupItem(index, rows.size)) {
+                    if (index > 0) InsetSeparator(startIndent = ActivityTextIndent)
+                    ActivityRow(row, bundled, apps, onClick = { onRow(row) })
+                }
+            }
         }
         if (content.nextCursor != null) {
-            item { SuperinLoadMoreRow(onLoadMore) }
+            item(key = "more") { SuperinLoadMoreRow(onLoadMore, rowMotion()) }
         }
     }
 }
+
+/** Where a row's text starts (ListItem's 16 dp, the tile, its 16 dp gap), so separators line up with it. */
+private val ActivityTextIndent = Spacing.base + ActivityTileSize + Spacing.base
 
 @Composable
 private fun dayLabel(day: LocalDate, today: LocalDate, zone: ZoneId): String = when (day) {
@@ -209,7 +184,7 @@ private val previewContent = ActivityContent(
 
 @Composable
 private fun PreviewScreen(state: ScreenState<ActivityContent>, dark: Boolean = false) = SuperinTheme(darkTheme = dark) {
-    ActivityScreen(state, emptyMap(), emptyList(), previewZone, previewToday, {}, {}, {}, {}, {})
+    ActivityScreen(state, emptyMap(), emptyList(), previewZone, previewToday, {}, {}, {}, {})
 }
 
 @Preview(name = "Populated")

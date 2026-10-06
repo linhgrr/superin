@@ -38,10 +38,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.superin.app.PremiumPill
+import com.superin.app.PreviewEntry
 import com.superin.app.R
+import com.superin.app.StoreAction
+import com.superin.app.StoreActionButton
+import com.superin.app.storeAction
 import com.superin.platform.sdk.AppEntry
-import com.superin.platform.sdk.AppPrompt
-import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.InsetGroup
@@ -279,21 +282,6 @@ private fun AppDetailContent(
             onDismiss = { confirmUninstall = false },
         )
     }
-}
-
-/** Also the test fake: one app with two abilities, two prompts and one data-use line. */
-internal object PreviewEntry : AppEntry {
-    override val appId = "todo"
-    override val titleRes = R.string.app_name
-    override val iconRes = SdkR.drawable.superin_ic_extension
-    override val descriptionRes = R.string.chat_apps_empty_body
-    override val abilities = listOf(R.string.apps_title, R.string.apps_status_active)
-    override val prompts =
-        listOf(AppPrompt(R.string.apps_action_details, sendNow = true), AppPrompt(R.string.apps_action_browse_store))
-    override val dataUse = listOf(R.string.apps_uninstall_body)
-
-    @Composable
-    override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
 }
 
 private val PREVIEW_UNINSTALLED =

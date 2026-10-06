@@ -1,6 +1,6 @@
 package com.superin.app
 
-import com.superin.app.push.NotificationApi
+import com.superin.app.store.NotificationApi
 import com.superin.app.store.NotificationsViewModel
 import com.superin.app.store.StoreApi
 import com.superin.app.store.StoreViewModel

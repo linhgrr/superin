@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -40,11 +41,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.app.activity.ActivityApi
 import com.superin.app.activity.ActivityViewModel
+import com.superin.app.activity.latest
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
@@ -194,10 +197,12 @@ class AppsScreenTest {
             SuperinTheme {
                 CompositionLocalProvider(LocalChromeInsets provides chrome) {
                     Box {
+                        val activityState by activity.state.collectAsStateWithLifecycle()
                         AppsRoute(
                             vm,
                             notifications,
-                            activity,
+                            latestActivity = activityState.latest,
+                            onRefreshActivity = activity::refresh,
                             bundled = bundled,
                             snackbarHostState = snackbarHost,
                             onOpenApp = { opened += it },

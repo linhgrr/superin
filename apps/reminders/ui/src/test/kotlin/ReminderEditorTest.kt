@@ -210,9 +210,10 @@ class ReminderEditorTest {
         compose.setContent {
             SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
         }
-        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        // A form choice, so radios rather than tabs (carry 4).
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
 
-        val segments = compose.onAllNodes(tab).assertCountEquals(RepeatKind.entries.size)
+        val segments = compose.onAllNodes(radio).assertCountEquals(RepeatKind.entries.size)
         // The segments run in RepeatKind order, so the draft's own kind names the one selected.
         segments[draft.kind.ordinal].assertIsSelected()
     }

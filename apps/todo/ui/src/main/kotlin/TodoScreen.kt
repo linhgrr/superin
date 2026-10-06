@@ -210,7 +210,12 @@ fun TodoScreen(
     ) { padding ->
         // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
         // so the two paddings never stack.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.todo_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,
@@ -404,7 +409,8 @@ private fun TodoTaskRow(
             Modifier
                 .fillMaxWidth()
                 .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle() })
-                .padding(start = Spacing.base, top = Spacing.xs, bottom = Spacing.xs),
+                // The 48 dp delete button sets the height; no padding on top of it (carry 10).
+                .padding(start = Spacing.base),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The row is what toggles (and what TalkBack announces as the checkbox), so the
@@ -466,7 +472,8 @@ private fun TodoDeadlineRow(task: TodoTaskOut, onEdit: () -> Unit, onClear: () -
     val label = dueMillis?.let { formattedDeadline(it) } ?: stringResource(R.string.todo_set_deadline)
 
     Row(
-        Modifier.fillMaxWidth().padding(start = TextIndent - Spacing.md, end = Spacing.base, bottom = Spacing.sm),
+        // Right under the title row: the button's own 48 dp is the gap.
+        Modifier.fillMaxWidth().padding(start = TextIndent - Spacing.md, end = Spacing.base, bottom = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextButton(

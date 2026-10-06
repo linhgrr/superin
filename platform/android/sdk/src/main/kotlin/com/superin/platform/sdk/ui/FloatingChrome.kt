@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -64,6 +67,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,14 +89,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.LargeCorner
 import com.superin.platform.sdk.ui.theme.LocalSuperinColors
@@ -101,6 +110,7 @@ import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedColor
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** A floating circle's visible size. */
@@ -110,6 +120,9 @@ private val LightShadow = 1.dp
 /** A floating control's touch box: M3's minimum interactive size, the circles' and every pill row's. */
 val FloatingTouchHeight = 48.dp
 private val TrackHeight = 34.dp
+
+/** The track's gap above and below in the 48 dp row; a wrapped label grows the track, not this. */
+private val TrackInset = (FloatingTouchHeight - TrackHeight) / 2
 private val SegmentInset = 2.dp
 private const val FADE_STRENGTH = 0.985f
 
@@ -204,8 +217,13 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier) {
 
 /**
  * iOS's segmented control: a gray capsule track, the selected segment a raised thumb that slides
- * between segments. Each segment is a Tab in one selectable group, 48 dp tall for touch; the
- * 34 dp visual is drawn inside.
+ * between segments. Each segment is a Tab in one selectable group, or a RadioButton when [role] says
+ * the control is a form choice (Reminders' repeat, Journal's mood), 48 dp tall for touch; the 34 dp
+ * visual is drawn inside. A label never ellipsizes: the labels shrink together toward labelSmall,
+ * one size for the whole control, until every one fits on one line; past that they wrap to two, and
+ * the track and thumb grow with them.
+ *
+ * Sized with BoxWithConstraints: not for an IntrinsicSize parent.
  */
 @Composable
 fun CapsuleSegmentedControl(
@@ -213,18 +231,22 @@ fun CapsuleSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    role: Role = Role.Tab,
 ) {
     val c = SuperinTheme.colors
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val minSize = MaterialTheme.typography.labelSmall.fontSize
+    val measurer = rememberTextMeasurer()
     // The 34 dp track is drawn behind, centred in the 48 dp row, so each segment's own
     // selectable box can span the full touch height. One thumb under the row, not one per
     // segment, so it can slide.
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .heightIn(min = FloatingTouchHeight)
             .drawBehind {
-                val inset = (size.height - TrackHeight.toPx()) / 2
-                val h = size.height - 2 * inset
+                val inset = TrackInset.toPx()
+                val h = max(TrackHeight.toPx(), size.height - 2 * inset)
                 drawRoundRect(
                     c.grayFill,
                     topLeft = Offset(0f, inset),
@@ -238,11 +260,20 @@ fun CapsuleSegmentedControl(
             .selectableGroup(),
         contentAlignment = Alignment.CenterStart,
     ) {
+        // One size for every label (carry 6), fitted to the narrowest a weighted segment can be.
+        val segmentWidth = constraints.maxWidth / options.size.coerceAtLeast(1)
+        val shared = remember(options, segmentWidth, labelStyle, minSize, measurer) {
+            sharedFontSize(options, segmentWidth, labelStyle, minSize, measurer)
+        }
         if (selectedIndex in options.indices) {
+            // The row's height less the track's gap and the thumb's own inset: 30 dp at rest, taller
+            // with a wrapped label. matchParentSize, so the thumb follows the row and never sizes it.
             Box(
                 Modifier
+                    .matchParentSize()
+                    .padding(vertical = TrackInset + SegmentInset)
+                    .wrapContentWidth(Alignment.Start)
                     .fillMaxWidth(1f / options.size)
-                    .height(TrackHeight - SegmentInset * 2)
                     .thumbAt(selectedIndex)
                     .background(c.segmentThumb, PillShape)
                     .border(Dp.Hairline, c.hairline, PillShape),
@@ -254,22 +285,53 @@ fun CapsuleSegmentedControl(
                     Modifier
                         .weight(1f)
                         .heightIn(min = FloatingTouchHeight)
-                        .selectable(selected = index == selectedIndex, role = Role.Tab, onClick = { onSelect(index) }),
+                        .selectable(selected = index == selectedIndex, role = role, onClick = { onSelect(index) })
+                        // Inside the touch box: a wrapped label stays within the thumb.
+                        .padding(vertical = TrackInset + SegmentInset),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = labelStyle.copy(fontSize = shared),
                         color = c.label,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
                     )
                 }
             }
         }
     }
 }
+
+/**
+ * Carry 6's order, one size for a whole control: the largest size from [style]'s down to [min] at
+ * which every one of [labels] fits [width] on one line, else [min], where the labels wrap. One size,
+ * so no label renders smaller than its neighbours and the segments keep one height.
+ */
+private fun sharedFontSize(
+    labels: List<String>,
+    width: Int,
+    style: TextStyle,
+    min: TextUnit,
+    measurer: TextMeasurer,
+): TextUnit {
+    var size = style.fontSize
+    while (size > min) {
+        if (labels.all { fits(it, style.copy(fontSize = size), width, measurer) }) return size
+        size = (size.value - SHRINK_STEP_SP).sp
+    }
+    // ponytail: past two lines at [min] the Text clips; grow maxLines if a real label ever needs it.
+    return min
+}
+
+// Its own width, not just one line: the platform's line breaker keeps a label a fraction of a
+// pixel wider than its segment on one line, so one line alone does not mean it fits.
+private fun fits(label: String, style: TextStyle, width: Int, measurer: TextMeasurer): Boolean {
+    val layout = measurer.measure(label, style, constraints = Constraints(maxWidth = width))
+    return layout.lineCount == 1 && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= width
+}
+
+private const val SHRINK_STEP_SP = 0.5f
 
 /**
  * A thumb one segment wide -- its own width is the segment's -- placed under equal segment
@@ -291,18 +353,25 @@ fun Modifier.thumbAt(index: Int): Modifier {
  * One row of an inset group inside a LazyColumn (spec §2): card fill, 24 dp corners on the
  * group's first and last row, inset 16 dp from the screen edge. Put an [InsetSeparator] at the
  * top of the row's own content for every row but the first, so it sits on the card.
+ *
+ * The corners ease with [Motion.medium] when the row's place in its group changes -- a row
+ * inserted under it, the row below deleted, the row moving into another group -- so a corner
+ * rounds or squares off as the rows settle instead of in one frame.
  */
 @Composable
 fun Modifier.insetGroupItem(index: Int, count: Int): Modifier {
-    val shape = insetGroupShape(index, count)
+    val top by animateDpAsState(
+        if (index == 0) LargeCorner else 0.dp,
+        Motion.medium(Dp.VisibilityThreshold),
+        label = "groupTop",
+    )
+    val bottom by animateDpAsState(
+        if (index == count - 1) LargeCorner else 0.dp,
+        Motion.medium(Dp.VisibilityThreshold),
+        label = "groupBottom",
+    )
+    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
     return this.padding(horizontal = Spacing.screenMargin).background(SuperinTheme.colors.card, shape).clip(shape)
-}
-
-/** 24 dp on the group's first and last row, square between; a lone row is a full card. */
-internal fun insetGroupShape(index: Int, count: Int): RoundedCornerShape {
-    val top = if (index == 0) LargeCorner else 0.dp
-    val bottom = if (index == count - 1) LargeCorner else 0.dp
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** The hairline between two rows of a group, inset from the leading edge (iOS's inset separator). */
@@ -335,8 +404,6 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
  * Colours for an M3 TextField inside an [InsetGroup] (spec §4 editor sheets: fields in inset groups
  * with no outline): no container of its own, since the group is the card, and no indicator line.
  * The floating label stays, so the field keeps its name once it holds text (WCAG 3.3.2).
- * The error underline is transparent too, so an error state needs `supportingText` (or an icon) from
- * the caller; otherwise the error shows by colour only.
  */
 @Composable
 fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
@@ -347,7 +414,9 @@ fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
-    errorIndicatorColor = Color.Transparent,
+    // Not transparent: in error the line comes back in the error colour, so the state has a shape as
+    // well as a colour (WCAG 1.4.1). A field in error should still say why in supportingText.
+    errorIndicatorColor = MaterialTheme.colorScheme.error,
 )
 
 /**

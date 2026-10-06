@@ -127,7 +127,7 @@
     <string name="settings_delete_account_warning">This permanently deletes your account, your chat history and all your data in every app. If you have Premium, it\'s cancelled so it won\'t renew (check Google Play › Subscriptions to be sure) — time already paid for isn\'t refunded. It cannot be undone.</string>
     <string name="settings_delete_account_confirm">Delete forever</string>
     <string name="store_needs_update">Update Superin to use this app</string>
-    <string name="billing_title">Go Premium</string>
+    <string name="billing_cd_close">Close</string>
     <string name="billing_hero_title">Do more with Superin</string>
     <string name="billing_subscribe">Subscribe</string>
     <string name="billing_unavailable">Purchases aren\'t available right now. Please try again later.</string>

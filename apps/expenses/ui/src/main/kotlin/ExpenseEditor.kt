@@ -3,6 +3,7 @@ package com.superin.apps.expenses
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -191,7 +192,7 @@ internal fun ExpenseEditorSheet(
             )
             // Wrapping, not scrolling, as ReminderEditor's weekday chips: seven never hide off-screen.
             FlowRow(
-                ScreenEdge.fillMaxWidth(),
+                ScreenEdge.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -201,6 +202,7 @@ internal fun ExpenseEditorSheet(
                         selected = draft.category == category,
                         onClick = { onDraft(draft.copy(category = category)) },
                         label = stringResource(category.label),
+                        singleChoice = true,
                         leadingIcon = {
                             Icon(
                                 painterResource(category.icon),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -183,7 +184,12 @@ fun NotesScreen(
         // this screen cannot render its list -- or its "nothing here yet" line, or a search box over
         // a list that does not exist yet -- while the first request is still in flight. `modifier`
         // reaches only those two; Data lays out its own list with contentPadding.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.notes_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,
@@ -338,6 +344,7 @@ private fun NotesTagRow(
         Row(
             Modifier
                 .fillMaxWidth()
+                .selectableGroup()
                 // Padded inside the scroll, so a chip scrolls out to the screen's edge, not to the margin.
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.screenMargin)
@@ -349,6 +356,7 @@ private fun NotesTagRow(
                 selected = selected == null,
                 onClick = { onSelectTag(null) },
                 label = stringResource(R.string.notes_filter_all),
+                singleChoice = true,
             )
             shown.forEach { tag ->
                 CapsuleChip(
@@ -357,6 +365,7 @@ private fun NotesTagRow(
                     // second control to undo itself.
                     onClick = { onSelectTag(tag.takeIf { it != selected }) },
                     label = tag,
+                    singleChoice = true,
                 )
             }
         }

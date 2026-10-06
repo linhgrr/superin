@@ -3,6 +3,7 @@ package com.superin.app.store
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import com.superin.app.PreviewEntry
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.colors

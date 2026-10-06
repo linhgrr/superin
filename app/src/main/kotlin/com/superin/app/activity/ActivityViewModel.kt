@@ -19,6 +19,10 @@ import kotlinx.coroutines.launch
 
 data class ActivityContent(val items: List<ActivityOut>, val nextCursor: String?)
 
+/** The newest event, which My apps shows as its Recent activity row; null until the feed has one. */
+val ScreenState<ActivityContent>.latest: ActivityOut?
+    get() = (this as? ScreenState.Data)?.value?.items?.firstOrNull()
+
 /**
  * Activity-scoped, like StoreViewModel: My apps' strip and the Activity screen are two views of
  * one log, and the strip must not reload from nothing every time the tab is recreated.

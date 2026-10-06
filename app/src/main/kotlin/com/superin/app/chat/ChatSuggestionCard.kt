@@ -21,11 +21,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.superin.app.PremiumPill
+import com.superin.app.PreviewEntry
 import com.superin.app.R
-import com.superin.app.store.PremiumPill
-import com.superin.app.store.PreviewEntry
-import com.superin.app.store.StoreAction
-import com.superin.app.store.storeAction
+import com.superin.app.StoreAction
+import com.superin.app.storeAction
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.ActionCard

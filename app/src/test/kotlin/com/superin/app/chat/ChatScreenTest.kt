@@ -1775,7 +1775,9 @@ class ChatScreenTest {
         compose.mainClock.autoAdvance = false
         entitlement.value = plan(used = 0, limit = 100)
         fadeHalfway()
-        compose.onNodeWithText(lowText(10)).assertExists()
+        // Still drawn with its words, but no longer spoken: the merged tree has dropped it.
+        compose.onNodeWithText(lowText(10), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(lowText(10)).assertDoesNotExist()
 
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()

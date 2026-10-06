@@ -72,6 +72,7 @@ The spec wins over this plan, except where "Rulings" below says otherwise. The F
 
 **Committing**
 - Run `ktlintFormat` through the lock script before every commit.
+- **Lint every module a task touches.** Each task's last run before its commit adds bare `lintDebug` (all modules), or `:<module>:lintDebug` for each module touched, never only `:app:lintDebug`. F4's merge went red because only `:app:lintDebug` ran locally.
 - Use conventional commits ending with the trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Stage explicit paths only, and check `git diff --cached --stat` before committing.
 
@@ -157,7 +158,7 @@ No conformance test is added. A true brand name may legitimately read the same i
 - The chevron is `superin_ic_chevron_right` in label2. Rows that navigate pass it; Sign out, Delete account and Store's Uninstall do not.
 - The whole row stays one 48 dp button that reads "Appearance, Light".
 
-**Segmented labels auto-shrink (carry 6).** `CapsuleSegmentedControl`'s label uses M3 `Text`'s `autoSize = TextAutoSize.StepBased(minFontSize = labelSmall.fontSize, maxFontSize = labelLarge.fontSize)`. A long label shrinks toward 11 sp-scaled before it would ellipsize, as iOS segmented controls do. TalkBack always reads the full label. The cost is that, at 200 % text, a segment label can render smaller than the body text around it. That is accepted: it is still twice its 100 % size, and the alternative is a cut-off word.
+**Segmented labels auto-shrink (carry 6), and wrap if that is not enough.** `CapsuleSegmentedControl`'s label uses M3 `Text`'s `autoSize = TextAutoSize.StepBased(minFontSize = labelSmall.fontSize, maxFontSize = labelLarge.fontSize)`. A long label shrinks toward 11 sp-scaled before it would ellipsize, as iOS segmented controls do. TalkBack always reads the full label. The cost is that, at 200 % text, a segment label can render smaller than the body text around it. That is accepted: it is still twice its 100 % size, and the alternative is a cut-off word. If a label cannot fit even at `labelSmall` (Journal's mood at 200 %, Task 7), it wraps to two lines and the 34 dp track becomes a minimum height (`heightIn(min = …)`). Ellipsis stays forbidden.
 
 **Single choice reads as radios (carries 4, 5).**
 - `CapsuleSegmentedControl(role: Role = Role.Tab)`: Reminders' repeat and Journal's mood pass `Role.RadioButton`. Todo's and Store's filters stay tabs.
@@ -182,7 +183,7 @@ The rejected alternative was hiding "Set deadline" on undated tasks. That would 
   - the paywall success reveal's `spring()` becomes `Motion.medium()`;
   - the avatar's `tween(FADE_MILLIS)` becomes `Motion.fast()`.
 
-**Google's button keeps the capsule, the outline and the 1 px stroke.** It uses `SuperinTheme.colors.card` fill with `label` text and a `Dp.Hairline` stroke in `outline`.
+**Google's button keeps the capsule, the outline and the 1 px stroke.** It uses `SuperinTheme.colors.card` fill with `label` text and a `1.dp` stroke in `outline` (`private val GoogleStroke = 1.dp`). Not `Dp.Hairline`: that is one physical pixel, a third of the stroke on xxhdpi, which spec §4 rejects.
 - In light this is spec §4's white capsule.
 - In dark the fill is `#1C1C1F` with a light stroke, which follows Google's dark-theme neutral button rather than putting a white slab on black.
 
@@ -209,6 +210,14 @@ The rejected alternative was hiding "Set deadline" on undated tasks. That would 
 - Extending goldens to `:app` is a later decision; see the open questions in the report.
 
 **Keyboard on the device.** The `Pixel_4` AVD has `hw.keyboard=yes`, so no soft keyboard shows, and the AVD is not edited. Task 12 instead flips the emulator's own secure setting `show_ime_with_hard_keyboard` to 1, after recording its old value, and restores it afterwards. This is the "Show on-screen keyboard while a physical keyboard is connected" toggle, stored in the emulator's userdata rather than its `config.ini`. If Gboard still shows only its stylus toolbar, the phase report says so, and the IME rule rests on the Robolectric union pins plus the F3/F4 device checks.
+
+**Fable's plan-gate rulings (2026-10-07), binding:**
+- (a) Goldens cover `:platform-sdk` previews only for `v0.4.0`. `:app` goldens are a later decision.
+- (b) The paywall's ✕ sits on the leading side, where Back sits.
+- (c) The paywall drops its app-bar title, and the hero headline (`billing_hero_title`) carries `heading()`.
+- (d) The Vietnamese names are Chi tiêu, Thói quen, Nhật ký and Mua sắm.
+- (e) The paywall catalogue is covered by Robolectric only, because the device account is Premium and shows the active state. This is accepted as a device limitation.
+- (f) No API 26–29 emulator image exists. `lintDebug`'s `NewApi` check guards the API floor, and the phase report states the gap.
 
 ## File map
 
@@ -281,7 +290,7 @@ The rejected alternative was hiding "Set deadline" on undated tasks. That would 
         assertFalse("a lone row is rounded at the bottom", cornerFilled())
 
         rule.mainClock.autoAdvance = false
-        count = 2
+        rule.runOnUiThread { count = 2 }
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeByFrame()
         assertFalse("two frames in, the corner is still mostly round", cornerFilled())
@@ -727,7 +736,9 @@ git commit -m "feat(sdk): group corners ease, inset fields keep an error line, r
  *   first load cross-fades with no title popping in. The slot still draws its own.
  *
  * The three states cross-fade with [Motion.fast], keyed on the state's kind: a new payload,
- * or a refresh, updates the content in place. Only the state on screen is spoken.
+ * or a refresh, updates the content in place. Only the state on screen is spoken. Two
+ * identical titles cross-fading dip to about 75 % opacity mid-fade; accepted -- the first-load
+ * 10x motion burst on the device is the judge.
  *
  * The empty case is deliberately not here. `Data(emptyList())` is legitimately `Data`,
  * and the sentence for it belongs to the caller ("no tasks yet" is not "no apps yet").
@@ -831,6 +842,8 @@ private fun TitledLoadingPreview(darkTheme: Boolean) {
 | `apps/shopping/ui/src/main/kotlin/ShoppingScreen.kt` | `stringResource(R.string.shopping_title)` |
 
   `ChatHistorySheet` and Activity are untouched here: the sheet has its own title row, and Activity is Task 3.
+
+  Until Task 3, Activity's slot root takes `Modifier.weight(1f)` from Activity's own Column, but it now sits inside the `AnimatedContent`'s Column, so that `weight` is inert and the list may not fill the remaining height. This is transient, because Task 3 rewrites Activity. Do not chase it in this task.
 
 - [ ] **Step 4: Run every module.**
 
@@ -1473,7 +1486,11 @@ git commit -m "feat(profile): large title, identity, your plan, settings with th
 ```
 
   In `ShellNavigationTest.kt`:
-  - In `a paywall opened from Profile installs nothing`, change `onNodeWithText(string(R.string.billing_title))` to `onNodeWithText(string(R.string.billing_hero_title))`.
+  - `billing_title` is read at **four** sites in this file. Swap every one to `R.string.billing_hero_title`:
+    - the `PromptingEntry` fixture's `AppPrompt(R.string.billing_title, sendNow = false)` (about line 122), where any string serves as a prompt;
+    - the paywall assertions at about lines 653 and 742 (`onNodeWithText(string(R.string.billing_title))`), the second in `a paywall opened from Profile installs nothing`;
+    - `val prompt = string(R.string.billing_title)` at about line 669.
+  - Then `grep -n billing_title app/src/test/kotlin/com/superin/app/ShellNavigationTest.kt` must print nothing.
   - In `leaving the paywall drops the Install that opened it`, change the Back tap to `compose.onNodeWithContentDescription(string(R.string.billing_cd_close)).performClick()`.
   - Delete `under the interim padding a screen's own imePadding lands on the keyboard, not a bar above it`, because the function it pins is deleted.
   - Add:
@@ -1504,7 +1521,7 @@ git commit -m "feat(profile): large title, identity, your plan, settings with th
   Strings:
   - In `values/strings.xml`, add `<string name="billing_cd_close">Close</string>` beside the other `billing_` strings and delete the `billing_title` line.
   - In `values-vi/strings.xml`, add `<string name="billing_cd_close">Đóng</string>` and delete `billing_title`.
-  - Run `grep -rn "billing_title" app/src apps` first. If anything other than `BillingScreen.kt`'s app bar and the two tests above reads it, keep the string and report.
+  - Afterwards, `grep -rn "billing_title" app/src apps` must print nothing. Its only readers were `BillingScreen.kt`'s app bar, `BillingScreenTest` and the four `ShellNavigationTest` sites above.
 
   `BillingRoute`: delete the `onClose` parameter and its KDoc mention. Replace the `if (purchased) … else …` with:
 
@@ -1565,6 +1582,8 @@ private enum class PaywallView { Active, Loading, Unavailable, Catalogue }
  *   [BillingUiState.entitlement] outranks all of these; null renders exactly like a free user.
  *
  * Laid out under the shell's Close circle ([com.superin.app.DetailChrome]) and the floating bar.
+ * The Close circle also floats over [BillingSuccess]: the shell owns it, so a user who just paid
+ * can leave by it as well as by Continue.
  */
 @Composable
 fun BillingScreen(
@@ -1934,7 +1953,7 @@ private fun GoogleSignInButton(loading: Boolean, onSignIn: () -> Unit) {
             disabledContainerColor = c.card,
             disabledContentColor = c.label,
         ),
-        border = BorderStroke(Dp.Hairline, c.outline),
+        border = BorderStroke(GoogleStroke, c.outline),
         modifier = Modifier.fillMaxWidth().height(GoogleButtonHeight),
     ) {
         Crossfade(loading, animationSpec = Motion.fast(), label = "signInButton") { inFlight ->
@@ -1956,6 +1975,9 @@ private fun GoogleSignInButton(loading: Boolean, onSignIn: () -> Unit) {
 }
 
 private val GoogleButtonHeight = 52.dp
+
+/** Spec §4's 1 px stroke, as 1 dp: `Dp.Hairline` is one physical pixel, too faint on a dense screen. */
+private val GoogleStroke = 1.dp
 private val SpinnerSize = 20.dp
 ```
 
@@ -2000,7 +2022,7 @@ private val DotActiveWidth = 20.dp
 
   Then remove `animateColorAsState`, `Spring`, `spring` and `CircleShape` from the imports, and add `animateDpAsState`, `VisibilityThreshold`, `Dp`, `PillShape`, `Motion` and `animatedColor`.
 
-  `FirstAppsScreen.kt`: replace `FirstAppsScreen` and `FirstAppRow` with:
+  `FirstAppsScreen.kt`: **first try `SuperinScaffold(accessory = { … })`**, with the Start/Skip column below as the accessory, so the bottom sits where every other screen's accessory sits. This signed-out screen has no shell, so `LocalChromeInsets` is at its default. If the accessory then overlaps the list's last row or the system bar (check `FirstAppsScreenTest` and the device pass), fall back to the M3 `Scaffold(bottomBar)` below and say why in the commit body. The fallback, in full: replace `FirstAppsScreen` and `FirstAppRow` with:
 
 ```kotlin
 @Composable
@@ -2383,7 +2405,7 @@ git commit -m "feat(onboarding): Title 1 headlines, value props and first apps i
   - Habits: the spinner is still spoken during the exit.
   - Todo: the toggle is 56 dp.
   - Notes: role Checkbox.
-  - Journal: the radio test fails on role Tab. The two 200 % tests should already pass on Task 1's auto-sized labels; if either fails, Step 3 does not fix it, so stop and report (auto-size did not reach a fit, and the ruling needs revisiting).
+  - Journal: the radio test fails on role Tab. The two 200 % tests should already pass on Task 1's auto-sized labels. If either fails because a label cannot fit even at `labelSmall`, apply the wrap ruling under **Journal** in Step 3.
 
 - [ ] **Step 3: Implement.** Dispatch `kta-compose-developer`.
 
@@ -2431,6 +2453,12 @@ git commit -m "feat(onboarding): Title 1 headlines, value props and first apps i
   - The currency chips in `ExpensesScreen.kt` take `singleChoice = true`, and their `Row` gets `.selectableGroup()`.
 
   **Journal.** In `EntryEditor.kt`, the mood `CapsuleSegmentedControl` takes `role = Role.RadioButton`.
+
+  **Ruling, only if mood still does not fit at 200 % at `labelSmall`:** the labels may wrap to two lines, and ellipsis stays forbidden. In `CapsuleSegmentedControl` (SDK `FloatingChrome.kt`):
+  - the label becomes `maxLines = 2` and drops `overflow = TextOverflow.Ellipsis`;
+  - the 34 dp visual track's fixed height becomes `heightIn(min = …)` with the same value, so a two-line label grows the track instead of being cut.
+
+  `assertMoodsFitOneRow()` still holds: one row of equal segments, none ellipsized. If its `maxIntrinsicWidth` check fails only because a label wrapped, replace that check with `assertFalse(label.didOverflowHeight)` and say so in the commit body.
 
   **VI titles (ruling).** In each `values-vi/strings.xml`, set the four wave-2 titles: `expenses_title` "Chi tiêu", `habits_title` "Thói quen", `journal_title` "Nhật ký" and `shopping_title` "Mua sắm". Then run `grep -rn "Expenses\|Habits\|Journal\|Shopping" apps/*/ui/src/main/res/values-vi/`. Any other VI string that names the app in English is translated to the same name, and each one is listed in the report.
 
@@ -2564,7 +2592,7 @@ cd /c/dev/superin-flat/app/src/main/kotlin/com/superin/app
 for d in activity auth billing chat push store; do grep -Hn "^import com\.superin\.app\.\(activity\|auth\|billing\|chat\|push\|store\)\." $d/*.kt | grep -v "import com\.superin\.app\.$d\."; done
 ```
 
-  Expected now: 15 lines, from `ActivityPresentation`, `ActivityRow`, `IntroScreen`, `ChatEmptyState`, `ChatScreen`, `ChatSuggestionCard`, `AppsScreen`, `FirstAppsScreen` and `NotificationsViewModel`. Expected after Step 2: no output.
+  Expected now: 16 lines, from `ActivityPresentation`, `ActivityRow`, `IntroScreen`, `ChatEmptyState`, `ChatScreen`, `ChatSuggestionCard`, `AppsScreen`, `FirstAppsScreen` and `NotificationsViewModel`. Expected after Step 2: no output.
 
 - [ ] **Step 2: Move.** Do this by hand or through `kta-compose-developer` for the composables. It is mechanical:
   - `git mv` where the table says so, and change each moved file's `package` line to `package com.superin.app` (or `com.superin.app.store` for `NotificationApi`).
@@ -2711,6 +2739,7 @@ git commit -m "feat(tools): new_app stamps the title over the first load, the ma
 - Modify: `platform/android/sdk/build.gradle.kts`, the `roborazzi { }` block
 - Create: `.github/workflows/roborazzi-record.yml`
 - Modify: `.github/workflows/ci.yml`, the android job
+- Modify: `AGENTS.md`, one bullet after the last (`androidTest`) bullet
 
 **Interfaces:**
 - Produces: goldens live at `platform/android/sdk/src/test/screenshots/<preview>.png`.
@@ -2724,6 +2753,8 @@ git commit -m "feat(tools): new_app stamps the title over the first load, the ma
     // Goldens are committed (spec §5) and recorded only by .github/workflows/roborazzi-record.yml on
     // Linux: Windows rasterises fonts differently, so a golden recorded here would fail CI's verify.
     outputDir.set(file("src/test/screenshots"))
+    // A failed verify writes its diffs to build/, never beside the goldens; CI uploads this directory.
+    compareOutputDir.set(layout.buildDirectory.dir("outputs/roborazzi"))
 ```
 
 - [ ] **Step 2: Prove the wiring locally, then throw the Windows images away.**
@@ -2786,12 +2817,24 @@ jobs:
           if-no-files-found: ignore
 ```
 
-- [ ] **Step 5: Lint the YAML and commit.** The goldens themselves come in Task 12, after the review fixes, so they show the final pixels.
+- [ ] **Step 5: Tell every future contributor.** Append to `AGENTS.md`, after its last bullet (the `androidTest` one):
+
+```markdown
+- Screenshot goldens for `:platform-sdk`'s `@Preview`s live in
+  `platform/android/sdk/src/test/screenshots/`, and CI verifies them
+  (`:platform-sdk:verifyRoborazziDebug`). They are recorded only by
+  `.github/workflows/roborazzi-record.yml` on Linux -- push to the `roborazzi-record` branch, or run
+  `gh workflow run roborazzi-record.yml --ref <branch>` -- and committed from its `roborazzi-goldens`
+  artifact. Never record on Windows: its font rendering differs. A new or changed SDK `@Preview`
+  ships with re-recorded goldens, because verify fails on a missing golden.
+```
+
+- [ ] **Step 6: Lint the YAML and commit.** The goldens themselves come in Task 12, after the review fixes, so they show the final pixels.
 
 ```bash
 cd /c/dev/superin-flat
 uv run python -c "import yaml,sys; [yaml.safe_load(open(p)) for p in sys.argv[1:]]; print('yaml ok')" .github/workflows/roborazzi-record.yml .github/workflows/ci.yml
-git add platform/android/sdk/build.gradle.kts .github/workflows/roborazzi-record.yml .github/workflows/ci.yml
+git add platform/android/sdk/build.gradle.kts .github/workflows/roborazzi-record.yml .github/workflows/ci.yml AGENTS.md
 git diff --cached --stat
 git commit -m "ci(roborazzi): goldens live in the SDK's test sources, are recorded by a Linux workflow and verified in CI" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -2816,11 +2859,13 @@ uv run ruff check && uv run ruff format --check
 uv run python tools/lint/check_isolation.py
 uv run python tools/lint/check_composable_strings.py
 uv run python tools/lint/check_utc_millis.py
-bash /c/dev/gradle-locked.sh ktlintCheck :app:assembleDebug :app:testDebugUnitTest :platform-sdk:testDebugUnitTest :apps-todo-ui:testDebugUnitTest :apps-reminders-ui:testDebugUnitTest :apps-notes-ui:testDebugUnitTest :apps-expenses-ui:testDebugUnitTest :apps-habits-ui:testDebugUnitTest :apps-journal-ui:testDebugUnitTest :apps-shopping-ui:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebugAndroidTest --continue
+# CI's exact android command (ci.yml); bare lintDebug lints every module.
+bash /c/dev/gradle-locked.sh ktlintCheck :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug :app:assembleRelease --continue
 docker stop superin-flat-mongo
 ```
 
   Expected: everything is green.
+  - `:platform-sdk:verifyRoborazziDebug`, which CI also runs from Task 11 on, is proven on CI in Step 5, after Step 4 commits the goldens: before then there is nothing to compare.
   - `lintDebug` raises no `UnusedResources`: `billing_title` and `reminders_delete` are deleted, and `billing_cd_close`, `shopping_cd_clear` and `reminders_cd_delete` are read.
   - `assembleRelease` builds unsigned in the worktree once the `SUPERIN_UPLOAD*` lines are dropped from its `local.properties` (memory `superin-local-gate-env`).
   - A pytest setup `TimeoutError` while a peer's Gradle is busy is re-run alone before it counts.

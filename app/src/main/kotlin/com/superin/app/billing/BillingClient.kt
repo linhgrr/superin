@@ -1,20 +1,11 @@
 package com.superin.app.billing
 
 import android.app.Activity
-import com.superin.app.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /** The one subscription Play sells for this app -- the server's `premium_product_id`. */
 const val PREMIUM_PRODUCT_ID = "premium_monthly"
-
-/**
- * Play's own subscription center, opened on this app's subscription: where a subscriber
- * cancels, changes payment method or resubscribes. The URL shape is the one Play documents
- * for "Manage subscription" links.
- */
-const val MANAGE_SUBSCRIPTION_URL =
-    "https://play.google.com/store/account/subscriptions?sku=$PREMIUM_PRODUCT_ID&package=${BuildConfig.APPLICATION_ID}"
 
 /**
  * A product this build can sell, as Play's Billing Library would describe it.

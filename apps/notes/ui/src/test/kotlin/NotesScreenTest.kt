@@ -8,13 +8,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -426,5 +432,38 @@ class NotesScreenTest {
 
         discardPrompt().assertIsDisplayed()
         compose.onNodeWithText(string(R.string.notes_action_save)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a tag filters by it, tapping it again or All clears the filter, and the chips are radios`() {
+        val picked = mutableListOf<String?>()
+        var tag by mutableStateOf<String?>(null)
+        compose.setContent {
+            SuperinTheme {
+                NotesScreen(
+                    state = ScreenState.Data(NotesContent(rows(1), tag = tag, tags = listOf("work", "home"))),
+                    highlightedNoteId = null,
+                    onRefresh = {},
+                    onSearch = {},
+                    onSelectTag = {
+                        picked += it
+                        tag = it
+                    },
+                    onCreate = { _, _, _, _ -> },
+                    onUpdate = { _, _, _, _, _ -> },
+                    onDelete = { _, _ -> },
+                    onLoadMore = {},
+                    onErrorShown = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("work").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .performClick()
+        compose.onNodeWithText("work").assertIsSelected().performClick()
+        compose.onNodeWithText("home").performClick()
+        compose.onNodeWithText(string(R.string.notes_filter_all)).performClick()
+
+        assertEquals(listOf("work", null, "home", null), picked)
     }
 }

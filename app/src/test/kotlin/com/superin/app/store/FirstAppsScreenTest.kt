@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.SignedOutMaxWidth
@@ -135,6 +137,15 @@ class FirstAppsScreenTest {
         showScreen(onToggle = { toggled += it })
         row("Todo").performClick()
         assertEquals(listOf("todo"), toggled)
+    }
+
+    @Test fun `Start is a full-width button above a full-width Skip`() {
+        showScreen()
+
+        val start = compose.onNodeWithText(string(R.string.first_apps_start)).getUnclippedBoundsInRoot()
+        val skip = compose.onNodeWithText(string(R.string.first_apps_skip)).getUnclippedBoundsInRoot()
+        assertTrue("Start ${start.bottom} above Skip ${skip.top}", start.bottom <= skip.top)
+        assertEquals(start.width.value, skip.width.value, 1f)
     }
 
     @Test fun `start is disabled with nothing selected`() {

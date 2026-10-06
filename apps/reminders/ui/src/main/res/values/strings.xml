@@ -17,7 +17,7 @@
     <string name="reminders_next">Next: %1$s</string>
     <string name="reminders_add">Add reminder</string>
     <string name="reminders_edit">Edit reminder</string>
-    <string name="reminders_delete">Delete reminder</string>
+    <string name="reminders_cd_delete">Delete %1$s</string>
     <string name="reminders_save">Save</string>
     <string name="reminders_cancel">Cancel</string>
     <string name="reminders_field_text">Remind me to…</string>

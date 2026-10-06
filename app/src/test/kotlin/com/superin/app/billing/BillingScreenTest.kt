@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -16,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -91,7 +94,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(products = listOf(product), loading = false, available = true),
                     onSubscribe = { subscribed = it },
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -104,7 +106,6 @@ class BillingScreenTest {
         // The price with its billing frequency, not the bare price: P1M reads "$4.99/month".
         compose.onNodeWithText(string(com.superin.app.R.string.billing_price_per_month, product.displayPrice))
             .assertIsDisplayed()
-        disclosures.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
 
         compose.onNodeWithText(subscribeLabel).performClick()
         // The exact product, not merely "some click happened": a Subscribe wired to a stale
@@ -112,6 +113,11 @@ class BillingScreenTest {
         assertEquals(product, subscribed)
         // A free user has no subscription to manage.
         compose.onNodeWithText(string(com.superin.app.R.string.billing_manage)).assertDoesNotExist()
+        // The hero and the full-width card push the renewal terms below the fold, as they do Restore.
+        disclosures.forEach {
+            compose.onNode(hasScrollAction()).performScrollToNode(hasText(it))
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
     }
 
     @Test
@@ -122,7 +128,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(products = listOf(product), loading = false, available = true),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = { restored = true },
@@ -148,7 +153,6 @@ class BillingScreenTest {
                         inFlight = true,
                     ),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -169,7 +173,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(products = listOf(quarterly), loading = false, available = true),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -194,7 +197,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(products = listOf(product), loading = false, available = false),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = { retried = true },
                     onRestore = {},
@@ -220,7 +222,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -255,7 +256,6 @@ class BillingScreenTest {
                         ),
                     ),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -290,7 +290,6 @@ class BillingScreenTest {
                         ),
                     ),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -320,7 +319,6 @@ class BillingScreenTest {
                         ),
                     ),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = { managed = true },
                     onRetry = {},
                     onRestore = {},
@@ -357,7 +355,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(products = listOf(product), loading = false, available = true),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -367,8 +364,29 @@ class BillingScreenTest {
         }
 
         compose.onNodeWithText(string(com.superin.app.R.string.billing_hero_title)).assertIsDisplayed()
-        // The bar keeps its title: a single node, in every state.
-        compose.onNodeWithText(string(com.superin.app.R.string.billing_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Subscribe is a full-width capsule under its plan's name and price`() {
+        compose.setContent {
+            SuperinTheme {
+                BillingScreen(
+                    uiState = BillingUiState(products = listOf(product), loading = false, available = true),
+                    onSubscribe = {},
+                    onManageSubscription = {},
+                    onRetry = {},
+                    onRestore = {},
+                    onErrorShown = {},
+                )
+            }
+        }
+
+        val name = compose.onNodeWithText(product.title).getUnclippedBoundsInRoot()
+        val subscribe = compose.onNodeWithText(string(com.superin.app.R.string.billing_subscribe))
+            .getUnclippedBoundsInRoot()
+        assertTrue("Subscribe ${subscribe.top} under the name ${name.bottom}", subscribe.top >= name.bottom)
+        assertEquals("starts where the name does", name.left.value, subscribe.left.value, 1f)
+        assertTrue("at least 48 dp", subscribe.height >= 48.dp)
     }
 
     @Test
@@ -390,7 +408,6 @@ class BillingScreenTest {
                 BillingScreen(
                     uiState = BillingUiState(products = listOf(product), loading = false, available = true),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -420,7 +437,6 @@ class BillingScreenTest {
                         ),
                     ),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},
@@ -443,7 +459,6 @@ class BillingScreenTest {
                         error = message,
                     ),
                     onSubscribe = {},
-                    onClose = {},
                     onManageSubscription = {},
                     onRetry = {},
                     onRestore = {},

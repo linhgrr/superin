@@ -337,6 +337,7 @@ private fun RepeatKindRow(selected: RepeatKind, onSelect: (RepeatKind) -> Unit, 
         selectedIndex = selected.ordinal,
         onSelect = { onSelect(RepeatKind.entries[it]) },
         modifier = modifier,
+        role = Role.RadioButton,
     )
 }
 

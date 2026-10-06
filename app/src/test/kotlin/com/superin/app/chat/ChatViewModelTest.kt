@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import com.superin.app.R
+import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage

@@ -213,7 +213,12 @@ fun RemindersScreen(
         // ScreenContent draws Loading and Error itself and runs the slot below for Data alone, so
         // this screen cannot render its list -- or its "nothing here yet" line -- while the first
         // request is still in flight. `modifier` reaches only those two; Data pads by contentPadding.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.reminders_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,
@@ -381,11 +386,8 @@ private fun RemindersItemRow(
             IconButton(onClick = onDelete) {
                 Icon(
                     painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
-                    // One resource for every row, not the item's own text: the
-                    // platform's icon-only delete buttons in Notes/Todo carry the
-                    // row's title in theirs, but this plugin's brief pins the plain
-                    // "Delete reminder" string instead.
-                    contentDescription = stringResource(R.string.reminders_delete),
+                    // The reminder's own text, as Todo's and Notes' deletes: a row of identical "Delete"s says nothing.
+                    contentDescription = stringResource(R.string.reminders_cd_delete, item.text),
                 )
             }
         }

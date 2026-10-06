@@ -32,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -93,7 +94,7 @@ fun AgentAvatar(
     Crossfade(
         thinking,
         modifier.size(size).then(named ?: Modifier),
-        animationSpec = if (animate) tween(FADE_MILLIS) else snap(),
+        animationSpec = if (animate) Motion.fast() else snap(),
         label = "avatarThink",
     ) { isThinking ->
         Image(
@@ -109,7 +110,6 @@ fun AgentAvatar(
 
 private const val BOB_DP = 2f
 private const val BOB_MILLIS = 800
-private const val FADE_MILLIS = 150
 
 @Preview(name = "Poses, light", showBackground = true)
 @Composable

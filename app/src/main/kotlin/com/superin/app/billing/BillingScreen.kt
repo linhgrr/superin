@@ -3,9 +3,14 @@ package com.superin.app.billing
 import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,17 +24,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -50,11 +51,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.MANAGE_SUBSCRIPTION_URL
 import com.superin.app.R
+import com.superin.app.activeUntilText
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.EntitlementOut
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.RaisedCard
@@ -63,15 +69,14 @@ import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinErrorRetry
 import com.superin.platform.sdk.ui.SuperinLoading
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
-import java.text.NumberFormat
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
-import java.time.format.FormatStyle
+import com.superin.platform.sdk.ui.theme.animatedEnabled
+import com.superin.platform.sdk.ui.theme.rowMotion
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 
 /**
  * The purchase screen's integration half: the ViewModel's state collected here and its
@@ -85,7 +90,7 @@ import java.time.format.FormatStyle
  *   which would navigate a second time off a purchase already handled.
  */
 @Composable
-fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: () -> Unit) {
+fun BillingRoute(viewModel: BillingViewModel, onPurchased: () -> Unit) {
     // LocalActivity, not `LocalContext.current as Activity`: the composition context is a
     // ContextThemeWrapper around the Activity, so the bare cast can throw; LocalActivity
     // walks the wrapper chain. Nullable only outside an Activity host, which the shell
@@ -98,23 +103,34 @@ fun BillingRoute(viewModel: BillingViewModel, onClose: () -> Unit, onPurchased: 
     // rotation on the success screen does not drop it -- the one-shot `purchased` event never
     // re-fires on the re-subscribe a config change causes, so a plain remember could not
     // restore it. The primary way out is the success CTA, which runs the original `onPurchased`.
+    // It cross-fades in over the paywall; only the screen on top is spoken.
     var purchased by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.purchased.collect { purchased = true } }
     // Opening the paywall after an earlier failure retries by itself; a no-op when Play's
     // last answer had something to sell.
     LaunchedEffect(Unit) { viewModel.refreshCatalog() }
-    if (purchased) {
-        BillingSuccess(onContinue = onPurchased)
-    } else {
-        BillingScreen(
-            uiState = uiState,
-            onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
-            onClose = onClose,
-            onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
-            onRetry = viewModel::refreshCatalog,
-            onRestore = viewModel::restore,
-            onErrorShown = viewModel::errorShown,
-        )
+    AnimatedContent(
+        purchased,
+        transitionSpec = {
+            fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+        },
+        label = "paywallSuccess",
+    ) { done ->
+        Box(Modifier.semanticsOnlyWhen(done == purchased)) {
+            if (done) {
+                BillingSuccess(onContinue = onPurchased)
+            } else {
+                BillingScreen(
+                    uiState = uiState,
+                    onSubscribe = { product -> activity?.let { viewModel.subscribe(it, product) } },
+                    onManageSubscription = { uriHandler.openUri(MANAGE_SUBSCRIPTION_URL) },
+                    onRetry = viewModel::refreshCatalog,
+                    onRestore = viewModel::restore,
+                    onErrorShown = viewModel::errorShown,
+                )
+            }
+        }
     }
 }
 
@@ -142,44 +158,48 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
     LaunchedEffect(Unit) { visible = true }
     val reveal by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        // motionScheme is internal at this material3 BOM, so Compose spring defaults.
-        animationSpec = spring(),
+        animationSpec = Motion.medium(),
         label = "billingSuccessReveal",
     )
 
-    Column(
-        Modifier.fillMaxSize().padding(Spacing.screenMargin),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    SuperinScaffold { padding ->
         Column(
-            Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.Center,
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            MascotArt(MascotPose.Happy, Modifier.size(120.dp).scale(reveal).alpha(reveal))
-            Text(
-                stringResource(R.string.billing_success_title),
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = Spacing.lg),
-            )
-            Text(
-                stringResource(R.string.billing_success_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = Spacing.sm),
-            )
-        }
-        Button(
-            onClick = onContinue,
-            shape = PillShape,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) {
-            Text(stringResource(R.string.billing_success_cta))
+            Column(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                MascotArt(MascotPose.Happy, Modifier.size(HeroSize).scale(reveal).alpha(reveal))
+                Text(
+                    stringResource(R.string.billing_success_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = Spacing.lg),
+                )
+                Text(
+                    stringResource(R.string.billing_success_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = Spacing.sm),
+                )
+            }
+            Button(
+                onClick = onContinue,
+                shape = PillShape,
+                modifier = Modifier.fillMaxWidth().height(ButtonHeight),
+            ) {
+                Text(stringResource(R.string.billing_success_cta))
+            }
         }
     }
 }
+
+/** Which paywall body is up: the four are mutually exclusive, and the swap between them cross-fades. */
+private enum class PaywallView { Active, Loading, Unavailable, Catalogue }
 
 /**
  * @param uiState everything the screen renders, in one value. [BillingUiState.loading]
@@ -188,89 +208,111 @@ internal fun BillingSuccess(onContinue: () -> Unit, reduceMotion: Boolean = !Val
  *   Subscribe buttons) in favour of the unavailable message and [onRetry], because a store
  *   the app cannot reach must offer no dead button to press. An active
  *   [BillingUiState.entitlement] outranks all of these; null renders exactly like a free user.
+ *
+ * Laid out under the shell's Close circle ([com.superin.app.DetailChrome]) and the floating bar.
+ * The Close circle also floats over [BillingSuccess]: the shell owns it, so a user who just paid
+ * can leave by it as well as by Continue.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BillingScreen(
     uiState: BillingUiState,
     onSubscribe: (BillingProduct) -> Unit,
-    onClose: () -> Unit,
     onManageSubscription: () -> Unit,
     onRetry: () -> Unit,
     onRestore: () -> Unit,
     onErrorShown: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = { Text(stringResource(R.string.billing_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_arrow_back),
-                            contentDescription = stringResource(com.superin.platform.sdk.R.string.superin_cd_back),
-                        )
-                    }
-                },
-            )
-
-            // AnimatedVisibility, so the progress bar fades rather than snapping as a purchase
-            // starts and settles.
-            AnimatedVisibility(visible = uiState.inFlight) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-
-            // A subscriber gets their plan in place of the catalogue, never a second Subscribe.
-            val premium = uiState.entitlement?.takeIf { it.premiumActive }
-            when {
-                premium != null -> BillingActive(premium.premiumUntil, onManageSubscription)
-                uiState.loading -> SuperinLoading(Modifier.weight(1f))
-                !uiState.available ->
-                    SuperinErrorRetry(UserMessage(R.string.billing_unavailable), onRetry, Modifier.weight(1f))
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(Spacing.screenMargin),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    item { BillingHero() }
-                    items(uiState.products, key = { it.id }) { product ->
-                        // A purchase already in flight disables every Subscribe: the stub turns
-                        // one tap into one purchase, and a second tap mid-verify would stack a
-                        // second unacknowledged purchase behind the first.
-                        BillingProductCard(product, enabled = !uiState.inFlight, onSubscribe = onSubscribe)
-                    }
-                    // Play's Subscriptions policy: renewal terms and how to cancel, on the offer
-                    // itself -- the cost and billing frequency are on each card.
-                    item {
-                        Text(
-                            stringResource(R.string.billing_renewal_terms),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // For a purchase this Google account already owns -- a reinstall, a new phone.
-                    item {
-                        TextButton(
-                            onClick = onRestore,
-                            enabled = !uiState.inFlight,
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text(stringResource(R.string.billing_restore))
-                        }
-                    }
-                }
+    // A subscriber gets their plan in place of the catalogue, never a second Subscribe.
+    val premium = uiState.entitlement?.takeIf { it.premiumActive }
+    val view = when {
+        premium != null -> PaywallView.Active
+        uiState.loading -> PaywallView.Loading
+        !uiState.available -> PaywallView.Unavailable
+        else -> PaywallView.Catalogue
+    }
+    SuperinScaffold(snackbarHostState = snackbar) { padding ->
+        AnimatedContent(
+            view,
+            transitionSpec = {
+                fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                    SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+            },
+            label = "paywall",
+        ) { shown ->
+            val spoken = Modifier.semanticsOnlyWhen(shown == view)
+            when (shown) {
+                PaywallView.Active ->
+                    BillingActive(premium?.premiumUntil, onManageSubscription, spoken.fillMaxSize().padding(padding))
+                PaywallView.Loading -> SuperinLoading(spoken.fillMaxSize().padding(padding))
+                PaywallView.Unavailable -> SuperinErrorRetry(
+                    UserMessage(R.string.billing_unavailable),
+                    onRetry,
+                    spoken.fillMaxSize().padding(padding),
+                )
+                PaywallView.Catalogue -> BillingCatalogue(uiState, padding, onSubscribe, onRestore, spoken)
             }
         }
-        SuperinMessageSnackbar(uiState.error, snackbar, onShown = onErrorShown)
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+    SuperinMessageSnackbar(uiState.error, snackbar, onShown = onErrorShown)
+}
+
+/** The offer: the mascot hero, what Premium buys, a card per plan, Play's renewal terms and Restore. */
+@Composable
+private fun BillingCatalogue(
+    uiState: BillingUiState,
+    padding: PaddingValues,
+    onSubscribe: (BillingProduct) -> Unit,
+    onRestore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = padding) {
+        // A purchase or restore in flight: the bar eases in and out rather than snapping.
+        item(key = "progress") {
+            AnimatedVisibility(uiState.inFlight, enter = Motion.rowEnter, exit = Motion.rowExit) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin))
+            }
+        }
+        item(key = "hero") { BillingHero() }
+        item(key = "benefits") { BillingBenefits() }
+        items(uiState.products, key = { it.id }) { product ->
+            // A purchase already in flight disables every Subscribe: the stub turns one tap into one
+            // purchase, and a second tap mid-verify would stack a second unacknowledged purchase.
+            BillingProductCard(
+                product,
+                enabled = !uiState.inFlight,
+                onSubscribe = onSubscribe,
+                modifier = rowMotion().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+            )
+        }
+        // Play's Subscriptions policy: renewal terms and how to cancel, on the offer itself.
+        item(key = "terms") {
+            Text(
+                stringResource(R.string.billing_renewal_terms),
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // For a purchase this Google account already owns -- a reinstall, a new phone.
+        item(key = "restore") {
+            TextButton(
+                onClick = onRestore,
+                enabled = !uiState.inFlight,
+                colors = ButtonDefaults.textButtonColors().animatedEnabled(!uiState.inFlight),
+                modifier = Modifier.padding(horizontal = Spacing.sm).height(ButtonHeight),
+            ) {
+                Text(stringResource(R.string.billing_restore))
+            }
+        }
     }
 }
 
 /** A subscriber's plan, and the way to manage or cancel it that Play policy requires. */
 @Composable
-private fun BillingActive(premiumUntil: String?, onManage: () -> Unit) {
+private fun BillingActive(premiumUntil: String?, onManage: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        Modifier.fillMaxSize().padding(Spacing.screenMargin),
+        modifier.padding(Spacing.screenMargin),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -299,72 +341,36 @@ private fun BillingActive(premiumUntil: String?, onManage: () -> Unit) {
         OutlinedButton(
             onClick = onManage,
             shape = PillShape,
-            modifier = Modifier.padding(top = Spacing.lg).height(48.dp),
+            modifier = Modifier.padding(top = Spacing.lg).height(ButtonHeight),
         ) {
             Text(stringResource(R.string.billing_manage))
         }
     }
 }
 
-/**
- * "Active until <date, time>" for [premiumUntil], or null when there is no date to show -- none
- * sent, or one that does not parse: the plan still renders, and a bad stamp must not crash
- * the screen. MEDIUM date and SHORT time in the app's locale (LocalConfiguration, so an
- * in-app language switch recomposes it) and the device's zone. The time is what tells a
- * subscription ending later today from one with a day left.
- */
+/** One plan: its name, its price in tint, and a full-width tint capsule (spec §4 Paywall). */
 @Composable
-internal fun activeUntilText(premiumUntil: String?): String? {
-    val date = premiumUntil?.let {
-        try {
-            OffsetDateTime.parse(it)
-        } catch (_: DateTimeParseException) {
-            null
-        }
-    }?.atZoneSameInstant(ZoneId.systemDefault()) ?: return null
-    val locale = LocalConfiguration.current.locales[0]
-    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
-    val text = date.format(format)
-    return stringResource(R.string.billing_active_until, text)
-}
-
-/** [count] grouped the app locale's way: "2,000", and "2.000" in Vietnamese. */
-@Composable
-internal fun countText(count: Int): String =
-    NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count)
-
-/**
- * When this plan's message allowance resets, epoch millis -- or null for a stamp that does
- * not parse, so a screen drops only the line that needed it, as [activeUntilText] does.
- */
-internal fun EntitlementOut.messagesResetMillis(): Long? = try {
-    OffsetDateTime.parse(messagesResetAt).toInstant().toEpochMilli()
-} catch (_: DateTimeParseException) {
-    null
-}
-
-@Composable
-private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubscribe: (BillingProduct) -> Unit) {
-    RaisedCard(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(Spacing.base),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = Spacing.base)) {
-                Text(product.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    priceText(product),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+private fun BillingProductCard(
+    product: BillingProduct,
+    enabled: Boolean,
+    onSubscribe: (BillingProduct) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    RaisedCard(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Spacing.base)) {
+            Text(product.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                priceText(product),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
             Button(
                 onClick = { onSubscribe(product) },
                 enabled = enabled,
                 shape = PillShape,
-                // 48dp, the minimum touch target -- height applied after any padding so the
-                // gap is not counted inside a shrunken button (see StoreScreen's Install).
-                modifier = Modifier.height(48.dp),
+                colors = ButtonDefaults.buttonColors().animatedEnabled(enabled),
+                // Height after the padding, so the gap is not counted inside the 48 dp target.
+                modifier = Modifier.fillMaxWidth().padding(top = Spacing.md).height(ButtonHeight),
             ) {
                 Text(stringResource(R.string.billing_subscribe))
             }
@@ -372,40 +378,52 @@ private fun BillingProductCard(product: BillingProduct, enabled: Boolean, onSubs
     }
 }
 
-/** Superin presenting the plan: mascot, headline, then what Premium buys. */
+/** Superin presenting the plan: the 3D mascot and a Title 1 headline. */
 @Composable
 private fun BillingHero() {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        MascotArt(MascotPose.Present, Modifier.size(120.dp))
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        MascotArt(MascotPose.Present, Modifier.size(HeroSize))
         Text(
             stringResource(R.string.billing_hero_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineLarge,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(vertical = Spacing.md).semantics { heading() },
+            modifier = Modifier.padding(top = Spacing.md).semantics { heading() },
         )
-        BillingBenefits()
     }
 }
 
-/** What Premium buys, above the plans. */
+/** What Premium buys: one inset group, a tint check on each row (spec §4 Paywall). */
 @Composable
 private fun BillingBenefits() {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        for (benefit in listOf(R.string.billing_benefit_apps, R.string.billing_benefit_messages)) {
+    InsetGroup {
+        listOf(R.string.billing_benefit_apps, R.string.billing_benefit_messages).forEachIndexed { index, benefit ->
+            if (index > 0) InsetSeparator(startIndent = BenefitTextIndent)
             Row(
+                Modifier.fillMaxWidth().padding(Spacing.base),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check_circle),
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(CheckSize),
                 )
                 Text(stringResource(benefit), style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
 }
+
+private val ButtonHeight = 48.dp
+private val HeroSize = 120.dp
+private val CheckSize = 24.dp
+
+/** The row's padding, the check and its gap: where the benefit text starts. */
+private val BenefitTextIndent = Spacing.base + CheckSize + Spacing.md
 
 /** The price with how often it is charged -- the bare price when the period does not parse. */
 @Composable
@@ -498,7 +516,6 @@ private fun BillingScreenPreview(
                 entitlement = entitlement,
             ),
             onSubscribe = {},
-            onClose = {},
             onManageSubscription = {},
             onRetry = {},
             onRestore = {},

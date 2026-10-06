@@ -65,10 +65,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.AppTile
 import com.superin.app.FloatingCircleEdgeInset
+import com.superin.app.PreviewEntry
 import com.superin.app.R
-import com.superin.app.activity.ActivityViewModel
 import com.superin.app.doneStepText
+import com.superin.app.labelRes
 import com.superin.app.routeForApp
+import com.superin.app.storeAction
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ActivityOut
@@ -109,7 +111,8 @@ import com.superin.platform.sdk.R as SdkR
 fun AppsRoute(
     vm: StoreViewModel,
     notifications: NotificationsViewModel,
-    activity: ActivityViewModel,
+    latestActivity: ActivityOut?,
+    onRefreshActivity: () -> Unit,
     bundled: Map<String, AppEntry>,
     snackbarHostState: SnackbarHostState,
     onOpenApp: (appId: String) -> Unit,
@@ -124,9 +127,7 @@ fun AppsRoute(
     LaunchedEffect(Unit) { notifications.refreshIfUnloaded() }
     // Fresh on every entry (R5-5). Optional (R5-6): only Data with a row shows it, so a failed or
     // empty feed leaves the tab exactly as it was.
-    val activityState by activity.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { activity.refresh() }
-    val latestActivity = (activityState as? ScreenState.Data)?.value?.items?.firstOrNull()
+    LaunchedEffect(Unit) { onRefreshActivity() }
     // The OS switch is the user's to flip in Settings, so it is re-read on every resume.
     val context = LocalContext.current
     val osNotifications = remember(context) { NotificationManagerCompat.from(context) }
@@ -150,7 +151,7 @@ fun AppsRoute(
         onInstall = vm::install,
         onRefresh = {
             vm.refresh()
-            activity.refresh()
+            onRefreshActivity()
         },
         onUninstall = vm::uninstall,
         onErrorShown = vm::errorShown,
@@ -228,7 +229,12 @@ fun AppsScreen(
         Box(Modifier.fillMaxSize()) {
             // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
             // so the two paddings never stack.
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) {
+            ScreenContent(
+                state,
+                onRetry = onRefresh,
+                modifier = Modifier.fillMaxSize().padding(padding),
+                title = stringResource(R.string.apps_title),
+            ) {
                     content,
                     _,
                 ->

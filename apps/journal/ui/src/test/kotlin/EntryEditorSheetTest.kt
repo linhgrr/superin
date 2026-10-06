@@ -4,7 +4,11 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -73,6 +77,30 @@ class EntryEditorSheetTest {
         // A common accessibility setting: the labels grow, and the segments must still hold them.
         RuntimeEnvironment.setFontScale(1.3f)
         assertMoodsFitOneRow()
+    }
+
+    @Test
+    @Config(qualifiers = "vi-w360dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the five moods still fit one row at 360 dp in Vietnamese with text at 200 percent`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertMoodsFitOneRow()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w360dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the five moods still fit one row at 360 dp in English with text at 200 percent`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertMoodsFitOneRow()
+    }
+
+    @Test
+    fun `the mood is a radio group`() {
+        show({ EntryDraft.blank(day) })
+
+        compose.onNodeWithText(string(R.string.journal_mood_bad))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
     }
 
     private fun assertMoodsFitOneRow() {

@@ -9,6 +9,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.superin.app.BUBBLE_TAG
+import com.superin.app.BubbleColors
+import com.superin.app.bubbleColors
 import com.superin.platform.sdk.ui.theme.SuperinColors
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals

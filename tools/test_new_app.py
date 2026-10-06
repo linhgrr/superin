@@ -227,6 +227,17 @@ def test_a_generated_screen_is_in_the_plugin_frame(tmp_path):
     for locale in ("values", "values-vi"):
         strings = (ui / f"main/res/{locale}/strings.xml").read_text(encoding="utf-8")
         assert 'name="pantry_add"' in strings, locale
+    # F5: the title stands over the first load (carry 1), and the empty state is the mascot's, as in
+    # every shipped plugin (carry 14).
+    assert "title = stringResource(R.string.pantry_title)" in screen
+    assert "IllustratedState(" in screen and "MascotPose.Rest" in screen
+    assert "SuperinEmpty" not in screen
+    for locale in ("values", "values-vi"):
+        strings = (ui / f"main/res/{locale}/strings.xml").read_text(encoding="utf-8")
+        assert 'name="pantry_empty_body"' in strings, locale
+    vi = (ui / "main/res/values-vi/strings.xml").read_text(encoding="utf-8")
+    before_title = vi.split('name="pantry_title"')[0].rsplit("<string", 1)[0]
+    assert "Translate" in before_title, "the VI title says to translate it"
 
 
 def test_a_generated_app_takes_the_first_hue_no_plugin_has(tmp_path):

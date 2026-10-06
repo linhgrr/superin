@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,6 +57,7 @@ import androidx.navigation.navArgument
 import com.superin.app.activity.ActivityRoute
 import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
+import com.superin.app.activity.latest
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.IntroStore
@@ -66,7 +68,6 @@ import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.push.NotificationPresenter
-import com.superin.app.push.rememberNotificationPermissionAsk
 import com.superin.app.store.AppsRoute
 import com.superin.app.store.FirstAppsGate
 import com.superin.app.store.NotificationsViewModel
@@ -87,6 +88,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.superin.platform.sdk.R as SdkR
 
 internal val SignedInMaxWidth = 840.dp
 internal val SignedOutMaxWidth = 600.dp
@@ -381,6 +383,8 @@ internal fun Shell(
     // Collected here rather than a second time downstream, where two copies of one flow
     // would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
+    // Read here only for My apps' recent-activity row; ActivityRoute still collects its own.
+    val activityState by activityViewModel.state.collectAsStateWithLifecycle()
     val openActivityTarget = { target: ActivityTarget ->
         when (target) {
             is ActivityTarget.Route -> navController.navigate(target.route)
@@ -590,7 +594,8 @@ internal fun Shell(
                     AppsRoute(
                         storeViewModel,
                         notificationsViewModel,
-                        activityViewModel,
+                        latestActivity = activityState.latest,
+                        onRefreshActivity = activityViewModel::refresh,
                         bundled,
                         snackbarHostState,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
@@ -607,25 +612,22 @@ internal fun Shell(
                     )
                 }
                 composable("profile") {
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                        ProfileRoute(
-                            vm = profileViewModel,
-                            onSignOut = { shellScope.launch { graph.authService.logout() } },
-                            entitlement = billingState.entitlement,
-                            onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
-                        )
-                    }
+                    ProfileRoute(
+                        vm = profileViewModel,
+                        onSignOut = { shellScope.launch { graph.authService.logout() } },
+                        entitlement = billingState.entitlement,
+                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                    )
                 }
-                // A pushed detail over My apps (spec §1), like "billing" -- see DETAIL_TABS for the lit tab.
+                // A pushed detail over My apps (spec §1, §4): Back circle, large title, under the bar.
                 composable("activity") {
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
+                    // The entry's lifecycle, as the plugin Back circle: a double tap pops once.
+                    DetailChrome(onBack = dropUnlessResumed { navController.popBackStack() }, onAskSuperin = null) {
                         ActivityRoute(
                             activityViewModel,
                             bundled = bundled,
                             apps = storeState.apps,
                             entitledAppIds = entitledAppIds,
-                            // The entry's lifecycle, as the plugin Back circle: a double tap pops once.
-                            onBack = dropUnlessResumed { navController.popBackStack() },
                             onOpen = openActivityTarget,
                         )
                     }
@@ -661,12 +663,14 @@ internal fun Shell(
                             billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
                         }
                     }
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                        BillingRoute(
-                            billingViewModel,
-                            onClose = dropUnlessResumed { navController.popBackStack() },
-                            onPurchased = { navController.popBackStack() },
-                        )
+                    // The paywall's way out is a Close circle where Back sits (spec §4), with no Ask beside it.
+                    DetailChrome(
+                        onBack = dropUnlessResumed { navController.popBackStack() },
+                        onAskSuperin = null,
+                        backIcon = SdkR.drawable.superin_ic_close,
+                        backDescription = stringResource(R.string.billing_cd_close),
+                    ) {
+                        BillingRoute(billingViewModel, onPurchased = { navController.popBackStack() })
                     }
                 }
                 pluginDestinations(

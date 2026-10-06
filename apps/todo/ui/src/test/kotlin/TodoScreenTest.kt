@@ -7,17 +7,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
@@ -410,5 +413,52 @@ class TodoScreenTest {
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
         assertEquals((root.bottom - 100.dp - Spacing.sm).value, field.bottom.value, 1f)
+    }
+
+    @Test
+    fun `a dated task is a 48 dp title row with its deadline button right under it`() {
+        // Carry 10: both targets stay 48 dp, the padding around them goes.
+        val dueAt = "2000-01-02T03:04:00Z"
+        compose.setContent {
+            SuperinTheme {
+                TodoScreen(
+                    state = ScreenState.Data(
+                        TodoContent(
+                            listOf(
+                                TodoTaskOut(
+                                    id = "t0",
+                                    title = "Buy milk",
+                                    done = false,
+                                    dueAt = dueAt,
+                                    createdAt = "now",
+                                ),
+                            ),
+                            hasMore = false,
+                        ),
+                    ),
+                    highlightedTaskId = null,
+                    onRefresh = {},
+                    onAdd = { _, _ -> },
+                    onToggle = {},
+                    onSetDueAt = { _, _ -> },
+                    onDelete = {},
+                    onLoadMore = {},
+                    onErrorShown = {},
+                )
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        val formatted = DateUtils.formatDateTime(
+            app,
+            Instant.parse(dueAt).toEpochMilli(),
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+
+        val toggle = compose.onNode(isToggleable() and hasText("Buy milk", substring = true)).getUnclippedBoundsInRoot()
+        val deadline = compose.onNode(hasClickAction() and hasText(app.getString(R.string.todo_due_at, formatted)))
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        assertEquals("the title row is the 48 dp target, no more", 48f, (toggle.bottom - toggle.top).value, 0.5f)
+        assertEquals("the deadline starts where the title row ends", toggle.bottom.value, deadline.top.value, 0.5f)
     }
 }

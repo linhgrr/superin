@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -217,7 +218,12 @@ fun ExpensesScreen(
         },
     ) { padding ->
         // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.expenses_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,
@@ -360,11 +366,20 @@ private fun MonthSummary(
     Column(modifier) {
         AnimatedRow(content.currencies.takeIf { it.size >= 2 }) { currencies ->
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Spacing.sm),
+                Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 currencies.forEach { code ->
-                    CapsuleChip(code == content.selectedCurrency, onClick = { onSelectCurrency(code) }, label = code)
+                    CapsuleChip(
+                        code == content.selectedCurrency,
+                        onClick = { onSelectCurrency(code) },
+                        label = code,
+                        singleChoice = true,
+                    )
                 }
             }
         }
