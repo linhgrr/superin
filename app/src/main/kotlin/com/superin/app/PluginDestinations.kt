@@ -1,5 +1,6 @@
 package com.superin.app
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -89,27 +90,54 @@ internal fun NavGraphBuilder.pluginDestinations(
             // Here, where the lifecycle owner is this route's back-stack entry: a second tap during
             // the exit fade (entry no longer RESUMED) is dropped instead of popping the tab below too.
             val back = dropUnlessResumed(block = onBack)
-            val chrome = LocalChromeInsets.current
-            val pluginChrome = remember(chrome) { chrome.add(WindowInsets(top = PluginControlsHeight)) }
-            Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalChromeInsets provides pluginChrome) { entry.Content(platform, params) }
-                // Drawn after the plugin, so it floats over the list; placed under the shell's top chrome.
-                PluginTopControls(
-                    back,
-                    onAskSuperin,
-                    Modifier.windowInsetsPadding(chrome.only(WindowInsetsSides.Top)),
-                )
-            }
+            DetailChrome(back, onAskSuperin) { entry.Content(platform, params) }
         }
     }
 }
 
 /**
- * "‹" Back on the left, Superin on the right (spec §2). The large title is the plugin's, so a
- * scrolled plugin shows only these two -- the spec's known trade-off.
+ * A pushed detail's frame (spec §2, §4): the shell's top chrome grows by the circles' row, the
+ * content lays out under it, and the circles float over the content -- "‹" (a paywall's "✕") on the
+ * left and, on a plugin, the Ask Superin avatar on the right. Plugin routes, Activity and the
+ * paywall all go through it, so the three cannot drift.
+ *
+ * @param onAskSuperin null on a detail that is not an app (Activity, the paywall): no avatar circle.
  */
 @Composable
-private fun PluginTopControls(onBack: () -> Unit, onAskSuperin: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DetailChrome(
+    onBack: () -> Unit,
+    onAskSuperin: (() -> Unit)?,
+    @DrawableRes backIcon: Int = SdkR.drawable.superin_ic_chevron_left,
+    backDescription: String = stringResource(SdkR.string.superin_cd_back),
+    content: @Composable () -> Unit,
+) {
+    val chrome = LocalChromeInsets.current
+    val detailChrome = remember(chrome) { chrome.add(WindowInsets(top = PluginControlsHeight)) }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalChromeInsets provides detailChrome) { content() }
+        // Drawn after the content, so it floats over the list; placed under the shell's top chrome.
+        DetailTopControls(
+            onBack,
+            onAskSuperin,
+            backIcon,
+            backDescription,
+            Modifier.windowInsetsPadding(chrome.only(WindowInsetsSides.Top)),
+        )
+    }
+}
+
+/**
+ * The detail's circles: Back (or a paywall's Close) on the left, Superin on the right when the
+ * detail is an app (spec §2). A scrolled detail shows only these -- the spec's known trade-off.
+ */
+@Composable
+private fun DetailTopControls(
+    onBack: () -> Unit,
+    onAskSuperin: (() -> Unit)?,
+    @DrawableRes backIcon: Int,
+    backDescription: String,
+    modifier: Modifier = Modifier,
+) {
     // Read before the plugin's list, which draws from the top of the window under these.
     Box(
         modifier
@@ -120,18 +148,20 @@ private fun PluginTopControls(onBack: () -> Unit, onAskSuperin: () -> Unit, modi
             },
     ) {
         FloatingCircleButton(
-            SdkR.drawable.superin_ic_chevron_left,
-            contentDescription = stringResource(SdkR.string.superin_cd_back),
+            backIcon,
+            contentDescription = backDescription,
             onClick = onBack,
             modifier = Modifier.align(Alignment.TopStart).padding(start = FloatingCircleEdgeInset),
         )
-        FloatingCircle(
-            onClick = onAskSuperin,
-            contentDescription = stringResource(R.string.cd_ask_superin),
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = FloatingCircleEdgeInset),
-        ) {
-            // The circle carries the name; the avatar saying it too would be read twice.
-            AgentAvatar(thinking = false, size = AskAvatarSize, contentDescription = null)
+        onAskSuperin?.let { ask ->
+            FloatingCircle(
+                onClick = ask,
+                contentDescription = stringResource(R.string.cd_ask_superin),
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = FloatingCircleEdgeInset),
+            ) {
+                // The circle carries the name; the avatar saying it too would be read twice.
+                AgentAvatar(thinking = false, size = AskAvatarSize, contentDescription = null)
+            }
         }
     }
 }

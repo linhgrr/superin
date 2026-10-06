@@ -25,6 +25,9 @@ import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import java.util.Date
 
+/** The row's app tile, and with it where the row's text starts. */
+internal val ActivityTileSize = 40.dp
+
 /** One thing the agent did: what it did, the card's title when it left one, and the local time. */
 @Composable
 fun ActivityRow(
@@ -45,7 +48,7 @@ fun ActivityRow(
         supportingContent = row.card?.title?.let { title ->
             { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         },
-        leadingContent = { AppTile(row.appId, bundled, apps, 40.dp) },
+        leadingContent = { AppTile(row.appId, bundled, apps, ActivityTileSize) },
         trailingContent = { Text(time, style = MaterialTheme.typography.labelMedium) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.clickable(role = Role.Button, onClick = onClick),

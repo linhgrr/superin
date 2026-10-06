@@ -616,16 +616,15 @@ internal fun Shell(
                         )
                     }
                 }
-                // A pushed detail over My apps (spec §1), like "billing" -- see DETAIL_TABS for the lit tab.
+                // A pushed detail over My apps (spec §1, §4): Back circle, large title, under the bar.
                 composable("activity") {
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
+                    // The entry's lifecycle, as the plugin Back circle: a double tap pops once.
+                    DetailChrome(onBack = dropUnlessResumed { navController.popBackStack() }, onAskSuperin = null) {
                         ActivityRoute(
                             activityViewModel,
                             bundled = bundled,
                             apps = storeState.apps,
                             entitledAppIds = entitledAppIds,
-                            // The entry's lifecycle, as the plugin Back circle: a double tap pops once.
-                            onBack = dropUnlessResumed { navController.popBackStack() },
                             onOpen = openActivityTarget,
                         )
                     }

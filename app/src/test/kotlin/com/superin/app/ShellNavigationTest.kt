@@ -567,16 +567,36 @@ class ShellNavigationTest {
     }
 
     @Test
-    fun `the floating bar never covers Activity`() {
+    fun `Activity draws under the floating bar and keeps its rows above it`() {
+        // F5 frames Activity (spec §4): no interim padding, so its list runs to the window's bottom.
         start()
         openActivityFromMyApps()
 
-        // The list fills the route, so its bottom is the route's -- the two rows alone end high up.
         val list = compose.onNode(
             hasScrollAction() and hasAnyDescendant(hasText("Buy milk")),
         ).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals(root.bottom.value, list.bottom.value, 0.5f)
+        val row = compose.onNodeWithText("Buy milk").getUnclippedBoundsInRoot()
+        assertTrue("row ends at ${row.bottom}, bar starts at ${barTop()}", row.bottom <= barTop())
+    }
 
-        assertTrue("Activity ends at ${list.bottom}, bar starts at ${barTop()}", list.bottom <= barTop())
+    @Test
+    fun `Activity has a Back circle over its large title, and Back returns to My apps`() {
+        start()
+        openActivityFromMyApps()
+
+        val back = compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back))
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val title = compose.onNode(hasText(string(R.string.activity_title)) and isHeading()).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.top}, Back ends at ${back.bottom}", title.top >= back.bottom)
+        // A detail, not an app: there is nothing to ask Superin about here.
+        compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText(string(R.string.apps_title)) and isHeading()).assertIsDisplayed()
     }
 
     @Test

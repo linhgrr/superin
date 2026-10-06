@@ -6,10 +6,19 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.superin.app.R
 import com.superin.app.TestAppEntry
@@ -18,8 +27,10 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,7 +73,6 @@ class ActivityScreenTest {
 
     private fun show(
         state: ScreenState<ActivityContent>,
-        onBack: () -> Unit = {},
         onRefresh: () -> Unit = {},
         onLoadMore: () -> Unit = {},
         onRow: (ActivityOut) -> Unit = {},
@@ -71,7 +81,7 @@ class ActivityScreenTest {
         compose.setContent {
             SuperinTheme {
                 ActivityScreen(
-                    state, bundled, emptyList(), zone, today, onBack, onRefresh, onLoadMore, onRow, onErrorShown,
+                    state, bundled, emptyList(), zone, today, onRefresh, onLoadMore, onRow, onErrorShown,
                 )
             }
         }
@@ -179,12 +189,42 @@ class ActivityScreenTest {
         assertEquals(1, refreshes)
     }
 
-    @Test fun `back calls onBack`() {
-        var backs = 0
-        show(data(), onBack = { backs++ })
+    @Test fun `the large title is the list's first item`() {
+        show(data())
 
-        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_back)).performClick()
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.activity_title)) and isHeading())
+    }
 
-        assertEquals(1, backs)
+    @Test fun `a day's rows are one inset group under its header`() {
+        show(data())
+
+        val header = compose.onNodeWithText(string(R.string.chat_history_today)).getUnclippedBoundsInRoot()
+        val row = compose.onNodeWithText("Buy milk").getUnclippedBoundsInRoot()
+        assertTrue("header ${header.bottom} above row ${row.top}", header.bottom <= row.top)
+    }
+
+    @Test fun `loading keeps the large title over the skeleton`() {
+        show(ScreenState.Loading)
+
+        val title = compose.onNode(hasText(string(R.string.activity_title)) and isHeading()).getUnclippedBoundsInRoot()
+        val skeleton = compose.onNodeWithContentDescription(
+            string(SdkR.string.superin_cd_loading),
+        ).getUnclippedBoundsInRoot()
+        assertTrue("title ends at ${title.bottom}, skeleton starts at ${skeleton.top}", title.bottom <= skeleton.top)
+    }
+
+    @Test fun `an error keeps the large title, with the retry centred in the space under it`() {
+        show(ScreenState.Error(UserMessage(R.string.billing_unavailable)))
+
+        val title = compose.onNode(hasText(string(R.string.activity_title)) and isHeading()).getUnclippedBoundsInRoot()
+        val retry = compose.onNode(
+            hasScrollAction() and hasAnyDescendant(hasText(string(SdkR.string.superin_action_retry))),
+        ).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        // Centred, not hugging the title: a weight that never reached the retry left it at the top.
+        // The title's frame ends Spacing.sm under its text, outside the heading's bounds.
+        val above = retry.top - (title.bottom + Spacing.sm)
+        assertEquals(above.value, (root.bottom - retry.bottom).value, 1f)
     }
 }
