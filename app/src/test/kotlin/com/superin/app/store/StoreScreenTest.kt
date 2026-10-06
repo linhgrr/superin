@@ -1,5 +1,7 @@
 package com.superin.app.store
 
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,6 +11,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -153,6 +157,8 @@ class StoreScreenTest {
 
     private val snackbarHost = SnackbarHostState()
 
+    private var backOwner: OnBackPressedDispatcherOwner? = null
+
     private fun showStore(
         vm: StoreViewModel,
         entries: Map<String, AppEntry> = bundled,
@@ -160,6 +166,7 @@ class StoreScreenTest {
         onOpenApp: (String) -> Unit = {},
         onPrompt: (String, Boolean) -> Unit = { _, _ -> },
     ) = compose.setContent {
+        backOwner = LocalOnBackPressedDispatcherOwner.current
         SuperinTheme {
             CompositionLocalProvider(LocalChromeInsets provides chrome) {
                 // The shell owns the host the Route posts to; the test draws it the way the shell does.
@@ -830,7 +837,58 @@ class StoreScreenTest {
 
     private fun searchField() = compose.onNode(hasSetTextAction())
 
-    private val politeLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+    private val politeLiveRegion = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+    private val featuredCard = hasTestTag(STORE_FEATURED_TAG)
+
+    @Test
+    fun `Featured hides while search is open and comes back on close`() {
+        val vm = viewModel()
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+        compose.onNode(featuredCard).assertExists()
+
+        openSearch()
+        compose.onNode(featuredCard).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.store_all_apps)).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(string(R.string.store_search_close)).performClick()
+        compose.waitForIdle()
+        compose.onNode(featuredCard).assertExists()
+    }
+
+    @Test
+    fun `system back closes search, clears the query and restores Featured`() {
+        val vm = viewModel()
+        showStore(vm, withPrompts)
+        vm.refresh()
+        compose.waitForIdle()
+        openSearch()
+        searchField().performTextInput("notes")
+
+        compose.runOnUiThread { backOwner!!.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        searchField().assertDoesNotExist()
+        compose.onNode(featuredCard).assertExists()
+        openSearch()
+        compose.onNodeWithText(string(R.string.store_search)).assertExists() // empty again
+    }
+
+    @Test
+    fun `search opened while loading does not raise the keyboard when data arrives`() {
+        val vm = viewModel()
+        showStore(vm) // no refresh yet: still Loading
+        compose.waitForIdle()
+        openSearch()
+
+        vm.refresh()
+        compose.waitForIdle()
+
+        searchField().assertExists()
+        searchField().assertIsNotFocused()
+    }
 
     @Test
     fun `the search circle opens a focused field between the title and the segments`() {

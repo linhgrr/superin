@@ -1,5 +1,6 @@
 package com.superin.app.store
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -175,6 +176,11 @@ fun StoreScreen(
     var query by rememberSaveable { mutableStateOf("") }
     // Focus once, on opening: an item scrolled away and back must not pull the keyboard up again.
     var focusPending by remember { mutableStateOf(false) }
+    // Back closes the search before it leaves the tab.
+    BackHandler(enabled = searching) {
+        searching = false
+        query = ""
+    }
     // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
     SuperinScaffold { padding ->
         Box(Modifier.fillMaxSize()) {
@@ -214,7 +220,9 @@ fun StoreScreen(
                         query = ""
                     } else {
                         searching = true
-                        focusPending = true
+                        // Only StoreData's field can consume the flag: opened over Loading or Error it
+                        // would stay set and pop the keyboard whenever data arrives.
+                        focusPending = data != null
                     }
                 },
                 modifier = Modifier.align(
