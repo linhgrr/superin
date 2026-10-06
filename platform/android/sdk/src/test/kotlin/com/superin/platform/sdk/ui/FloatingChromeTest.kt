@@ -312,7 +312,7 @@ class FloatingChromeTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text measurement, so lines break where they would
     fun `every label in one control shares one font size, and none overflows its segment`() {
-        // Fix round 1: shrinking each label on its own left a long label smaller than its neighbours.
+        // A long label shrinks the whole control, so none renders smaller than its neighbours.
         val labels = listOf("Day", "Weekdays")
         rule.setContent {
             SuperinTheme {

@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,8 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,7 +82,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -91,7 +89,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -225,6 +222,8 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier) {
  * visual is drawn inside. A label never ellipsizes: the labels shrink together toward labelSmall,
  * one size for the whole control, until every one fits on one line; past that they wrap to two, and
  * the track and thumb grow with them.
+ *
+ * Sized with BoxWithConstraints: not for an IntrinsicSize parent.
  */
 @Composable
 fun CapsuleSegmentedControl(
@@ -238,14 +237,10 @@ fun CapsuleSegmentedControl(
     val labelStyle = MaterialTheme.typography.labelLarge
     val minSize = MaterialTheme.typography.labelSmall.fontSize
     val measurer = rememberTextMeasurer()
-    // One instance for every segment, so each finds the same size (carry 6).
-    val autoSize = remember(options, minSize, labelStyle, measurer) {
-        ShrinkThenWrap(minSize, labelStyle.fontSize, options.map(::AnnotatedString), labelStyle, measurer)
-    }
     // The 34 dp track is drawn behind, centred in the 48 dp row, so each segment's own
     // selectable box can span the full touch height. One thumb under the row, not one per
     // segment, so it can slide.
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .heightIn(min = FloatingTouchHeight)
@@ -265,6 +260,11 @@ fun CapsuleSegmentedControl(
             .selectableGroup(),
         contentAlignment = Alignment.CenterStart,
     ) {
+        // One size for every label (carry 6), fitted to the narrowest a weighted segment can be.
+        val segmentWidth = constraints.maxWidth / options.size.coerceAtLeast(1)
+        val shared = remember(options, segmentWidth, labelStyle, minSize, measurer) {
+            sharedFontSize(options, segmentWidth, labelStyle, minSize, measurer)
+        }
         if (selectedIndex in options.indices) {
             // The row's height less the track's gap and the thumb's own inset: 30 dp at rest, taller
             // with a wrapped label. matchParentSize, so the thumb follows the row and never sizes it.
@@ -279,10 +279,11 @@ fun CapsuleSegmentedControl(
                     .border(Dp.Hairline, c.hairline, PillShape),
             )
         }
-        EqualSegments(options.size) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             options.forEachIndexed { index, label ->
                 Box(
                     Modifier
+                        .weight(1f)
                         .heightIn(min = FloatingTouchHeight)
                         .selectable(selected = index == selectedIndex, role = role, onClick = { onSelect(index) })
                         // Inside the touch box: a wrapped label stays within the thumb.
@@ -291,11 +292,10 @@ fun CapsuleSegmentedControl(
                 ) {
                     Text(
                         label,
-                        style = labelStyle,
+                        style = labelStyle.copy(fontSize = shared),
                         color = c.label,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        autoSize = autoSize,
                     )
                 }
             }
@@ -304,65 +304,31 @@ fun CapsuleSegmentedControl(
 }
 
 /**
- * The segments side by side, each exactly as wide as the thumb (a weighted Row hands its leftover
- * pixels to some segments), so every label sizes itself against one width.
+ * Carry 6's order, one size for a whole control: the largest size from [style]'s down to [min] at
+ * which every one of [labels] fits [width] on one line, else [min], where the labels wrap. One size,
+ * so no label renders smaller than its neighbours and the segments keep one height.
  */
-@Composable
-private fun EqualSegments(count: Int, content: @Composable () -> Unit) {
-    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
-        // The thumb's own rounding (fillMaxWidth(1 / count)), so each segment sits under it.
-        val width = (constraints.maxWidth * (1f / count)).roundToInt()
-        val segments = measurables.map { it.measure(constraints.copy(minWidth = width, maxWidth = width)) }
-        val height = segments.maxOf { it.height }
-        layout(constraints.maxWidth, height) {
-            segments.forEachIndexed { index, segment ->
-                segment.placeRelative(
-                    index * width,
-                    (height - segment.height) / 2,
-                )
-            }
-        }
+private fun sharedFontSize(
+    labels: List<String>,
+    width: Int,
+    style: TextStyle,
+    min: TextUnit,
+    measurer: TextMeasurer,
+): TextUnit {
+    var size = style.fontSize
+    while (size > min) {
+        if (labels.all { fits(it, style.copy(fontSize = size), width, measurer) }) return size
+        size = (size.value - SHRINK_STEP_SP).sp
     }
+    // ponytail: past two lines at [min] the Text clips; grow maxLines if a real label ever needs it.
+    return min
 }
 
-/**
- * Carry 6's order, one size for a whole control: the largest size from [max] down to [min] at which
- * every one of [labels] fits on one line, else [min] wrapped to the Text's maxLines. One size, so no
- * label renders smaller than its neighbours and the segments keep one height. StepBased with two
- * lines would wrap first, at full size, so a label that only needed a smaller size would grow the
- * control at rest.
- *
- * The labels are measured with [measurer] in [style]: the scope's own performLayout lays out only
- * its node's text, whatever text it is given. Every segment is as wide as the next ([EqualSegments])
- * and shares this instance, so the first to measure finds the size and the rest reuse it.
- */
-private data class ShrinkThenWrap(
-    val min: TextUnit,
-    val max: TextUnit,
-    val labels: List<AnnotatedString>,
-    val style: TextStyle,
-    val measurer: TextMeasurer,
-) : TextAutoSize {
-    // The last width's answer. Declared in the body, so it stays out of equals: a cache, not identity.
-    private var memo: Pair<Int, TextUnit>? = null
-
-    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        val width = constraints.maxWidth
-        memo?.let { (memoWidth, size) -> if (memoWidth == width) return size }
-        var size = max
-        while (size > min && !labels.all { fits(it, size, width) }) size = (size.value - SHRINK_STEP_SP).sp
-        // ponytail: past two lines at [min] the Text clips; grow maxLines if a real label ever needs it.
-        val fitted = if (size > min) size else min
-        memo = width to fitted
-        return fitted
-    }
-
-    // Its own width, not just one line: the platform's line breaker keeps a label a fraction of a
-    // pixel wider than its segment on one line, so one line alone does not mean it fits.
-    private fun fits(label: AnnotatedString, size: TextUnit, width: Int): Boolean {
-        val layout = measurer.measure(label, style.copy(fontSize = size), constraints = Constraints(maxWidth = width))
-        return layout.lineCount == 1 && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= width
-    }
+// Its own width, not just one line: the platform's line breaker keeps a label a fraction of a
+// pixel wider than its segment on one line, so one line alone does not mean it fits.
+private fun fits(label: String, style: TextStyle, width: Int, measurer: TextMeasurer): Boolean {
+    val layout = measurer.measure(label, style, constraints = Constraints(maxWidth = width))
+    return layout.lineCount == 1 && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= width
 }
 
 private const val SHRINK_STEP_SP = 0.5f
