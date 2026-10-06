@@ -4,7 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,16 +16,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinSheet
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -51,6 +56,10 @@ internal fun ChatHistorySheet(
     onLoadMore: () -> Unit,
 ) {
     var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
+    // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
+    // already slides shut), a chosen row (slid shut above), and the ViewModel dropping
+    // `history` once a conversation load starts.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // A chosen row slides the sheet shut first, then loads (the apps sheet's closeThen). The
@@ -60,35 +69,26 @@ internal fun ChatHistorySheet(
     val onChoose: (String) -> Unit = { id ->
         scope.launch { sheetState.hide() }.invokeOnCompletion { if (it == null) onSelect(id) }
     }
-    // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
-    // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
-    // already slides shut), a chosen row (slid shut above), and the ViewModel dropping
-    // `history` once a conversation load starts.
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
-            // The first section header brings its own top gap, so no spacer under the title.
-            Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
+    // The kit's full-width frame (spec §2): SectionHeader and insetGroupItem pad themselves, so the
+    // sheet pads nothing and only the free-standing lines take a margin of their own.
+    SuperinSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        // The first section header brings its own top gap, so no spacer under the title.
+        Text(
+            stringResource(R.string.chat_history_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = Spacing.screenMargin).semantics { heading() },
+        )
 
-            // Error line first, then the empty/list branch -- so a Data carrying both an
-            // empty list and an error still shows the message, rather than the empty
-            // state silently outranking it. Matches TodoScreen's canonical draw order
-            // (Task 6); this sheet used to check emptiness first and drop the error for
-            // that combination.
-            ScreenContent(history, onRetry = onRetry) { content, error ->
-                // No horizontal modifier: ChatHistorySheet's Column above already insets
-                // every child, unlike StoreScreen's root, which is why StoreScreen passes
-                // one of its own into SuperinInlineError.
-                error?.let { SuperinInlineError(it) }
+        // Error line first, then the empty/list branch -- so a Data carrying both an
+        // empty list and an error still shows the message, rather than the empty
+        // state silently outranking it.
+        ScreenContent(history, onRetry = onRetry) { content, error ->
+            error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
 
-                if (content.items.isEmpty()) {
-                    IllustratedState(MascotPose.Rest, stringResource(R.string.chat_history_empty), artSize = 96.dp)
-                } else {
-                    ChatHistoryList(content, onChoose, onLongPress = { confirmId = it }, onLoadMore)
-                }
+            if (content.items.isEmpty()) {
+                IllustratedState(MascotPose.Rest, stringResource(R.string.chat_history_empty), artSize = 96.dp)
+            } else {
+                ChatHistoryList(content, onChoose, onLongPress = { confirmId = it }, onLoadMore)
             }
         }
     }
@@ -124,18 +124,29 @@ private fun ChatHistoryList(
     // open across midnight keeps yesterday's grouping until reopened.
     val now = remember { System.currentTimeMillis() }
     val groups = remember(content.items) { groupHistory(content.items, now, ZoneId.systemDefault()) }
-    LazyColumn(Modifier.fillMaxWidth()) {
+    // Every row animates its place, so a delete closes the gap and a loaded page fades in.
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.base)) {
         groups.forEach { (bucket, rows) ->
-            item(key = bucket) { SectionHeader(stringResource(bucket.label())) }
-            items(rows, key = { it.id }) { ChatHistoryRow(it, onSelect, onLongPress) }
+            item(key = bucket) { SectionHeader(stringResource(bucket.label()), rowMotion()) }
+            itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
+                ChatHistoryRow(
+                    row,
+                    onSelect,
+                    onLongPress,
+                    rowMotion().insetGroupItem(i, rows.size),
+                    separator = i > 0,
+                )
+            }
         }
         // Only while the server says there is another page. Cursor, not page number --
         // same idiom TodoViewModel.loadMore uses.
         if (content.nextCursor != null) {
-            item { SuperinLoadMoreRow(onLoadMore) }
+            item(key = LOAD_MORE_KEY) { SuperinLoadMoreRow(onLoadMore, rowMotion()) }
         }
     }
 }
+
+private const val LOAD_MORE_KEY = "load_more"
 
 private fun HistoryBucket.label() = when (this) {
     HistoryBucket.Today -> R.string.chat_history_today
@@ -150,32 +161,37 @@ private fun ChatHistoryRow(
     conversation: ConversationRow,
     onSelect: (conversationId: String) -> Unit,
     onLongPress: (conversationId: String) -> Unit,
+    modifier: Modifier,
+    separator: Boolean,
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                role = Role.Button,
-                onClick = { onSelect(conversation.id) },
-                onLongClick = { onLongPress(conversation.id) },
-                onLongClickLabel = stringResource(R.string.chat_history_delete),
+    Column(modifier.fillMaxWidth()) {
+        if (separator) InsetSeparator()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = { onSelect(conversation.id) },
+                    onLongClick = { onLongPress(conversation.id) },
+                    onLongClickLabel = stringResource(R.string.chat_history_delete),
+                )
+                .padding(horizontal = Spacing.base, vertical = Spacing.md),
+        ) {
+            // The title is nullable -- the backend titles a conversation from its first turn,
+            // so one that never got that far has none. A blank row would be
+            // untappable-looking and indistinguishable from its neighbours.
+            Text(
+                conversation.title?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.chat_history_untitled),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            .padding(vertical = Spacing.md),
-    ) {
-        // The title is nullable -- the backend titles a conversation from its first turn,
-        // so one that never got that far has none. A blank row would be
-        // untappable-looking and indistinguishable from its neighbours.
-        Text(
-            conversation.title?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.chat_history_untitled),
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            relativeTimeOf(conversation.updatedAtMillis),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            Text(
+                relativeTimeOf(conversation.updatedAtMillis),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

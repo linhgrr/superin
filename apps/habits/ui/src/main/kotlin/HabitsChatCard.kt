@@ -2,8 +2,6 @@ package com.superin.apps.habits
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -18,6 +16,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -158,9 +157,11 @@ internal fun HabitsChatCard(
         onClick = onOpen,
         actions = if (actionable) {
             {
-                TextButton(onClick = onToggle, enabled = !ui.pending) {
-                    Text(stringResource(if (ui.checked) R.string.habits_undo else R.string.habits_check_in))
-                }
+                CardAction(
+                    stringResource(if (ui.checked) R.string.habits_undo else R.string.habits_check_in),
+                    onToggle,
+                    enabled = !ui.pending,
+                )
             }
         } else {
             null

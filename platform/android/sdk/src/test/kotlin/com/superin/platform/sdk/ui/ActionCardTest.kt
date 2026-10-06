@@ -1,9 +1,12 @@
 package com.superin.platform.sdk.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -164,5 +167,25 @@ class ActionCardTest {
             SuperinTheme { entry.ChatCard(ChatCard(appId = "todo", title = "Mua sữa"), platform, onOpen = {}) }
         }
         compose.onNodeWithText("Mua sữa", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card action is a 48dp capsule button, destructive or not, and a disabled one does not click`() {
+        var edits = 0
+        var deletes = 0
+        compose.setContent {
+            SuperinTheme {
+                Row {
+                    CardAction("Edit", onClick = { edits++ })
+                    CardAction("Delete", onClick = { deletes++ }, destructive = true)
+                    CardAction("Undo", onClick = {}, enabled = false)
+                }
+            }
+        }
+        compose.onNodeWithText("Edit").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("Delete").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("Undo").assertIsNotEnabled()
+        assertEquals(1, edits)
+        assertEquals(1, deletes)
     }
 }

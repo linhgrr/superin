@@ -61,11 +61,6 @@
     <string name="chat_cd_user_said">You: %1$s</string>
     <string name="chat_error_too_many_steps">Superin took too many steps to finish and had to stop early.</string>
     <string name="chat_error_not_saved">This reply couldn\'t be saved — it won\'t be here next time you open this conversation.</string>
-    <plurals name="chat_status_ready">
-        <item quantity="one">%d app · Ready</item>
-        <item quantity="other">%d apps · Ready</item>
-    </plurals>
-    <string name="chat_status_ready_plain">Ready</string>
     <string name="chat_status_using">Using %1$s…</string>
     <string name="chat_quota_apps_still_work">Your apps still work:</string>
     <string name="chat_apps_used">Used %1$s</string>
@@ -179,6 +174,7 @@
     <string name="chat_apps_empty_body">Each app you install gives Superin a new ability.</string>
     <string name="cd_installing">Installing</string>
     <string name="cd_open_apps">Show your apps</string>
+    <string name="cd_dictate">Speak a message</string>
     <string name="store_installed_banner">Superin can now use %1$s\nTry: “%2$s”</string>
     <string name="store_installed_try">Try it</string>
     <string name="activity_title">Activity</string>

@@ -1,21 +1,22 @@
 package com.superin.app.chat
 
-import android.animation.ValueAnimator
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,15 +24,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.billing.countText
@@ -44,13 +47,17 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+
+internal const val CHAT_SCREEN_TAG = "chat_screen"
 
 /**
  * The Chat tab's integration half: the ViewModel's state collected here, its six
@@ -99,6 +106,10 @@ fun ChatRoute(
     DisposableEffect(Unit) {
         onDispose { vm.clearError() }
     }
+    // Dictation is held here, not in the ViewModel: it is this visit's draft, which the Screen owns.
+    // Saveable, so words arriving after a recreate (the recognizer is its own activity) still land.
+    var dictated by rememberSaveable { mutableStateOf<String?>(null) }
+    val dictate = rememberSpeechInput { dictated = it }
     ChatScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         platform = platform,
@@ -123,6 +134,9 @@ fun ChatRoute(
         onComposerFocused = vm::composerFocusHandled,
         onPrefillConsumed = vm::consumePrefill,
         onDismissSuggestion = vm::dismissSuggestion,
+        onDictate = dictate,
+        dictated = dictated,
+        onDictationConsumed = { dictated = null },
     )
 }
 
@@ -165,6 +179,11 @@ fun ChatScreen(
     /** The composer took the [ChatUiState.prefill] handed over; the hand-over is spent. */
     onPrefillConsumed: () -> Unit,
     onDismissSuggestion: (appId: String) -> Unit,
+    /** Starts the system recognizer; null when the device has none, which hides the mic. */
+    onDictate: (() -> Unit)? = null,
+    /** Words the recognizer heard, appended to the draft once; [onDictationConsumed] spends them. */
+    dictated: String? = null,
+    onDictationConsumed: () -> Unit = {},
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -178,7 +197,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val premium = entitlement?.premiumActive == true
     val installed = remember(entitledAppIds, bundled, apps) { installedEntries(entitledAppIds, bundled, apps) }
-    val status = chatStatus(state, installed?.size)
+    val status = chatStatus(state)
 
     // Only into an empty field: a prompt must not discard text the user has already typed.
     val fillDraft = { text: String ->
@@ -189,6 +208,14 @@ fun ChatScreen(
         state.prefill?.let {
             fillDraft(it)
             onPrefillConsumed()
+        }
+    }
+    LaunchedEffect(dictated) {
+        dictated?.let {
+            draft = appendDictation(draft, it)
+            // The caret goes where the words landed, so the user can edit or send at once.
+            composerFocus.requestFocus()
+            onDictationConsumed()
         }
     }
     val onPrompt: (String, Boolean) -> Unit = { text: String, sendNow: Boolean ->
@@ -237,7 +264,7 @@ fun ChatScreen(
     val pendingTurn = state.streaming && visible.lastOrNull()?.fromUser == true
 
     // Keep the newest row in view as the reply streams in. The index counts what the LazyColumn
-    // below emits -- optional load-more, the date divider, the messages, the pending turn -- not
+    // below emits -- optional load-more, the timestamp, the messages, the pending turn -- not
     // the transcript, so it is right before the list has laid anything out. Not a key: a page
     // of older messages moves it too, and that must not yank the reader to the bottom.
     val lastRow = (if (state.messageCursor != null) 1 else 0) + 1 + visible.size + (if (pendingTurn) 1 else 0) - 1
@@ -245,7 +272,7 @@ fun ChatScreen(
         if (visible.isNotEmpty()) listState.animateScrollToItem(lastRow)
     }
 
-    // The sheet is a window of its own, so it sits outside the Column rather than
+    // The sheet is a window of its own, so it sits outside the scaffold rather than
     // inside the transcript's layout. Null means closed -- see ChatUiState.history.
     state.history?.let { history ->
         ChatHistorySheet(
@@ -258,147 +285,192 @@ fun ChatScreen(
         )
     }
 
-    // imePadding on the root, not on the composer: the composer is the last child
-    // of a fillMaxSize Column, so lifting the whole column is what keeps the field
-    // and its send button above the keyboard instead of behind it.
-    Column(Modifier.fillMaxSize().imePadding()) {
-        ChatTopBar(
+    // Not a dead end: when the allowance comes back, and -- unless the plan is already
+    // Premium -- the way past it. Gone once that time has passed (the app sat in the
+    // background across the reset): "available again: yesterday" would contradict itself.
+    // Read at composition, so a return to the tab re-checks it; the next send re-asks.
+    val quotaStillOut = state.quotaExhausted && (state.quotaResetsAt ?: Long.MAX_VALUE) > System.currentTimeMillis()
+    // Before any send is refused, the plan's own count: from a tenth left (the owner's
+    // threshold), and at none the refusal's own words. A refusal outranks it -- the count
+    // was read after the last turn -- and it too is gone once its window resets. The server
+    // stays the authority, so nothing here touches the composer.
+    val allowanceResetsAt = remember(entitlement) { entitlement?.messagesResetMillis() }
+    val remaining = entitlement?.remainingIfLow()
+        ?.takeIf { allowanceResetsAt != null && allowanceResetsAt > System.currentTimeMillis() }
+    // One row, picked once: at none left the count and a refusal say the same sentence, and
+    // as two rows every retry at the cap cross-faded it into itself and announced it twice.
+    val quotaLine = when {
+        quotaStillOut -> QuotaLine(quotaExhaustedText(state.quotaResetsAt), out = true)
+        remaining == 0 && allowanceResetsAt != null -> QuotaLine(quotaExhaustedText(allowanceResetsAt), out = true)
+        remaining != null && allowanceResetsAt != null -> QuotaLine(
+            pluralStringResource(
+                R.plurals.chat_quota_low,
+                remaining,
+                countText(remaining),
+                relativeTimeOf(allowanceResetsAt),
+            ),
+            out = false,
+        )
+        else -> null
+    }
+
+    // The shell's chrome (status bar + 8 dp above; navigation bar + tab bar below), plus Chat's own
+    // floating controls under its top edge. The scaffold pads and fades by all of it, so the
+    // transcript scrolls under the controls and the bar and dissolves there (spec §2, §3).
+    val chrome = LocalChromeInsets.current
+    val chatChrome = remember(chrome) { chrome.add(WindowInsets(top = ChatControlsHeight)) }
+    Box(Modifier.fillMaxSize().testTag(CHAT_SCREEN_TAG)) {
+        CompositionLocalProvider(LocalChromeInsets provides chatChrome) {
+            // No imePadding: the accessory rides the keyboard by the union rule, and both together
+            // would float the composer a tab bar's height above it (spec §2's IME rule).
+            SuperinScaffold(
+                accessory = {
+                    Column {
+                        // AnimatedContent keeps the outgoing row composed through its exit, so it
+                        // fades with its words. Keyed by kind, not text: 10 left becoming 9 updates in
+                        // place, while a row that comes, goes, or turns from low to out animates. No
+                        // row is a full-width Spacer, not nothing: sized 0x0, the size transform wiped
+                        // a row in from the top-left corner.
+                        AnimatedContent(
+                            targetState = quotaLine,
+                            contentKey = { it?.out },
+                            transitionSpec = {
+                                (fadeIn() + expandVertically()) togetherWith (fadeOut() + shrinkVertically())
+                            },
+                            label = "quotaRow",
+                        ) { line ->
+                            when {
+                                line == null -> Spacer(Modifier.fillMaxWidth())
+                                line.out -> QuotaCard(
+                                    line,
+                                    premium,
+                                    installed.orEmpty(),
+                                    bundled,
+                                    apps,
+                                    onOpen,
+                                    onUpgrade,
+                                )
+                                else -> QuotaRow(line, premium, onUpgrade)
+                            }
+                        }
+                        // A live region because nothing else reports a failed turn: the pill goes
+                        // back to "Superin" without announcing and the typing indicator simply stops,
+                        // so silence here reads as a send that worked. Polite rather than Assertive
+                        // because a reply the user is already reading is worth more than this row,
+                        // and `send` clears `error` before it can be set again, so a run of failures
+                        // announces once per turn, not per frame.
+                        AnimatedVisibility(visible = state.error != null) {
+                            val message = state.error
+                            if (message != null) {
+                                SuperinInlineError(message, Modifier.padding(bottom = Spacing.sm).chatNotice())
+                            }
+                        }
+                        ChatComposer(
+                            focusRequester = composerFocus,
+                            draft = draft,
+                            onDraftChange = { draft = it },
+                            streaming = state.streaming,
+                            appsKnown = installed != null,
+                            onOpenApps = { appsSheetOpen = true },
+                            onSend = {
+                                // Cleared unconditionally, which is today's behaviour and stays it:
+                                // ChatViewModel.send no-ops on a blank draft or a turn already
+                                // streaming, so there is nothing for the field to hold on to.
+                                onSend(draft.text)
+                                draft = TextFieldValue("")
+                            },
+                            onDictate = onDictate,
+                        )
+                    }
+                },
+            ) { padding ->
+                // The empty state and the transcript crossfade. Keyed by emptiness, not by the list,
+                // so a new message updates the transcript in place; and the outgoing side keeps its
+                // own `shown`, so a transcript fading out after New chat still has rows to draw.
+                AnimatedContent(
+                    targetState = visible,
+                    contentKey = { it.isEmpty() },
+                    transitionSpec = {
+                        fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                            SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                    },
+                    label = "transcript",
+                ) { shown ->
+                    if (shown.isEmpty()) {
+                        // A turn always puts the user's own bubble in `visible` first, so this is
+                        // never the screen a streaming reply arrives on.
+                        ChatEmptyState(
+                            installed = installed,
+                            bundled = bundled,
+                            apps = apps,
+                            pendingInstalls = pendingInstalls,
+                            givenName = givenName,
+                            onPrompt = onPrompt,
+                            onInstall = onInstall,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = padding,
+                        )
+                    } else {
+                        val newest = shown.last()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                start = Spacing.base,
+                                end = Spacing.base,
+                                top = padding.calculateTopPadding() + Spacing.sm,
+                                bottom = padding.calculateBottomPadding() + Spacing.base,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            if (state.messageCursor != null) {
+                                item { SuperinLoadMoreRow(onLoadOlderMessages) }
+                            }
+                            item { TranscriptTime(shown.first().at) }
+                            items(shown, key = { it.displayKey }) { message ->
+                                val retry = retryText[message.displayKey]?.let {
+                                    { sendPrompt(it, state.streaming, onSend) }
+                                }
+                                Box(rowMotion(exits = false)) {
+                                    ChatBubble(
+                                        message,
+                                        entitledAppIds,
+                                        bundled,
+                                        platform,
+                                        apps,
+                                        onOpen,
+                                        thinking = state.streaming && message === newest && message.text.isBlank(),
+                                        dismissed = state.dismissedSuggestions,
+                                        pendingInstalls = pendingInstalls,
+                                        onInstall = onInstall,
+                                        onDismissSuggestion = onDismissSuggestion,
+                                        retry = retry,
+                                    )
+                                }
+                            }
+                            if (pendingTurn) {
+                                item(key = "pending") {
+                                    Box(rowMotion(exits = false)) {
+                                        PendingTurn()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Drawn after the scaffold, so it floats over the transcript; placed under the shell's top chrome.
+        ChatTopControls(
             status = status,
             bundled = bundled,
             apps = apps,
             streaming = state.streaming,
+            appsKnown = installed != null,
             onHistory = onOpenHistory,
             onNewConversation = onNewConversation,
-        )
-
-        if (visible.isEmpty()) {
-            // A turn always puts the user's own bubble in `visible` first, so this is
-            // never the screen a streaming reply arrives on.
-            ChatEmptyState(
-                installed = installed,
-                bundled = bundled,
-                apps = apps,
-                pendingInstalls = pendingInstalls,
-                givenName = givenName,
-                onPrompt = onPrompt,
-                onInstall = onInstall,
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            val animateItems = ValueAnimator.areAnimatorsEnabled()
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                state = listState,
-                contentPadding = PaddingValues(Spacing.base),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                if (state.messageCursor != null) {
-                    item { SuperinLoadMoreRow(onLoadOlderMessages) }
-                }
-                item { DateDivider(visible.first().at) }
-                items(visible, key = { it.displayKey }) { message ->
-                    val retry = retryText[message.displayKey]?.let { { sendPrompt(it, state.streaming, onSend) } }
-                    // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
-                    // Removals are instant: a fading-out pending turn lingered as a ghost under the reply.
-                    Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) {
-                        ChatBubble(
-                            message,
-                            entitledAppIds,
-                            bundled,
-                            platform,
-                            apps,
-                            onOpen,
-                            thinking = state.streaming && message === visible.last() && message.text.isBlank(),
-                            dismissed = state.dismissedSuggestions,
-                            pendingInstalls = pendingInstalls,
-                            onInstall = onInstall,
-                            onDismissSuggestion = onDismissSuggestion,
-                            retry = retry,
-                        )
-                    }
-                }
-                if (pendingTurn) {
-                    item(key = "pending") {
-                        Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) { PendingTurn() }
-                    }
-                }
-            }
-        }
-
-        // Not a dead end: when the allowance comes back, and -- unless the plan is already
-        // Premium -- the way past it. Gone once that time has passed (the app sat in the
-        // background across the reset): "available again: yesterday" would contradict itself.
-        // Read at composition, so a return to the tab re-checks it; the next send re-asks.
-        val quotaStillOut = state.quotaExhausted && (state.quotaResetsAt ?: Long.MAX_VALUE) > System.currentTimeMillis()
-        // Before any send is refused, the plan's own count: from a tenth left (the owner's
-        // threshold), and at none the refusal's own words. A refusal outranks it -- the count
-        // was read after the last turn -- and it too is gone once its window resets. The server
-        // stays the authority, so nothing here touches the composer.
-        val allowanceResetsAt = remember(entitlement) { entitlement?.messagesResetMillis() }
-        val remaining = entitlement?.remainingIfLow()
-            ?.takeIf { allowanceResetsAt != null && allowanceResetsAt > System.currentTimeMillis() }
-        // One row, picked once: at none left the count and a refusal say the same sentence, and
-        // as two rows every retry at the cap cross-faded it into itself and announced it twice.
-        val quotaLine = when {
-            quotaStillOut -> QuotaLine(quotaExhaustedText(state.quotaResetsAt), out = true)
-            remaining == 0 && allowanceResetsAt != null -> QuotaLine(quotaExhaustedText(allowanceResetsAt), out = true)
-            remaining != null && allowanceResetsAt != null -> QuotaLine(
-                pluralStringResource(
-                    R.plurals.chat_quota_low,
-                    remaining,
-                    countText(remaining),
-                    relativeTimeOf(allowanceResetsAt),
-                ),
-                out = false,
-            )
-            else -> null
-        }
-        // AnimatedContent keeps the outgoing row composed through its exit, so it fades with its
-        // words. Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that
-        // comes, goes, or turns from low to out animates. No row is a full-width Spacer, not
-        // nothing: sized 0x0, the size transform wiped a row in from the top-left corner.
-        AnimatedContent(
-            targetState = quotaLine,
-            contentKey = { it?.out },
-            transitionSpec = {
-                (fadeIn() + expandVertically()) togetherWith (fadeOut() + shrinkVertically())
-            },
-            label = "quotaRow",
-        ) { line ->
-            when {
-                line == null -> Spacer(Modifier.fillMaxWidth())
-                line.out -> QuotaCard(line, premium, installed.orEmpty(), bundled, apps, onOpen, onUpgrade)
-                else -> QuotaRow(line, premium, onUpgrade)
-            }
-        }
-        // A live region because nothing else reports a failed turn: the status line above
-        // goes back to "ready" without announcing and the typing indicator simply stops, so
-        // silence here reads as a send that worked. Polite rather than Assertive because a
-        // reply the user is already reading is worth more than this row -- Polite queues
-        // behind that speech instead of cutting it off -- and `send` clears `error` before
-        // it can be set again, so a run of failures announces once per turn, not per frame.
-        AnimatedVisibility(visible = state.error != null) {
-            val message = state.error
-            if (message != null) {
-                SuperinInlineError(message, modifier = Modifier.padding(horizontal = Spacing.screenMargin))
-            }
-        }
-
-        ChatComposer(
-            focusRequester = composerFocus,
-            draft = draft,
-            onDraftChange = { draft = it },
-            streaming = state.streaming,
-            appsKnown = installed != null,
             onOpenApps = { appsSheetOpen = true },
-            onSend = {
-                // Cleared unconditionally, which is today's behaviour and stays it: no
-                // onSuccess continuation, because ChatViewModel.send has none -- it
-                // no-ops on a blank draft or a turn already streaming, so there is
-                // nothing for the field to hold on to.
-                onSend(draft.text)
-                draft = TextFieldValue("")
-            },
+            modifier = Modifier.windowInsetsPadding(chrome.only(WindowInsetsSides.Top)),
         )
     }
 
@@ -407,6 +479,7 @@ fun ChatScreen(
             installed = installed.orEmpty(),
             bundled = bundled,
             apps = apps,
+            streaming = state.streaming,
             onPrompt = onPrompt,
             onBrowseStore = onBrowseStore,
             onDismiss = { appsSheetOpen = false },
@@ -419,19 +492,16 @@ private fun sendPrompt(text: String, streaming: Boolean, onSend: (String) -> Uni
     if (!streaming) onSend(text)
 }
 
-/** The "Hôm nay, 14:32" strip above the first bubble. See [relativeTimeOf] for the format. */
+/** The "Today, 12:32 PM" footnote above the first bubble, centred (spec §3; the pill is gone). See [relativeTimeOf]. */
 @Composable
-private fun DateDivider(at: Long) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            relativeTimeOf(at),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, PillShape)
-                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-        )
-    }
+private fun TranscriptTime(at: Long) {
+    Text(
+        relativeTimeOf(at),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 private val PREVIEW_MESSAGES = listOf(
@@ -454,11 +524,11 @@ private fun ChatPreview() = ChatScreenPreview(ChatUiState(messages = PREVIEW_MES
 /** The `visible.isEmpty()` branch: a first-run account, before any turn. */
 @Preview(name = "Chat, empty", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun ChatEmptyPreview() = ChatScreenPreview(ChatUiState())
+private fun ChatEmptyPreview() = ChatScreenPreview(ChatUiState(), onDictate = {})
 
 /**
  * A turn in flight: the pending turn (thinking avatar and dots) under the user's bubble, and
- * both top-bar actions disabled -- switching or discarding a conversation mid-turn would
+ * both floating circles disabled -- switching or discarding a conversation mid-turn would
  * strand the stream. Only the user's own bubble is in `visible`, because the reply bubble is
  * appended empty and filtered out until the first event lands.
  */
@@ -631,6 +701,7 @@ private fun ChatScreenPreview(
     entitlement: EntitlementOut? = null,
     apps: List<StoreAppOut> = emptyList(),
     bundled: Map<String, AppEntry> = emptyMap(),
+    onDictate: (() -> Unit)? = null,
 ) {
     SuperinTheme {
         Surface {
@@ -661,6 +732,7 @@ private fun ChatScreenPreview(
                 onComposerFocused = {},
                 onPrefillConsumed = {},
                 onDismissSuggestion = {},
+                onDictate = onDictate,
             )
         }
     }

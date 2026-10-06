@@ -516,7 +516,12 @@ internal fun Shell(
             .add(navigationBars.only(WindowInsetsSides.Bottom))
             .add(WindowInsets(top = Spacing.sm, bottom = TabBarClearance))
     }
-    CompositionLocalProvider(LocalChromeInsets provides chromeInsets) {
+    // LocalContentColor too: the Scaffold that used to wrap the routes provided onBackground, and
+    // without it every Text with no colour of its own (Profile's settings rows) fell back to black.
+    CompositionLocalProvider(
+        LocalChromeInsets provides chromeInsets,
+        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+    ) {
         // No bottomBar and no rail (spec §2): content draws under the floating bar, which sits over
         // it -- centred and capped on a wide window, so one bar serves every width. It stays put
         // behind the keyboard: only the navigation bar inset lifts it.
@@ -534,7 +539,8 @@ internal fun Shell(
             ) {
                 composable("chat") {
                     // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
-                    Box(Modifier.fillMaxSize().clearOfTabBar(), contentAlignment = Alignment.TopCenter) {
+                    // Chat draws under the floating bar (F3): its scaffold pads by LocalChromeInsets.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = ChatMaxWidth)) {
                             ChatRoute(
                                 chatViewModel,

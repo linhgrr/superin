@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +20,7 @@ import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -79,7 +79,7 @@ internal fun JournalChatCard(card: EntryCard, today: LocalDate, onOpen: (() -> U
         event = stringResource(event),
         onClick = onOpen,
         actions = onOpen?.let { open ->
-            { TextButton(onClick = open) { Text(stringResource(SdkR.string.superin_action_open)) } }
+            { CardAction(stringResource(SdkR.string.superin_action_open), open) }
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {

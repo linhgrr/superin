@@ -106,7 +106,7 @@ over each surface they are used on.
 | red | `#BF1F17` | `#FF7A73` | `error`; destructive text and capsules |
 | redSoft | red @ 10% | red @ 12% | destructive capsule fill |
 | frosted | `rgba(250,250,253,.94)` | `rgba(30,30,34,.94)` | floating chrome; **alpha 0.94 is both the value and the floor token** (`FrostedAlphaFloor`). At 0.90, tint on frosted over black is 4.47:1, which fails. The test composites at the floor |
-| edgeFade | groupedBackground @ 98.5% → 0 | same | scroll-edge gradient |
+| edgeFade | groupedBackground @ 98.5%, held, then → 0 over the last 32 dp (top); 98.5% → 0 linear (bottom) | same | scroll-edge gradient |
 
 **Derived roles.** Every M3 role not in the table is set explicitly, so nothing silently
 keeps the `lightColorScheme()`/`darkColorScheme()` default. The test enumerates them.

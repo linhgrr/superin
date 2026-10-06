@@ -19,10 +19,10 @@ fun partOfDay(hour: Int): PartOfDay = when (hour) {
     else -> PartOfDay.Evening
 }
 
-/** The top bar's live status line (spec §2.1), from real events only. */
+/** The pill's live status (spec §3 Chat), from real events only. */
 sealed interface ChatStatus {
-    /** Idle; [apps] is null while the installed count is not known yet, which shows no number. */
-    data class Ready(val apps: Int?) : ChatStatus
+    /** Idle: the pill reads "Superin". */
+    data object Ready : ChatStatus
 
     data object Thinking : ChatStatus
 
@@ -30,8 +30,8 @@ sealed interface ChatStatus {
     data class Using(val tool: String) : ChatStatus
 }
 
-fun chatStatus(state: ChatUiState, installedCount: Int?): ChatStatus {
-    if (!state.streaming) return ChatStatus.Ready(installedCount)
+fun chatStatus(state: ChatUiState): ChatStatus {
+    if (!state.streaming) return ChatStatus.Ready
     val running = state.messages.lastOrNull { !it.fromUser }?.steps?.lastOrNull { it.ok == null }
     return if (running != null) ChatStatus.Using(running.tool) else ChatStatus.Thinking
 }

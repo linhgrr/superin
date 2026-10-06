@@ -2,6 +2,15 @@ package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,13 +51,12 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,10 +67,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -75,20 +83,36 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.LargeCorner
 import com.superin.platform.sdk.ui.theme.LocalSuperinColors
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
+import kotlin.math.roundToInt
 
-private val CircleSize = 44.dp
+/** A floating circle's visible size. */
+val FloatingCircleSize = 44.dp
 private val LightShadow = 1.dp
-private val TouchHeight = 48.dp
+
+/** A floating control's touch box: M3's minimum interactive size, the circles' and every pill row's. */
+val FloatingTouchHeight = 48.dp
 private val TrackHeight = 34.dp
 private val SegmentInset = 2.dp
 private const val FADE_STRENGTH = 0.985f
+
+/** M3's disabled content alpha. */
+private const val DISABLED_ALPHA = 0.38f
+
+/** Where a swapped-in trailing control grows from, and a swapped-out one shrinks to. */
+private const val SWAP_SCALE = 0.8f
+
+/** The top fade holds solid behind tall chrome (Chat's avatar + pill) and dissolves over this last stretch. */
+private val FadeRamp = 32.dp
 
 /**
  * The floating chrome's surface (spec §1/§2): near-opaque frosted fill, a 1 px hairline, and in
@@ -119,7 +143,7 @@ fun FloatingCircle(
             // Unbounded and circle-sized: the touch target is 48 dp, but the ripple follows the 44 dp circle.
             .clickable(
                 interactionSource = null,
-                indication = ripple(bounded = false, radius = CircleSize / 2),
+                indication = ripple(bounded = false, radius = FloatingCircleSize / 2),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -127,13 +151,16 @@ fun FloatingCircle(
             .minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(CircleSize).frosted(CircleShape).clip(CircleShape), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(FloatingCircleSize).frosted(CircleShape).clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             content()
         }
     }
 }
 
-/** [FloatingCircle] with a 24 dp icon; the icon dims to 38% when disabled, as M3 icon buttons do. */
+/** [FloatingCircle] with a 24 dp icon; the icon eases to 38% when disabled, as M3 icon buttons dim. */
 @Composable
 fun FloatingCircleButton(
     @DrawableRes icon: Int,
@@ -144,7 +171,11 @@ fun FloatingCircleButton(
 ) {
     FloatingCircle(onClick, contentDescription, modifier, enabled) {
         val tint = SuperinTheme.colors.label
-        Icon(painterResource(icon), contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = 0.38f))
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            tint = animatedColor(if (enabled) tint else tint.copy(alpha = DISABLED_ALPHA)),
+        )
     }
 }
 
@@ -164,8 +195,9 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * iOS's segmented control: a gray capsule track, the selected segment a raised thumb. Each
- * segment is a Tab in one selectable group, 48 dp tall for touch; the 34 dp visual is drawn inside.
+ * iOS's segmented control: a gray capsule track, the selected segment a raised thumb that slides
+ * between segments. Each segment is a Tab in one selectable group, 48 dp tall for touch; the
+ * 34 dp visual is drawn inside.
  */
 @Composable
 fun CapsuleSegmentedControl(
@@ -176,11 +208,12 @@ fun CapsuleSegmentedControl(
 ) {
     val c = SuperinTheme.colors
     // The 34 dp track is drawn behind, centred in the 48 dp row, so each segment's own
-    // selectable box can span the full touch height.
-    Row(
+    // selectable box can span the full touch height. One thumb under the row, not one per
+    // segment, so it can slide.
+    Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .heightIn(min = FloatingTouchHeight)
             .drawBehind {
                 val inset = (size.height - TrackHeight.toPx()) / 2
                 val h = size.height - 2 * inset
@@ -195,31 +228,25 @@ fun CapsuleSegmentedControl(
             }
             .padding(horizontal = SegmentInset)
             .selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
+        if (selectedIndex in options.indices) {
             Box(
                 Modifier
-                    .weight(1f)
-                    .heightIn(min = TouchHeight)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) }),
-                contentAlignment = Alignment.Center,
-            ) {
+                    .fillMaxWidth(1f / options.size)
+                    .height(TrackHeight - SegmentInset * 2)
+                    .thumbAt(selectedIndex)
+                    .background(c.segmentThumb, PillShape)
+                    .border(Dp.Hairline, c.hairline, PillShape),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            options.forEachIndexed { index, label ->
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .height(TrackHeight - SegmentInset * 2)
-                        .then(
-                            if (selected) {
-                                Modifier.background(
-                                    c.segmentThumb,
-                                    PillShape,
-                                ).border(Dp.Hairline, c.hairline, PillShape)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .weight(1f)
+                        .heightIn(min = FloatingTouchHeight)
+                        .selectable(selected = index == selectedIndex, role = Role.Tab, onClick = { onSelect(index) }),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -233,6 +260,22 @@ fun CapsuleSegmentedControl(
                 }
             }
         }
+    }
+}
+
+/**
+ * A thumb one segment wide -- its own width is the segment's -- placed under equal segment
+ * [index], sliding there with [Motion.medium] when it changes: the segmented control's thumb and
+ * the tab bar's lit pill. Equal segments only; weighted ones would need measured positions.
+ */
+@Composable
+fun Modifier.thumbAt(index: Int): Modifier {
+    val position by animateFloatAsState(index.toFloat(), Motion.medium(), label = "thumb")
+    // Read in placement, so a frame of the slide re-places the thumb and recomposes nothing.
+    // placeRelative mirrors it in RTL, where segment 0 is the rightmost.
+    return layout { measurable, constraints ->
+        val thumb = measurable.measure(constraints)
+        layout(thumb.width, thumb.height) { thumb.placeRelative((position * thumb.width).roundToInt(), 0) }
     }
 }
 
@@ -330,10 +373,17 @@ fun SuperinScaffold(
         Box(Modifier.fillMaxSize()) {
             content(padding)
             val fade = c.groupedBackground
+            val top = padding.calculateTopPadding()
+            // Solid down to the last FadeRamp, then to clear: a 32 dp band (Store) is one plain ramp.
+            val hold = if (top > FadeRamp) 1f - FadeRamp / top else 0f
             Box(
-                Modifier.fillMaxWidth().height(padding.calculateTopPadding())
+                Modifier.fillMaxWidth().height(top)
                     .background(
-                        Brush.verticalGradient(listOf(fade.copy(alpha = FADE_STRENGTH), fade.copy(alpha = 0f))),
+                        Brush.verticalGradient(
+                            0f to fade.copy(alpha = FADE_STRENGTH),
+                            hold to fade.copy(alpha = FADE_STRENGTH),
+                            1f to fade.copy(alpha = 0f),
+                        ),
                     ),
             )
             Box(
@@ -346,7 +396,10 @@ fun SuperinScaffold(
     }
 }
 
-/** The bottom accessory as one action: "⊕ Add expense" in a frosted capsule, tint text, 48 dp tall. */
+/**
+ * The bottom accessory as one action: "⊕ Add expense" in a frosted capsule, tint text, 48 dp
+ * tall. Disabled, the icon and text ease to 38%.
+ */
 @Composable
 fun AccessoryButton(
     @DrawableRes icon: Int,
@@ -355,11 +408,11 @@ fun AccessoryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val tint = SuperinTheme.colors.tint
+    val tint = SuperinTheme.colors.tint.let { animatedColor(if (enabled) it else it.copy(alpha = DISABLED_ALPHA)) }
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .heightIn(min = FloatingTouchHeight)
             .frosted(PillShape)
             .clip(PillShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -375,7 +428,13 @@ fun AccessoryButton(
 /**
  * The bottom accessory as a field (spec §2): an optional [leading] circle outside the capsule
  * (Chat's "+"), the capsule field growing to six lines, and a [trailing] slot riding its last
- * line (mic or send). The caller owns the text, focus and key handling through [fieldModifier].
+ * line (send). While the field is blank an [emptyTrailing] (the mic), when given, takes that
+ * slot instead; the two swap with a fade and a scale. The caller owns the text, focus and key
+ * handling through [fieldModifier].
+ *
+ * A [BasicTextField], not M3's TextField: that one is at least 56 dp, so a 48 dp circle beside it
+ * could never share its midline. Here one line is exactly the 48 dp touch height, and the leading
+ * and trailing 48 dp boxes centre on it; a grown field keeps them on its last line.
  */
 @Composable
 fun AccessoryField(
@@ -387,10 +446,12 @@ fun AccessoryField(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    emptyTrailing: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val c = SuperinTheme.colors
+    val style = MaterialTheme.typography.bodyLarge
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -398,30 +459,51 @@ fun AccessoryField(
     ) {
         leading?.invoke()
         Row(
-            Modifier.weight(1f).heightIn(min = TouchHeight).frosted(MaterialTheme.shapes.large),
+            Modifier.weight(1f).heightIn(min = FloatingTouchHeight).frosted(MaterialTheme.shapes.large),
             verticalAlignment = Alignment.Bottom,
         ) {
-            TextField(
+            BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = fieldModifier.weight(1f),
+                // The placeholder is a sibling Text, not the field's own label: name the field for
+                // TalkBack, as CapsuleSearchField does.
+                modifier = fieldModifier.weight(1f).semantics { contentDescription = placeholder },
                 enabled = enabled,
-                placeholder = { Text(placeholder, color = c.label2) },
-                maxLines = 6,
+                // Disabled text dims as M3's does (38%), easing rather than snapping as a turn starts.
+                textStyle = style.copy(
+                    color = animatedColor(if (enabled) c.label else c.label.copy(alpha = DISABLED_ALPHA)),
+                ),
+                cursorBrush = SolidColor(c.tint),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
-                textStyle = MaterialTheme.typography.bodyLarge,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
+                maxLines = 6,
+                decorationBox = { field ->
+                    Box(
+                        Modifier
+                            .heightIn(min = FloatingTouchHeight)
+                            .padding(horizontal = Spacing.base, vertical = Spacing.md),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (value.text.isEmpty()) Text(placeholder, style = style, color = c.label2, maxLines = 1)
+                        field()
+                    }
+                },
             )
-            trailing?.let {
-                Box(Modifier.heightIn(min = TouchHeight), contentAlignment = Alignment.Center) { it() }
+            if (trailing != null || emptyTrailing != null) {
+                AnimatedContent(
+                    targetState = emptyTrailing != null && value.text.isBlank(),
+                    transitionSpec = {
+                        (fadeIn(Motion.fast()) + scaleIn(Motion.fast(), SWAP_SCALE)) togetherWith
+                            (fadeOut(Motion.fast()) + scaleOut(Motion.fast(), SWAP_SCALE)) using
+                            SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "trailing",
+                ) { empty ->
+                    Box(Modifier.heightIn(min = FloatingTouchHeight), contentAlignment = Alignment.Center) {
+                        (if (empty) emptyTrailing else trailing)?.invoke()
+                    }
+                }
             }
         }
     }
@@ -525,6 +607,7 @@ private fun ScaffoldPreview() {
     }
 }
 
+/** Blank, so the [AccessoryField] shows its emptyTrailing mic; with words, its send. */
 @Preview(name = "Accessory field, empty", widthDp = 360, showBackground = true)
 @Composable
 private fun AccessoryFieldEmpty() = AccessoryFieldPreview("")
@@ -543,6 +626,7 @@ private fun AccessoryFieldPreview(text: String) {
                 placeholder = "Message",
                 leading = { FloatingCircleButton(R.drawable.superin_ic_add, "Add", onClick = {}) },
                 trailing = { FloatingCircleButton(R.drawable.superin_ic_send, "Send", onClick = {}) },
+                emptyTrailing = { FloatingCircleButton(R.drawable.superin_ic_mic, "Dictate", onClick = {}) },
             )
         }
     }
@@ -572,7 +656,7 @@ fun CapsuleSearchField(
         // The placeholder is a sibling Text, not the field's own label: name the field for TalkBack.
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .heightIn(min = FloatingTouchHeight)
             .semantics { contentDescription = placeholder },
         singleLine = true,
         textStyle = style.copy(color = c.label),

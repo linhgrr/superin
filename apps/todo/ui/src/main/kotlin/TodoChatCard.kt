@@ -12,7 +12,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +31,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -129,7 +129,7 @@ internal fun TodoChatCard(card: TodoCard, ui: TodoCardUi, onToggle: () -> Unit, 
         ),
         onClick = onOpen,
         actions = onOpen?.let { open ->
-            { TextButton(onClick = open) { Text(stringResource(SdkR.string.superin_action_open)) } }
+            { CardAction(stringResource(SdkR.string.superin_action_open), open) }
         },
     ) {
         // The row is the toggle, so TalkBack reads the title as the checkbox's label.

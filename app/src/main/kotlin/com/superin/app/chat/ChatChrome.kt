@@ -1,106 +1,217 @@
 package com.superin.app.chat
 
 import android.text.format.DateUtils
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.superin.app.FloatingCircleEdgeInset
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AccessoryField
 import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.AppTile
+import com.superin.platform.sdk.ui.FloatingCircleButton
+import com.superin.platform.sdk.ui.FloatingTouchHeight
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.frosted
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedEnabled
 import com.superin.platform.sdk.R as SdkR
 
+private val HeaderAvatarSize = 52.dp
+private val PillHeight = 32.dp
+private val PillChevronSize = 14.dp
+
+/** How far a new status rises into the pill as it fades in. */
+private val StatusRise = 5.dp
+
+/** How far Chat's floating controls reach below the shell's top chrome: the avatar, then the pill's touch row. */
+internal val ChatControlsHeight = HeaderAvatarSize + FloatingTouchHeight
+
+/** The centre column's side inset: past a circle's touch box, plus a gap, so a long status never runs under it. */
+private val CentreInset = FloatingCircleEdgeInset + FloatingTouchHeight + Spacing.sm
+
 /**
- * Superin's identity strip: its avatar, its name, a live [status] line, and the two actions
- * that switch or discard the conversation.
- *
- * Both actions are disabled while [streaming]: switching or discarding a conversation
- * mid-turn would strand the in-flight stream, and the turn ends on its own within seconds.
- *
- * The status line is a polite live region: it is how a screen reader hears that Superin
- * started or finished working, and Polite queues behind a reply being read.
+ * Chat's top (spec §3): no app bar. History on the left, New chat on the right -- both disabled
+ * while [streaming], since switching or discarding a conversation mid-turn would strand the stream
+ * -- and between them the 3D avatar, bobbing while Superin works, over the "Superin ›" pill.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatTopBar(
+internal fun ChatTopControls(
     status: ChatStatus,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     streaming: Boolean,
+    appsKnown: Boolean,
     onHistory: () -> Unit,
     onNewConversation: () -> Unit,
+    onOpenApps: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    TopAppBar(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AgentAvatar(thinking = streaming, size = 32.dp, contentDescription = null)
-                Column(Modifier.padding(start = Spacing.sm)) {
-                    Text(stringResource(SdkR.string.superin_agent_name), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        statusText(status, bundled, apps),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
-        },
-        actions = {
-            TopBarAction(
-                icon = com.superin.platform.sdk.R.drawable.superin_ic_history,
-                // The sheet's own title doubles as this button's description: they name
-                // the same thing, and two strings for one noun drift.
-                description = R.string.chat_history_title,
-                enabled = !streaming,
-                onClick = onHistory,
+    Box(modifier.fillMaxWidth()) {
+        FloatingCircleButton(
+            SdkR.drawable.superin_ic_history,
+            // The sheet's own title doubles as this button's description: two strings for one noun drift.
+            contentDescription = stringResource(R.string.chat_history_title),
+            onClick = onHistory,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = FloatingCircleEdgeInset),
+            enabled = !streaming,
+        )
+        FloatingCircleButton(
+            SdkR.drawable.superin_ic_add_comment,
+            contentDescription = stringResource(R.string.cd_new_conversation),
+            onClick = onNewConversation,
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = FloatingCircleEdgeInset),
+            enabled = !streaming,
+        )
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(horizontal = CentreInset),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AgentAvatar(
+                thinking = streaming,
+                size = HeaderAvatarSize,
+                // The pill below says "Superin"; the avatar saying it too would be read twice.
+                contentDescription = null,
+                modifier = Modifier.background(SuperinTheme.colors.tintSoft, CircleShape),
             )
-            TopBarAction(
-                icon = com.superin.platform.sdk.R.drawable.superin_ic_add_comment,
-                description = R.string.cd_new_conversation,
-                enabled = !streaming,
-                onClick = onNewConversation,
-            )
-        },
-    )
+            // Disabled, not dimmed, while the catalogue is unanswered (the "+"'s rule): it still reads the status.
+            SuperinPill(statusText(status, bundled, apps), enabled = appsKnown, onClick = onOpenApps)
+        }
+    }
 }
+
+/**
+ * "Superin ›" (spec decision 4): opens the Apps sheet, and is the polite live region that tells a
+ * screen reader Superin started or finished working -- Polite queues behind a reply being read.
+ */
+@Composable
+private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = SuperinTheme.colors
+    Box(
+        // M3's order: the 48 dp row first, so the ripple and focus ring stay on the 32 dp pill and
+        // the touch target reaches the row by touch-bounds expansion.
+        Modifier
+            .minimumInteractiveComponentSize()
+            .clip(PillShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.cd_open_apps),
+                onClick = onClick,
+            )
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(PillHeight).frosted(PillShape).padding(horizontal = Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            // A new status fades in rising a few dp as the old one fades out above it, and the size
+            // transform eases the pill's width between the two -- the pill's animateContentSize.
+            // Shrinks before the chevron does: a long "Đang dùng …" ellipsizes, the "›" stays.
+            val rise = with(LocalDensity.current) { StatusRise.roundToPx() }
+            AnimatedContent(
+                targetState = text,
+                modifier = Modifier.weight(1f, fill = false),
+                transitionSpec = {
+                    (fadeIn(Motion.fast()) + slideInVertically(Motion.fast()) { rise }) togetherWith
+                        (fadeOut(Motion.fast()) + slideOutVertically(Motion.fast()) { -rise }) using
+                        SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                },
+                contentAlignment = Alignment.CenterStart,
+                label = "pillStatus",
+            ) { status ->
+                Text(
+                    status,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // The outgoing words only fade on screen: in the merged live node they would make it
+                    // "Superin Thinking…", and TalkBack would read the status twice.
+                    modifier = if (status == text) Modifier else Modifier.clearAndSetSemantics {},
+                )
+            }
+            Icon(
+                painterResource(SdkR.drawable.superin_ic_chevron_right),
+                contentDescription = null,
+                tint = c.label2,
+                modifier = Modifier.size(PillChevronSize),
+            )
+        }
+    }
+}
+
+/**
+ * A list row that fades and places in with the app's motion: the transcript's and the history
+ * sheet's. With [exits] false a removed row goes at once instead of fading -- the transcript's
+ * pending turn, which fading out lingered as a ghost under the reply. ponytail: fade + placement
+ * only; the spec's 8 dp rise is skipped.
+ */
+internal fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateItem(
+    fadeInSpec = Motion.fast(),
+    placementSpec = Motion.medium(IntOffset.VisibilityThreshold),
+    fadeOutSpec = if (exits) Motion.fast() else null,
+)
+
+/**
+ * An opaque card under a status line that floats in the accessory over the transcript: text never
+ * sits on translucent chrome (spec §4 Snackbars). Horizontal only: SuperinInlineError pads its own
+ * row vertically, so the caller adds the vertical gap where its content has none (QuotaRow).
+ */
+@Composable
+internal fun Modifier.chatNotice(): Modifier =
+    background(SuperinTheme.colors.card, MaterialTheme.shapes.large).padding(horizontal = Spacing.base)
 
 /** The plugin's own [AppEntry.titleRes] when bundled, else the app's catalogue name, else null when nothing claims [appId]. */
 @Composable
@@ -110,8 +221,7 @@ internal fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<
 @Composable
 internal fun statusText(status: ChatStatus, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
     when (status) {
-        is ChatStatus.Ready -> status.apps?.let { pluralStringResource(R.plurals.chat_status_ready, it, it) }
-            ?: stringResource(R.string.chat_status_ready_plain)
+        ChatStatus.Ready -> stringResource(SdkR.string.superin_agent_name)
         ChatStatus.Thinking -> stringResource(R.string.chat_thinking)
         is ChatStatus.Using -> usingText(status.tool, bundled, apps)
     }
@@ -126,25 +236,6 @@ internal fun usingText(tool: String, bundled: Map<String, AppEntry>, apps: List<
 /** [appLabel] for an app known to be bundled, so there is always a name. */
 @Composable
 internal fun entryLabel(entry: AppEntry): String = stringResource(entry.titleRes)
-
-/**
- * A 40dp top-bar icon button inside a 48dp touch target.
- *
- * The tint is set through [IconButtonDefaults] rather than on the [Icon]: an explicit
- * `tint` overrides the disabled content colour too, so a disabled action would still
- * be drawn as if it were live.
- */
-@Composable
-private fun TopBarAction(@DrawableRes icon: Int, @StringRes description: Int, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-        modifier = Modifier.size(40.dp).minimumInteractiveComponentSize(),
-    ) {
-        Icon(painterResource(icon), contentDescription = stringResource(description))
-    }
-}
 
 /**
  * "Hôm nay, 14:32" for a moment, in the in-app locale.
@@ -201,7 +292,7 @@ internal data class QuotaLine(val text: String, val out: Boolean)
 @Composable
 internal fun QuotaRow(line: QuotaLine, premium: Boolean, onUpgrade: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+        Modifier.fillMaxWidth().padding(bottom = Spacing.sm).chatNotice().padding(vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -234,10 +325,9 @@ internal fun QuotaCard(
     onUpgrade: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
+        color = SuperinTheme.colors.card,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.padding(Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             MascotArt(MascotPose.Oops, Modifier.size(56.dp))
@@ -290,6 +380,11 @@ internal fun InstalledAppChip(
     )
 }
 
+/**
+ * The composer (spec §3): the "+" circle that opens the Apps sheet, the capsule field growing to
+ * six lines, and on its last line a mic while the draft is blank and the device can listen
+ * ([onDictate] non-null) -- otherwise the send circle.
+ */
 @Composable
 internal fun ChatComposer(
     focusRequester: FocusRequester,
@@ -299,81 +394,68 @@ internal fun ChatComposer(
     appsKnown: Boolean,
     onOpenApps: () -> Unit,
     onSend: () -> Unit,
+    onDictate: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val canSend = !streaming && draft.text.isNotBlank()
-    // One pill: the field and its send button share a surface, the button riding the field's
-    // last line as it grows to six.
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = 56.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
-        // One line: everything centred in the pill. Taller: the buttons ride the last line.
-        // The field's shortest height seen is its one-line height: taller than that = wrapped.
-        var oneLinePx by remember { mutableIntStateOf(Int.MAX_VALUE) }
-        var multiline by remember { mutableStateOf(false) }
-        Row(verticalAlignment = if (multiline) Alignment.Bottom else Alignment.CenterVertically) {
-            // Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
-            // Each button sits in a 56dp box: that is the last-line row it stays centred in once
-            // the field grows past one line.
-            Box(Modifier.height(56.dp).padding(start = Spacing.xs), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onOpenApps, enabled = !streaming && appsKnown) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
-                        contentDescription = stringResource(R.string.cd_open_apps),
-                    )
+    AccessoryField(
+        value = draft,
+        onValueChange = onDraftChange,
+        placeholder = stringResource(R.string.chat_input_placeholder),
+        modifier = modifier,
+        fieldModifier = Modifier
+            .focusRequester(focusRequester)
+            // Hardware Enter sends; Shift+Enter falls through and inserts a newline.
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) {
+                    if (canSend) onSend()
+                    true
+                } else {
+                    false
                 }
-            }
-            TextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .onSizeChanged {
-                        // An empty field is one line by definition: re-anchors a draft restored already wrapped.
-                        oneLinePx = if (draft.text.isEmpty()) it.height else minOf(oneLinePx, it.height)
-                        multiline = it.height > oneLinePx
-                    }
-                    .focusRequester(focusRequester)
-                    // Hardware Enter sends; Shift+Enter falls through and inserts a newline.
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) {
-                            if (canSend) onSend()
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
-                maxLines = 6,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                // The server is the only authority on quota, and the client's
-                // cached quotaExhausted must never become a lock on the feature --
-                // only an in-flight turn disables the input.
-                enabled = !streaming,
+            },
+        // The server is the only authority on quota, and the client's cached quotaExhausted must
+        // never become a lock on the feature -- only an in-flight turn disables the input.
+        enabled = !streaming,
+        leading = {
+            // Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
+            FloatingCircleButton(
+                SdkR.drawable.superin_ic_add,
+                contentDescription = stringResource(R.string.cd_open_apps),
+                onClick = onOpenApps,
+                enabled = !streaming && appsKnown,
             )
-            Box(Modifier.height(56.dp).padding(end = Spacing.xs), contentAlignment = Alignment.Center) {
-                // M3's default: a 40dp circle inside a 48dp touch target.
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                    ),
+        },
+        // The field swaps these itself: the mic while the draft is blank, send once there are words.
+        emptyTrailing = onDictate?.let { dictate ->
+            {
+                IconButton(
+                    onClick = dictate,
+                    enabled = !streaming,
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = SuperinTheme.colors.label2)
+                        .animatedEnabled(!streaming),
                 ) {
                     Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
-                        contentDescription = stringResource(R.string.cd_send),
+                        painterResource(SdkR.drawable.superin_ic_mic),
+                        contentDescription = stringResource(R.string.cd_dictate),
                     )
                 }
             }
-        }
-    }
+        },
+        trailing = {
+            // M3's default: a 40 dp circle inside a 48 dp touch target.
+            FilledIconButton(
+                onClick = onSend,
+                enabled = canSend,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ).animatedEnabled(canSend),
+            ) {
+                Icon(
+                    painterResource(SdkR.drawable.superin_ic_send),
+                    contentDescription = stringResource(R.string.cd_send),
+                )
+            }
+        },
+    )
 }

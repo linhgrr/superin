@@ -1,8 +1,19 @@
 package com.superin.app.chat
 
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.speech.RecognizerIntent
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,11 +26,18 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -27,17 +45,19 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.core.app.ActivityOptionsCompat
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
@@ -55,6 +75,7 @@ import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
@@ -79,7 +100,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 import java.time.LocalTime
 import java.util.Date
@@ -157,11 +180,15 @@ private object LabelledEntry : AppEntry {
 }
 
 /** An installed app with one prompt, any string that exists. */
-private class PromptedEntry(override val appId: String, sendNow: Boolean) : AppEntry {
+private class PromptedEntry(
+    override val appId: String,
+    sendNow: Boolean,
+    more: List<AppPrompt> = emptyList(),
+) : AppEntry {
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension
     override val descriptionRes = R.string.chat_apps_empty_body
-    override val prompts = listOf(AppPrompt(R.string.action_open, sendNow))
+    override val prompts = listOf(AppPrompt(R.string.action_open, sendNow)) + more
 
     @androidx.compose.runtime.Composable
     override fun Content(platform: com.superin.platform.sdk.PlatformContext, params: Map<String, String>) = Unit
@@ -397,6 +424,8 @@ class ChatScreenTest {
         onPrefillConsumed: () -> Unit = {},
         onSend: (String) -> Unit = {},
         onDismissSuggestion: (String) -> Unit = {},
+        onDictate: (() -> Unit)? = null,
+        chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
     ) = renderScreen(
         mutableStateOf(state),
         mutableStateOf(entitlement),
@@ -410,9 +439,11 @@ class ChatScreenTest {
         onPrefillConsumed,
         onSend,
         onDismissSuggestion,
+        onDictate = onDictate,
+        chrome = chrome,
     )
 
-    /** The same, with the state and the plan held where a test can change them mid-animation. */
+    /** The same, with the state, the plan and the dictation held where a test can change them. */
     private fun renderScreen(
         state: State<ChatUiState>,
         entitlement: State<EntitlementOut?>,
@@ -426,34 +457,43 @@ class ChatScreenTest {
         onPrefillConsumed: () -> Unit = {},
         onSend: (String) -> Unit = {},
         onDismissSuggestion: (String) -> Unit = {},
+        onDictate: (() -> Unit)? = null,
+        dictated: State<String?> = mutableStateOf(null),
+        onDictationConsumed: () -> Unit = {},
+        chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
     ) {
         compose.setContent {
-            SuperinTheme {
-                ChatScreen(
-                    state = state.value,
-                    platform = testPlatform,
-                    entitledAppIds = entitledAppIds,
-                    bundled = bundled,
-                    apps = apps,
-                    pendingInstalls = emptySet(),
-                    entitlement = entitlement.value,
-                    givenName = null,
-                    onOpen = onOpen,
-                    onInstall = onInstall,
-                    onBrowseStore = onBrowseStore,
-                    onUpgrade = onUpgrade,
-                    onSend = onSend,
-                    onOpenHistory = {},
-                    onCloseHistory = {},
-                    onSelectConversation = {},
-                    onDeleteConversation = {},
-                    onLoadMoreHistory = {},
-                    onLoadOlderMessages = {},
-                    onNewConversation = {},
-                    onComposerFocused = {},
-                    onPrefillConsumed = onPrefillConsumed,
-                    onDismissSuggestion = onDismissSuggestion,
-                )
+            CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                SuperinTheme {
+                    ChatScreen(
+                        state = state.value,
+                        platform = testPlatform,
+                        entitledAppIds = entitledAppIds,
+                        bundled = bundled,
+                        apps = apps,
+                        pendingInstalls = emptySet(),
+                        entitlement = entitlement.value,
+                        givenName = null,
+                        onOpen = onOpen,
+                        onInstall = onInstall,
+                        onBrowseStore = onBrowseStore,
+                        onUpgrade = onUpgrade,
+                        onSend = onSend,
+                        onOpenHistory = {},
+                        onCloseHistory = {},
+                        onSelectConversation = {},
+                        onDeleteConversation = {},
+                        onLoadMoreHistory = {},
+                        onLoadOlderMessages = {},
+                        onNewConversation = {},
+                        onComposerFocused = {},
+                        onPrefillConsumed = onPrefillConsumed,
+                        onDismissSuggestion = onDismissSuggestion,
+                        onDictate = onDictate,
+                        dictated = dictated.value,
+                        onDictationConsumed = onDictationConsumed,
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -493,26 +533,129 @@ class ChatScreenTest {
     private val notesApp = todoApp.copy(id = "notes", name = "Ghi chu")
 
     @Test
-    fun `the top bar names Superin and counts its apps when idle`() {
-        renderScreen(
-            ChatUiState(),
-            entitlement = null,
-            bundled = mapOf("todo" to TestAppEntry("todo"), "notes" to TestAppEntry("notes")),
-            apps = listOf(todoApp, notesApp),
-            entitledAppIds = setOf("todo", "notes"),
-        )
+    fun `at rest the pill says Superin, politely live, and opens the apps sheet`() {
+        val (bundled, apps) = promptApp(sendNow = false)
+        renderScreen(ChatUiState(), entitlement = null, bundled = bundled, apps = apps, entitledAppIds = setOf("todo"))
 
-        compose.onNodeWithText(string(SdkR.string.superin_agent_name)).assertIsDisplayed()
-        compose.onNodeWithText(pluralString(R.plurals.chat_status_ready, 2, 2))
-            .assertIsDisplayed()
+        compose.onNodeWithText(string(SdkR.string.superin_agent_name))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            // The ripple's bounds are the visible 32 dp pill; the 48 dp is the touch target around it.
+            .assertHeightIsEqualTo(32.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
+            .performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.chat_apps_sheet_title)).assertIsDisplayed()
     }
 
     @Test
-    fun `an unknown app count shows plain Ready`() {
-        renderScreen(ChatUiState(), entitlement = null, entitledAppIds = null)
+    fun `through the pill's crossfade its one live region speaks one status, the new one`() {
+        val asked = listOf(ChatMessage("hi", fromUser = true, id = "u1"))
+        val state = mutableStateOf(ChatUiState(messages = asked))
+        renderScreen(state, mutableStateOf(null))
+        val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val thinking = string(R.string.chat_thinking)
+        fun spoken() = compose.onNode(live).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+            ?.map { it.text }
 
-        compose.onNodeWithText(string(R.string.chat_status_ready_plain)).assertIsDisplayed()
+        // The old words still fade on screen, but a merged "Superin Thinking…" would be read twice:
+        // from the first frame on the new state to the end of the fade the node says only the new status.
+        compose.mainClock.autoAdvance = false
+        state.value = ChatUiState(messages = asked, streaming = true)
+        compose.waitForIdle()
+        repeat(FADE_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(listOf(thinking), spoken())
+        }
+    }
+
+    @Test
+    fun `mid-turn the sheet's send-now chips wait while its draft chips stay live`() {
+        val entry = PromptedEntry("todo", sendNow = true, more = listOf(AppPrompt(R.string.action_upgrade)))
+        val streaming = ChatUiState(messages = listOf(ChatMessage("hi", fromUser = true, id = "u1")), streaming = true)
+        renderScreen(
+            streaming,
+            entitlement = null,
+            bundled = mapOf("todo" to entry),
+            apps = listOf(todoApp),
+            entitledAppIds = setOf("todo"),
+        )
+
+        // The pill's text is the live status mid-turn, so it is found by its live region.
+        compose.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        ).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.action_open)).assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertIsEnabled()
+    }
+
+    private val shellChrome = WindowInsets(top = 24.dp, bottom = 100.dp)
+
+    @Test
+    fun `the transcript starts below the avatar and the pill`() {
+        val messages =
+            listOf(ChatMessage("m0", fromUser = true, id = "m0"), ChatMessage("m1", fromUser = true, id = "m1"))
+        renderScreen(ChatUiState(messages = messages), entitlement = null, chrome = shellChrome)
+        // Robolectric's 470 dp screen is short enough for two bubbles to overflow and follow the
+        // newest; at the top of the scroll the first row must still clear the controls.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.waitForIdle()
+
+        val pill = compose.onNodeWithText(string(SdkR.string.superin_agent_name)).getUnclippedBoundsInRoot()
+        val first = compose.onNodeWithText("m0").getUnclippedBoundsInRoot()
+        assertTrue("first message starts at ${first.top}, pill ends at ${pill.bottom}", first.top >= pill.bottom)
+    }
+
+    @Test
+    fun `the composer rides above the floating bar and the last message scrolls clear of it`() {
+        // Carry 7: Chat draws under the bar now, so the clearance is its own content padding.
+        val messages = (0 until 30).map { ChatMessage("m$it", fromUser = true, id = "m$it") }
+        renderScreen(ChatUiState(messages = messages), entitlement = null, chrome = shellChrome)
+        // Rows: the timestamp, then the messages -- index 30 is "m29".
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        compose.waitForIdle()
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        val last = compose.onNodeWithText("m29").getUnclippedBoundsInRoot()
+        assertTrue(
+            "composer ends at ${field.bottom}, bar zone starts at ${root.bottom - 100.dp}",
+            field.bottom <= root.bottom - 100.dp,
+        )
+        assertTrue("last message ends at ${last.bottom}, composer starts at ${field.top}", last.bottom <= field.top)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout: legacy text is too narrow to ever collide
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "vi-w360dp-h640dp")
+    fun `a long status ellipsizes inside the pill, which stays between the two circles`() {
+        val longName = todoApp.copy(name = "Danh sách việc cần làm của cả gia đình tuần này")
+        val running = ChatUiState(
+            messages = listOf(
+                ChatMessage("thêm việc", fromUser = true, id = "u1"),
+                ChatMessage("", fromUser = false, id = "a1", steps = listOf(ToolStep("todo.add"))),
+            ),
+            streaming = true,
+        )
+        renderScreen(running, entitlement = null, apps = listOf(longName), entitledAppIds = setOf("todo"))
+
+        val pill = compose.onNode(
+            hasText(string(R.string.chat_status_using, longName.name)) and
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        )
+            // Tappable mid-turn (accepted): the Apps sheet is only a list, it strands nothing.
+            .assertIsEnabled()
+            .getUnclippedBoundsInRoot()
+        val history = compose.onNodeWithContentDescription(
+            string(R.string.chat_history_title),
+        ).getUnclippedBoundsInRoot()
+        val newChat = compose.onNodeWithContentDescription(
+            string(R.string.cd_new_conversation),
+        ).getUnclippedBoundsInRoot()
+        assertTrue("pill starts at ${pill.left}, History ends at ${history.right}", pill.left >= history.right)
+        assertTrue("pill ends at ${pill.right}, New chat starts at ${newChat.left}", pill.right <= newChat.left)
     }
 
     @Test
@@ -520,8 +663,10 @@ class ChatScreenTest {
         val vm = runningToolViewModel()
         show(vm, apps = listOf(todoApp))
 
-        // The top bar comes first in the tree; the running step reads the same.
-        compose.onAllNodesWithText(string(R.string.chat_status_using, "Viec can lam")).onFirst().assertIsDisplayed()
+        compose.onNode(
+            hasText(string(R.string.chat_status_using, "Viec can lam")) and
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -665,14 +810,23 @@ class ChatScreenTest {
             onInstall = { installs += it },
         )
 
-        // Below the fold on a small screen: the empty state scrolls, so bring the row up first.
+        // Below the fold on a small screen: the empty state scrolls, so bring the row up first --
+        // to the end, since it scrolls under the composer and a minimal scroll leaves it there.
         compose.onNodeWithText(string(R.string.chat_can_also), ignoreCase = true).assertExists()
-        compose.onNodeWithText(string(R.string.action_install)).performScrollTo().performClick()
+        val install = compose.onNodeWithText(string(R.string.action_install))
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(string(R.string.action_install))))
+            .performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        val button = install.getUnclippedBoundsInRoot()
+        assertTrue("Install ends at ${button.bottom}, composer starts at ${field.top}", button.bottom <= field.top)
+        install.performClick()
         assertEquals(listOf("notes"), installs)
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout: legacy mode measures bodyLarge 36 dp tall, not 22
     @Test
-    fun `a one-line composer centres the plus, the text and send on the pill's midline`() {
+    fun `a one-line composer centres the plus, the field and send on one midline`() {
         renderScreen(ChatUiState(), entitlement = null, entitledAppIds = setOf("todo"))
 
         fun centreY(node: androidx.compose.ui.test.SemanticsNodeInteraction) =
@@ -680,6 +834,172 @@ class ChatScreenTest {
         val field = centreY(compose.onNode(hasSetTextAction()))
         assertEquals(field, centreY(compose.onNodeWithContentDescription(string(R.string.cd_send))), 1f)
         assertEquals(field, centreY(compose.onNodeWithContentDescription(string(R.string.cd_open_apps))), 1f)
+    }
+
+    /** A recognizer this device resolves, so `rememberSpeechInput` offers the mic. */
+    private fun registerRecognizer() {
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).addResolveInfoForIntent(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+            ResolveInfo().apply {
+                activityInfo = ActivityInfo().apply {
+                    packageName = "com.example.speech"
+                    name = "Recognizer"
+                }
+            },
+        )
+    }
+
+    /** Answers every launch at once with [heard] (null: the user backed out), as the system recognizer would. */
+    private class HeardRegistry(private val heard: String?) : ActivityResultRegistryOwner {
+        val launched = mutableListOf<Intent>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?,
+            ) {
+                launched += input as Intent
+                if (heard == null) {
+                    dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
+                } else {
+                    val data = Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf(heard))
+                    dispatchResult(requestCode, Activity.RESULT_OK, data)
+                }
+            }
+        }
+    }
+
+    private fun renderRoute(vm: ChatViewModel, registry: HeardRegistry) {
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
+                SuperinTheme {
+                    ChatRoute(
+                        vm,
+                        platform = testPlatform,
+                        entitledAppIds = emptySet(),
+                        bundled = emptyMap(),
+                        apps = emptyList(),
+                        pendingInstalls = emptySet(),
+                        entitlement = null,
+                        givenName = null,
+                        onUpgrade = {},
+                        onOpen = {},
+                        onInstall = {},
+                        onBrowseStore = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the mic asks the system for free-form speech in the app's language, and the words wait in the draft`() {
+        registerRecognizer()
+        val registry = HeardRegistry("mua sữa")
+        val vm = ChatViewModel(ScriptedChatApi())
+        renderRoute(vm, registry)
+
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).performClick()
+        compose.waitForIdle()
+
+        val asked = registry.launched.single()
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, asked.action)
+        assertEquals(
+            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            asked.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL),
+        )
+        val appLocale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        assertEquals(appLocale.toLanguageTag(), asked.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        compose.onNode(hasSetTextAction() and hasText("mua sữa")).assertIsDisplayed()
+        // Never auto-sent (spec §3 Mic).
+        assertTrue(vm.state.value.messages.isEmpty())
+    }
+
+    @Test
+    fun `backing out of the recognizer leaves the draft as it was and sends nothing`() {
+        registerRecognizer()
+        val registry = HeardRegistry(null)
+        val vm = ChatViewModel(ScriptedChatApi())
+        renderRoute(vm, registry)
+        // Blank still offers the mic, so a draft of spaces can be told apart from one the dictation rewrote.
+        compose.onNode(hasSetTextAction()).performTextInput("  ")
+
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, registry.launched.size)
+        compose.onNode(hasSetTextAction()).assert(
+            SemanticsMatcher("draft is still two spaces") {
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == "  "
+            },
+        )
+        assertTrue(vm.state.value.messages.isEmpty())
+    }
+
+    @Test
+    fun `a device with no recognizer shows no mic, only a disabled send`() {
+        render(ChatViewModel(ScriptedChatApi()))
+
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_send)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an empty draft offers the mic, and typing swaps it for send`() {
+        var dictations = 0
+        renderScreen(ChatUiState(), entitlement = null, onDictate = { dictations++ })
+
+        compose.onNodeWithContentDescription(string(R.string.cd_send)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).performClick()
+        assertEquals(1, dictations)
+
+        compose.onNode(hasSetTextAction()).performTextInput("hi")
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_send)).assertIsEnabled()
+    }
+
+    @Test
+    fun `dictated words join what is typed, once, and are never sent`() {
+        val sent = mutableListOf<String>()
+        val dictated = mutableStateOf<String?>(null)
+        var consumed = 0
+        renderScreen(
+            mutableStateOf(ChatUiState()),
+            mutableStateOf(null),
+            onSend = { sent += it },
+            dictated = dictated,
+            onDictationConsumed = {
+                consumed++
+                dictated.value = null
+            },
+        )
+        compose.onNode(hasSetTextAction()).performTextInput("thêm")
+
+        dictated.value = "mua sữa"
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction() and hasText("thêm mua sữa")).assertIsDisplayed()
+        assertEquals(1, consumed)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `dictated words put the caret in the composer`() {
+        // Typing focuses the field itself, so only an unfocused field can show the dictation's own requestFocus.
+        val dictated = mutableStateOf<String?>(null)
+        renderScreen(
+            mutableStateOf(ChatUiState()),
+            mutableStateOf(null),
+            dictated = dictated,
+            onDictationConsumed = { dictated.value = null },
+        )
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
+
+        dictated.value = "mua sữa"
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction()).assertIsFocused()
     }
 
     @Test
@@ -730,6 +1050,8 @@ class ChatScreenTest {
         compose.onNodeWithText(string(R.string.chat_can_also), ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithContentDescription(string(R.string.cd_open_apps)).assertIsNotEnabled()
         compose.onNodeWithText(string(R.string.chat_apps_empty_title)).assertDoesNotExist()
+        // The pill opens the same sheet, so it waits for the catalogue too.
+        compose.onNodeWithText(string(SdkR.string.superin_agent_name)).assertIsNotEnabled()
     }
 
     @Test
@@ -801,6 +1123,35 @@ class ChatScreenTest {
         // One node: the apps row. The step (labelled the same, with no plugin label)
         // is hidden.
         compose.onAllNodesWithText(finishedRow).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a turn that used an app opens with one row, Superin's avatar inside it`() {
+        show(finishedTraceViewModel(), apps = listOf(todoApp))
+
+        // The collapsible row merges its children, so the avatar's name is the row's.
+        compose.onNode(
+            hasText(string(R.string.chat_apps_used, "Viec can lam")) and
+                hasContentDescription(string(SdkR.string.superin_agent_name)),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a turn's done header lines up with its cards' text`() {
+        val vm = ChatViewModel(
+            ScriptedChatApi(
+                listOf(
+                    ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Một")),
+                    ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Hai")),
+                    ChatEvent(type = ChatEvent.Type.done),
+                ),
+            ),
+        )
+        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to TestAppEntry("todo")))
+
+        val header = compose.onNodeWithText(pluralString(R.plurals.chat_cards_done, 2, 2)).getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText("Một", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(title.left.value, header.left.value, 0.5f)
     }
 
     @Test
@@ -902,7 +1253,7 @@ class ChatScreenTest {
     }
 
     @Test
-    fun `both top-bar actions are disabled while a turn is in flight`() {
+    fun `both floating circles are disabled while a turn is in flight`() {
         // Not decoration standing in for a message: switching or discarding the
         // conversation mid-turn would strand the stream this fake is holding open.
         val vm = runningToolViewModel()
@@ -970,6 +1321,16 @@ class ChatScreenTest {
 
         assertTrue(api.deleted.isEmpty())
         compose.onNodeWithText("Danh sách").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a history day header lines up with its rows' titles`() {
+        // The sheet used to pad its column and SectionHeader padded again, so the header sat 16 dp in.
+        openHistory(ChatViewModel(oneRowApi()))
+
+        val header = compose.onNodeWithText(string(R.string.chat_history_today)).getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText("Danh sách", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(title.left.value, header.left.value, 0.5f)
     }
 
     @Test

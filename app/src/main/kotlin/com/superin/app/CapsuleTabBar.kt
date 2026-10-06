@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -33,11 +34,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.superin.platform.sdk.ui.FloatingCircleSize
+import com.superin.platform.sdk.ui.FloatingTouchHeight
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.frosted
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.thumbAt
 import com.superin.platform.sdk.R as SdkR
 
 /** One tab of the shell's bar: its route, its label, and its outline and filled glyphs. */
@@ -67,19 +72,27 @@ internal val TABS = listOf(
 )
 
 internal const val TAB_BAR_TAG = "capsule_tab_bar"
+internal const val TAB_INDICATOR_TAG = "capsule_tab_indicator"
 private val TabBarHeight = 62.dp
 private val TabIconSize = 24.dp
 
 /** On a window of 600 dp and more the bar is centred and capped here (spec §2): the rail is gone. */
 internal val TabBarMaxWidth = 420.dp
 
+/**
+ * Where a floating circle's 48 dp box goes so that its visible 44 dp edge, not the box, sits on
+ * screenMargin: Store's search, My apps' "+", Chat's History and New chat.
+ */
+internal val FloatingCircleEdgeInset = Spacing.screenMargin - (FloatingTouchHeight - FloatingCircleSize) / 2
+
 /** What the bar covers above the navigation bar: its height, plus a gap under it and one above it. */
 internal val TabBarClearance = TabBarHeight + Spacing.sm * 2
 
 /**
  * The shell's floating tab bar (spec §2): a frosted capsule, 62 dp tall. The lit tab shows a
- * tintSoft pill, its filled glyph and a tint label. Each tab is a Tab in one selectable group.
- * Selection is the caller's: [selected] is the launching tab on a plugin route (Shell).
+ * tintSoft pill that slides between tabs, its filled glyph and a tint label. Each tab is a Tab
+ * in one selectable group. Selection is the caller's: [selected] is the launching tab on a
+ * plugin route (Shell).
  */
 @Composable
 internal fun CapsuleTabBar(
@@ -89,7 +102,8 @@ internal fun CapsuleTabBar(
     modifier: Modifier = Modifier,
 ) {
     val c = SuperinTheme.colors
-    Row(
+    val litIndex = tabs.indexOfFirst { it.route == selected }
+    Box(
         modifier
             .widthIn(max = TabBarMaxWidth)
             .fillMaxWidth()
@@ -100,36 +114,48 @@ internal fun CapsuleTabBar(
             .testTag(TAB_BAR_TAG)
             .frosted(PillShape)
             .padding(Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEach { tab ->
-            val lit = tab.route == selected
-            val color = if (lit) c.tint else c.label
-            Column(
+        if (litIndex >= 0) {
+            // One pill behind the row, so it slides rather than jumping from tab to tab. An opaque
+            // card base under the translucent tintSoft: over frosted alone, with black content
+            // scrolled beneath, the tint label would fall to 4.27:1 (Task 1's pin).
+            Box(
                 Modifier
-                    .weight(1f)
                     .fillMaxHeight()
-                    .clip(PillShape)
-                    // An opaque card base under the translucent tintSoft: over frosted alone, with black
-                    // content scrolled beneath, the tint label would fall to 4.27:1 (Task 1's pin).
-                    .then(if (lit) Modifier.background(c.card).background(c.tintSoft) else Modifier)
-                    .selectable(selected = lit, role = Role.Tab, onClick = { onSelect(tab.route) }),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    painterResource(if (lit) tab.selectedIcon else tab.icon),
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(TabIconSize),
-                )
-                Text(
-                    stringResource(tab.label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    .fillMaxWidth(1f / tabs.size)
+                    .thumbAt(litIndex)
+                    .testTag(TAB_INDICATOR_TAG)
+                    .background(c.card, PillShape)
+                    .background(c.tintSoft, PillShape),
+            )
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEach { tab ->
+                val lit = tab.route == selected
+                val color = animatedColor(if (lit) c.tint else c.label)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(PillShape)
+                        .selectable(selected = lit, role = Role.Tab, onClick = { onSelect(tab.route) }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        painterResource(if (lit) tab.selectedIcon else tab.icon),
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(TabIconSize),
+                    )
+                    Text(
+                        stringResource(tab.label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -139,7 +165,8 @@ internal fun CapsuleTabBar(
  * F2–F4 only, spec §2's interim rule: a destination not yet drawn for the floating bar keeps its
  * bottom content (composer, FAB, snackbar) above it. It is padding that consumes the insets, so a
  * screen's own `imePadding()` still lands the composer on the keyboard rather than a bar's height
- * above it. Each phase deletes it from the routes it migrates; F4 deletes the function.
+ * above it. Each phase deletes it from the routes it migrates (Store and My apps in F2, Chat
+ * in F3); F4 deletes the function.
  */
 @Composable
 internal fun Modifier.clearOfTabBar(): Modifier =

@@ -100,6 +100,8 @@ class ColorSchemeContrastTest {
             // The lit tab's label (Task 2). tintSoft over frosted over black measures 4.27:1 in light,
             // so the pill lays tintSoft on an opaque card base; this pins that pair.
             ContrastCase("tint/tintSoft on card (lit tab pill)", c.tint, c.tintSoft, c.card),
+            // A link in a reply (ChatMarkdown): tint on the received bubble it now sits in.
+            ContrastCase("primary/receivedBubble (link in a reply)", s.primary, c.receivedBubble, c.receivedBubble),
         )
     }
 

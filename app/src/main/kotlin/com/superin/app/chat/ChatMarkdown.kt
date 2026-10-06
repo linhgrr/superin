@@ -32,6 +32,7 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownExtendedSpans
 import com.mikepenz.markdown.model.markdownPadding
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.intellij.markdown.MarkdownElementTypes
 
@@ -70,7 +71,7 @@ import org.intellij.markdown.MarkdownElementTypes
  * between the two rounds of a tool-calling turn, which `joinReplyChunk` joins
  * with a blank line.
  */
-private val BlockSpacing = 4.dp
+private val BlockSpacing = Spacing.xs
 
 /**
  * Inline-code chip geometry.
@@ -113,9 +114,8 @@ private val ChipBorderWidth = 1.sp
 private const val CHIP_PAD = "\u00A0"
 
 /**
- * Renders one assistant reply as Markdown, unpadded: the agent turn is bubble-less, so the
- * prose lines up with the apps row and steps above it. The renderer's own 4.dp leading
- * block spacer ([BlockSpacing]) is the only gap above it.
+ * Renders one assistant reply as Markdown inside its received bubble, which owns the padding.
+ * The renderer's own leading block spacer ([BlockSpacing]) is the only gap above it.
  *
  * [content] must already be trimmed and non-empty — see [ChatBubble].
  */
@@ -129,12 +129,12 @@ internal fun MarkdownBubbleText(content: String, modifier: Modifier = Modifier) 
         typography = typography,
         padding = markdownPadding(block = BlockSpacing),
         // Narrower cells than the 160.dp default, which puts even a two-column
-        // table past the 85% width cap. The library scrolls a table that does
+        // table past the 75% width cap. The library scrolls a table that does
         // not fit (and a code fence that does not fit) rather than clipping it,
         // so this is about not making the reader scroll for a two-column table
         // that could just have fitted — no component override needed for
         // either block type.
-        dimens = markdownDimens(tableCellWidth = 120.dp, tableCellPadding = 8.dp),
+        dimens = markdownDimens(tableCellWidth = 120.dp, tableCellPadding = Spacing.sm),
         annotator = chatMarkdownAnnotator(colors, typography),
         extendedSpans = chatMarkdownExtendedSpans(),
         // Markdown()'s own modifier default is Modifier.fillMaxSize(), which
@@ -148,10 +148,9 @@ internal fun MarkdownBubbleText(content: String, modifier: Modifier = Modifier) 
  * Colours read off the surrounding content colour, not off the library's defaults.
  *
  * The library's defaults are all derived from `colorScheme.onBackground` and
- * `surface`. The agent turn sits straight on the screen surface, so every
- * colour here is a function of [LocalContentColor] (`onSurface`): the code
- * panel and rules are tints of the text itself, which keeps their contrast
- * correct in both schemes without naming either.
+ * `surface`. The agent turn sits in the received bubble, whose content colour
+ * (`onSurface`) is [LocalContentColor]; code fills are the `surfaceContainerHighest`
+ * token and the rules are tints of the text itself.
  *
  * `text` is the single foreground the library still owns, and it is the
  * fallback for *everything*: fenced code, inline code and table cells all
@@ -172,10 +171,12 @@ internal fun MarkdownBubbleText(content: String, modifier: Modifier = Modifier) 
 @Composable
 private fun chatMarkdownColors(): MarkdownColors {
     val content = LocalContentColor.current
+    // Spec §3: a code block is one step darker than the received bubble it sits in; inline code matches it.
+    val code = MaterialTheme.colorScheme.surfaceContainerHighest
     return markdownColor(
         text = content,
-        codeBackground = content.copy(alpha = 0.10f),
-        inlineCodeBackground = content.copy(alpha = 0.10f),
+        codeBackground = code,
+        inlineCodeBackground = code,
         dividerColor = content.copy(alpha = 0.25f),
         tableBackground = content.copy(alpha = 0.05f),
     )
@@ -332,9 +333,8 @@ private fun chatMarkdownTypography(): MarkdownTypography {
         textLink = TextLinkStyles(
             // The only colour in the file not derived from the content colour: a link
             // has to be *identifiably* a link, and no `on*Container` role reads
-            // as one. Bold + underline mean it never leans on colour alone, but
-            // recheck `primary` against `surface` (4.5:1 AA) in both schemes when the
-            // palette changes; this is the one value SuperinTheme cannot keep honest.
+            // as one. Bold + underline mean it never leans on colour alone, and
+            // `primary` on `receivedBubble` is pinned in ColorSchemeContrastTest.
             style = SpanStyle(
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
