@@ -1277,6 +1277,16 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `a history day header lines up with its rows' titles`() {
+        // Carry 6: the sheet padded its column and SectionHeader padded again, 16 dp apart.
+        openHistory(ChatViewModel(oneRowApi()))
+
+        val header = compose.onNodeWithText(string(R.string.chat_history_today)).getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText("Danh sách", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(title.left.value, header.left.value, 0.5f)
+    }
+
+    @Test
     fun `the delete action is reachable without a long-press`() {
         openHistory(ChatViewModel(oneRowApi()))
 

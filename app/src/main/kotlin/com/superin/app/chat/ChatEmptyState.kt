@@ -40,6 +40,8 @@ import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.SectionHeader
@@ -54,6 +56,8 @@ private val CROSS_APP_PROMPTS = listOf(
     AppPrompt(R.string.chat_prompt_plan_day, sendNow = true),
     AppPrompt(R.string.chat_prompt_week, sendNow = true),
 )
+
+private val InstallTileSize = 40.dp
 
 /**
  * The empty conversation (spec §2.6): mascot, a time-of-day greeting, up to four suggestion
@@ -98,66 +102,79 @@ internal fun ChatEmptyState(
     // A Box, not Arrangement.Center on the Column: inside verticalScroll the Column's max
     // height is unbounded, so only the Box can centre content that is shorter than the screen.
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // The kit's full-width frame: the "can also" header lines up with its group, so only the
+        // free-standing top part takes the screen margin.
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(contentPadding).padding(Spacing.screenMargin),
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+                .padding(vertical = Spacing.screenMargin),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // null is "the catalogue has not answered", not "no apps": only a real empty list
-            // gets the invitation to install one.
-            MascotArt(
-                if (installed?.isEmpty() == true) MascotPose.Present else MascotPose.Listen,
-                Modifier.size(120.dp),
-            )
-            Spacer(Modifier.height(Spacing.base))
-            Text(
-                greeting,
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                stringResource(R.string.chat_empty_prompt),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = Spacing.xs),
-            )
-            // Unknown installs show neither the cards nor the installable list: either would be a
-            // guess that flips when the catalogue answers.
-            if (installed != null) {
-                Column(
-                    Modifier.padding(top = Spacing.lg).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    cards.chunked(2).forEach { pair ->
-                        Row(
-                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        ) {
-                            pair.forEach { card ->
-                                val text = stringResource(card.textRes)
-                                SuggestionCard(
-                                    text,
-                                    onClick = { onPrompt(text, card.sendNow) },
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    leading = {
-                                        if (card.appId == null) {
-                                            AgentAvatar(thinking = false, size = 28.dp, contentDescription = null)
-                                        } else {
-                                            AppTile(card.appId, bundled, apps, 28.dp)
-                                        }
-                                    },
-                                )
+            Column(
+                Modifier.padding(horizontal = Spacing.screenMargin),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // null is "the catalogue has not answered", not "no apps": only a real empty list
+                // gets the invitation to install one.
+                MascotArt(
+                    if (installed?.isEmpty() == true) MascotPose.Present else MascotPose.Listen,
+                    Modifier.size(120.dp),
+                )
+                Spacer(Modifier.height(Spacing.base))
+                Text(
+                    greeting,
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    stringResource(R.string.chat_empty_prompt),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = Spacing.xs),
+                )
+                // Unknown installs show neither the cards nor the installable list: either would be a
+                // guess that flips when the catalogue answers.
+                if (installed != null) {
+                    Column(
+                        Modifier.padding(top = Spacing.lg).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        cards.chunked(2).forEach { pair ->
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            ) {
+                                pair.forEach { card ->
+                                    val text = stringResource(card.textRes)
+                                    SuggestionCard(
+                                        text,
+                                        onClick = { onPrompt(text, card.sendNow) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        leading = {
+                                            if (card.appId == null) {
+                                                AgentAvatar(thinking = false, size = 28.dp, contentDescription = null)
+                                            } else {
+                                                AppTile(card.appId, bundled, apps, 28.dp)
+                                            }
+                                        },
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
             if (installed != null && installable.isNotEmpty()) {
                 SectionHeader(stringResource(R.string.chat_can_also), Modifier.fillMaxWidth())
-                installable.forEach { app ->
-                    InstallableRow(app, bundled, apps, installing = app.id in pendingInstalls, onInstall)
+                InsetGroup {
+                    installable.forEachIndexed { i, app ->
+                        if (i > 0) InsetSeparator(startIndent = Spacing.base + InstallTileSize + Spacing.md)
+                        InstallableRow(app, bundled, apps, installing = app.id in pendingInstalls, onInstall)
+                    }
                 }
             }
         }
@@ -173,11 +190,11 @@ private fun InstallableRow(
     onInstall: (appId: String) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.base, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppTile(app.id, bundled, apps, 40.dp)
+        AppTile(app.id, bundled, apps, InstallTileSize)
         Column(Modifier.weight(1f)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
