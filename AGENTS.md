@@ -97,3 +97,10 @@ same file.
   local-only gate: `./gradlew :app:connectedDebugAndroidTest`, run against a booted
   device. CI compiles it (`:app:assembleDebugAndroidTest`) so a signature change is
   caught, but does not run it — no KVM/emulator in that environment.
+- Screenshot goldens for `:platform-sdk`'s `@Preview`s live in
+  `platform/android/sdk/src/test/screenshots/`, and CI verifies them
+  (`:platform-sdk:verifyRoborazziDebug`). They are recorded only by
+  `.github/workflows/roborazzi-record.yml` on Linux -- push to the `roborazzi-record` branch, or run
+  `gh workflow run roborazzi-record.yml --ref <branch>` -- and committed from its `roborazzi-goldens`
+  artifact. Never record on Windows: its font rendering differs. A new or changed SDK `@Preview`
+  ships with re-recorded goldens, because verify fails on a missing golden.

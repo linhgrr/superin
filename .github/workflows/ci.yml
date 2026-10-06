@@ -22,7 +22,18 @@ jobs:
         with: {distribution: temurin, java-version: "21"}
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.4
         with: {validate-wrappers: true}
-      - run: ./gradlew ktlintCheck :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug :app:assembleRelease
+      # Screenshot verify joins once goldens are committed (they are recorded only by
+      # roborazzi-record.yml on Linux); until then there is nothing to compare against.
+      - run: >-
+          ./gradlew ktlintCheck :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug :app:assembleRelease
+          ${{ hashFiles('platform/android/sdk/src/test/screenshots/*.png') != '' && ':platform-sdk:verifyRoborazziDebug' || '' }}
+      - name: Screenshot diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: roborazzi-diffs
+          path: platform/android/sdk/build/outputs/roborazzi/
+          if-no-files-found: ignore
       - name: Release APK keeps every plugin's service file
         run: |
           # Release-only, and not covered by AppEntryConformanceTest: that test runs on the

@@ -26,6 +26,11 @@ android {
 }
 
 roborazzi {
+    // Goldens are committed (spec §5) and recorded only by .github/workflows/roborazzi-record.yml on
+    // Linux: Windows rasterises fonts differently, so a golden recorded here would fail CI's verify.
+    outputDir.set(file("src/test/screenshots"))
+    // A failed verify writes its diffs to build/, never beside the goldens; CI uploads this directory.
+    compare { outputDir.set(layout.buildDirectory.dir("outputs/roborazzi")) }
     generateComposePreviewRobolectricTests {
         enable = true
         packages = listOf("com.superin.platform.sdk")
