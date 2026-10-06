@@ -1,8 +1,18 @@
 package com.superin.app.chat
 
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.speech.RecognizerIntent
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +49,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.width
+import androidx.core.app.ActivityOptionsCompat
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.platform.sdk.ApiError
@@ -80,7 +91,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 import java.time.LocalTime
 import java.util.Date
@@ -398,6 +411,7 @@ class ChatScreenTest {
         onPrefillConsumed: () -> Unit = {},
         onSend: (String) -> Unit = {},
         onDismissSuggestion: (String) -> Unit = {},
+        onDictate: (() -> Unit)? = null,
     ) = renderScreen(
         mutableStateOf(state),
         mutableStateOf(entitlement),
@@ -411,9 +425,10 @@ class ChatScreenTest {
         onPrefillConsumed,
         onSend,
         onDismissSuggestion,
+        onDictate = onDictate,
     )
 
-    /** The same, with the state and the plan held where a test can change them mid-animation. */
+    /** The same, with the state, the plan and the dictation held where a test can change them. */
     private fun renderScreen(
         state: State<ChatUiState>,
         entitlement: State<EntitlementOut?>,
@@ -427,6 +442,9 @@ class ChatScreenTest {
         onPrefillConsumed: () -> Unit = {},
         onSend: (String) -> Unit = {},
         onDismissSuggestion: (String) -> Unit = {},
+        onDictate: (() -> Unit)? = null,
+        dictated: State<String?> = mutableStateOf(null),
+        onDictationConsumed: () -> Unit = {},
     ) {
         compose.setContent {
             SuperinTheme {
@@ -454,6 +472,9 @@ class ChatScreenTest {
                     onComposerFocused = {},
                     onPrefillConsumed = onPrefillConsumed,
                     onDismissSuggestion = onDismissSuggestion,
+                    onDictate = onDictate,
+                    dictated = dictated.value,
+                    onDictationConsumed = onDictationConsumed,
                 )
             }
         }
@@ -672,8 +693,9 @@ class ChatScreenTest {
         assertEquals(listOf("notes"), installs)
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text layout: legacy mode measures bodyLarge 36 dp tall, not 22
     @Test
-    fun `a one-line composer centres the plus, the text and send on the pill's midline`() {
+    fun `a one-line composer centres the plus, the field and send on one midline`() {
         renderScreen(ChatUiState(), entitlement = null, entitledAppIds = setOf("todo"))
 
         fun centreY(node: androidx.compose.ui.test.SemanticsNodeInteraction) =
@@ -681,6 +703,154 @@ class ChatScreenTest {
         val field = centreY(compose.onNode(hasSetTextAction()))
         assertEquals(field, centreY(compose.onNodeWithContentDescription(string(R.string.cd_send))), 1f)
         assertEquals(field, centreY(compose.onNodeWithContentDescription(string(R.string.cd_open_apps))), 1f)
+    }
+
+    /** A recognizer this device resolves, so `rememberSpeechInput` offers the mic. */
+    private fun registerRecognizer() {
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).addResolveInfoForIntent(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+            ResolveInfo().apply {
+                activityInfo = ActivityInfo().apply {
+                    packageName = "com.example.speech"
+                    name = "Recognizer"
+                }
+            },
+        )
+    }
+
+    /** Answers every launch at once with [heard] (null: the user backed out), as the system recognizer would. */
+    private class HeardRegistry(private val heard: String?) : ActivityResultRegistryOwner {
+        val launched = mutableListOf<Intent>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?,
+            ) {
+                launched += input as Intent
+                if (heard == null) {
+                    dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
+                } else {
+                    val data = Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf(heard))
+                    dispatchResult(requestCode, Activity.RESULT_OK, data)
+                }
+            }
+        }
+    }
+
+    private fun renderRoute(vm: ChatViewModel, registry: HeardRegistry) {
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
+                SuperinTheme {
+                    ChatRoute(
+                        vm,
+                        platform = testPlatform,
+                        entitledAppIds = emptySet(),
+                        bundled = emptyMap(),
+                        apps = emptyList(),
+                        pendingInstalls = emptySet(),
+                        entitlement = null,
+                        givenName = null,
+                        onUpgrade = {},
+                        onOpen = {},
+                        onInstall = {},
+                        onBrowseStore = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the mic asks the system for free-form speech in the app's language, and the words wait in the draft`() {
+        registerRecognizer()
+        val registry = HeardRegistry("mua sữa")
+        val vm = ChatViewModel(ScriptedChatApi())
+        renderRoute(vm, registry)
+
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).performClick()
+        compose.waitForIdle()
+
+        val asked = registry.launched.single()
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, asked.action)
+        assertEquals(
+            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            asked.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL),
+        )
+        val appLocale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        assertEquals(appLocale.toLanguageTag(), asked.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        compose.onNode(hasSetTextAction() and hasText("mua sữa")).assertIsDisplayed()
+        // Never auto-sent (spec §3 Mic).
+        assertTrue(vm.state.value.messages.isEmpty())
+    }
+
+    @Test
+    fun `backing out of the recognizer leaves the draft as it was and sends nothing`() {
+        registerRecognizer()
+        val registry = HeardRegistry(null)
+        val vm = ChatViewModel(ScriptedChatApi())
+        renderRoute(vm, registry)
+        // Blank still offers the mic, so a draft of spaces can be told apart from one the dictation rewrote.
+        compose.onNode(hasSetTextAction()).performTextInput("  ")
+
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, registry.launched.size)
+        compose.onNode(hasSetTextAction()).assert(
+            SemanticsMatcher("draft is still two spaces") {
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == "  "
+            },
+        )
+        assertTrue(vm.state.value.messages.isEmpty())
+    }
+
+    @Test
+    fun `a device with no recognizer shows no mic, only a disabled send`() {
+        render(ChatViewModel(ScriptedChatApi()))
+
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_send)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an empty draft offers the mic, and typing swaps it for send`() {
+        var dictations = 0
+        renderScreen(ChatUiState(), entitlement = null, onDictate = { dictations++ })
+
+        compose.onNodeWithContentDescription(string(R.string.cd_send)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).performClick()
+        assertEquals(1, dictations)
+
+        compose.onNode(hasSetTextAction()).performTextInput("hi")
+        compose.onNodeWithContentDescription(string(R.string.cd_dictate)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(string(R.string.cd_send)).assertIsEnabled()
+    }
+
+    @Test
+    fun `dictated words join what is typed, once, and are never sent`() {
+        val sent = mutableListOf<String>()
+        val dictated = mutableStateOf<String?>(null)
+        var consumed = 0
+        renderScreen(
+            mutableStateOf(ChatUiState()),
+            mutableStateOf(null),
+            onSend = { sent += it },
+            dictated = dictated,
+            onDictationConsumed = {
+                consumed++
+                dictated.value = null
+            },
+        )
+        compose.onNode(hasSetTextAction()).performTextInput("thêm")
+
+        dictated.value = "mua sữa"
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction() and hasText("thêm mua sữa")).assertIsDisplayed()
+        assertEquals(1, consumed)
+        assertTrue(sent.isEmpty())
     }
 
     @Test

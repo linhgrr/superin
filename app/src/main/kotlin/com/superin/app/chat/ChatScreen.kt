@@ -97,6 +97,10 @@ fun ChatRoute(
     DisposableEffect(Unit) {
         onDispose { vm.clearError() }
     }
+    // Dictation is held here, not in the ViewModel: it is this visit's draft, which the Screen owns.
+    // Saveable, so words arriving after a recreate (the recognizer is its own activity) still land.
+    var dictated by rememberSaveable { mutableStateOf<String?>(null) }
+    val dictate = rememberSpeechInput { dictated = it }
     ChatScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         platform = platform,
@@ -121,6 +125,9 @@ fun ChatRoute(
         onComposerFocused = vm::composerFocusHandled,
         onPrefillConsumed = vm::consumePrefill,
         onDismissSuggestion = vm::dismissSuggestion,
+        onDictate = dictate,
+        dictated = dictated,
+        onDictationConsumed = { dictated = null },
     )
 }
 
@@ -163,6 +170,11 @@ fun ChatScreen(
     /** The composer took the [ChatUiState.prefill] handed over; the hand-over is spent. */
     onPrefillConsumed: () -> Unit,
     onDismissSuggestion: (appId: String) -> Unit,
+    /** Starts the system recognizer; null when the device has none, which hides the mic. */
+    onDictate: (() -> Unit)? = null,
+    /** Words the recognizer heard, appended to the draft once; [onDictationConsumed] spends them. */
+    dictated: String? = null,
+    onDictationConsumed: () -> Unit = {},
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -187,6 +199,14 @@ fun ChatScreen(
         state.prefill?.let {
             fillDraft(it)
             onPrefillConsumed()
+        }
+    }
+    LaunchedEffect(dictated) {
+        dictated?.let {
+            draft = appendDictation(draft, it)
+            // The caret goes where the words landed, so the user can edit or send at once.
+            composerFocus.requestFocus()
+            onDictationConsumed()
         }
     }
     val onPrompt: (String, Boolean) -> Unit = { text: String, sendNow: Boolean ->
@@ -397,6 +417,8 @@ fun ChatScreen(
                 onSend(draft.text)
                 draft = TextFieldValue("")
             },
+            onDictate = onDictate,
+            modifier = Modifier.padding(Spacing.screenMargin),
         )
     }
 
@@ -449,7 +471,7 @@ private fun ChatPreview() = ChatScreenPreview(ChatUiState(messages = PREVIEW_MES
 /** The `visible.isEmpty()` branch: a first-run account, before any turn. */
 @Preview(name = "Chat, empty", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun ChatEmptyPreview() = ChatScreenPreview(ChatUiState())
+private fun ChatEmptyPreview() = ChatScreenPreview(ChatUiState(), onDictate = {})
 
 /**
  * A turn in flight: the pending turn (thinking avatar and dots) under the user's bubble, and
@@ -626,6 +648,7 @@ private fun ChatScreenPreview(
     entitlement: EntitlementOut? = null,
     apps: List<StoreAppOut> = emptyList(),
     bundled: Map<String, AppEntry> = emptyMap(),
+    onDictate: (() -> Unit)? = null,
 ) {
     SuperinTheme {
         Surface {
@@ -656,6 +679,7 @@ private fun ChatScreenPreview(
                 onComposerFocused = {},
                 onPrefillConsumed = {},
                 onDismissSuggestion = {},
+                onDictate = onDictate,
             )
         }
     }

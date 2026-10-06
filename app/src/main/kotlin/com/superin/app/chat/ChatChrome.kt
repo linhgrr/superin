@@ -8,22 +8,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -38,14 +33,17 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AccessoryField
 import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.AppTile
+import com.superin.platform.sdk.ui.FloatingCircleButton
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -290,6 +288,11 @@ internal fun InstalledAppChip(
     )
 }
 
+/**
+ * The composer (spec §3): the "+" circle that opens the Apps sheet, the capsule field growing to
+ * six lines, and on its last line a mic while the draft is empty and the device can listen
+ * ([onDictate] non-null) -- otherwise the send circle.
+ */
 @Composable
 internal fun ChatComposer(
     focusRequester: FocusRequester,
@@ -299,68 +302,52 @@ internal fun ChatComposer(
     appsKnown: Boolean,
     onOpenApps: () -> Unit,
     onSend: () -> Unit,
+    onDictate: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val canSend = !streaming && draft.text.isNotBlank()
-    // One pill: the field and its send button share a surface, the button riding the field's
-    // last line as it grows to six.
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = 56.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
-        // One line: everything centred in the pill. Taller: the buttons ride the last line.
-        // The field's shortest height seen is its one-line height: taller than that = wrapped.
-        var oneLinePx by remember { mutableIntStateOf(Int.MAX_VALUE) }
-        var multiline by remember { mutableStateOf(false) }
-        Row(verticalAlignment = if (multiline) Alignment.Bottom else Alignment.CenterVertically) {
+    AccessoryField(
+        value = draft,
+        onValueChange = onDraftChange,
+        placeholder = stringResource(R.string.chat_input_placeholder),
+        modifier = modifier,
+        fieldModifier = Modifier
+            .focusRequester(focusRequester)
+            // Hardware Enter sends; Shift+Enter falls through and inserts a newline.
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) {
+                    if (canSend) onSend()
+                    true
+                } else {
+                    false
+                }
+            },
+        // The server is the only authority on quota, and the client's cached quotaExhausted must
+        // never become a lock on the feature -- only an in-flight turn disables the input.
+        enabled = !streaming,
+        leading = {
             // Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
-            // Each button sits in a 56dp box: that is the last-line row it stays centred in once
-            // the field grows past one line.
-            Box(Modifier.height(56.dp).padding(start = Spacing.xs), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onOpenApps, enabled = !streaming && appsKnown) {
+            FloatingCircleButton(
+                SdkR.drawable.superin_ic_add,
+                contentDescription = stringResource(R.string.cd_open_apps),
+                onClick = onOpenApps,
+                enabled = !streaming && appsKnown,
+            )
+        },
+        trailing = {
+            if (draft.text.isBlank() && onDictate != null) {
+                IconButton(
+                    onClick = onDictate,
+                    enabled = !streaming,
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = SuperinTheme.colors.label2),
+                ) {
                     Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
-                        contentDescription = stringResource(R.string.cd_open_apps),
+                        painterResource(SdkR.drawable.superin_ic_mic),
+                        contentDescription = stringResource(R.string.cd_dictate),
                     )
                 }
-            }
-            TextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .onSizeChanged {
-                        // An empty field is one line by definition: re-anchors a draft restored already wrapped.
-                        oneLinePx = if (draft.text.isEmpty()) it.height else minOf(oneLinePx, it.height)
-                        multiline = it.height > oneLinePx
-                    }
-                    .focusRequester(focusRequester)
-                    // Hardware Enter sends; Shift+Enter falls through and inserts a newline.
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) {
-                            if (canSend) onSend()
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
-                maxLines = 6,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                // The server is the only authority on quota, and the client's
-                // cached quotaExhausted must never become a lock on the feature --
-                // only an in-flight turn disables the input.
-                enabled = !streaming,
-            )
-            Box(Modifier.height(56.dp).padding(end = Spacing.xs), contentAlignment = Alignment.Center) {
-                // M3's default: a 40dp circle inside a 48dp touch target.
+            } else {
+                // M3's default: a 40 dp circle inside a 48 dp touch target.
                 FilledIconButton(
                     onClick = onSend,
                     enabled = canSend,
@@ -369,11 +356,11 @@ internal fun ChatComposer(
                     ),
                 ) {
                     Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
+                        painterResource(SdkR.drawable.superin_ic_send),
                         contentDescription = stringResource(R.string.cd_send),
                     )
                 }
             }
-        }
-    }
+        },
+    )
 }

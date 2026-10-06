@@ -164,6 +164,7 @@
     <string name="chat_apps_empty_body">Mỗi app bạn cài sẽ cho Superin thêm một khả năng mới.</string>
     <string name="cd_installing">Đang cài</string>
     <string name="cd_open_apps">Hiện các app của bạn</string>
+    <string name="cd_dictate">Nói tin nhắn</string>
     <string name="store_installed_banner">Superin giờ đã dùng được %1$s\nThử: “%2$s”</string>
     <string name="store_installed_try">Thử ngay</string>
     <string name="activity_title">Hoạt động</string>
