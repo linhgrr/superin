@@ -1,26 +1,36 @@
 package com.superin.apps.journal
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
@@ -29,7 +39,9 @@ import com.superin.apps.journal.generated.EntryIn
 import com.superin.apps.journal.generated.EntryOut
 import com.superin.apps.journal.generated.EntryUpdate
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -105,6 +117,7 @@ private fun date(day: LocalDate): String =
 @Composable
 private fun JournalScreenUnderTest(
     state: ScreenState<JournalContent>,
+    chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
     // The comment keeps ktlint from collapsing these parameters onto one line.
     focusEntryId: String? = null,
     focusMonth: YearMonth? = null,
@@ -116,23 +129,25 @@ private fun JournalScreenUnderTest(
     onDelete: (EntryOut, (EntryOut) -> Unit) -> Unit = { _, _ -> },
     onRestore: (EntryOut) -> Unit = {},
 ) {
-    SuperinTheme {
-        JournalScreen(
-            state = state,
-            today = TODAY,
-            zone = ZoneOffset.UTC,
-            focusEntryId = focusEntryId,
-            focusMonth = focusMonth,
-            onFocusConsumed = onFocusConsumed,
-            onRefresh = onRefresh,
-            onPreviousMonth = onPreviousMonth,
-            onNextMonth = {},
-            onCreate = onCreate,
-            onUpdate = onUpdate,
-            onDelete = onDelete,
-            onRestore = onRestore,
-            onErrorShown = {},
-        )
+    CompositionLocalProvider(LocalChromeInsets provides chrome) {
+        SuperinTheme {
+            JournalScreen(
+                state = state,
+                today = TODAY,
+                zone = ZoneOffset.UTC,
+                focusEntryId = focusEntryId,
+                focusMonth = focusMonth,
+                onFocusConsumed = onFocusConsumed,
+                onRefresh = onRefresh,
+                onPreviousMonth = onPreviousMonth,
+                onNextMonth = {},
+                onCreate = onCreate,
+                onUpdate = onUpdate,
+                onDelete = onDelete,
+                onRestore = onRestore,
+                onErrorShown = {},
+            )
+        }
     }
 }
 
@@ -198,7 +213,7 @@ class JournalScreenTest {
         compose.onNodeWithText(string(R.string.journal_empty_title)).assertIsDisplayed()
         compose.onNodeWithText("October 2026").assertIsDisplayed()
         compose.onNodeWithText(string(R.string.journal_mood_trend)).assertDoesNotExist()
-        compose.onNodeWithContentDescription(string(R.string.journal_add)).performClick()
+        compose.onNodeWithText(string(R.string.journal_add)).performClick()
         compose.onNodeWithText(string(R.string.journal_editor_new)).assertIsDisplayed()
     }
 
@@ -252,7 +267,7 @@ class JournalScreenTest {
             )
         }
 
-        compose.onNodeWithContentDescription(string(R.string.journal_add)).performClick()
+        compose.onNodeWithText(string(R.string.journal_add)).performClick()
         // The date row opens a picker, so it is a full touch target.
         compose.onNodeWithText(string(R.string.journal_field_date)).assertHeightIsAtLeast(48.dp)
         saveButton().assertIsNotEnabled()
@@ -362,7 +377,7 @@ class JournalScreenTest {
     }
 
     @Test
-    fun `the first load failing shows the error with Retry and no add button`() {
+    fun `the first load failing shows the error with Retry and a disabled add button`() {
         var refreshed = 0
         compose.setContent {
             JournalScreenUnderTest(ScreenState.Error(UserMessage(R.string.journal_not_found)), onRefresh = {
@@ -371,8 +386,62 @@ class JournalScreenTest {
         }
 
         compose.onNodeWithText(string(R.string.journal_not_found)).assertIsDisplayed()
-        compose.onNodeWithContentDescription(string(R.string.journal_add)).assertDoesNotExist()
+        // Present from the first frame, as every plugin's accessory, but dead until a month is in.
+        compose.onNodeWithText(string(R.string.journal_add)).assertIsNotEnabled()
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
         assertEquals(1, refreshed)
+    }
+
+    /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
+    private val shellChrome = WindowInsets(bottom = 100.dp)
+
+    @Test
+    fun `the large title is the list's first item`() {
+        compose.setContent { JournalScreenUnderTest(ScreenState.Data(content())) }
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.journal_title)) and isHeading())
+    }
+
+    @Test
+    fun `the last entry scrolls clear of the tab bar and the accessory`() {
+        compose.setContent {
+            JournalScreenUnderTest(
+                ScreenState.Data(content(month = SEPTEMBER, entries = SEPTEMBER_ENTRIES)),
+                shellChrome,
+            )
+        }
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val add = compose.onNodeWithText(string(R.string.journal_add)).getUnclippedBoundsInRoot()
+        // Newest first, so the 1st of September's "entry 30" is the last row.
+        val last = compose.onNodeWithText("entry 30").getUnclippedBoundsInRoot()
+        assertTrue("last entry ends at ${last.bottom}, accessory starts at ${add.top}", last.bottom <= add.top)
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
+        compose.setContent { JournalScreenUnderTest(ScreenState.Data(content()), shellChrome) }
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val add = compose.onNodeWithText(string(R.string.journal_add)).getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - 100.dp - Spacing.sm).value, add.bottom.value, 1f)
+    }
+
+    @Test
+    fun `a month step cross-fades the trend line yet TalkBack hears one summary mid-fade`() {
+        var state by mutableStateOf<ScreenState<JournalContent>>(ScreenState.Data(content()))
+        compose.setContent { JournalScreenUnderTest(state) }
+        compose.mainClock.autoAdvance = false
+
+        state = ScreenState.Data(content(month = SEPTEMBER, entries = SEPTEMBER_ENTRIES))
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+
+        // The Row's cleared semantics sit outside the Crossfade: the outgoing line adds no second one.
+        compose.onAllNodes(hasContentDescription("logged", substring = true)).assertCountEquals(1)
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("30 days logged · mostly okay").assertIsDisplayed()
     }
 }

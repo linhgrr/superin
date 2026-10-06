@@ -41,7 +41,7 @@
         <item quantity="other">%1$d days logged · mostly %2$s</item>
     </plurals>
     <string name="journal_empty_title">No entries this month</string>
-    <string name="journal_empty_body">Tell Superin about your day, or tap + to write one.</string>
+    <string name="journal_empty_body">Tell Superin about your day, or tap Write an entry.</string>
     <string name="journal_today">Today</string>
     <string name="journal_yesterday">Yesterday</string>
     <!-- An entry's day and the time it was written: "Today · 9:40 PM". -->
