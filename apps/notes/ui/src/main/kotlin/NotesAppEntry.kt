@@ -11,6 +11,9 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
 
+/** Notes's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val NOTES_ACCENT = AppAccent.Violet
+
 class NotesAppEntry : AppEntry {
     override val appId = "notes"
 
@@ -20,7 +23,7 @@ class NotesAppEntry : AppEntry {
 
     override val descriptionRes = R.string.notes_store_description
 
-    override val accent = AppAccent.Primary
+    override val accent = NOTES_ACCENT
 
     override val abilities = listOf(R.string.notes_ability_save, R.string.notes_ability_find)
 

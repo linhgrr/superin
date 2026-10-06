@@ -26,7 +26,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
@@ -119,7 +118,7 @@ internal fun TodoChatCardRoute(card: TodoCard, platform: PlatformContext, onOpen
 internal fun TodoChatCard(card: TodoCard, ui: TodoCardUi, onToggle: () -> Unit, onOpen: (() -> Unit)?) {
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.todo_ic_app),
-        accent = AppAccent.Tertiary,
+        accent = TODO_ACCENT,
         appName = stringResource(R.string.todo_title),
         event = stringResource(
             when (card.event) {

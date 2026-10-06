@@ -36,7 +36,7 @@ class ActionCardTest {
     fun `the header names the app and what happened`() {
         compose.setContent {
             SuperinTheme {
-                ActionCard(AppIcon.Emoji("✅"), AppAccent.Tertiary, "Todo", event = "Task added") { Text("Mua sữa") }
+                ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", event = "Task added") { Text("Mua sữa") }
             }
         }
         compose.onNodeWithText("Todo").assertIsDisplayed()
@@ -50,10 +50,10 @@ class ActionCardTest {
         compose.setContent {
             SuperinTheme {
                 Column {
-                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", null, onClick = {
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Iris, "Todo", null, onClick = {
                         opened++
                     }) { Text("A") }
-                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", null) { Text("B") }
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Iris, "Todo", null) { Text("B") }
                 }
             }
         }
@@ -71,7 +71,7 @@ class ActionCardTest {
                     AppIcon.Emoji(
                         "✅",
                     ),
-                    AppAccent.Primary,
+                    AppAccent.Iris,
                     "Todo",
                     ChatCard(appId = "todo", title = "Mua sữa", subtitle = "2"),
                     onOpen = {
@@ -92,7 +92,7 @@ class ActionCardTest {
             SuperinTheme {
                 DefaultChatCard(
                     AppIcon.Emoji("✅"),
-                    AppAccent.Primary,
+                    AppAccent.Iris,
                     "Todo",
                     ChatCard(appId = "todo", title = "Mua sữa"),
                     onOpen = null,
@@ -111,7 +111,7 @@ class ActionCardTest {
                     AppIcon.Emoji(
                         "✅",
                     ),
-                    AppAccent.Primary,
+                    AppAccent.Iris,
                     "A very long app name indeed",
                     ChatCard(
                         appId = "todo",

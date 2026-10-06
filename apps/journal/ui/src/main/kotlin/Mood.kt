@@ -13,7 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import com.superin.apps.journal.generated.EntryOut
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.ui.AccentColors
+import com.superin.platform.sdk.ui.colors
 
 /**
  * The server's mood codes (apps/journal/service/models.py `Mood`), best first: the score the trend
@@ -79,17 +81,18 @@ internal enum class Mood(
 }
 
 /**
- * A mood's tile colours (plan Ruling 8, after the brainstorm mock's tiles). The `*Fixed` pairs are
- * the ones `AppAccent.colors()` uses: the same in light and dark, and checked at AA.
+ * A mood's tile colours: two hues for the good end, the neutral container for Okay, a hue and
+ * the error red for the bad end. Each hue is checked at 3:1 for its white glyph by the SDK's
+ * contrast test; Okay is the onSurface/surfaceContainerHighest pair, also checked.
  */
 @Composable
 internal fun Mood.colors(): AccentColors {
     val scheme = MaterialTheme.colorScheme
     return when (this) {
-        Mood.Great -> AccentColors(scheme.tertiaryFixed, scheme.onTertiaryFixed)
-        Mood.Good -> AccentColors(scheme.primaryFixed, scheme.onPrimaryFixed)
-        Mood.Okay -> AccentColors(scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
-        Mood.Low -> AccentColors(scheme.errorContainer, scheme.onErrorContainer)
+        Mood.Great -> AppAccent.Green.colors()
+        Mood.Good -> AppAccent.Sky.colors()
+        Mood.Okay -> AccentColors(scheme.surfaceContainerHighest, scheme.onSurface)
+        Mood.Low -> AppAccent.Orange.colors()
         Mood.Bad -> AccentColors(scheme.error, scheme.onError)
     }
 }

@@ -300,7 +300,8 @@ class __ID__AppEntry : AppEntry {
 
     override val descriptionRes = R.string.__APP_ID___store_description
 
-    override val accent = AppAccent.Primary
+    // pick an unused hue: AppEntryConformanceTest rejects two plugins sharing one
+    override val accent = AppAccent.Iris
 
     override val abilities = listOf(
         R.string.__APP_ID___ability_list,

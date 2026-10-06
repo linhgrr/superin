@@ -12,6 +12,9 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
 
+/** Todo's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val TODO_ACCENT = AppAccent.Green
+
 class TodoAppEntry : AppEntry {
     override val appId = "todo"
 
@@ -21,7 +24,7 @@ class TodoAppEntry : AppEntry {
 
     override val descriptionRes = R.string.todo_store_description
 
-    override val accent = AppAccent.Tertiary
+    override val accent = TODO_ACCENT
 
     override val abilities = listOf(
         R.string.todo_ability_add,

@@ -11,6 +11,9 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
 
+/** Habits's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val HABITS_ACCENT = AppAccent.Orange
+
 class HabitsAppEntry : AppEntry {
     override val appId = "habits"
 
@@ -20,7 +23,7 @@ class HabitsAppEntry : AppEntry {
 
     override val descriptionRes = R.string.habits_store_description
 
-    override val accent = AppAccent.Tertiary
+    override val accent = HABITS_ACCENT
 
     override val abilities = listOf(
         R.string.habits_ability_check_in,

@@ -160,7 +160,7 @@ private fun ActionCardsDark() = ActionCardsPreview()
 private fun ActionCardsPreview() {
     SuperinTheme {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            ActionCard(AppIcon.Emoji("⏰"), AppAccent.Secondary, "Reminders", event = "Reminder set", onClick = {
+            ActionCard(AppIcon.Emoji("⏰"), AppAccent.Teal, "Reminders", event = "Reminder set", onClick = {
             }, actions = {
                 TextButton(onClick = {}, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") } // noqa: i18n
                 FilledTonalButton(onClick = {
@@ -170,8 +170,8 @@ private fun ActionCardsPreview() {
                 Text("Tomorrow, 9:00", style = MaterialTheme.typography.bodyMedium) // noqa: i18n
             }
             val card = ChatCard(appId = "todo", title = "Buy milk", subtitle = "2 left")
-            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", card, onOpen = {})
-            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", card, onOpen = null)
+            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", card, onOpen = {})
+            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", card, onOpen = null)
         }
     }
 }
