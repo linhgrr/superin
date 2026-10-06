@@ -2,13 +2,10 @@ package com.superin.app.chat
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,10 +50,12 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.rowMotion
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 
 internal const val CHAT_SCREEN_TAG = "chat_screen"
 
@@ -336,22 +335,25 @@ fun ChatScreen(
                             targetState = quotaLine,
                             contentKey = { it?.out },
                             transitionSpec = {
-                                (fadeIn() + expandVertically()) togetherWith (fadeOut() + shrinkVertically())
+                                Motion.rowEnter togetherWith Motion.rowExit using
+                                    SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
                             },
                             label = "quotaRow",
                         ) { line ->
-                            when {
-                                line == null -> Spacer(Modifier.fillMaxWidth())
-                                line.out -> QuotaCard(
-                                    line,
-                                    premium,
-                                    installed.orEmpty(),
-                                    bundled,
-                                    apps,
-                                    onOpen,
-                                    onUpgrade,
-                                )
-                                else -> QuotaRow(line, premium, onUpgrade)
+                            Box(Modifier.semanticsOnlyWhen(line?.out == quotaLine?.out).fillMaxWidth()) {
+                                when {
+                                    line == null -> Spacer(Modifier.fillMaxWidth())
+                                    line.out -> QuotaCard(
+                                        line,
+                                        premium,
+                                        installed.orEmpty(),
+                                        bundled,
+                                        apps,
+                                        onOpen,
+                                        onUpgrade,
+                                    )
+                                    else -> QuotaRow(line, premium, onUpgrade)
+                                }
                             }
                         }
                         // A live region because nothing else reports a failed turn: the pill goes
@@ -360,11 +362,8 @@ fun ChatScreen(
                         // because a reply the user is already reading is worth more than this row,
                         // and `send` clears `error` before it can be set again, so a run of failures
                         // announces once per turn, not per frame.
-                        AnimatedVisibility(visible = state.error != null) {
-                            val message = state.error
-                            if (message != null) {
-                                SuperinInlineError(message, Modifier.padding(bottom = Spacing.sm).chatNotice())
-                            }
+                        AnimatedRow(state.error) { message ->
+                            SuperinInlineError(message, Modifier.padding(bottom = Spacing.sm).chatNotice())
                         }
                         ChatComposer(
                             focusRequester = composerFocus,

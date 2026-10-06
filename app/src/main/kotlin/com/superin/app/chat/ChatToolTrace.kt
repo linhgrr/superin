@@ -13,10 +13,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -46,6 +42,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.colors
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.R as SdkR
 
@@ -91,8 +88,8 @@ internal fun ToolTrace(
         )
         AnimatedVisibility(
             visible = showSteps,
-            enter = if (animate) fadeIn() + expandVertically() else EnterTransition.None,
-            exit = if (animate) fadeOut() + shrinkVertically() else ExitTransition.None,
+            enter = if (animate) Motion.rowEnter else EnterTransition.None,
+            exit = if (animate) Motion.rowExit else ExitTransition.None,
         ) {
             Column(
                 Modifier.padding(bottom = Spacing.xs),
@@ -131,7 +128,7 @@ private fun AppsRow(
     )
     val chevron by animateFloatAsState(
         if (showSteps) 90f else 0f,
-        animationSpec = if (animate) tween() else snap(),
+        animationSpec = if (animate) Motion.fast() else snap(),
         label = "trace-chevron",
     )
     val names = subjects.map { nameOf(it, bundled, apps) }
