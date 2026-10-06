@@ -1,23 +1,58 @@
 """Subscription state resolved to entitlements, read at request time.
 
-Never cached in a JWT: a cancelled subscription must lose access
-immediately, so entitlement is a fresh DB read on every gated request."""
+Never cached in a JWT: a subscription Play revokes must lose access
+immediately, so entitlement is a fresh DB read on every gated request. A natural
+expiry is the one exception, holding PREMIUM_GRACE for the renewal's RTDN to land."""
 
 from fastapi import Depends, Request
 
+from server import ratelimit
+from server.billing import apply_purchase, lapse
 from server.errors import AppError
 from server.loader import LoadedApp
+from server.logging_config import get_logger
 from server.models import Entitlement, UserApp
 from server.sdk import utc_now
 from server.sdk.context import AppContext, get_app_context
 
+logger = get_logger(__name__)
 
-async def resolve_entitlement(user_id: str) -> Entitlement:
+
+async def resolve_entitlement(user_id: str, state) -> Entitlement:
+    """The caller's entitlement; `state` is `app.state`, for its Play verifier and settings.
+
+    A bound token whose premium_until has outrun even PREMIUM_GRACE means the RTDN that
+    would have moved it never landed, so Play is asked here instead, once a minute at most.
+    """
     ent = await Entitlement.find_one(Entitlement.user_id == user_id)
-    return ent or Entitlement(user_id=user_id)  # unpersisted free default
+    if ent is None:
+        return Entitlement(user_id=user_id)  # unpersisted free default
+    if (
+        ent.premium_until is not None
+        and ent.purchase_token is not None
+        and not ent.premium_active(utc_now())
+        and state.play_verifier is not None
+        and await ratelimit.try_consume(user_id, "entitlement_reverify", 1, 60)
+    ):
+        try:
+            return await apply_purchase(
+                user_id=user_id,
+                purchase_token=ent.purchase_token,
+                verifier=state.play_verifier,
+                settings=state.settings,
+            )
+        except AppError as exc:
+            if exc.status_code == 402:
+                await lapse(ent)  # Play says it is over: a cleared premium_until is never asked again
+            else:
+                logger.warning("entitlement_reverify_failed", code=exc.code)
+        except Exception:
+            # Best effort: Play unreachable must leave the old answer, not fail the gated request.
+            logger.exception("entitlement_reverify_failed")
+    return ent
 
 
-async def entitled_apps(registry, user_id: str) -> list[LoadedApp]:
+async def entitled_apps(state, user_id: str) -> list[LoadedApp]:
     """Installed ∩ currently-entitled mini-apps for this user.
 
     The single source of "which apps are live for this user", shared by the chat
@@ -27,20 +62,20 @@ async def entitled_apps(registry, user_id: str) -> list[LoadedApp]:
     names for their prompt.
     """
     installed = {row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list()}
-    apps = [loaded for app_id, loaded in registry.apps.items() if app_id in installed]
+    apps = [loaded for app_id, loaded in state.registry.apps.items() if app_id in installed]
     premium_ok = True
     if any(loaded.manifest.premium for loaded in apps):
-        premium_ok = (await resolve_entitlement(user_id)).premium_active(utc_now())
+        premium_ok = (await resolve_entitlement(user_id, state)).premium_active(utc_now())
     return [loaded for loaded in apps if premium_ok or not loaded.manifest.premium]
 
 
-async def require_app_entitlement(manifest, user_id: str) -> None:
+async def require_app_entitlement(manifest, user_id: str, state) -> None:
     """403 `premium_required` if the app is premium and the user is not
     entitled. A fresh DB read every call (never a cached/JWT flag), so a
     cancelled subscription loses access to a premium app immediately — not
     only at install time. `manifest` is any object with `.premium`/`.id`."""
     if manifest.premium:
-        ent = await resolve_entitlement(user_id)
+        ent = await resolve_entitlement(user_id, state)
         if not ent.premium_active(utc_now()):
             raise AppError("premium_required", status_code=403, app_id=manifest.id)
 
@@ -67,7 +102,7 @@ def installed_context(app_id: str):
         # row alone never keeps it. Fresh DB read (see require_app_entitlement).
         app = request.app.state.registry.apps.get(app_id)
         if app is not None:
-            await require_app_entitlement(app.manifest, ctx.user_id)
+            await require_app_entitlement(app.manifest, ctx.user_id, request.app.state)
         # Bind the plugin identity onto the per-request AppContext. FastAPI caches
         # get_app_context per request, so the route's own `Depends(get_app_context)` is this
         # same object -- hence bound in place, past AppContext's frozen guard, not as a

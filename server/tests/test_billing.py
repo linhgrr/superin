@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,6 +17,9 @@ from server.models import User, _utcnow
 from server.sdk import as_utc
 from server.tests.conftest import JWT_SECRET, TEST_DB, auth_headers, make_settings
 from server.tests.lifespan import LifespanManager
+
+# No Play verifier: resolve_entitlement reads the stored entitlement and never re-verifies.
+NO_PLAY = SimpleNamespace(play_verifier=None)
 
 
 def _app(billing_stub_enabled: bool):
@@ -142,7 +146,7 @@ async def test_apply_purchase_grants_premium(core_db, settings):
     ent = await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=StubPlayVerifier(), settings=settings)
     assert ent.premium_active(_utcnow()) is True
     assert ent.purchase_token == "token-abc"
-    again = await resolve_entitlement("u1")
+    again = await resolve_entitlement("u1", NO_PLAY)
     assert again.premium_active(_utcnow()) is True  # persisted
 
 
@@ -178,7 +182,7 @@ async def test_failed_verification_grants_nothing(core_db, settings):
 
     with pytest.raises(AppError):
         await apply_purchase(user_id="u1", purchase_token="bad", verifier=RejectAll(), settings=settings)
-    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement("u1", NO_PLAY)).premium_active(_utcnow()) is False
 
 
 async def test_wrong_product_is_refused_before_any_write(core_db, settings):
@@ -187,7 +191,7 @@ async def test_wrong_product_is_refused_before_any_write(core_db, settings):
         await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
     assert excinfo.value.code == "purchase_verification_failed"
     assert excinfo.value.status_code == 402
-    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement("u1", NO_PLAY)).premium_active(_utcnow()) is False
 
 
 async def test_expired_token_is_refused_before_any_write(core_db, settings):
@@ -196,7 +200,7 @@ async def test_expired_token_is_refused_before_any_write(core_db, settings):
         await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
     assert excinfo.value.code == "purchase_verification_failed"
     assert excinfo.value.status_code == 402
-    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement("u1", NO_PLAY)).premium_active(_utcnow()) is False
 
 
 @pytest.mark.parametrize("state", ["SUBSCRIPTION_STATE_CANCELED", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"])
@@ -223,7 +227,7 @@ async def test_a_state_without_access_is_refused_even_with_a_future_expiry(core_
     with pytest.raises(AppError) as excinfo:
         await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
     assert excinfo.value.status_code == 402
-    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement("u1", NO_PLAY)).premium_active(_utcnow()) is False
 
 
 async def test_owner_match_grants_premium_to_that_owner(core_db, settings):
@@ -239,8 +243,8 @@ async def test_obfuscated_mismatch_with_a_live_owner_is_refused(core_db, setting
         await apply_purchase(user_id="u1", purchase_token="token-abc", verifier=verifier, settings=settings)
     assert excinfo.value.code == "purchase_account_mismatch"
     assert excinfo.value.status_code == 403
-    assert (await resolve_entitlement("u1")).premium_active(_utcnow()) is False
-    assert (await resolve_entitlement(str(other.id))).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement("u1", NO_PLAY)).premium_active(_utcnow()) is False
+    assert (await resolve_entitlement(str(other.id), NO_PLAY)).premium_active(_utcnow()) is False
 
 
 async def test_obfuscated_mismatch_with_a_deleted_owner_grants_the_caller(core_db, settings):
@@ -353,7 +357,7 @@ async def test_a_second_user_cannot_claim_another_users_token(clean_db):
         # that reorders the write before the owner check would still return 409
         # here while having already made user-B premium. Guard the invariant
         # itself, not just the status code.
-        still_free = (await resolve_entitlement("user-B")).premium_active(_utcnow())
+        still_free = (await resolve_entitlement("user-B", NO_PLAY)).premium_active(_utcnow())
     assert r.status_code == 409 and r.json()["error"]["code"] == "purchase_already_claimed"
     assert still_free is False
 
@@ -379,10 +383,10 @@ async def test_entitlement_route_reports_the_ai_message_allowance(clean_db):
     async with _client(stub=True) as c:
         fresh = (await c.get("/v1/billing/entitlement")).json()
         again = (await c.get("/v1/billing/entitlement")).json()
-        await consume_ai_quota("u1", tight)
-        await consume_ai_quota("u1", tight)
+        await consume_ai_quota("u1", SimpleNamespace(settings=tight, play_verifier=None))
+        await consume_ai_quota("u1", SimpleNamespace(settings=tight, play_verifier=None))
         with pytest.raises(AppError) as refused:
-            await consume_ai_quota("u1", tight)
+            await consume_ai_quota("u1", SimpleNamespace(settings=tight, play_verifier=None))
         used = (await c.get("/v1/billing/entitlement")).json()
         verified = (await c.post("/v1/billing/verify", json={"purchase_token": "tok-1"})).json()
     assert (fresh["messages_used"], fresh["messages_limit"]) == (0, settings.quota_free_monthly)

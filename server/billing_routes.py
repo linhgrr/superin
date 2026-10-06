@@ -58,7 +58,8 @@ async def entitlement(request: Request, ctx: AppContext = Depends(get_app_contex
     """The caller's plan, so the client can tell a subscriber from a free user
     (Profile status, a paywall that does not offer what is already owned). Fresh
     DB read, same as every gate."""
-    return await _out(ctx.user_id, await resolve_entitlement(ctx.user_id), request.app.state.settings)
+    state = request.app.state
+    return await _out(ctx.user_id, await resolve_entitlement(ctx.user_id, state), state.settings)
 
 
 @router.post("/verify", response_model=EntitlementOut)
