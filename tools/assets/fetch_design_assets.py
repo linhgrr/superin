@@ -1,4 +1,4 @@
-"""Fetch the design's licensed assets: Be Vietnam Pro, and the Material Symbols Rounded
+"""Fetch the design's licensed assets: Inter, and the Material Symbols Rounded
 the screens use, converted to Android VectorDrawables.
 
 Kept in the repo rather than run once and forgotten: the fonts are OFL-licensed,
@@ -19,8 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SDK = ROOT / "platform/android/sdk/src/main"
 
-FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-{w}.ttf"
-LICENSE_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/OFL.txt"
+FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf"
+LICENSE_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/OFL.txt"
 SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/{n}/{style}/24px.svg"
 
 # The four tab icons' selected state (spec §9: filled when selected), written beside
@@ -122,15 +122,16 @@ def get(url: str) -> bytes:
 
 
 def fetch_fonts() -> None:
+    # One variable file, every weight and optical size: Type.kt picks wght and opsz per slot.
+    # Renamed on the way in: "Inter[opsz,wght].ttf" is not a legal Android resource name.
     out = SDK / "res/font"
     out.mkdir(parents=True, exist_ok=True)
-    for upstream, local in WEIGHTS.items():
-        (out / f"superin_bevietnampro_{local}.ttf").write_bytes(get(FONT_URL.format(w=upstream)))
-        print(f"font  superin_bevietnampro_{local}.ttf")
+    (out / "superin_inter_variable.ttf").write_bytes(get(FONT_URL))
+    print("font  superin_inter_variable.ttf")
     licences = SDK / "assets/licenses"
     licences.mkdir(parents=True, exist_ok=True)
-    (licences / "BeVietnamPro-OFL.txt").write_bytes(get(LICENSE_URL))
-    print("font  BeVietnamPro-OFL.txt")
+    (licences / "Inter-OFL.txt").write_bytes(get(LICENSE_URL))
+    print("font  Inter-OFL.txt")
 
 
 def write_vector(target: Path, name: str, style: str = "default") -> None:
