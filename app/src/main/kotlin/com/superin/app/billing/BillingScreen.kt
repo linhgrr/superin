@@ -108,12 +108,12 @@ fun BillingRoute(viewModel: BillingViewModel, onPurchased: () -> Unit) {
     // rotation on the success screen does not drop it -- the one-shot `purchased` event never
     // re-fires on the re-subscribe a config change causes, so a plain remember could not
     // restore it. The primary way out is the success CTA, which runs the original `onPurchased`.
+    // It cross-fades in over the paywall; only the screen on top is spoken.
     var purchased by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.purchased.collect { purchased = true } }
     // Opening the paywall after an earlier failure retries by itself; a no-op when Play's
     // last answer had something to sell.
     LaunchedEffect(Unit) { viewModel.refreshCatalog() }
-    // The success "peak" cross-fades in over the paywall; only the screen on top is spoken.
     AnimatedContent(
         purchased,
         transitionSpec = {
