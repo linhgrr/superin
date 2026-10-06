@@ -95,7 +95,7 @@ Paths shortened as `…/app/` mean `app/src/main/kotlin/com/superin/app/`.
 **Interfaces:**
 - Consumes: F1's `SuperinTheme.colors`, `PillShape`, `Spacing`, `R.drawable.superin_ic_search`.
 - Produces:
-  - `@Composable fun CapsuleSearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier)`. `modifier` lands on the `BasicTextField`, so `Modifier.focusRequester(…)` works. It is at least 48 dp tall and single-line, and its IME action is Search.
+  - `@Composable fun CapsuleSearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier)`. `modifier` lands on the `BasicTextField`, so `Modifier.focusRequester(…)` works. It is at least 48 dp tall and single-line. Its IME action is Search, which hides the keyboard.
   - `SectionHeader(text: String, modifier: Modifier = Modifier)`: the signature is unchanged. Its semantics text is now `text` as given (not uppercased), and it is still a heading.
   - `SettingsRow(...)`: the signature is unchanged. The row is now padded `Spacing.base` horizontally.
 
@@ -135,12 +135,15 @@ Paths shortened as `…/app/` mean `app/src/main/kotlin/com/superin/app/`.
         rule.onNodeWithTag("search").assertHeightIsAtLeast(48.dp).performTextInput("todo")
         rule.onNodeWithTag("search").assert(hasText("todo"))
         rule.onNodeWithText("Search apps").assertDoesNotExist()
+        // Throws unless the IME action is Search and wired (Default/None have no action to perform).
+        rule.onNodeWithTag("search").performImeAction()
     }
 ```
 
   Add the imports `androidx.compose.runtime.mutableStateOf`, `androidx.compose.ui.Modifier`,
   `androidx.compose.ui.platform.testTag`, `androidx.compose.ui.test.hasText`,
-  `androidx.compose.ui.test.onNodeWithTag` and `androidx.compose.ui.test.performTextInput`.
+  `androidx.compose.ui.test.onNodeWithTag`, `androidx.compose.ui.test.performImeAction` and
+  `androidx.compose.ui.test.performTextInput`.
   `getValue`, `setValue` and `remember` are already imported there.
 
   In `ColorSchemeContrastTest.kt`, append this case to the `listOf(...)` that `cases()` returns,
@@ -149,7 +152,15 @@ Paths shortened as `…/app/` mean `app/src/main/kotlin/com/superin/app/`.
 ```kotlin
             // The search field's placeholder: label2 on its gray capsule, on the grouped background it sits on.
             ContrastCase("label2/grayFill on background (search placeholder)", c.label2, c.grayFill, s.background),
+            // The lit tab's label (Task 2). tintSoft over frosted over black measures 4.27:1 in light,
+            // so the pill lays tintSoft on an opaque card base; this pins that pair.
+            ContrastCase("tint/tintSoft on card (lit tab pill)", c.tint, c.tintSoft, c.card),
 ```
+
+  F1 pins `tint/frosted over worst content` and `onSecondaryContainer/secondaryContainer` on the
+  four surfaces, but not tint on tintSoft over frosted. Over frosted-over-black that pair fails
+  (4.27:1 light; dark is 4.78:1). That is why Task 2's lit pill has a card base, and why the pin
+  above uses `card`.
 
 - [ ] **Step 2: Run them and watch them fail.**
 
@@ -157,8 +168,8 @@ Paths shortened as `…/app/` mean `app/src/main/kotlin/com/superin/app/`.
 
   Expected: compile FAIL on `CapsuleSearchField`. After commenting out that one test, the
   section-header test fails because "Today" is not found, and the settings-row test fails at
-  left 0 dp. The contrast case PASSES already (light 4.76:1, dark 6.2:1). It is a pin, not a
-  failing test.
+  left 0 dp. Both contrast cases PASS already (placeholder: light 4.76:1, dark 6.2:1). They are
+  pins, not failing tests.
 
 - [ ] **Step 3: Implement.** Dispatch `kta-compose-developer` with this contract.
 
@@ -251,6 +262,7 @@ fun CapsuleSearchField(
 ) {
     val c = SuperinTheme.colors
     val style = MaterialTheme.typography.bodyLarge
+    val keyboard = LocalSoftwareKeyboardController.current
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -259,6 +271,8 @@ fun CapsuleSearchField(
         textStyle = style.copy(color = c.label),
         cursorBrush = SolidColor(c.tint),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Results update as the user types, so Search only puts the keyboard away.
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
         decorationBox = { field ->
             Row(
                 Modifier.fillMaxWidth().background(c.grayFill, PillShape).padding(horizontal = Spacing.md),
@@ -303,7 +317,8 @@ private fun SearchFieldPreview(darkTheme: Boolean) {
 ```
 
   Add the imports `androidx.compose.foundation.text.BasicTextField`,
-  `androidx.compose.ui.graphics.SolidColor` and `androidx.compose.ui.text.input.ImeAction`. The
+  `androidx.compose.ui.graphics.SolidColor`, `androidx.compose.ui.platform.LocalSoftwareKeyboardController`
+  and `androidx.compose.ui.text.input.ImeAction`. `KeyboardActions` is already imported. The
   preview strings are preview-only literals, which the existing previews in this file use too.
   If `check_composable_strings.py` flags them, add the same `// noqa: i18n` marker that
   `ScaffoldPreview` uses.
@@ -523,10 +538,12 @@ internal fun CapsuleTabBar(
             .widthIn(max = TabBarMaxWidth)
             .fillMaxWidth()
             .height(TabBarHeight)
-            .frosted(PillShape)
-            .padding(Spacing.xs)
+            // Tag and group on the bar's outer bounds, before the inner padding: the tests measure
+            // the bar's real edge (its 420 dp cap, and where content must stop above it).
             .selectableGroup()
-            .testTag(TAB_BAR_TAG),
+            .testTag(TAB_BAR_TAG)
+            .frosted(PillShape)
+            .padding(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { tab ->
@@ -537,7 +554,9 @@ internal fun CapsuleTabBar(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(PillShape)
-                    .then(if (lit) Modifier.background(c.tintSoft) else Modifier)
+                    // An opaque card base under the translucent tintSoft: over frosted alone, with black
+                    // content scrolled beneath, the tint label would fall to 4.27:1 (Task 1's pin).
+                    .then(if (lit) Modifier.background(c.card).background(c.tintSoft) else Modifier)
                     .selectable(selected = lit, role = Role.Tab, onClick = { onSelect(tab.route) }),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -608,6 +627,7 @@ git commit -m "feat(shell): CapsuleTabBar, a frosted floating tab bar"
 - Modify: `…/app/CapsuleTabBar.kt` (append `clearOfTabBar()`)
 - Modify: `…/app/MainActivity.kt` (the `Shell` layout block)
 - Modify: `…/app/PluginDestinations.kt` (the destination `Column`)
+- Modify: `…/sdk/ui/FloatingChrome.kt` (the `LocalChromeInsets` KDoc only)
 - Test: `app/src/test/kotlin/com/superin/app/ShellNavigationTest.kt`
 
 **Interfaces:**
@@ -673,8 +693,11 @@ git commit -m "feat(shell): CapsuleTabBar, a frosted floating tab bar"
         start()
         openTodoFromTheStore()
 
-        // The test plugin's empty state fills its whole destination, so its bottom is the route's.
-        val body = compose.onNodeWithText(string(R.string.apps_empty_title)).getUnclippedBoundsInRoot()
+        // The plugin's scroll node, which fills its whole destination, so its bottom is the route's.
+        // TestAppEntry puts verticalScroll on the empty-state Text itself, so the text may be the
+        // scroll node or sit under it: match both, never the text's own line height.
+        val empty = hasText(string(R.string.apps_empty_title))
+        val body = compose.onNode(hasScrollAction() and (empty or hasAnyDescendant(empty))).getUnclippedBoundsInRoot()
 
         assertTrue("plugin ends at ${body.bottom}, bar starts at ${barTop()}", body.bottom <= barTop())
     }
@@ -704,6 +727,7 @@ git commit -m "feat(shell): CapsuleTabBar, a frosted floating tab bar"
 
   Add the imports `androidx.compose.ui.semantics.SemanticsActions`,
   `androidx.compose.ui.test.getUnclippedBoundsInRoot`, `androidx.compose.ui.test.hasAnyAncestor`,
+  `androidx.compose.ui.test.hasAnyDescendant`,
   `androidx.compose.ui.test.hasScrollAction`, `androidx.compose.ui.test.hasTestTag`,
   `androidx.compose.ui.test.onRoot` and `androidx.compose.ui.test.performSemanticsAction`.
 
@@ -732,6 +756,21 @@ internal fun Modifier.clearOfTabBar(): Modifier =
   Add the imports `androidx.compose.foundation.layout.WindowInsetsSides`,
   `androidx.compose.foundation.layout.only`, `androidx.compose.foundation.layout.windowInsetsPadding`
   and `com.superin.platform.sdk.ui.LocalChromeInsets`.
+
+  In `FloatingChrome.kt`, the `LocalChromeInsets` KDoc says "top = status bar + the
+  floating-controls row", which Deviation 1 makes false for F2. Replace the KDoc with:
+
+```kotlin
+/**
+ * What the floating chrome covers, provided by the shell (spec §2). Top: the status bar plus the
+ * gap the shell's floating controls need -- 8 dp on a tab root, where the one circle shares the
+ * large title's row (F4 adds plugin routes' row). Bottom: the navigation bar plus the tab bar's
+ * clearance. A WindowInsets, not PaddingValues, so the accessory can take `ime.union(...)` -- the
+ * larger of keyboard and tab bar, never their sum. Zero by default: previews and tests have no shell.
+ */
+```
+
+  `SuperinScaffold`'s KDoc says only "under floating chrome" and stays as it is.
 
   In `PluginDestinations.kt`, change `Column {` (the one holding `TopAppBar` and `entry.Content`)
   to `Column(Modifier.clearOfTabBar()) {`. Add one KDoc sentence to `pluginDestinations`: "Until
@@ -932,7 +971,7 @@ internal fun Modifier.clearOfTabBar(): Modifier =
 
 ```bash
 cd /c/dev/superin-flat && bash /c/dev/gradle-locked.sh ktlintFormat
-git add app/src/main/kotlin/com/superin/app/CapsuleTabBar.kt app/src/main/kotlin/com/superin/app/MainActivity.kt app/src/main/kotlin/com/superin/app/PluginDestinations.kt app/src/test/kotlin/com/superin/app/ShellNavigationTest.kt
+git add app/src/main/kotlin/com/superin/app/CapsuleTabBar.kt app/src/main/kotlin/com/superin/app/MainActivity.kt app/src/main/kotlin/com/superin/app/PluginDestinations.kt platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/FloatingChrome.kt app/src/test/kotlin/com/superin/app/ShellNavigationTest.kt
 git diff --cached --stat
 git commit -m "feat(shell): floating capsule bar replaces the bottom bar and the rail; chrome insets"
 ```
@@ -1003,8 +1042,10 @@ git commit -m "feat(shell): floating capsule bar replaces the bottom bar and the
 ```kotlin
     @Test
     fun `a row no longer quotes prompts, which live in the detail sheet`() {
-        // Spec §3: the italic example prompts leave the row.
-        val vm = viewModel()
+        // Spec §3: the italic example prompts leave the row. Todo (PreviewEntry, two prompts) is
+        // installed, so it is a row and never the Featured card (Task 5), which features Notes --
+        // an entry with no prompts. No quote anywhere therefore means none in the rows.
+        val vm = mixedViewModel()
         showStore(vm, withPrompts)
         vm.refresh()
         compose.waitForIdle()
@@ -1330,6 +1371,8 @@ fun StoreScreen(
     val message = data?.error.takeIf { !sheetOpen }
     // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
     SuperinScaffold { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
         ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
             StoreData(
                 content = content,
@@ -1847,7 +1890,7 @@ git commit -m "feat(store): Featured card on the Iris hue"
 ### Task 6: Store — search
 
 **Files:**
-- Modify: `…/app/store/StoreScreen.kt` (`StoreData`, plus `matchesQuery` and `foldForSearch`)
+- Modify: `…/app/store/StoreScreen.kt` (`StoreScreen` and `StoreData`, plus `matchesQuery` and `foldForSearch`)
 - Modify: `app/src/main/res/values/strings.xml`, `values-vi/strings.xml`
 - Test: `app/src/test/kotlin/com/superin/app/store/StoreSearchTest.kt` (new, plain JUnit), `…/store/StoreScreenTest.kt`
 
@@ -1857,6 +1900,9 @@ git commit -m "feat(store): Featured card on the Iris hue"
   - `internal fun matchesQuery(query: String, vararg fields: String?): Boolean`
   - `internal fun foldForSearch(text: String): String`
   - Strings `store_search`, `store_search_close`, `store_search_empty`, and the plurals `store_search_results`.
+  - `StoreScreen` owns the search state and the search circle, outside `ScreenContent`. The private
+    `StoreData` gains `search: String?` (null means closed), `onQueryChange`, `focusPending` and
+    `onFocused`, and its list takes `consumeWindowInsets(padding).imePadding()`.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -2037,9 +2083,83 @@ internal fun matchesQuery(query: String, vararg fields: String?): Boolean {
 }
 ```
 
-  Replace `StoreData` with the final version:
+  Replace `StoreScreen`'s body and `StoreData` with the final versions. The search state and the
+  circle move up into `StoreScreen`, outside `ScreenContent`, so the circle does not blink through
+  a refresh's skeleton or an error. `StoreScreen`'s signature is unchanged. `StoreData` is private
+  and takes the search as `search: String?`: null means closed, otherwise it is the query.
 
 ```kotlin
+@Composable
+fun StoreScreen(
+    state: ScreenState<StoreContent>,
+    bundled: Map<String, AppEntry>,
+    snackbarHostState: SnackbarHostState,
+    onRefresh: () -> Unit,
+    onInstall: (appId: String) -> Unit,
+    onErrorShown: () -> Unit,
+    sheetOpen: Boolean = false,
+    onOpenApp: (appId: String) -> Unit,
+    onOpenDetails: (appId: String) -> Unit,
+    popping: String? = null,
+    onPopped: () -> Unit = {},
+) {
+    val data = state as? ScreenState.Data
+    // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
+    val message = data?.error.takeIf { !sheetOpen }
+    // Saveable: a rotation must not drop the user out of a search. The query is the Screen's own
+    // state, not the ViewModel's (spec §3).
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Focus once, on opening: an item scrolled away and back must not pull the keyboard up again.
+    var focusPending by remember { mutableStateOf(false) }
+    // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
+    SuperinScaffold { padding ->
+        Box(Modifier.fillMaxSize()) {
+            // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+            // so the two paddings never stack.
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+                StoreData(
+                    content = content,
+                    refreshing = state.isRefreshing,
+                    bundled = bundled,
+                    padding = padding,
+                    search = query.takeIf { searching },
+                    onQueryChange = { query = it },
+                    focusPending = focusPending,
+                    onFocused = { focusPending = false },
+                    onRefresh = onRefresh,
+                    onInstall = onInstall,
+                    onOpenApp = onOpenApp,
+                    onOpenDetails = onOpenDetails,
+                    popping = popping,
+                    onPopped = onPopped,
+                )
+            }
+            // Spec §3: the floating search circle, level with the large title; "✕" closes and clears.
+            FloatingCircleButton(
+                icon = if (searching) SdkR.drawable.superin_ic_close else SdkR.drawable.superin_ic_search,
+                contentDescription = stringResource(if (searching) R.string.store_search_close else R.string.store_search),
+                onClick = {
+                    if (searching) {
+                        searching = false
+                        query = ""
+                    } else {
+                        searching = true
+                        focusPending = true
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = padding.calculateTopPadding(), end = Spacing.md),
+            )
+        }
+    }
+    SuperinMessageSnackbar(
+        message,
+        snackbarHostState,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StoreData(
@@ -2047,6 +2167,10 @@ private fun StoreData(
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
     padding: PaddingValues,
+    search: String?,
+    onQueryChange: (String) -> Unit,
+    focusPending: Boolean,
+    onFocused: () -> Unit,
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
@@ -2054,14 +2178,10 @@ private fun StoreData(
     popping: String?,
     onPopped: () -> Unit,
 ) {
-    // Saveable: a rotation must not drop the user back to "All", nor out of a search.
-    // The query is the Screen's own state, not the ViewModel's (spec §3).
+    // Saveable: a rotation must not silently drop the user back to "All".
     var segment by rememberSaveable { mutableIntStateOf(SEGMENT_ALL) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    // Focus once, on opening: an item scrolled away and back must not pull the keyboard up again.
-    var focusPending by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
+    val query = search.orEmpty()
     val resources = LocalResources.current
     val segmentApps = if (segment == SEGMENT_INSTALLED) content.apps.filter { it.installed } else content.apps
     val visibleApps = if (query.isBlank()) {
@@ -2075,121 +2195,115 @@ private fun StoreData(
             )
         }
     }
-    // Neither under "Installed" nor above search results: both would be features of an app the list excludes.
-    val featured = featuredApp(content.apps, bundled).takeIf { segment == SEGMENT_ALL && !searching }
+    // Neither under "Installed" nor above search results: both would feature an app the list excludes.
+    val featured = featuredApp(content.apps, bundled).takeIf { segment == SEGMENT_ALL && search == null }
     val refreshState = rememberPullToRefreshState()
-    Box(Modifier.fillMaxSize()) {
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
-            state = refreshState,
-            indicator = {
-                // Under the top chrome, not under the status bar (spec §2).
-                PullToRefreshDefaults.Indicator(
-                    state = refreshState,
-                    isRefreshing = refreshing,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
-                )
-            },
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+        state = refreshState,
+        indicator = {
+            // Under the top chrome, not under the status bar (spec §2).
+            PullToRefreshDefaults.Indicator(
+                state = refreshState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
+            )
+        },
+    ) {
+        // Spec §2's IME rule: the list's bottom is max(chrome, keyboard), never their sum. The chrome
+        // padding is consumed first, so imePadding adds only what the keyboard covers beyond it.
+        LazyColumn(
+            Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(),
+            contentPadding = padding,
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                item(key = "title") { LargeTitle(stringResource(R.string.store_title)) }
-                if (searching) {
-                    item(key = "search") {
-                        LaunchedEffect(focusPending) {
-                            if (focusPending) {
-                                searchFocus.requestFocus()
-                                focusPending = false
-                            }
+            item(key = "title") { LargeTitle(stringResource(R.string.store_title)) }
+            if (search != null) {
+                item(key = "search") {
+                    LaunchedEffect(focusPending) {
+                        if (focusPending) {
+                            searchFocus.requestFocus()
+                            onFocused()
                         }
-                        Column(Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs)) {
-                            CapsuleSearchField(
-                                query,
-                                { query = it },
-                                placeholder = stringResource(R.string.store_search),
-                                modifier = Modifier.focusRequester(searchFocus),
+                    }
+                    Column(Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs)) {
+                        CapsuleSearchField(
+                            query,
+                            onQueryChange,
+                            placeholder = stringResource(R.string.store_search),
+                            modifier = Modifier.focusRequester(searchFocus),
+                        )
+                        if (query.isNotBlank() && visibleApps.isNotEmpty()) {
+                            Text(
+                                pluralStringResource(R.plurals.store_search_results, visibleApps.size, visibleApps.size),
+                                Modifier
+                                    .padding(start = Spacing.base, top = Spacing.xs)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SuperinTheme.colors.label2,
                             )
-                            if (query.isNotBlank() && visibleApps.isNotEmpty()) {
-                                Text(
-                                    pluralStringResource(R.plurals.store_search_results, visibleApps.size, visibleApps.size),
-                                    Modifier
-                                        .padding(start = Spacing.base, top = Spacing.xs)
-                                        .semantics { liveRegion = LiveRegionMode.Polite },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SuperinTheme.colors.label2,
-                                )
-                            }
                         }
                     }
                 }
-                item(key = "segments") {
-                    CapsuleSegmentedControl(
-                        options = listOf(stringResource(R.string.store_filter_all), stringResource(R.string.store_filter_installed)),
-                        selectedIndex = segment,
-                        onSelect = { segment = it },
-                        modifier = Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
-                    )
-                }
-                featured?.let { app ->
-                    item(key = "featured") {
-                        FeaturedCard(
-                            app = app,
-                            entry = bundled.getValue(app.id),
-                            bundled = bundled,
-                            busy = app.id in content.pending,
-                            onOpenDetails = { onOpenDetails(app.id) },
-                            onAction = { onInstall(app.id) },
-                            modifier = Modifier.padding(vertical = Spacing.sm),
-                        )
-                    }
-                }
-                if (segment == SEGMENT_ALL && !searching) {
-                    item(key = "all-apps") { StoreSectionTitle(stringResource(R.string.store_all_apps)) }
-                }
-                if (query.isNotBlank() && visibleApps.isEmpty()) {
-                    item(key = "no-match") {
-                        SuperinEmpty(
-                            stringResource(R.string.store_search_empty),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                }
-                itemsIndexed(visibleApps, key = { _, app -> app.id }) { index, app ->
-                    StoreAppRow(
+            }
+            item(key = "segments") {
+                CapsuleSegmentedControl(
+                    options = listOf(stringResource(R.string.store_filter_all), stringResource(R.string.store_filter_installed)),
+                    selectedIndex = segment,
+                    onSelect = { segment = it },
+                    modifier = Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+                )
+            }
+            featured?.let { app ->
+                item(key = "featured") {
+                    FeaturedCard(
                         app = app,
+                        entry = bundled.getValue(app.id),
                         bundled = bundled,
-                        index = index,
-                        count = visibleApps.size,
                         busy = app.id in content.pending,
-                        popKey = popping.takeIf { it == app.id },
-                        onPopped = onPopped,
                         onOpenDetails = { onOpenDetails(app.id) },
-                        onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id) },
+                        onAction = { onInstall(app.id) },
+                        modifier = Modifier.padding(vertical = Spacing.sm),
                     )
                 }
             }
-        }
-        // Spec §3: the floating search circle, level with the large title; "✕" closes and clears.
-        FloatingCircleButton(
-            icon = if (searching) SdkR.drawable.superin_ic_close else SdkR.drawable.superin_ic_search,
-            contentDescription = stringResource(if (searching) R.string.store_search_close else R.string.store_search),
-            onClick = {
-                if (searching) {
-                    searching = false
-                    query = ""
-                } else {
-                    searching = true
-                    focusPending = true
+            if (segment == SEGMENT_ALL && search == null) {
+                item(key = "all-apps") { StoreSectionTitle(stringResource(R.string.store_all_apps)) }
+            }
+            if (query.isNotBlank() && visibleApps.isEmpty()) {
+                item(key = "no-match") {
+                    SuperinEmpty(
+                        stringResource(R.string.store_search_empty),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
-            },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = padding.calculateTopPadding(), end = Spacing.md),
-        )
+            }
+            itemsIndexed(visibleApps, key = { _, app -> app.id }) { index, app ->
+                StoreAppRow(
+                    app = app,
+                    bundled = bundled,
+                    index = index,
+                    count = visibleApps.size,
+                    busy = app.id in content.pending,
+                    popKey = popping.takeIf { it == app.id },
+                    onPopped = onPopped,
+                    onOpenDetails = { onOpenDetails(app.id) },
+                    onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id) },
+                )
+            }
+        }
     }
 }
 ```
 
-  Imports: add `java.text.Normalizer`, `java.util.Locale`, `Box`, `Column`, `LaunchedEffect`,
+  **The IME padding has no Robolectric test.** Robolectric shows no soft keyboard, and nothing
+  delivers an IME inset to the `ComposeView`, so `WindowInsets.ime` stays 0 and the modifier is a
+  no-op there. A test would pass with or without it. Task 10's emulator check covers it: with the
+  keyboard up, the last search result must scroll fully above the keyboard.
+
+  Imports: add `java.text.Normalizer`, `java.util.Locale`, `Box`, `Column`, `consumeWindowInsets`,
+  `imePadding`, `LaunchedEffect`,
   `mutableStateOf`, `remember`, `FocusRequester`, `focusRequester`, `LocalResources`,
   `pluralStringResource`, `LiveRegionMode`, `liveRegion`, `semantics`, `MaterialTheme`, `Text`,
   `CapsuleSearchField`, `FloatingCircleButton`, `SuperinEmpty`, `appNameOf`, `SuperinTheme` and
@@ -2565,6 +2679,8 @@ git commit -m "feat(store): detail sheet in inset groups; both app sheets on Sup
     // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
     SuperinScaffold { padding ->
         Box(Modifier.fillMaxSize()) {
+            // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+            // so the two paddings never stack.
             ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
                 AppsData(
                     content = content,
@@ -2585,7 +2701,8 @@ git commit -m "feat(store): detail sheet in inset groups; both app sheets on Sup
                     onActivityRow = onActivityRow,
                 )
             }
-            // Spec §3: the floating "+", level with the large title, opens the Store.
+            // Spec §3: the floating "+", level with the large title, opens the Store. Outside
+            // ScreenContent, so it does not blink through a refresh's skeleton or an error.
             FloatingCircleButton(
                 SdkR.drawable.superin_ic_add,
                 contentDescription = stringResource(R.string.apps_action_browse_store),
@@ -3204,7 +3321,8 @@ docker stop superin-flat-mongo
   the booted device. Capture these screens, each in light and in dark, and save them as
   `f2-<screen>-<light|dark>.png`:
   - Store at rest (large title level with the search circle, Featured, All apps);
-  - Store with search open and a query typed, with the IME up;
+  - Store with search open and a query typed, with the IME up: the last result scrolls fully
+    above the keyboard, which is the IME padding Robolectric cannot test;
   - Store's "Installed" segment;
   - the detail sheet, for an installed app and an uninstalled one;
   - My apps (Recent activity row, tiles, Add more, Suggested);
@@ -3250,6 +3368,7 @@ cd /c/dev/superin-flat && git merge --ff-only master
 - Store: `LargeTitle` with no subtitle (Task 4); the search circle → field directly under the title, "✕" clearing, local `rememberSaveable`, name + description, case- and diacritic-blind, the announced count, `store_search_empty` (Task 6); `CapsuleSegmentedControl` with no counts (Task 4); Featured with its eyebrow, Title 2 name, description, quoted first prompt, white capsule, 78 dp white squircle with the Iris glyph, and hidden when none is left (Task 5); "All apps" as an inset group with a 52 dp squircle, Headline + Premium badge, two-line Footnote, gray capsule, no prompts in the row, and the pop animation kept (Task 4); the detail sheet with a 72 dp squircle, Title 2, the capsule, and inset groups for check-row abilities, tinted-capsule prompts, data use, the notifications switch and a red Uninstall (Task 7); the status-bar overlap fixed (Tasks 3–4).
 - My apps: `LargeTitle` with no count, and the "+" circle → Store (Task 8); the Recent activity row above the grid, hidden when empty, "›" → Activity (Task 9); 2 columns on a phone and adaptive when wide, flat ~148 dp tiles, a 48 dp squircle, a 30 dp "…" circle with a 48 dp target opening the existing menu, Active / Notifications off status, the dashed Add more tile in `outline` (Task 8); Suggested with install capsules, hidden when empty (Task 9); the `IllustratedState` empty state kept (Task 8).
 - Carries 1–3: Tasks 3/4/8, Task 1 and Task 7.
+- Review fixes (Fable): the tab bar's tag and group sit on its outer bounds; the plugin-cover test measures the scroll node; Task 4's prompt test uses a fixture that stays green through Task 5; Store's list honours the IME union rule, and Search hides the keyboard; the `LocalChromeInsets` KDoc matches Deviation 1; both screens' circles sit outside `ScreenContent`; the lit tab has an opaque base and a contrast pin.
 - Out of F2 by the spec: the Chat pill, composer and Chat-owned sheet content (F3); plugin route chrome and the 62 dp plugin top inset (F4); Profile's inset groups and trailing values (F5).
 
 **Placeholder scan:** the only elisions are "(arguments unchanged)" and "(parameters unchanged)" in Task 7, where the surrounding text says what must stay verbatim, and the existing billing block comment in Task 3, which is kept as it is. No step says "add tests" without code.
