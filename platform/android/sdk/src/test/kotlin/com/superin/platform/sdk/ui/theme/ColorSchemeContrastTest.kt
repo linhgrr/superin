@@ -95,6 +95,11 @@ class ColorSchemeContrastTest {
             ContrastCase("label/frosted over worst content", c.label, frosted, worstUnderChrome),
             ContrastCase("tint/frosted over worst content", c.tint, frosted, worstUnderChrome),
             ContrastCase("label2/frosted over worst content (placeholder)", c.label2, frosted, worstUnderChrome),
+            // The search field's placeholder: label2 on its gray capsule, on the grouped background it sits on.
+            ContrastCase("label2/grayFill on background (search placeholder)", c.label2, c.grayFill, s.background),
+            // The lit tab's label (Task 2). tintSoft over frosted over black measures 4.27:1 in light,
+            // so the pill lays tintSoft on an opaque card base; this pins that pair.
+            ContrastCase("tint/tintSoft on card (lit tab pill)", c.tint, c.tintSoft, c.card),
         )
     }
 

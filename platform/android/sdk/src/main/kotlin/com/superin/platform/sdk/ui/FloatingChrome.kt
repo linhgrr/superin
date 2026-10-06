@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,12 +61,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -539,6 +543,76 @@ private fun AccessoryFieldPreview(text: String) {
                 leading = { FloatingCircleButton(R.drawable.superin_ic_add, "Add", onClick = {}) },
                 trailing = { FloatingCircleButton(R.drawable.superin_ic_send, "Send", onClick = {}) },
             )
+        }
+    }
+}
+
+private val SearchIconSize = 20.dp
+
+/**
+ * iOS's search field (spec §3 Store, §4 Notes): a gray capsule with a magnifier and a placeholder,
+ * one line, with Search as the IME action. The caller owns the text and the focus: [modifier]
+ * lands on the field itself, so `focusRequester` works. Meant for the grouped background, where
+ * label2 on grayFill clears AA (pinned in ColorSchemeContrastTest).
+ */
+@Composable
+fun CapsuleSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = SuperinTheme.colors
+    val style = MaterialTheme.typography.bodyLarge
+    val keyboard = LocalSoftwareKeyboardController.current
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth().heightIn(min = TouchHeight),
+        singleLine = true,
+        textStyle = style.copy(color = c.label),
+        cursorBrush = SolidColor(c.tint),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Results update as the user types, so Search only puts the keyboard away.
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        decorationBox = { field ->
+            Row(
+                Modifier.fillMaxWidth().background(c.grayFill, PillShape).padding(horizontal = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Icon(
+                    painterResource(R.drawable.superin_ic_search),
+                    contentDescription = null,
+                    tint = c.label2,
+                    modifier = Modifier.size(SearchIconSize),
+                )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = style, color = c.label2, maxLines = 1)
+                    field()
+                }
+            }
+        },
+    )
+}
+
+@Preview(name = "Search field, light", widthDp = 360, showBackground = true)
+@Composable
+private fun SearchFieldLight() = SearchFieldPreview(darkTheme = false)
+
+@Preview(name = "Search field, dark", widthDp = 360, showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchFieldDark() = SearchFieldPreview(darkTheme = true)
+
+@Composable
+private fun SearchFieldPreview(darkTheme: Boolean) {
+    SuperinTheme(darkTheme = darkTheme) {
+        Column(
+            Modifier.background(SuperinTheme.colors.groupedBackground).padding(Spacing.screenMargin),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            CapsuleSearchField("", {}, placeholder = "Search apps") // noqa: i18n
+            CapsuleSearchField("notes", {}, placeholder = "Search apps") // noqa: i18n
         }
     }
 }

@@ -4,8 +4,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,10 +17,14 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -43,6 +50,21 @@ class FloatingChromeTest {
             .assertWidthIsAtLeast(48.dp)
             .performClick()
         assertEquals(1, clicks)
+    }
+
+    @Test fun `the search field shows its placeholder, takes text, and is a 48dp target`() {
+        rule.setContent {
+            SuperinTheme {
+                var q by remember { mutableStateOf("") }
+                CapsuleSearchField(q, { q = it }, placeholder = "Search apps", modifier = Modifier.testTag("search"))
+            }
+        }
+        rule.onNodeWithText("Search apps").assertExists()
+        rule.onNodeWithTag("search").assertHeightIsAtLeast(48.dp).performTextInput("todo")
+        rule.onNodeWithTag("search").assert(hasText("todo"))
+        rule.onNodeWithText("Search apps").assertDoesNotExist()
+        // Throws unless the IME action is Search and wired (Default/None have no action to perform).
+        rule.onNodeWithTag("search").performImeAction()
     }
 
     @Test fun `a disabled circle button does not click`() {
