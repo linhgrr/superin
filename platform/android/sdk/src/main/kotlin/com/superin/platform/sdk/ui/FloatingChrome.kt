@@ -9,22 +9,46 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +57,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
@@ -40,11 +66,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.LocalSuperinColors
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -55,6 +83,7 @@ private val LightShadow = 1.dp
 private val TouchHeight = 48.dp
 private val TrackHeight = 34.dp
 private val SegmentInset = 2.dp
+private const val FADE_STRENGTH = 0.985f
 
 /**
  * The floating chrome's surface (spec §1/§2): near-opaque frosted fill, a 1 px hairline, and in
@@ -82,7 +111,14 @@ fun FloatingCircle(
     Box(
         modifier
             .semantics { this.contentDescription = contentDescription }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            // Unbounded and circle-sized: the touch target is 48 dp, but the ripple follows the 44 dp circle.
+            .clickable(
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = CircleSize / 2),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center,
     ) {
@@ -238,6 +274,176 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
     )
 }
 
+/**
+ * What the floating chrome covers, provided by the shell (spec §2): top = status bar + the
+ * floating-controls row, bottom = navigation bar + tab-bar clearance. A WindowInsets, not
+ * PaddingValues, so the accessory can take `ime.union(...)` -- the larger of keyboard and tab
+ * bar, never their sum. Zero by default: previews and tests have no shell.
+ */
+val LocalChromeInsets = staticCompositionLocalOf { WindowInsets(0, 0, 0, 0) }
+
+/**
+ * A screen on the grouped background under floating chrome (spec §2). The [accessory] is the
+ * inner Scaffold's bottomBar, so content padding includes it and the snackbar lands above it;
+ * it rides above the keyboard by the union rule. Edge fades sit under the top and bottom chrome
+ * so scrolled content dissolves instead of cutting.
+ *
+ * A migrated screen drops its own root `imePadding()`: the accessory already handles the IME,
+ * and both would float it a tab bar's height above the keyboard.
+ */
+@Composable
+fun SuperinScaffold(
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState? = null,
+    accessory: (@Composable () -> Unit)? = null,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val c = SuperinTheme.colors
+    val chrome = LocalChromeInsets.current
+    Scaffold(
+        modifier,
+        containerColor = c.groupedBackground,
+        contentWindowInsets = chrome,
+        bottomBar = {
+            if (accessory != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.ime.union(chrome.only(WindowInsetsSides.Bottom)))
+                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+                ) { accessory() }
+            }
+        },
+        snackbarHost = {
+            if (snackbarHostState != null) {
+                SnackbarHost(snackbarHostState) { data -> Snackbar(data, shape = PillShape) }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize()) {
+            content(padding)
+            val fade = c.groupedBackground
+            Box(
+                Modifier.fillMaxWidth().height(padding.calculateTopPadding())
+                    .background(
+                        Brush.verticalGradient(listOf(fade.copy(alpha = FADE_STRENGTH), fade.copy(alpha = 0f))),
+                    ),
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(padding.calculateBottomPadding())
+                    .background(
+                        Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade.copy(alpha = FADE_STRENGTH))),
+                    ),
+            )
+        }
+    }
+}
+
+/** The bottom accessory as one action: "⊕ Add expense" in a frosted capsule, tint text, 48 dp tall. */
+@Composable
+fun AccessoryButton(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val tint = SuperinTheme.colors.tint
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchHeight)
+            .frosted(PillShape)
+            .clip(PillShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.base + Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = tint)
+        Text(label, style = MaterialTheme.typography.titleMedium, color = tint)
+    }
+}
+
+/**
+ * The bottom accessory as a field (spec §2): an optional [leading] circle outside the capsule
+ * (Chat's "+"), the capsule field growing to six lines, and a [trailing] slot riding its last
+ * line (mic or send). The caller owns the text, focus and key handling through [fieldModifier].
+ */
+@Composable
+fun AccessoryField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val c = SuperinTheme.colors
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        leading?.invoke()
+        Row(
+            Modifier.weight(1f).heightIn(min = TouchHeight).frosted(MaterialTheme.shapes.large),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            TextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = fieldModifier.weight(1f),
+                enabled = enabled,
+                placeholder = { Text(placeholder, color = c.label2) },
+                maxLines = 6,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                textStyle = MaterialTheme.typography.bodyLarge,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
+            )
+            trailing?.let {
+                Box(Modifier.heightIn(min = TouchHeight), contentAlignment = Alignment.Center) { it() }
+            }
+        }
+    }
+}
+
+/**
+ * Every bottom sheet (spec §2): sheetSurface, 28 dp top corners, and an elevated card colour
+ * for what sits inside -- in dark the sheet and a card would otherwise be the same #1C1C1F.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SuperinSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = SuperinTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        // Shape left to BottomSheetDefaults.ExpandedShape: shapes.extraLarge, top corners only (28 dp).
+        containerColor = c.sheetSurface,
+    ) {
+        CompositionLocalProvider(LocalSuperinColors provides c.copy(card = c.elevatedCard)) { content() }
+    }
+}
+
 @Preview(name = "Chrome kit, light", widthDp = 360, showBackground = true)
 @Composable
 private fun ChromeKitLight() = ChromeKitPreview()
@@ -280,6 +486,53 @@ private fun ChromeKitPreview() {
                     Text(label, Modifier.fillMaxWidth().padding(Spacing.base), color = SuperinTheme.colors.label)
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Scaffold, light", widthDp = 360, heightDp = 640)
+@Composable
+private fun ScaffoldLight() = ScaffoldPreview()
+
+@Preview(name = "Scaffold, dark", widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun ScaffoldDark() = ScaffoldPreview()
+
+@Composable
+private fun ScaffoldPreview() {
+    SuperinTheme {
+        SuperinScaffold(accessory = {
+            AccessoryButton(R.drawable.superin_ic_add_circle, "Add expense", onClick = {})
+        }) { padding ->
+            LazyColumn(contentPadding = padding) {
+                item { LargeTitle("Expenses") }
+                items(20) {
+                    Text("Row $it", Modifier.fillMaxWidth().padding(Spacing.base), color = SuperinTheme.colors.label)
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Accessory field, empty", widthDp = 360, showBackground = true)
+@Composable
+private fun AccessoryFieldEmpty() = AccessoryFieldPreview("")
+
+@Preview(name = "Accessory field, two lines", widthDp = 360, showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun AccessoryFieldTwoLines() = AccessoryFieldPreview("Buy milk\nand bread")
+
+@Composable
+private fun AccessoryFieldPreview(text: String) {
+    SuperinTheme {
+        Box(Modifier.background(SuperinTheme.colors.groupedBackground).padding(Spacing.screenMargin)) {
+            AccessoryField(
+                TextFieldValue(text),
+                onValueChange = {},
+                placeholder = "Message",
+                leading = { FloatingCircleButton(R.drawable.superin_ic_add, "Add", onClick = {}) },
+                trailing = { FloatingCircleButton(R.drawable.superin_ic_send, "Send", onClick = {}) },
+            )
         }
     }
 }
