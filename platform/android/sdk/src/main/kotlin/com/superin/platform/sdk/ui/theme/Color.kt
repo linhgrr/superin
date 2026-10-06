@@ -18,8 +18,7 @@ private val RedLight = Color(0xFFC8251C)
 private val RedDark = Color(0xFFFF6961)
 
 /** At or above this, text on the frosted chrome survives any content scrolling beneath it. */
-@Suppress("ktlint:standard:property-naming") // the spec names it FrostedAlphaFloor
-const val FrostedAlphaFloor = 0.94f
+const val FROSTED_ALPHA_FLOOR = 0.94f
 
 /** Roles M3 has no slot for, read as `SuperinTheme.colors`. */
 @Immutable

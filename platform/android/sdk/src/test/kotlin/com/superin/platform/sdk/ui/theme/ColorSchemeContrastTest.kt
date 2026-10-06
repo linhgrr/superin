@@ -61,12 +61,17 @@ class ColorSchemeContrastTest {
         Pair("tint/grayFill on card", c.tint, c.grayFill, c.card),
         Pair("label/grayFill on background", c.label, c.grayFill, s.background),
         Pair("label/segmentThumb", c.label, c.segmentThumb, c.segmentThumb),
-        Pair("label/frosted over worst content", c.label, c.frosted.copy(alpha = FrostedAlphaFloor), worstUnderChrome),
-        Pair("tint/frosted over worst content", c.tint, c.frosted.copy(alpha = FrostedAlphaFloor), worstUnderChrome),
+        Pair(
+            "label/frosted over worst content",
+            c.label,
+            c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR),
+            worstUnderChrome,
+        ),
+        Pair("tint/frosted over worst content", c.tint, c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR), worstUnderChrome),
         Pair(
             "label2/frosted over worst content (placeholder)",
             c.label2,
-            c.frosted.copy(alpha = FrostedAlphaFloor),
+            c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR),
             worstUnderChrome,
         ),
         Pair("outline/card (ring, non-text)", c.outline, c.card, c.card, 3.0),
@@ -94,8 +99,8 @@ class ColorSchemeContrastTest {
     )
 
     @Test fun `frosted never drops below its floor`() {
-        assertTrue(LightSuperinColors.frosted.alpha >= FrostedAlphaFloor - 0.001f)
-        assertTrue(DarkSuperinColors.frosted.alpha >= FrostedAlphaFloor - 0.001f)
+        assertTrue(LightSuperinColors.frosted.alpha >= FROSTED_ALPHA_FLOOR - 0.001f)
+        assertTrue(DarkSuperinColors.frosted.alpha >= FROSTED_ALPHA_FLOOR - 0.001f)
     }
 
     @Test fun `the selected segment is visible on its track in dark`() {
