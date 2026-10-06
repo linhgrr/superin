@@ -1,9 +1,6 @@
 package com.superin.apps.reminders
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
@@ -14,7 +11,6 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
-import com.superin.platform.sdk.ui.LocalChromeInsets
 
 /** Reminders's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val REMINDERS_ACCENT = AppAccent.Teal
@@ -82,13 +78,9 @@ class RemindersAppEntry : AppEntry {
         // scopes it to this plugin's NavBackStackEntry, which is right for a plugin --
         // the shell's own ViewModels are Activity-scoped for a navigation reason of
         // their own, see MainActivity.openTab.
-        // F4 interim, deleted by Task 4 when Reminders draws the plugin frame: keeps this pre-frame body
-        // below the shell's Back and Ask circles and its bottom content above the floating bar.
-        Box(Modifier.windowInsetsPadding(LocalChromeInsets.current)) {
-            RemindersRoute(
-                viewModel { RemindersViewModel(RemindersApi(platform.http)) },
-                editReminderId = params["reminderId"],
-            )
-        }
+        RemindersRoute(
+            viewModel { RemindersViewModel(RemindersApi(platform.http)) },
+            editReminderId = params["reminderId"],
+        )
     }
 }

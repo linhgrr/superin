@@ -3,7 +3,6 @@ package com.superin.apps.reminders
 import android.content.res.Resources
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,18 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,24 +35,33 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.Repeat
+import com.superin.platform.sdk.ui.AccessoryButton
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
-import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
@@ -69,15 +73,6 @@ import java.util.Locale
  * (apps/reminders/service/api.py, tools.py), which never is.
  */
 private const val NEW_REMINDER = ""
-
-/**
- * The band at the bottom that the FAB owns: its height, its [Spacing.screenMargin] inset, and
- * one margin more as the gap above it. The list's bottom padding, so the last card can scroll
- * out from under the FAB, and the snackbar's, so it sits above the FAB rather than on it.
- * 56dp is the M3 `FloatingActionButton` container size -- M3 exposes no public token for it.
- */
-private val FabSize = 56.dp
-private val FabClearance = FabSize + Spacing.screenMargin * 2
 
 /**
  * This screen's integration half: the ViewModel's state collected here, its methods
@@ -101,6 +96,7 @@ fun RemindersRoute(vm: RemindersViewModel, editReminderId: String? = null) {
         onDelete = vm::delete,
         onRestore = vm::restore,
         onErrorShown = vm::errorShown,
+        today = LocalDate.now(),
         editReminderId = editReminderId,
     )
 }
@@ -118,6 +114,9 @@ fun RemindersScreen(
     onDelete: (String, () -> Unit) -> Unit,
     onRestore: (String, ReminderIn) -> Unit,
     onErrorShown: () -> Unit,
+    // What "Today" and "Tomorrow" mean in the day headers; the Route passes LocalDate.now(), a
+    // preview or a test a fixed day. A parameter, as ExpensesScreen's, so neither reads a clock.
+    today: LocalDate,
     editReminderId: String? = null,
 ) {
     // One zone and one locale for the whole screen, so a row's summary, its next-fire
@@ -193,90 +192,52 @@ fun RemindersScreen(
         if (actionAttempted) onErrorShown()
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-            // ScreenContent draws Loading and Error itself and runs the slot below for
-            // Data alone, so this screen cannot render its list -- or its "nothing here
-            // yet" line -- while the first request is still in flight.
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column inside the box, not the if/else directly: BoxScope and
-                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                    // receiver is hidden here -- and both branches below need it, the
-                    // empty state for its weight and the list for being declared on
-                    // ColumnScope.
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.items.isEmpty()) {
-                            // PullToRefreshBox delivers its gesture through nested scroll
-                            // alone -- no pointer input of its own -- so a non-scrollable
-                            // child here would leave the pull with nothing to dispatch to.
-                            // Centred inside the scrollable Column, as the shell's empty states
-                            // are: IllustratedState is Top-arranged, so weight alone parks it at the top.
-                            Column(
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(
-                                    MascotPose.Rest,
-                                    title = stringResource(R.string.reminders_empty),
-                                    body = stringResource(R.string.reminders_empty_body),
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                                // The FAB floats over the last card's lower right; without
-                                // this that card could never scroll clear of it.
-                                contentPadding = PaddingValues(bottom = FabClearance),
-                            ) {
-                                items(content.items, key = { it.id }) { item ->
-                                    RemindersItemRow(
-                                        item = item,
-                                        resources = resources,
-                                        zone = zone,
-                                        locale = locale,
-                                        onOpen = { target = item.id },
-                                        onDelete = { delete(item) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Rendered only once there is a standing Data to create against -- not merely
-        // gated at onClick -- so a first load still in flight shows no dead-looking FAB.
-        if (state is ScreenState.Data) {
-            FloatingActionButton(
+    // No imePadding anywhere on this screen: the accessory rides the keyboard by the union rule
+    // (spec §2), and the editor is a sheet in its own window.
+    SuperinScaffold(
+        // The scaffold hosts this one state above the accessory: Undo and the error message
+        // share it, and an error replacing a showing Undo is intended.
+        snackbarHostState = snackbar,
+        accessory = {
+            // Present from the start, enabled once a standing Data exists to create against:
+            // gated at onClick alone, a first load still in flight would offer a dead button.
+            AccessoryButton(
+                icon = com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                label = stringResource(R.string.reminders_add),
                 onClick = { target = NEW_REMINDER },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.screenMargin),
+                enabled = state is ScreenState.Data,
+            )
+        },
+    ) { padding ->
+        // ScreenContent draws Loading and Error itself and runs the slot below for Data alone, so
+        // this screen cannot render its list -- or its "nothing here yet" line -- while the first
+        // request is still in flight. `modifier` reaches only those two; Data pads by contentPadding.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
-                    contentDescription = stringResource(R.string.reminders_add),
+                RemindersList(
+                    items = content.items,
+                    today = today,
+                    zone = zone,
+                    locale = locale,
+                    resources = resources,
+                    padding = padding,
+                    onOpen = { target = it.id },
+                    onDelete = ::delete,
                 )
             }
         }
-
-        // Positioned by hand rather than by a Scaffold of this screen's own, which would bring
-        // its own background, insets and FAB spacing into a screen the shell already frames.
-        // Above the FAB, where M3's Scaffold puts it too, so neither covers the other.
-        // The same host carries Undo and the error message: an error replacing a showing Undo is intended.
-        SuperinMessageSnackbar(
-            data?.error.takeUnless { inlineError },
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
+    SuperinMessageSnackbar(
+        data?.error.takeUnless { inlineError },
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     draft?.let { d ->
         ReminderEditor(
@@ -302,21 +263,93 @@ fun RemindersScreen(
     }
 }
 
+/**
+ * The loaded list under the floating chrome: the large title, then the empty state, or one inset
+ * group per day, headed by that day. One list, so the title scrolls away with the rows (spec §2)
+ * and every row and header moves with [rowMotion] -- an edit that moves a reminder to another day
+ * slides it into that day's group.
+ */
+@Composable
+private fun RemindersList(
+    items: List<ReminderOut>,
+    today: LocalDate,
+    zone: ZoneId,
+    locale: Locale,
+    resources: Resources,
+    padding: PaddingValues,
+    onOpen: (ReminderOut) -> Unit,
+    onDelete: (ReminderOut) -> Unit,
+) {
+    // The ViewModel keeps the list soonest first, so grouping by the next fire's local day keeps
+    // both the days and the rows within a day in that order.
+    val days = remember(items, zone) {
+        items.groupBy { serverInstant(it.nextFireAt).atZone(zone).toLocalDate() }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.reminders_title)) }
+        if (items.isEmpty()) {
+            item(key = "empty") {
+                // An item, not a sibling of the list: the pull reaches it through the list's nested
+                // scroll, and the empty state and the first reminder fade into each other. Centred in
+                // the viewport, as the shell's empty states are -- IllustratedState is Top-arranged.
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.reminders_empty),
+                        body = stringResource(R.string.reminders_empty_body),
+                    )
+                }
+            }
+        }
+        days.forEach { (day, rows) ->
+            // "day-" so a header's key can never equal a reminder's id.
+            item(key = "day-$day") { SectionHeader(dayLabel(day, today, locale), rowMotion()) }
+            itemsIndexed(rows, key = { _, item -> item.id }) { index, item ->
+                RemindersItemRow(
+                    item = item,
+                    index = index,
+                    count = rows.size,
+                    resources = resources,
+                    zone = zone,
+                    locale = locale,
+                    onOpen = { onOpen(item) },
+                    onDelete = { onDelete(item) },
+                    modifier = rowMotion(),
+                )
+            }
+        }
+    }
+}
+
+/** A day header's words: "Today", "Tomorrow", or the medium date in the app's language. */
+@Composable
+private fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale): String = when (day) {
+    today -> stringResource(R.string.reminders_today)
+    today.plusDays(1) -> stringResource(R.string.reminders_tomorrow)
+    else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+}
+
+/** One reminder: a row of its day's inset group, its text and delete, its summary and next fire. */
 @Composable
 private fun RemindersItemRow(
     item: ReminderOut,
+    index: Int,
+    count: Int,
     resources: Resources,
     zone: ZoneId,
     locale: Locale,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    RaisedCard {
+    val c = SuperinTheme.colors
+    Column(modifier.insetGroupItem(index, count)) {
+        if (index > 0) InsetSeparator()
         Column(
             Modifier
                 .fillMaxWidth()
-                // The whole card opens the editor, matching NoteCard and TodoTaskRow.
-                // Role.Button, because a card is not one by shape.
+                // The whole row opens the editor, matching NoteCard and TodoTaskRow.
+                // Role.Button, because a row is not one by shape.
                 .clickable(role = Role.Button, onClick = onOpen)
                 .padding(Spacing.base),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -325,6 +358,7 @@ private fun RemindersItemRow(
                 Text(
                     item.text,
                     style = MaterialTheme.typography.titleSmall,
+                    color = c.label,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDelete) {
@@ -341,7 +375,7 @@ private fun RemindersItemRow(
             Text(
                 item.summary(resources, zone, locale),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = c.label2,
             )
             // Repeating only: a one-time reminder's summary already carries its instant, so
             // a "Next:" line would say the same date-time twice.
@@ -349,7 +383,7 @@ private fun RemindersItemRow(
                 Text(
                     stringResource(R.string.reminders_next, item.nextFireText(zone, locale)),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.label2,
                 )
             }
         }
@@ -461,6 +495,7 @@ private fun RemindersScreenPreview(
             onDelete = { _, _ -> },
             onRestore = { _, _ -> },
             onErrorShown = {},
+            today = LocalDate.of(2026, 9, 25),
         )
     }
 }
