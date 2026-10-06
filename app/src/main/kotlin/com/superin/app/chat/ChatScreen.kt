@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -31,6 +29,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
@@ -48,7 +47,6 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -295,7 +293,7 @@ fun ChatScreen(
                 if (state.messageCursor != null) {
                     item { SuperinLoadMoreRow(onLoadOlderMessages) }
                 }
-                item { DateDivider(visible.first().at) }
+                item { TranscriptTime(visible.first().at) }
                 items(visible, key = { it.displayKey }) { message ->
                     val retry = retryText[message.displayKey]?.let { { sendPrompt(it, state.streaming, onSend) } }
                     // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
@@ -419,19 +417,16 @@ private fun sendPrompt(text: String, streaming: Boolean, onSend: (String) -> Uni
     if (!streaming) onSend(text)
 }
 
-/** The "Hôm nay, 14:32" strip above the first bubble. See [relativeTimeOf] for the format. */
+/** The "Today, 12:32 PM" footnote above the first bubble, centred (spec §3; the pill is gone). See [relativeTimeOf]. */
 @Composable
-private fun DateDivider(at: Long) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            relativeTimeOf(at),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, PillShape)
-                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-        )
-    }
+private fun TranscriptTime(at: Long) {
+    Text(
+        relativeTimeOf(at),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 private val PREVIEW_MESSAGES = listOf(

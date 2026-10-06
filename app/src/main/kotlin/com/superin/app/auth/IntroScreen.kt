@@ -244,7 +244,7 @@ internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modi
         if (typed > 0) {
             // The full prompt is what a screen reader gets; the typing is only for eyes.
             UserBubbleCard(Modifier.align(Alignment.End).semantics { contentDescription = prompt }) {
-                Text(prompt.take(typed), Modifier.padding(Spacing.base).semantics { hideFromAccessibility() })
+                Text(prompt.take(typed), Modifier.semantics { hideFromAccessibility() })
             }
         }
         AnimatedVisibility(thinking) {

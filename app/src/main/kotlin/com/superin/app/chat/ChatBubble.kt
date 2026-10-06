@@ -2,18 +2,26 @@ package com.superin.app.chat
 
 import android.content.ClipData
 import android.text.format.DateFormat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +30,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.app.routeForCard
@@ -60,7 +70,9 @@ internal fun ChatBubble(
 ) {
     if (message.fromUser) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Column(Modifier.fillMaxWidth(0.85f), horizontalAlignment = Alignment.End) { UserBubble(message) }
+            Column(Modifier.fillMaxWidth(BUBBLE_MAX_FRACTION), horizontalAlignment = Alignment.End) {
+                UserBubble(message)
+            }
         }
     } else {
         AgentTurn(
@@ -70,22 +82,92 @@ internal fun ChatBubble(
     }
 }
 
-/** The user's bubble: its shape and colours, shared with the intro's demo so the two never drift. */
+private val BubbleCorner = 19.dp
+
+/** The strip a bubble reserves on its tail side: a Shape cannot paint outside its bounds, so the tail is drawn inside it. */
+internal val BubbleTail = 5.dp
+
+// The mock's tail (chat.tpl.html), a 13 x 18 dp path whose outer tip is the bubble's edge.
+private const val TAIL_WIDTH = 13f
+private const val TAIL_HEIGHT = 18f
+
+/** Spec §3 risks: a bubble is at most three quarters of the transcript; code blocks scroll inside it. */
+private const val BUBBLE_MAX_FRACTION = 0.75f
+
+/** A bubble's fill and its text colour. */
+internal data class BubbleColors(val container: Color, val content: Color)
+
+/**
+ * The two bubbles' roles (spec §1): the user's is the sent bubble (`primaryContainer`, white in
+ * both themes), the agent's the received bubble (`surfaceContainer`, label text). Both pairs are
+ * pinned in ColorSchemeContrastTest.
+ */
 @Composable
-internal fun UserBubbleCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    // Brand-tinted in both themes, as Google Messages does: the light lavender, and in dark the
-    // deep indigo container -- primaryFixed stays light in dark mode and glares on a black transcript.
+internal fun bubbleColors(fromUser: Boolean): BubbleColors {
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    Card(
-        modifier,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (dark) scheme.primaryContainer else scheme.primaryFixed,
-            contentColor = if (dark) scheme.onPrimaryContainer else scheme.onPrimaryFixed,
-        ),
-    ) { content() }
+    return if (fromUser) {
+        BubbleColors(scheme.primaryContainer, scheme.onPrimaryContainer)
+    } else {
+        BubbleColors(scheme.surfaceContainer, scheme.onSurface)
+    }
 }
+
+/**
+ * iMessage's bubble (spec §3): a [BubbleCorner] rounded rect with a tail at its bottom corner on
+ * the end side ([tailAtEnd], the user's) or the start side (the agent's). The rect stops
+ * [BubbleTail] short of the tail side and the tail fills that strip.
+ */
+internal class BubbleShape(private val tailAtEnd: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val dp = density.density
+        val tail = BubbleTail.value * dp
+        val right = tailAtEnd == (layoutDirection == LayoutDirection.Ltr)
+        val body = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = if (right) 0f else tail,
+                    top = 0f,
+                    right = if (right) size.width - tail else size.width,
+                    bottom = size.height,
+                    cornerRadius = CornerRadius(BubbleCorner.value * dp),
+                ),
+            )
+        }
+        fun x(u: Float) = if (right) size.width - (TAIL_WIDTH - u) * dp else (TAIL_WIDTH - u) * dp
+        fun y(v: Float) = size.height - (TAIL_HEIGHT - v) * dp
+        val tailPath = Path().apply {
+            moveTo(x(0f), y(0f))
+            cubicTo(x(0.5f), y(9f), x(4f), y(15f), x(13f), y(17.6f))
+            cubicTo(x(6f), y(18f), x(2.2f), y(17f), x(0f), y(15.2f))
+            close()
+        }
+        return Outline.Generic(Path().apply { op(body, tailPath, PathOperation.Union) })
+    }
+}
+
+/** A bubble of either side: its fill and tail, its padding (the tail strip included), and its text colour. */
+@Composable
+internal fun Bubble(fromUser: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = bubbleColors(fromUser)
+    val shape = remember(fromUser) { BubbleShape(tailAtEnd = fromUser) }
+    Box(
+        modifier
+            .background(colors.container, shape)
+            .padding(
+                start = if (fromUser) Spacing.md else Spacing.md + BubbleTail,
+                end = if (fromUser) Spacing.md + BubbleTail else Spacing.md,
+                top = Spacing.sm,
+                bottom = Spacing.sm,
+            ),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides colors.content) { content() }
+    }
+}
+
+/** The user's bubble, shared with the intro's demo so the two never drift. It pads itself: pass bare text. */
+@Composable
+internal fun UserBubbleCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    Bubble(fromUser = true, modifier, content)
 
 @Composable
 private fun UserBubble(message: ChatMessage) {
@@ -95,12 +177,12 @@ private fun UserBubble(message: ChatMessage) {
             // would silently rewrite what they see themselves having sent.
             val text = message.text.trim()
             val said = stringResource(R.string.chat_cd_user_said, text)
-            Text(text, modifier = Modifier.padding(Spacing.base).semantics { contentDescription = said })
+            Text(text, modifier = Modifier.semantics { contentDescription = said })
         }
     }
     Text(
         timeOf(message.at),
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = Spacing.xs),
     )
@@ -120,7 +202,7 @@ internal fun PendingTurn() {
 }
 
 /**
- * An agent turn: no bubble, full width. Trimmed text, not raw: a model
+ * An agent turn: its avatar or trace row, the reply in a received bubble, then cards. Trimmed text, not raw: a model
  * round usually ends in a newline, which Markdown parses as a top-level EOL node and charges
  * another block spacer for; trimming also collapses a card-only turn to just its cards.
  */
@@ -147,9 +229,14 @@ private fun AgentTurn(
             ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty())
         }
         if (body.isNotEmpty()) {
-            // Per turn rather than one container over the transcript: a SelectionContainer
-            // around the LazyColumn would also swallow the taps that open a ChatCardItem.
-            SelectionContainer { MarkdownBubbleText(body) }
+            // Wraps a short reply; never wider than three quarters of the transcript.
+            Box(Modifier.fillMaxWidth(BUBBLE_MAX_FRACTION)) {
+                Bubble(fromUser = false) {
+                    // Per turn rather than one container over the transcript: a SelectionContainer
+                    // around the LazyColumn would also swallow the taps that open a ChatCardItem.
+                    SelectionContainer { MarkdownBubbleText(body) }
+                }
+            }
         }
         if (thinking) ThinkingDots()
         if (message.cards.size >= 2) {
@@ -172,7 +259,7 @@ private fun AgentTurn(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 timeOf(message.at),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             // Only where there is prose to copy: a button that copies "" is a lie.
