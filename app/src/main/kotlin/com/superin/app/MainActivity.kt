@@ -383,6 +383,7 @@ internal fun Shell(
     // Collected here rather than a second time downstream, where two copies of one flow
     // would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
+    // Read here only for My apps' recent-activity row; ActivityRoute still collects its own.
     val activityState by activityViewModel.state.collectAsStateWithLifecycle()
     val openActivityTarget = { target: ActivityTarget ->
         when (target) {
