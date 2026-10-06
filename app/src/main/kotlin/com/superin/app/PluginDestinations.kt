@@ -15,8 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.superin.platform.sdk.AppEntry
@@ -58,8 +62,9 @@ internal val PluginControlsHeight: Dp = (FloatingTouchHeight + FloatingCircleSiz
  * draws its own large title and lays out under the chrome by [LocalChromeInsets], which this adds
  * the circles' row to; it draws under the floating bar, as Store, My apps and Chat do.
  *
- * @param onBack what the Back circle does. A lambda rather than the NavController,
- *   because "pop the plugin off the stack" is the only thing this needs from it.
+ * @param onBack what the Back circle does, at most once per visit (taps during the exit fade are
+ *   dropped). A lambda rather than the NavController, because "pop the plugin off the stack" is
+ *   the only thing this needs from it.
  * @param onAskSuperin what the avatar circle does: the shell switches to Chat and asks the
  *   composer for focus.
  */
@@ -81,13 +86,16 @@ internal fun NavGraphBuilder.pluginDestinations(
             // parent recomposes — re-running the Base64 decode each time, and breaking
             // the `LaunchedEffect(params)` that AppEntry.Content's own docs recommend.
             val params = remember(raw) { AppRegistry.decodeParams(raw) }
+            // Here, where the lifecycle owner is this route's back-stack entry: a second tap during
+            // the exit fade (entry no longer RESUMED) is dropped instead of popping the tab below too.
+            val back = dropUnlessResumed(block = onBack)
             val chrome = LocalChromeInsets.current
             val pluginChrome = remember(chrome) { chrome.add(WindowInsets(top = PluginControlsHeight)) }
             Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalChromeInsets provides pluginChrome) { entry.Content(platform, params) }
                 // Drawn after the plugin, so it floats over the list; placed under the shell's top chrome.
                 PluginTopControls(
-                    onBack,
+                    back,
                     onAskSuperin,
                     Modifier.windowInsetsPadding(chrome.only(WindowInsetsSides.Top)),
                 )
@@ -102,7 +110,15 @@ internal fun NavGraphBuilder.pluginDestinations(
  */
 @Composable
 private fun PluginTopControls(onBack: () -> Unit, onAskSuperin: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth()) {
+    // Read before the plugin's list, which draws from the top of the window under these.
+    Box(
+        modifier
+            .fillMaxWidth()
+            .semantics {
+                isTraversalGroup = true
+                traversalIndex = -1f
+            },
+    ) {
         FloatingCircleButton(
             SdkR.drawable.superin_ic_chevron_left,
             contentDescription = stringResource(SdkR.string.superin_cd_back),

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -492,12 +493,45 @@ class ShellNavigationTest {
         val ask = compose.onNodeWithContentDescription(string(R.string.cd_ask_superin))
             .assertHeightIsAtLeast(48.dp)
             .getUnclippedBoundsInRoot()
+        // The circles' box sits at the shell's top (status bar + 8 dp; Robolectric's status bar is 0),
+        // so the 44 dp circle inside the 48 dp box shows at status + 10 (spec §2).
+        assertEquals(8f, back.top.value, 0.5f)
         assertEquals("one row", back.top.value, ask.top.value, 0.5f)
         assertTrue("Back ${back.right} runs into Ask ${ask.left}", back.right < ask.left)
         // The app's name is said once, by the plugin's own large title: no app bar repeats it.
         compose.onAllNodesWithText(string(R.string.test_app_todo)).assertCountEquals(1)
         val title = compose.onNode(hasText(string(R.string.test_app_todo)) and isHeading()).getUnclippedBoundsInRoot()
         assertTrue("title starts at ${title.top}, circles end at ${back.bottom}", title.top >= back.bottom)
+    }
+
+    @Test
+    fun `a double tap on Back pops the plugin once, not the tab under it too`() {
+        start()
+        openTodoFromTheStore()
+
+        // Both taps land while the route is still fading out: a frozen clock keeps the circle on screen.
+        compose.mainClock.autoAdvance = false
+        val back = compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back))
+        back.performClick()
+        back.performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        compose.onNode(hasText(string(R.string.store_title)) and isHeading()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `TalkBack reads a plugin route's Back and Ask circles before the plugin`() {
+        start()
+        openTodoFromTheStore()
+
+        val back = hasContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back))
+        compose.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.IsTraversalGroup, true) and
+                SemanticsMatcher.expectValue(SemanticsProperties.TraversalIndex, -1f) and
+                hasAnyDescendant(back) and
+                hasAnyDescendant(hasContentDescription(string(R.string.cd_ask_superin))),
+        ).assertExists()
     }
 
     @Test
