@@ -95,16 +95,16 @@ over each surface they are used on.
 | dialog | `#FFFFFF` | `#2C2C30` | `surfaceContainerHigh` (dialogs, menus); `surfaceContainerHighest` one step further |
 | label | `#0A0A0F` | `#FFFFFF` | `onBackground`, `onSurface` |
 | label2 | `#636368` | `#9C9CA4` | `onSurfaceVariant`; secondary text **on card and background only** |
-| outline | `#8E8E93` | `#6F6F75` | `outline`; unchecked rings, field borders (≥ 3:1 non-text) |
+| outline | `#8A8A8F` | `#7A7A80` | `outline`; unchecked rings, field borders (≥ 3:1 non-text) |
 | hairline | `rgba(0,0,0,.08)` | `rgba(255,255,255,.12)` | `outlineVariant`; 0.5 dp chrome edge, separators |
-| tint | `#3150F5` | `#8C9BFF` | `primary`; sent bubble light `#3150F5`, dark `#3D5AFE` |
+| tint | `#3150F5` | `#98A5FF` | `primary`; sent bubble light `#3150F5`, dark `#3D5AFE` |
 | tintSoft | tint @ 10% | `#7C8DFF` @ 16% | `secondaryContainer` (+ `onSecondaryContainer` = tint) → `FilledTonalButton` is the tinted capsule |
 | grayFill | `rgba(118,118,128,.12)` | `rgba(118,118,128,.24)` | segmented track, gray "Install/Open" capsule, "…" circle |
 | segmentThumb | `#FFFFFF` | `#5A5A60` | the selected segment (dark `grayFill` over black equals `card`, so a card-coloured thumb would vanish; white on `#5A5A60` is 6.8:1) |
 | activeDot | `#16A34A` | `#16A34A` | My apps "Active" status dot (the Green hue; the word beside it carries the meaning) |
 | receivedBubble | `#E9E9EF` | `#2A2A2F` | `surfaceContainer`; the agent's bubble (text on it is `label`) |
-| red | `#C8251C` | `#FF6961` | `error`; destructive text and capsules |
-| redSoft | red @ 10% | red @ 16% | destructive capsule fill |
+| red | `#BF1F17` | `#FF7A73` | `error`; destructive text and capsules |
+| redSoft | red @ 10% | red @ 12% | destructive capsule fill |
 | frosted | `rgba(250,250,253,.94)` | `rgba(30,30,34,.94)` | floating chrome; **alpha 0.94 is both the value and the floor token** (`FrostedAlphaFloor`). At 0.90, tint on frosted over black is 4.47:1, which fails. The test composites at the floor |
 | edgeFade | groupedBackground @ 98.5% → 0 | same | scroll-edge gradient |
 
@@ -114,14 +114,14 @@ keeps the `lightColorScheme()`/`darkColorScheme()` default. The test enumerates 
 | Roles | Light / Dark | Read by |
 |---|---|---|
 | `primaryContainer` / `onPrimaryContainer` | sent bubble `#3150F5` / `#3D5AFE`, on = white | `UserBubbleCard`, FABs until they are deleted |
-| `secondary`, `tertiary` / `on*` | = `primary` / white (light), `#8C9BFF` / black (dark) | the teal and green identities are gone; stray reads become tint |
+| `secondary`, `tertiary` / `on*` | = `primary` / white (light), `#98A5FF` / black (dark) | the teal and green identities are gone; stray reads become tint |
 | `tertiaryContainer` / `onTertiaryContainer` | = `tintSoft` / tint | nothing new |
 | `errorContainer` / `onErrorContainer` | = `redSoft` / red | `StatusPill` Attention |
-| `onError` | white | |
+| `onError` | white (light) / black (dark) | |
 | `surfaceVariant` | = `surfaceContainerHighest` | `SuperinSkeleton` fill only. The old `onSurfaceVariant/surfaceVariant` test pair is dropped: no text sits on it |
 | `surfaceBright`, `surfaceDim` | = card / = groupedBackground | `SuperinSkeleton` shimmer |
 | `surfaceContainerHighest` | `#E3E3E9` / `#3A3A3F` | M3 `TextField` container, `Switch` track |
-| `inverseSurface` / `inverseOnSurface` / `inversePrimary` | `#1C1C1F` / `#F4F5FA` / `#8C9BFF` (light), `#F4F5FA` / `#1C1C1F` / `#3150F5` (dark) | snackbar capsule |
+| `inverseSurface` / `inverseOnSurface` / `inversePrimary` | `#1C1C1F` / `#F4F5FA` / `#98A5FF` (light), `#F4F5FA` / `#1C1C1F` / `#3150F5` (dark) | snackbar capsule |
 | every `*Fixed`, `*FixedDim`, `on*Fixed*` | the tintSoft / tint pair (solid) | nothing after F1: `AppAccent` moves to hues and `Mood.colors()` moves to hues in F1 |
 | `surfaceTint` | = `primary` | M3 tonal elevation (unused: flat) |
 | `scrim` | black | sheets, dialogs |
@@ -136,6 +136,12 @@ Values differ from the mock CSS in three places. The mock values fail WCAG AA:
 - the mock's label3 (alpha .34) measures 1.9:1, so it is no longer used for text, and a
   placeholder uses label2;
 - the mock's light red `#E5352B` measures 4.3:1 on a card.
+
+Every fill, ring and capsule is pinned on **each surface it can sit on**: card, grouped
+background, sheet and `elevatedCard`. On 2026-10-06 the Task 3 review found that
+card-only pins hid five failures. So light red became `#BF1F17`, outline became
+`#8A8A8F` / `#7A7A80`, dark tint became `#98A5FF`, dark red became `#FF7A73`, and dark
+`redSoft` dropped to 12%.
 
 **Per-app hues.** `AppAccent` changes from 3 values to 8 named hues. The glyph on each is
 white. The value is the same in light and dark. Hues are decorative identity only: they are
