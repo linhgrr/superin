@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -40,6 +41,8 @@ import com.superin.platform.sdk.ui.frosted
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.thumbAt
 import com.superin.platform.sdk.R as SdkR
 
 /** One tab of the shell's bar: its route, its label, and its outline and filled glyphs. */
@@ -69,6 +72,7 @@ internal val TABS = listOf(
 )
 
 internal const val TAB_BAR_TAG = "capsule_tab_bar"
+internal const val TAB_INDICATOR_TAG = "capsule_tab_indicator"
 private val TabBarHeight = 62.dp
 private val TabIconSize = 24.dp
 
@@ -86,8 +90,9 @@ internal val TabBarClearance = TabBarHeight + Spacing.sm * 2
 
 /**
  * The shell's floating tab bar (spec §2): a frosted capsule, 62 dp tall. The lit tab shows a
- * tintSoft pill, its filled glyph and a tint label. Each tab is a Tab in one selectable group.
- * Selection is the caller's: [selected] is the launching tab on a plugin route (Shell).
+ * tintSoft pill that slides between tabs, its filled glyph and a tint label. Each tab is a Tab
+ * in one selectable group. Selection is the caller's: [selected] is the launching tab on a
+ * plugin route (Shell).
  */
 @Composable
 internal fun CapsuleTabBar(
@@ -97,7 +102,8 @@ internal fun CapsuleTabBar(
     modifier: Modifier = Modifier,
 ) {
     val c = SuperinTheme.colors
-    Row(
+    val litIndex = tabs.indexOfFirst { it.route == selected }
+    Box(
         modifier
             .widthIn(max = TabBarMaxWidth)
             .fillMaxWidth()
@@ -108,36 +114,48 @@ internal fun CapsuleTabBar(
             .testTag(TAB_BAR_TAG)
             .frosted(PillShape)
             .padding(Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEach { tab ->
-            val lit = tab.route == selected
-            val color = if (lit) c.tint else c.label
-            Column(
+        if (litIndex >= 0) {
+            // One pill behind the row, so it slides rather than jumping from tab to tab. An opaque
+            // card base under the translucent tintSoft: over frosted alone, with black content
+            // scrolled beneath, the tint label would fall to 4.27:1 (Task 1's pin).
+            Box(
                 Modifier
-                    .weight(1f)
                     .fillMaxHeight()
-                    .clip(PillShape)
-                    // An opaque card base under the translucent tintSoft: over frosted alone, with black
-                    // content scrolled beneath, the tint label would fall to 4.27:1 (Task 1's pin).
-                    .then(if (lit) Modifier.background(c.card).background(c.tintSoft) else Modifier)
-                    .selectable(selected = lit, role = Role.Tab, onClick = { onSelect(tab.route) }),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    painterResource(if (lit) tab.selectedIcon else tab.icon),
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(TabIconSize),
-                )
-                Text(
-                    stringResource(tab.label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    .fillMaxWidth(1f / tabs.size)
+                    .thumbAt(litIndex)
+                    .testTag(TAB_INDICATOR_TAG)
+                    .background(c.card, PillShape)
+                    .background(c.tintSoft, PillShape),
+            )
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEach { tab ->
+                val lit = tab.route == selected
+                val color = animatedColor(if (lit) c.tint else c.label)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(PillShape)
+                        .selectable(selected = lit, role = Role.Tab, onClick = { onSelect(tab.route) }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        painterResource(if (lit) tab.selectedIcon else tab.icon),
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(TabIconSize),
+                    )
+                    Text(
+                        stringResource(tab.label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

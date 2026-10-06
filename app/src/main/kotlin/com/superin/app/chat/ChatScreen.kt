@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
@@ -51,6 +52,7 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
@@ -381,64 +383,73 @@ fun ChatScreen(
                     }
                 },
             ) { padding ->
-                if (visible.isEmpty()) {
-                    // A turn always puts the user's own bubble in `visible` first, so this is
-                    // never the screen a streaming reply arrives on.
-                    ChatEmptyState(
-                        installed = installed,
-                        bundled = bundled,
-                        apps = apps,
-                        pendingInstalls = pendingInstalls,
-                        givenName = givenName,
-                        onPrompt = onPrompt,
-                        onInstall = onInstall,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = padding,
-                    )
-                } else {
-                    val animateItems = ValueAnimator.areAnimatorsEnabled()
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            start = Spacing.base,
-                            end = Spacing.base,
-                            top = padding.calculateTopPadding() + Spacing.sm,
-                            bottom = padding.calculateBottomPadding() + Spacing.base,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        if (state.messageCursor != null) {
-                            item { SuperinLoadMoreRow(onLoadOlderMessages) }
-                        }
-                        item { TranscriptTime(visible.first().at) }
-                        items(visible, key = { it.displayKey }) { message ->
-                            val retry = retryText[message.displayKey]?.let {
-                                { sendPrompt(it, state.streaming, onSend) }
+                // The empty state and the transcript crossfade. Keyed by emptiness, not by the list,
+                // so a new message updates the transcript in place; and the outgoing side keeps its
+                // own `shown`, so a transcript fading out after New chat still has rows to draw.
+                AnimatedContent(
+                    targetState = visible,
+                    contentKey = { it.isEmpty() },
+                    transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
+                    label = "transcript",
+                ) { shown ->
+                    if (shown.isEmpty()) {
+                        // A turn always puts the user's own bubble in `visible` first, so this is
+                        // never the screen a streaming reply arrives on.
+                        ChatEmptyState(
+                            installed = installed,
+                            bundled = bundled,
+                            apps = apps,
+                            pendingInstalls = pendingInstalls,
+                            givenName = givenName,
+                            onPrompt = onPrompt,
+                            onInstall = onInstall,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = padding,
+                        )
+                    } else {
+                        val animateItems = ValueAnimator.areAnimatorsEnabled()
+                        val newest = shown.last()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                start = Spacing.base,
+                                end = Spacing.base,
+                                top = padding.calculateTopPadding() + Spacing.sm,
+                                bottom = padding.calculateBottomPadding() + Spacing.base,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            if (state.messageCursor != null) {
+                                item { SuperinLoadMoreRow(onLoadOlderMessages) }
                             }
-                            // ponytail: fade + placement only; the spec's 8 dp rise is skipped.
-                            // Removals are instant: a fading-out pending turn lingered as a ghost under the reply.
-                            Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) {
-                                ChatBubble(
-                                    message,
-                                    entitledAppIds,
-                                    bundled,
-                                    platform,
-                                    apps,
-                                    onOpen,
-                                    thinking = state.streaming && message === visible.last() && message.text.isBlank(),
-                                    dismissed = state.dismissedSuggestions,
-                                    pendingInstalls = pendingInstalls,
-                                    onInstall = onInstall,
-                                    onDismissSuggestion = onDismissSuggestion,
-                                    retry = retry,
-                                )
+                            item { TranscriptTime(shown.first().at) }
+                            items(shown, key = { it.displayKey }) { message ->
+                                val retry = retryText[message.displayKey]?.let {
+                                    { sendPrompt(it, state.streaming, onSend) }
+                                }
+                                Box(rowMotion(animateItems)) {
+                                    ChatBubble(
+                                        message,
+                                        entitledAppIds,
+                                        bundled,
+                                        platform,
+                                        apps,
+                                        onOpen,
+                                        thinking = state.streaming && message === newest && message.text.isBlank(),
+                                        dismissed = state.dismissedSuggestions,
+                                        pendingInstalls = pendingInstalls,
+                                        onInstall = onInstall,
+                                        onDismissSuggestion = onDismissSuggestion,
+                                        retry = retry,
+                                    )
+                                }
                             }
-                        }
-                        if (pendingTurn) {
-                            item(key = "pending") {
-                                Box(if (animateItems) Modifier.animateItem(fadeOutSpec = null) else Modifier) {
-                                    PendingTurn()
+                            if (pendingTurn) {
+                                item(key = "pending") {
+                                    Box(rowMotion(animateItems)) {
+                                        PendingTurn()
+                                    }
                                 }
                             }
                         }
@@ -472,6 +483,14 @@ fun ChatScreen(
         )
     }
 }
+
+/**
+ * A transcript row fades and places in with the app's motion. ponytail: fade + placement only;
+ * the spec's 8 dp rise is skipped. Removals are instant: a fading-out pending turn lingered as a
+ * ghost under the reply.
+ */
+private fun LazyItemScope.rowMotion(animate: Boolean): Modifier =
+    if (animate) Modifier.animateItem(Motion.fast(), Motion.medium(), fadeOutSpec = null) else Modifier
 
 /** A prompt that sends as it is, unless a turn is already streaming. */
 private fun sendPrompt(text: String, streaming: Boolean, onSend: (String) -> Unit) {

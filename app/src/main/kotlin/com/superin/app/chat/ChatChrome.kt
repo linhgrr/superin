@@ -1,6 +1,13 @@
 package com.superin.app.chat
 
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,6 +28,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,14 +54,19 @@ import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.frosted
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animated
 import com.superin.platform.sdk.R as SdkR
 
 private val HeaderAvatarSize = 52.dp
 private val PillHeight = 32.dp
 private val PillChevronSize = 14.dp
+
+/** How far a new status rises into the pill as it fades in. */
+private val StatusRise = 5.dp
 
 /** How far Chat's floating controls reach below the shell's top chrome: the avatar, then the pill's touch row. */
 internal val ChatControlsHeight = HeaderAvatarSize + FloatingTouchHeight
@@ -138,15 +151,29 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
+            // A new status fades in rising a few dp as the old one fades out above it, and the size
+            // transform eases the pill's width between the two -- the pill's animateContentSize.
             // Shrinks before the chevron does: a long "Đang dùng …" ellipsizes, the "›" stays.
-            Text(
-                text,
-                style = MaterialTheme.typography.titleSmall,
-                color = c.label,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            val rise = with(LocalDensity.current) { StatusRise.roundToPx() }
+            AnimatedContent(
+                targetState = text,
                 modifier = Modifier.weight(1f, fill = false),
-            )
+                transitionSpec = {
+                    (fadeIn(Motion.fast()) + slideInVertically(Motion.fast()) { rise }) togetherWith
+                        (fadeOut(Motion.fast()) + slideOutVertically(Motion.fast()) { -rise }) using
+                        SizeTransform { _, _ -> Motion.medium() }
+                },
+                contentAlignment = Alignment.CenterStart,
+                label = "pillStatus",
+            ) { status ->
+                Text(
+                    status,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Icon(
                 painterResource(SdkR.drawable.superin_ic_chevron_right),
                 contentDescription = null,
@@ -335,7 +362,7 @@ internal fun InstalledAppChip(
 
 /**
  * The composer (spec §3): the "+" circle that opens the Apps sheet, the capsule field growing to
- * six lines, and on its last line a mic while the draft is empty and the device can listen
+ * six lines, and on its last line a mic while the draft is blank and the device can listen
  * ([onDictate] non-null) -- otherwise the send circle.
  */
 @Composable
@@ -379,32 +406,35 @@ internal fun ChatComposer(
                 enabled = !streaming && appsKnown,
             )
         },
-        trailing = {
-            if (draft.text.isBlank() && onDictate != null) {
+        // The field swaps these itself: the mic while the draft is blank, send once there are words.
+        emptyTrailing = onDictate?.let { dictate ->
+            {
                 IconButton(
-                    onClick = onDictate,
+                    onClick = dictate,
                     enabled = !streaming,
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = SuperinTheme.colors.label2),
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = SuperinTheme.colors.label2)
+                        .animated(!streaming),
                 ) {
                     Icon(
                         painterResource(SdkR.drawable.superin_ic_mic),
                         contentDescription = stringResource(R.string.cd_dictate),
                     )
                 }
-            } else {
-                // M3's default: a 40 dp circle inside a 48 dp touch target.
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                    ),
-                ) {
-                    Icon(
-                        painterResource(SdkR.drawable.superin_ic_send),
-                        contentDescription = stringResource(R.string.cd_send),
-                    )
-                }
+            }
+        },
+        trailing = {
+            // M3's default: a 40 dp circle inside a 48 dp touch target.
+            FilledIconButton(
+                onClick = onSend,
+                enabled = canSend,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ).animated(canSend),
+            ) {
+                Icon(
+                    painterResource(SdkR.drawable.superin_ic_send),
+                    contentDescription = stringResource(R.string.cd_send),
+                )
             }
         },
     )

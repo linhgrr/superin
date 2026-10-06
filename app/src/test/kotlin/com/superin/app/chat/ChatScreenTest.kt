@@ -549,6 +549,27 @@ class ChatScreenTest {
     }
 
     @Test
+    fun `a status change crossfades the pill's words and keeps it the one live region`() {
+        val asked = listOf(ChatMessage("hi", fromUser = true, id = "u1"))
+        val state = mutableStateOf(ChatUiState(messages = asked))
+        renderScreen(state, mutableStateOf(null))
+        val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val ready = string(SdkR.string.superin_agent_name)
+        val thinking = string(R.string.chat_thinking)
+
+        // Mid-fade both words are in the pill, and still in its one live node -- never two.
+        compose.mainClock.autoAdvance = false
+        state.value = ChatUiState(messages = asked, streaming = true)
+        fadeHalfway()
+        compose.onNode(live).assert(hasText(ready)).assert(hasText(thinking))
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNode(live).assert(hasText(thinking))
+        compose.onNodeWithText(ready).assertDoesNotExist()
+    }
+
+    @Test
     fun `mid-turn the sheet's send-now chips wait while its draft chips stay live`() {
         val entry = PromptedEntry("todo", sendNow = true, more = listOf(AppPrompt(R.string.action_upgrade)))
         val streaming = ChatUiState(messages = listOf(ChatMessage("hi", fromUser = true, id = "u1")), streaming = true)

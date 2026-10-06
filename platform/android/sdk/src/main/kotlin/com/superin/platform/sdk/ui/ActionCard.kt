@@ -31,6 +31,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animated
 
 /**
  * A result card in chat (spec §3): which app, what happened, the thing itself, and at most two
@@ -148,7 +149,7 @@ fun DefaultChatCard(icon: AppIcon, accent: AppAccent, appName: String, card: Cha
 /**
  * A chat card's footer action (spec §3 Cards): a tinted capsule ("Edit", "Open"), or with
  * [destructive] a red-soft one ("Delete"). [ActionCard]'s footer right-aligns them. M3 gives the
- * button its 48 dp touch height.
+ * button its 48 dp touch height; enabling or disabling it eases its colours.
  */
 @Composable
 fun CardAction(
@@ -168,7 +169,7 @@ fun CardAction(
             ButtonDefaults.filledTonalButtonColors(containerColor = c.redSoft, contentColor = c.red)
         } else {
             ButtonDefaults.filledTonalButtonColors()
-        },
+        }.animated(enabled),
     ) { Text(label) }
 }
 

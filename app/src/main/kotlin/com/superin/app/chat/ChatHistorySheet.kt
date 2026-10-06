@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinSheet
 import com.superin.platform.sdk.ui.insetGroupItem
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -124,20 +126,31 @@ private fun ChatHistoryList(
     // open across midnight keeps yesterday's grouping until reopened.
     val now = remember { System.currentTimeMillis() }
     val groups = remember(content.items) { groupHistory(content.items, now, ZoneId.systemDefault()) }
+    // Every row animates its place, so a delete closes the gap and a loaded page fades in.
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.base)) {
         groups.forEach { (bucket, rows) ->
-            item(key = bucket) { SectionHeader(stringResource(bucket.label())) }
+            item(key = bucket) { SectionHeader(stringResource(bucket.label()), rowMotion()) }
             itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
-                ChatHistoryRow(row, onSelect, onLongPress, Modifier.insetGroupItem(i, rows.size), separator = i > 0)
+                ChatHistoryRow(
+                    row,
+                    onSelect,
+                    onLongPress,
+                    rowMotion().insetGroupItem(i, rows.size),
+                    separator = i > 0,
+                )
             }
         }
         // Only while the server says there is another page. Cursor, not page number --
         // same idiom TodoViewModel.loadMore uses.
         if (content.nextCursor != null) {
-            item { SuperinLoadMoreRow(onLoadMore) }
+            item(key = LOAD_MORE_KEY) { SuperinLoadMoreRow(onLoadMore, rowMotion()) }
         }
     }
 }
+
+private const val LOAD_MORE_KEY = "load_more"
+
+private fun LazyItemScope.rowMotion(): Modifier = Modifier.animateItem(Motion.fast(), Motion.medium(), Motion.fast())
 
 private fun HistoryBucket.label() = when (this) {
     HistoryBucket.Today -> R.string.chat_history_today

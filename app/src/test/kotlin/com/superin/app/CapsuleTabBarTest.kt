@@ -1,5 +1,8 @@
 package com.superin.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,6 +11,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -18,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.store.assertOneWholeLine
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,4 +80,32 @@ class CapsuleTabBarTest {
         compose.setContent { SuperinTheme { CapsuleTabBar(TABS, selected = "apps", onSelect = {}) } }
         TABS.forEach { compose.onNodeWithText(string(it.label), useUnmergedTree = true).assertOneWholeLine() }
     }
+
+    @Test
+    fun `switching tabs slides the lit pill under the new tab`() {
+        var selected by mutableStateOf("chat")
+        compose.setContent { SuperinTheme { CapsuleTabBar(TABS, selected = selected, onSelect = {}) } }
+        val chat = tab(R.string.tab_chat).getBoundsInRoot()
+        val profile = tab(R.string.tab_profile).getBoundsInRoot()
+
+        // Mid-slide the pill is on its way, between the two tabs: it moves, it does not jump.
+        compose.mainClock.autoAdvance = false
+        selected = "profile"
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_SLIDE_MS)
+        val moving = compose.onNodeWithTag(TAB_INDICATOR_TAG).getBoundsInRoot()
+        assertTrue("pill at ${moving.left}, chat ${chat.left}, profile ${profile.left}", moving.left > chat.left)
+        assertTrue("pill at ${moving.left}, profile at ${profile.left}", moving.left < profile.left)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val settled = compose.onNodeWithTag(TAB_INDICATOR_TAG).getBoundsInRoot()
+        assertEquals(profile.left.value, settled.left.value, 1f)
+        assertEquals(profile.right.value, settled.right.value, 1f)
+        assertEquals(profile.top.value, settled.top.value, 1f)
+        assertEquals(profile.bottom.value, settled.bottom.value, 1f)
+    }
 }
+
+/** Inside the slide: Motion.medium's spring is still travelling here. */
+private const val MID_SLIDE_MS = 64L
