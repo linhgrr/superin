@@ -13,9 +13,9 @@ import androidx.compose.ui.graphics.Color
  * the background alike; text colours are opaque.
  */
 private val Iris = Color(0xFF3150F5)
-private val IrisDark = Color(0xFF8C9BFF)
-private val RedLight = Color(0xFFC8251C)
-private val RedDark = Color(0xFFFF6961)
+private val IrisDark = Color(0xFF98A5FF)
+private val RedLight = Color(0xFFBF1F17)
+private val RedDark = Color(0xFFFF7A73)
 
 /** At or above this, text on the frosted chrome survives any content scrolling beneath it. */
 const val FROSTED_ALPHA_FLOOR = 0.94f
@@ -50,7 +50,7 @@ internal val LightSuperinColors = SuperinColors(
     elevatedCard = Color(0xFFFFFFFF),
     label = Color(0xFF0A0A0F),
     label2 = Color(0xFF636368),
-    outline = Color(0xFF8E8E93),
+    outline = Color(0xFF8A8A8F),
     hairline = Color(0x14000000),
     tint = Iris,
     tintSoft = Color(0x1A3150F5),
@@ -59,7 +59,7 @@ internal val LightSuperinColors = SuperinColors(
     sentBubble = Iris,
     receivedBubble = Color(0xFFE9E9EF),
     red = RedLight,
-    redSoft = Color(0x1AC8251C),
+    redSoft = Color(0x1ABF1F17),
     frosted = Color(0xF0FAFAFD),
     activeDot = Color(0xFF16A34A),
 )
@@ -71,7 +71,7 @@ internal val DarkSuperinColors = SuperinColors(
     elevatedCard = Color(0xFF2A2A2F),
     label = Color(0xFFFFFFFF),
     label2 = Color(0xFF9C9CA4),
-    outline = Color(0xFF6F6F75),
+    outline = Color(0xFF7A7A80),
     hairline = Color(0x1FFFFFFF),
     tint = IrisDark,
     tintSoft = Color(0x297C8DFF),
@@ -80,7 +80,7 @@ internal val DarkSuperinColors = SuperinColors(
     sentBubble = Color(0xFF3D5AFE),
     receivedBubble = Color(0xFF2A2A2F),
     red = RedDark,
-    redSoft = Color(0x29FF6961),
+    redSoft = Color(0x1FFF7A73),
     frosted = Color(0xF01E1E22),
     activeDot = Color(0xFF16A34A),
 )
@@ -90,7 +90,7 @@ internal val DarkSuperinColors = SuperinColors(
  * identity only -- never a text colour. Teal, Green, Sky and Orange are the -600 shades of the
  * mock's hues: the mock's own values put a white glyph under WCAG 1.4.11's 3:1.
  */
-internal val Hues: Map<String, Color> = linkedMapOf(
+internal val Hues: Map<String, Color> = mapOf(
     "Iris" to Iris,
     "Teal" to Color(0xFF0D9488),
     "Green" to Color(0xFF16A34A),

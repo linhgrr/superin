@@ -1,9 +1,13 @@
 package com.superin.platform.sdk.ui.theme
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
@@ -13,7 +17,7 @@ import kotlin.math.min
  * Every pair the screens draw clears WCAG AA in both themes (spec §1 Colour): 4.5:1 for text,
  * 3:1 for a graphic (the white glyph on a hue, the unchecked ring). A translucent colour is
  * composited over the surface it actually sits on before measuring -- iOS-style fills read
- * differently on a card and on the background, and both are checked.
+ * differently on a card, the background, a sheet and an elevated card, and all are checked.
  */
 class ColorSchemeContrastTest {
     private fun contrast(a: Color, b: Color): Double {
@@ -22,7 +26,7 @@ class ColorSchemeContrastTest {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
-    private data class Pair(
+    private data class ContrastCase(
         val label: String,
         val fg: Color,
         val bg: Color,
@@ -30,57 +34,74 @@ class ColorSchemeContrastTest {
         val min: Double = 4.5,
     )
 
-    private fun pairs(s: ColorScheme, c: SuperinColors, worstUnderChrome: Color) = listOf(
-        Pair("onPrimary/primary", s.onPrimary, s.primary, c.card),
-        Pair("onPrimaryContainer/primaryContainer (sent bubble)", s.onPrimaryContainer, s.primaryContainer, c.card),
-        Pair("onSecondaryContainer/secondaryContainer on card", s.onSecondaryContainer, s.secondaryContainer, c.card),
-        Pair(
-            "onSecondaryContainer/secondaryContainer on background",
-            s.onSecondaryContainer,
-            s.secondaryContainer,
-            s.background,
-        ),
-        Pair("onError/error", s.onError, s.error, c.card),
-        Pair("onErrorContainer/errorContainer on card", s.onErrorContainer, s.errorContainer, c.card),
-        Pair("onBackground/background", s.onBackground, s.background, s.background),
-        Pair("onSurface/surface", s.onSurface, s.surface, s.surface),
-        Pair("onSurfaceVariant/background", s.onSurfaceVariant, s.background, s.background),
-        Pair("onSurfaceVariant/card", s.onSurfaceVariant, c.card, c.card),
-        Pair("onSurfaceVariant/sheetSurface", s.onSurfaceVariant, c.sheetSurface, c.sheetSurface),
-        Pair("onSurfaceVariant/elevatedCard", s.onSurfaceVariant, c.elevatedCard, c.elevatedCard),
-        Pair("onSurfaceVariant/receivedBubble", s.onSurfaceVariant, c.receivedBubble, c.receivedBubble),
-        Pair("onSurfaceVariant/dialog", s.onSurfaceVariant, s.surfaceContainerHigh, s.surfaceContainerHigh),
-        Pair("onSurface/receivedBubble", s.onSurface, s.surfaceContainer, s.surfaceContainer),
-        Pair("onSurface/surfaceContainerHighest", s.onSurface, s.surfaceContainerHighest, s.surfaceContainerHighest),
-        Pair("onPrimaryFixed/primaryFixed", s.onPrimaryFixed, s.primaryFixed, s.primaryFixed),
-        Pair("inverseOnSurface/inverseSurface (snackbar)", s.inverseOnSurface, s.inverseSurface, s.inverseSurface),
-        Pair("primary/background", s.primary, s.background, s.background),
-        Pair("primary/card", s.primary, c.card, c.card),
-        Pair("error/background", s.error, s.background, s.background),
-        Pair("error/card", s.error, c.card, c.card),
-        Pair("tint/grayFill on card", c.tint, c.grayFill, c.card),
-        Pair("label/grayFill on background", c.label, c.grayFill, s.background),
-        Pair("label/segmentThumb", c.label, c.segmentThumb, c.segmentThumb),
-        Pair(
-            "label/frosted over worst content",
-            c.label,
-            c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR),
-            worstUnderChrome,
-        ),
-        Pair("tint/frosted over worst content", c.tint, c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR), worstUnderChrome),
-        Pair(
-            "label2/frosted over worst content (placeholder)",
-            c.label2,
-            c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR),
-            worstUnderChrome,
-        ),
-        Pair("outline/card (ring, non-text)", c.outline, c.card, c.card, 3.0),
+    /** Every surface a fill, a ring or a tinted text can sit on. */
+    private fun surfaces(s: ColorScheme, c: SuperinColors) = listOf(
+        "card" to c.card,
+        "background" to s.background,
+        "sheet" to c.sheetSurface,
+        "elevatedCard" to c.elevatedCard,
     )
 
-    private fun hueGlyphs() = Hues.map { (name, hue) -> Pair("white glyph/$name", Color.White, hue, hue, 3.0) }
+    private fun cases(s: ColorScheme, c: SuperinColors, worstUnderChrome: Color): List<ContrastCase> {
+        val frosted = c.frosted.copy(alpha = FROSTED_ALPHA_FLOOR)
+        val onEverySurface = surfaces(s, c).flatMap { (name, under) ->
+            listOf(
+                ContrastCase(
+                    "onSecondaryContainer/secondaryContainer on $name",
+                    s.onSecondaryContainer,
+                    s.secondaryContainer,
+                    under,
+                ),
+                ContrastCase("onErrorContainer/errorContainer on $name", s.onErrorContainer, s.errorContainer, under),
+                ContrastCase("tint/grayFill on $name", c.tint, c.grayFill, under),
+                ContrastCase("label/grayFill on $name", c.label, c.grayFill, under),
+                ContrastCase("primary/$name", s.primary, under, under),
+                ContrastCase("error/$name", s.error, under, under),
+                ContrastCase("outline/$name (ring, non-text)", c.outline, under, under, 3.0),
+            )
+        }
+        return onEverySurface + listOf(
+            ContrastCase("onPrimary/primary", s.onPrimary, s.primary, c.card),
+            ContrastCase(
+                "onPrimaryContainer/primaryContainer (sent bubble)",
+                s.onPrimaryContainer,
+                s.primaryContainer,
+                c.card,
+            ),
+            ContrastCase("onError/error", s.onError, s.error, c.card),
+            ContrastCase("onBackground/background", s.onBackground, s.background, s.background),
+            ContrastCase("onSurface/surface", s.onSurface, s.surface, s.surface),
+            ContrastCase("onSurfaceVariant/background", s.onSurfaceVariant, s.background, s.background),
+            ContrastCase("onSurfaceVariant/card", s.onSurfaceVariant, c.card, c.card),
+            ContrastCase("onSurfaceVariant/sheetSurface", s.onSurfaceVariant, c.sheetSurface, c.sheetSurface),
+            ContrastCase("onSurfaceVariant/elevatedCard", s.onSurfaceVariant, c.elevatedCard, c.elevatedCard),
+            ContrastCase("onSurfaceVariant/receivedBubble", s.onSurfaceVariant, c.receivedBubble, c.receivedBubble),
+            ContrastCase("onSurfaceVariant/dialog", s.onSurfaceVariant, s.surfaceContainerHigh, s.surfaceContainerHigh),
+            ContrastCase("onSurface/receivedBubble", s.onSurface, s.surfaceContainer, s.surfaceContainer),
+            ContrastCase(
+                "onSurface/surfaceContainerHighest",
+                s.onSurface,
+                s.surfaceContainerHighest,
+                s.surfaceContainerHighest,
+            ),
+            ContrastCase("onPrimaryFixed/primaryFixed", s.onPrimaryFixed, s.primaryFixed, s.primaryFixed),
+            ContrastCase(
+                "inverseOnSurface/inverseSurface (snackbar)",
+                s.inverseOnSurface,
+                s.inverseSurface,
+                s.inverseSurface,
+            ),
+            ContrastCase("label/segmentThumb", c.label, c.segmentThumb, c.segmentThumb),
+            ContrastCase("label/frosted over worst content", c.label, frosted, worstUnderChrome),
+            ContrastCase("tint/frosted over worst content", c.tint, frosted, worstUnderChrome),
+            ContrastCase("label2/frosted over worst content (placeholder)", c.label2, frosted, worstUnderChrome),
+        )
+    }
+
+    private fun hueGlyphs() = Hues.map { (name, hue) -> ContrastCase("white glyph/$name", Color.White, hue, hue, 3.0) }
 
     private fun assertAllPass(name: String, s: ColorScheme, c: SuperinColors, worst: Color) {
-        val failures = (pairs(s, c, worst) + hueGlyphs()).mapNotNull { p ->
+        val failures = (cases(s, c, worst) + hueGlyphs()).mapNotNull { p ->
             val bg = p.bg.compositeOver(p.over)
             val ratio = contrast(p.fg.compositeOver(bg), bg)
             if (ratio < p.min) "  %s: %.2f:1 (needs %.1f)".format(p.label, ratio, p.min) else null
@@ -106,5 +127,19 @@ class ColorSchemeContrastTest {
     @Test fun `the selected segment is visible on its track in dark`() {
         val track = DarkSuperinColors.grayFill.compositeOver(SuperinDarkColors.background)
         assertTrue(contrast(DarkSuperinColors.segmentThumb, track) > 1.5)
+    }
+
+    @Test fun `derived roles are set, not M3 defaults`() {
+        listOf(
+            Triple(SuperinLightColors, lightColorScheme(), "light"),
+            Triple(SuperinDarkColors, darkColorScheme(), "dark"),
+        ).forEach { (ours, m3, name) ->
+            assertNotEquals("$name surfaceTint", m3.surfaceTint, ours.surfaceTint)
+            assertNotEquals("$name inverseSurface", m3.inverseSurface, ours.inverseSurface)
+            assertNotEquals("$name tertiary", m3.tertiary, ours.tertiary)
+            assertNotEquals("$name primaryFixed", m3.primaryFixed, ours.primaryFixed)
+            assertNotEquals("$name onErrorContainer", m3.onErrorContainer, ours.onErrorContainer)
+            assertEquals("$name scrim", Color.Black, ours.scrim)
+        }
     }
 }
