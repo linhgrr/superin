@@ -1,6 +1,12 @@
 package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,12 +45,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 
 /**
  * The shared empty / first-run / full-screen-error layout: mascot, title, optional body and action.
@@ -146,7 +155,8 @@ fun SettingsRow(
             }
         }
         if (value != null) {
-            Text(
+            // A pick cross-fades "Light" to "Dark"; only the current value is spoken with the row.
+            AnimatedContent(
                 value,
                 // At most half the row, measured before the headline takes the rest. A weight would split
                 // the row in two and leave the value's unused half as a gap, so it would not sit trailing.
@@ -155,10 +165,21 @@ fun SettingsRow(
                     val text = measurable.measure(constraints.copy(maxWidth = cap))
                     layout(text.width, text.height) { text.placeRelative(0, 0) }
                 },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-            )
+                transitionSpec = {
+                    fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                        SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                },
+                contentAlignment = Alignment.CenterEnd,
+                label = "settingsValue",
+            ) { shown ->
+                Text(
+                    shown,
+                    Modifier.semanticsOnlyWhen(shown == value),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                )
+            }
         }
         if (chevron) {
             Icon(

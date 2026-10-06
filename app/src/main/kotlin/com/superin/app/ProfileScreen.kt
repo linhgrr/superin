@@ -4,9 +4,15 @@ import android.content.Intent
 import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +56,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
@@ -500,10 +507,18 @@ private fun PlanGroup(entitlement: EntitlementOut?, onUpgrade: () -> Unit, onMan
         Column(Modifier.fillMaxWidth().padding(Spacing.base).semantics(mergeDescendants = true) {}) {
             val plan = stringResource(if (premium != null) R.string.store_badge_premium else R.string.profile_plan_free)
             val until = premium?.let { activeUntilText(it.premiumUntil) }
-            Text(
-                if (until != null) stringResource(R.string.profile_plan_detail, plan, until) else plan,
-                style = MaterialTheme.typography.bodyLarge,
-            )
+            val line = if (until != null) stringResource(R.string.profile_plan_detail, plan, until) else plan
+            // "Free" to "Premium · Active until …" when the plan arrives: a cross-fade, one line spoken.
+            AnimatedContent(
+                line,
+                transitionSpec = {
+                    fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                        SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                },
+                label = "planLine",
+            ) { shown ->
+                Text(shown, Modifier.semanticsOnlyWhen(shown == line), style = MaterialTheme.typography.bodyLarge)
+            }
             AnimatedRow(entitlement) { AllowanceLines(it) }
         }
         InsetSeparator()

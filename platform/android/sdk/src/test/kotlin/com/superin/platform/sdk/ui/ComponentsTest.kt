@@ -226,6 +226,32 @@ class ComponentsTest {
     }
 
     @Test
+    fun `a settings row's value cross-fades, and the row reads only the new value`() {
+        var value by mutableStateOf("Light")
+        compose.setContent { SuperinTheme { SettingsRow("Appearance", onClick = {}, value = value) } }
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { value = "Dark" }
+        // Same idiom as MonthSwitcherTest: one frame composes the new value, the next starts its fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNode(hasText("Light") and hasClickAction()).assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade the outgoing value is still drawn but no longer spoken: "Appearance, Dark", once.
+        compose.onNode(hasText("Appearance") and hasText("Dark") and hasClickAction()).assertExists()
+        compose.onNode(hasText("Light")).assertDoesNotExist()
+        // ...and it is there to fade: a plain Text would have swapped and left no silent copy behind.
+        compose.onAllNodes(silenced, useUnmergedTree = true).assertCountEquals(1)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Light", useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodes(silenced, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** What [com.superin.platform.sdk.ui.theme.semanticsOnlyWhen] leaves of an outgoing child. */
+    private val silenced = SemanticsMatcher("cleared semantics") { it.config.isClearingSemantics }
+
+    @Test
     fun `a dialog is 28 dp on the dialog surface, a snackbar an opaque inverse capsule`() {
         // Spec §4: dialogs and snackbars come from the role mapping; this pins that nothing overrides it.
         var checks: () -> Unit = {}

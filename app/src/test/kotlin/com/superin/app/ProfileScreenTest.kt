@@ -7,6 +7,9 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
@@ -173,8 +176,39 @@ class ProfileScreenTest {
         show(entitlement = null)
 
         compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(1)
-        // Exact, not substring: "Upgrade to Premium" is on this screen by design.
-        compose.onNodeWithText(string(R.string.store_badge_premium)).assertDoesNotExist()
+        // Any "Premium" but the upgrade row's, which is on this screen by design.
+        compose.onAllNodes(
+            hasText(string(R.string.store_badge_premium), substring = true) and
+                !hasText(string(R.string.profile_upgrade)),
+        ).assertCountEquals(0)
+    }
+
+    @Test
+    fun `the plan line cross-fades when the plan arrives, and reads only the new plan`() {
+        var entitlement by mutableStateOf<EntitlementOut?>(null)
+        compose.setContent {
+            SuperinTheme {
+                ProfileScreen(ProfileUiState(), selectedLanguage = "", onSelectLanguage = {}, entitlement = entitlement)
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        // Section headers clear their own semantics too; count the cross-fades' children on top of them.
+        val headers = compose.onAllNodes(silenced, useUnmergedTree = true).fetchSemanticsNodes().size
+
+        compose.runOnUiThread { entitlement = plan(premium = true, until = "2026-10-25T12:00:00+00:00") }
+        // Same idiom as MonthSwitcherTest: one frame composes the new line, reading the tree lays it
+        // out, and the next frame starts its fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText(string(R.string.store_badge_premium), substring = true).assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade "Free" is still drawn but silenced, and the plan reads Premium alone.
+        compose.onNodeWithText(string(R.string.profile_plan_free)).assertDoesNotExist()
+        // Two outgoing children fading: the plan line's "Free" and the action's Upgrade row.
+        compose.onAllNodes(silenced, useUnmergedTree = true).assertCountEquals(headers + 2)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onAllNodes(silenced, useUnmergedTree = true).assertCountEquals(headers)
     }
 
     @Test
@@ -751,6 +785,9 @@ class ProfileScreenTest {
             DateUtils.formatDateTime(app, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
         )
     }
+
+    /** What `semanticsOnlyWhen` leaves of an outgoing cross-fade child. */
+    private val silenced = SemanticsMatcher("cleared semantics") { it.config.isClearingSemantics }
 
     private val progressBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
