@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.superin.app.AppTile
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut

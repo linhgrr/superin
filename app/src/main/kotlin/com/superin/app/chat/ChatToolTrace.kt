@@ -38,7 +38,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.superin.app.AppTile
 import com.superin.app.R
+import com.superin.app.doneStepText
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.colors
@@ -97,15 +99,6 @@ internal fun ToolTrace(
 @Composable
 internal fun nameOf(subject: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
     appLabel(subject, bundled, apps) ?: subject
-
-/** A finished step's words (spec §2.3), shared with the Activity row: the plugin's label, else "Used <app>". */
-@Composable
-internal fun doneStepText(tool: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
-    when (val label = stepLabel(tool, bundled, bundled.keys + apps.map { it.id })) {
-        is StepLabel.Known -> stringResource(label.res)
-        is StepLabel.UsedApp -> stringResource(R.string.chat_apps_used, nameOf(label.appId, bundled, apps))
-        is StepLabel.Raw -> stringResource(R.string.chat_apps_used, label.tool)
-    }
 
 /**
  * A null [onToggle] means the steps are pinned open: the row is then not clickable and

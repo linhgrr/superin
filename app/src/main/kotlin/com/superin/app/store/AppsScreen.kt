@@ -66,10 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.AppTile
+import com.superin.app.FloatingCircleEdgeInset
 import com.superin.app.R
 import com.superin.app.activity.ActivityViewModel
-import com.superin.app.chat.AppTile
-import com.superin.app.chat.doneStepText
+import com.superin.app.doneStepText
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
@@ -260,7 +261,7 @@ fun AppsScreen(
                 onClick = onBrowseStore,
                 modifier = Modifier.align(
                     Alignment.TopEnd,
-                ).padding(top = padding.calculateTopPadding(), end = FloatingCircleEndInset),
+                ).padding(top = padding.calculateTopPadding(), end = FloatingCircleEdgeInset),
             )
         }
     }
@@ -274,12 +275,6 @@ fun AppsScreen(
 
 private val TileMinWidth = 148.dp
 
-// Mirrors the SDK FloatingCircle: CircleSize 44 dp in a TouchHeight 48 dp box (FloatingChrome.kt).
-private val PlusCircleSize = 44.dp
-private val PlusTouchSize = 48.dp
-
-/** A tab root's floating circle (Store, My apps): its visible 44 dp edge, not its 48 dp box, sits on screenMargin. */
-internal val FloatingCircleEndInset = Spacing.screenMargin - (PlusTouchSize - PlusCircleSize) / 2
 private val TileMinHeight = 148.dp
 private const val ADD_MORE_KEY = "add-more"
 

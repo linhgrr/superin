@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.FloatingCircleEdgeInset
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
@@ -227,7 +228,7 @@ fun StoreScreen(
                 },
                 modifier = Modifier.align(
                     Alignment.TopEnd,
-                ).padding(top = padding.calculateTopPadding(), end = FloatingCircleEndInset),
+                ).padding(top = padding.calculateTopPadding(), end = FloatingCircleEdgeInset),
             )
         }
     }
