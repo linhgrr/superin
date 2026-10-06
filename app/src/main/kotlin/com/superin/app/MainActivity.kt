@@ -571,27 +571,25 @@ internal fun Shell(
                     )
                 }
                 composable("apps") {
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                        AppsRoute(
-                            storeViewModel,
-                            notificationsViewModel,
-                            activityViewModel,
-                            bundled,
-                            snackbarHostState,
-                            onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
-                            onOpenActivity = { navController.navigate("activity") },
-                            onOpenActivityTarget = openActivityTarget,
-                            // The same tap the bar's Store button performs, through the same
-                            // function: two ways to reach one tab must not drift apart.
-                            onBrowseStore = { navController.openTab("store") },
-                            onPrompt = { text, sendNow ->
-                                navController.openTab("chat")
-                                chatViewModel.requestPrompt(text, sendNow)
-                            },
-                            onToggleNotifications = onToggleNotifications,
-                            onSheetShown = { sheetFor = it },
-                        )
-                    }
+                    AppsRoute(
+                        storeViewModel,
+                        notificationsViewModel,
+                        activityViewModel,
+                        bundled,
+                        snackbarHostState,
+                        onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                        onOpenActivity = { navController.navigate("activity") },
+                        onOpenActivityTarget = openActivityTarget,
+                        // The same tap the bar's Store button performs, through the same
+                        // function: two ways to reach one tab must not drift apart.
+                        onBrowseStore = { navController.openTab("store") },
+                        onPrompt = { text, sendNow ->
+                            navController.openTab("chat")
+                            chatViewModel.requestPrompt(text, sendNow)
+                        },
+                        onToggleNotifications = onToggleNotifications,
+                        onSheetShown = { sheetFor = it },
+                    )
                 }
                 composable("profile") {
                     Box(Modifier.fillMaxSize().clearOfTabBar()) {

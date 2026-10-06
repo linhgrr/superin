@@ -1,8 +1,10 @@
 package com.superin.app.store
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -27,11 +29,16 @@ import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
@@ -48,6 +55,7 @@ import com.superin.app.storeViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -175,6 +183,7 @@ class AppsScreenTest {
         prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""",
         bundled: Map<String, com.superin.platform.sdk.AppEntry> = mapOf("todo" to TestAppEntry("todo")),
         activity: ActivityViewModel = activityViewModel(),
+        chrome: WindowInsets = WindowInsets(0),
     ) {
         val notifications = notificationsViewModel(
             platformHttp(dispatcher) { request ->
@@ -189,21 +198,23 @@ class AppsScreenTest {
         )
         compose.setContent {
             SuperinTheme {
-                Box {
-                    AppsRoute(
-                        vm,
-                        notifications,
-                        activity,
-                        bundled = bundled,
-                        snackbarHostState = snackbarHost,
-                        onOpenApp = { opened += it },
-                        onBrowseStore = { browseCount++ },
-                        onPrompt = { _, _ -> },
-                        onToggleNotifications = notifications::setEnabled,
-                        onOpenActivity = { seeAllCount++ },
-                        onOpenActivityTarget = { activityTargets += it },
-                    )
-                    SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+                CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                    Box {
+                        AppsRoute(
+                            vm,
+                            notifications,
+                            activity,
+                            bundled = bundled,
+                            snackbarHostState = snackbarHost,
+                            onOpenApp = { opened += it },
+                            onBrowseStore = { browseCount++ },
+                            onPrompt = { _, _ -> },
+                            onToggleNotifications = notifications::setEnabled,
+                            onOpenActivity = { seeAllCount++ },
+                            onOpenActivityTarget = { activityTargets += it },
+                        )
+                        SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
@@ -499,12 +510,52 @@ class AppsScreenTest {
     }
 
     @Test
-    fun `the header names the screen and counts the apps`() {
+    fun `the large title names the screen, with no count`() {
         show(viewModel())
 
-        val count = RuntimeEnvironment.getApplication().resources.getQuantityString(R.plurals.apps_count, 2, 2)
-        compose.onNodeWithText(string(R.string.apps_title)).assertIsDisplayed()
-        compose.onNodeWithText(count).assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.apps_title)) and isHeading()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the plus circle opens the Store`() {
+        show(viewModel())
+
+        compose.onNodeWithContentDescription(string(R.string.apps_action_browse_store)).performClick()
+
+        assertEquals(1, browseCount)
+    }
+
+    @Test
+    fun `the large title starts below the top chrome`() {
+        show(viewModel(), chrome = WindowInsets(top = 40.dp))
+
+        val title = compose.onNode(hasText(string(R.string.apps_title)) and isHeading()).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.top}", title.top >= 40.dp)
+    }
+
+    @Test
+    fun `the last tile scrolls clear of the bottom chrome`() {
+        val apps = (1..12).joinToString(",", "[", "]") {
+            """{"id":"a$it","name":"App $it","icon":"x","premium":false,"installed":true,"entitled":true}"""
+        }
+        val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
+        show(vm, prefsBody = """{"prefs":[]}""", chrome = WindowInsets(bottom = 80.dp))
+        val list = compose.onNode(hasScrollAction())
+
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
+        val chromeTop = compose.onRoot().getUnclippedBoundsInRoot().bottom - 80.dp
+        assertTrue("last tile ends at ${last.bottom}, chrome starts at $chromeTop", last.bottom <= chromeTop)
+    }
+
+    @Test
+    fun `two tile columns on any phone, more when wide`() {
+        assertEquals(2, tileColumns(320.dp))
+        assertEquals(2, tileColumns(411.dp))
+        assertEquals(3, tileColumns(600.dp))
+        assertEquals(5, tileColumns(840.dp))
     }
 
     @Test
