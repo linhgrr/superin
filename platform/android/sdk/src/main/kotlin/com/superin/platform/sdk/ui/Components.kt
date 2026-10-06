@@ -80,7 +80,7 @@ fun IllustratedState(
  *
  * Its frame is the kit's: a full-width parent, the one [InsetGroup] and [insetGroupItem] assume.
  * The 32 dp start (the group's 16 dp margin plus a [SettingsRow]'s 16 dp padding) lines it up with
- * the text of the rows it labels. A parent that pads its own sides moves it one margin further in.
+ * the text of the rows it labels.
  */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
@@ -100,8 +100,10 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * A settings line (spec §9), the whole row one 48 dp button. Padded 16 dp each side as a row of an
- * [InsetGroup], so its text lines up with the [SectionHeader] above that group.
+ * A settings line (spec §9), the whole row one 48 dp button, padded 16 dp each side. It is meant to sit
+ * inside a full-width [InsetGroup] frame, where its text lines up with the [SectionHeader] above that
+ * group. In a column that already pads its own sides (Profile until F5: rows at 32 dp, headers at
+ * 48 dp) the two do not line up.
  */
 @Composable
 fun SettingsRow(

@@ -568,7 +568,11 @@ fun CapsuleSearchField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().heightIn(min = TouchHeight),
+        // The placeholder is a sibling Text, not the field's own label: name the field for TalkBack.
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchHeight)
+            .semantics { contentDescription = placeholder },
         singleLine = true,
         textStyle = style.copy(color = c.label),
         cursorBrush = SolidColor(c.tint),
