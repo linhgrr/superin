@@ -28,11 +28,17 @@ the two disagree.
 - Every user-visible string is a resource in both `values/` (English) and `values-vi/` (Vietnamese). SDK strings are prefixed `superin_`. No literal in `Text(`.
 - Kotlin goes through the `kta-*` skills: `kta-compose-developer` for `@Composable`, `kta-unit-test` for tests.
 - Run `./gradlew ktlintFormat` (through the lock script) before every commit.
-- Use conventional commits and end every message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Use conventional commits and end every message with the attribution line from your own session instructions.
 - Stage explicit paths only. Check `git diff --cached --stat` before committing. Other agents may share this machine.
-- **Gradle runs only through `/c/dev/gradle-locked.sh <args>`**, from `C:/dev/superin-flat`. The script serializes builds across checkouts and sets JDK 21. Never run two Gradle builds at once.
+- **Gradle runs only as `cd /c/dev/superin-flat && bash /c/dev/gradle-locked.sh <args>`**. Every `/c/dev/gradle-locked.sh …` in this plan means exactly that. The script serializes builds across checkouts and sets JDK 21. Never run two Gradle builds at once.
 - Never SF Pro or SF Symbols. Never a blur library or `RenderEffect`.
 - Worktree: `C:\dev\superin-flat`, branch `feat/flat-frosted`.
+
+## Deviations from the spec, recorded
+
+- **Chat cards read the plugin's shared constant, not `entry.accent`.** Each chat card reads its plugin's `X_ACCENT` constant, the same one its `AppEntry.accent` returns. The spec says `entry.accent`. The two are equivalent, and this way a card does not need the entry instance.
+- **`SettingsRow` lands in F2.** Its restyle (horizontal padding and a trailing value for inset groups) arrives in F2 with the first inset-group screen. F1 does not touch it.
+- **Light `outline` is `#8E8E93` (iOS systemGray), not `#949498`.** It measures 3.26:1 on card, which leaves margin over the 3:1 floor. The spec has been updated to match.
 
 ## File map
 
@@ -49,7 +55,7 @@ the two disagree.
 | `apps/*/ui/src/main/kotlin/*AppEntry.kt`, `*ChatCard.kt`, `apps/journal/ui/…/Mood.kt` | hue per plugin, declared once | 4 |
 | `tools/new_app.py` | stamps a hue | 4 |
 | `…/sdk/ui/FloatingChrome.kt` (new) | the chrome kit | 6, 7 |
-| `…/sdk/ui/Components.kt`, `ActionCard.kt`, `MonthSwitcher.kt`, `ScreenContent.kt`, `ScreenChrome.kt`, `EditorSheet.kt` | restyles | 7, 8 |
+| `…/sdk/ui/Components.kt`, `ActionCard.kt`, `MonthSwitcher.kt`, `ScreenContent.kt`, `EditorSheet.kt` | restyles | 7, 8 |
 | tests under `platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/…` | one test file per unit | each |
 
 Paths shortened as `…/sdk/` mean `platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/`.
@@ -333,7 +339,7 @@ private val Weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.Se
 /**
  * Inter at one optical size, in every weight a slot or inline Markdown bold can ask for.
  *
- * One family per opsz because a [Font]'s variation settings are fixed: the slot's size picks
+ * One family per opsz (`FontVariation.opticalSizing` exists but resolves against the font scale; the raw `opsz` setting with a clamp is what the mock rendered) because a [Font]'s variation settings are fixed: the slot's size picks
  * its family, the slot's weight picks the font inside it. opsz follows the size, clamped to
  * the font's 14..32 axis, which is what the approved mocks' CSS optical sizing rendered.
  */
@@ -350,10 +356,9 @@ private fun inter(opsz: Float) = FontFamily(
     },
 )
 
-private val families = HashMap<Float, FontFamily>()
-
+// No cache: Font and FontFamily have value equality, so Compose's font cache dedupes equal families.
 private fun tier(size: Int, lineHeight: Int, weight: FontWeight, trackingEm: Float) = TextStyle(
-    fontFamily = families.getOrPut(size.toFloat().coerceIn(14f, 32f)) { inter(size.toFloat().coerceIn(14f, 32f)) },
+    fontFamily = inter(size.toFloat().coerceIn(14f, 32f)),
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = lineHeight.sp,
@@ -381,8 +386,7 @@ internal val SuperinTypography = Typography(
 )
 ```
 
-  If `Font(resId, weight, variationSettings = …)` needs `@OptIn(ExperimentalTextApi::class)`
-  in this BOM, add the opt-in on `inter`. **Fallback, used only if the variable font
+  **Fallback, used only if the variable font
   renders wrong on a device:** have the script instance four static weights with
   `fontTools.varLib.instancer` (opsz 17) into
   `superin_inter_{regular,medium,semibold,bold}.ttf`, and use one plain `FontFamily`.
@@ -581,7 +585,7 @@ internal val LightSuperinColors = SuperinColors(
     elevatedCard = Color(0xFFFFFFFF),
     label = Color(0xFF0A0A0F),
     label2 = Color(0xFF636368),
-    outline = Color(0xFF949498),
+    outline = Color(0xFF8E8E93),
     hairline = Color(0x14000000),
     tint = Iris,
     tintSoft = Color(0x1A3150F5),
@@ -1093,6 +1097,15 @@ git commit -m "feat(theme): 24/28 corners, capsule chips, app-icon squircle, chr
 - Create: `…/sdk/ui/FloatingChrome.kt`
 - Modify: `…/sdk/ui/Components.kt` (`SectionHeader` restyle)
 - Test: `platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/FloatingChromeTest.kt`
+- Modify tests (uppercase header text). Add `ignoreCase = true` to every lookup of a section-header string:
+  - `app/src/test/kotlin/com/superin/app/chat/ChatScreenTest.kt` lines 669, 730, 893 and 931;
+  - `app/src/test/kotlin/com/superin/app/ProfileScreenTest.kt` lines 191, 208 and 209;
+  - `app/src/test/kotlin/com/superin/app/ShellNavigationTest.kt` line 493;
+  - `app/src/test/kotlin/com/superin/app/store/AppsScreenTest.kt` lines 541 and 776;
+  - `app/src/test/kotlin/com/superin/app/store/StoreScreenTest.kt` lines 264, 268 and 286;
+  - `platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ComponentsTest.kt` line 105.
+
+  Use the `onNodeWithText(x, ignoreCase = true)`, `onAllNodesWithText(x, ignoreCase = true)` and `hasText(x, ignoreCase = true)` forms. Some lookups assert absence (`assertDoesNotExist` / `assertCountEquals(0)`), and without `ignoreCase` they would pass vacuously. Line numbers are as of 7b3ed7f. Re-grep each file for the header strings rather than trusting the numbers blindly.
 
 **Interfaces:**
 - Consumes: `SuperinTheme.colors`, `PillShape`, `Spacing`.
@@ -1118,6 +1131,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -1181,6 +1196,18 @@ class FloatingChromeTest {
         rule.onNodeWithText("Installed").assertIsNotSelected().assertHeightIsAtLeast(48.dp).performClick()
         rule.onNodeWithText("Installed").assertIsSelected()
         rule.onNodeWithText("All").assertIsNotSelected()
+    }
+
+    @Test fun `segments carry the Tab role`() {
+        rule.setContent { SuperinTheme { CapsuleSegmentedControl(listOf("All", "Installed"), 0, onSelect = {}) } }
+        rule.onNodeWithText("All").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+    }
+
+    @Test fun `inset group corners round only the ends`() {
+        assertEquals(RoundedCornerShape(24.dp), insetGroupShape(0, 1))
+        assertEquals(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp), insetGroupShape(0, 3))
+        assertEquals(RoundedCornerShape(0.dp), insetGroupShape(1, 3))
+        assertEquals(RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 24.dp, bottomEnd = 24.dp), insetGroupShape(2, 3))
     }
 
     @Test fun `an inset group shows every row`() {
@@ -1254,6 +1281,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 
 private val CircleSize = 44.dp
 private val GroupCorner = 24.dp
+private val SegmentInset = 2.dp
 
 /**
  * The floating chrome's surface (spec §1/§2): near-opaque frosted fill, a 1 px hairline, and in
@@ -1264,7 +1292,7 @@ fun Modifier.frosted(shape: Shape): Modifier {
     val c = SuperinTheme.colors
     val light = c.groupedBackground.luminance() > 0.5f
     return this
-        .then(if (light) Modifier.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f)) else Modifier)
+        .then(if (light) Modifier.shadow(1.dp, shape) else Modifier)
         .background(c.frosted, shape)
         .border(Dp.Hairline, c.hairline, shape)
 }
@@ -1340,7 +1368,7 @@ fun CapsuleSegmentedControl(
                 val h = size.height - 2 * inset
                 drawRoundRect(c.grayFill, topLeft = Offset(0f, inset), size = Size(size.width, h), cornerRadius = CornerRadius(h / 2))
             }
-            .padding(horizontal = 2.dp)
+            .padding(horizontal = SegmentInset)
             .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1382,10 +1410,15 @@ fun CapsuleSegmentedControl(
  */
 @Composable
 fun Modifier.insetGroupItem(index: Int, count: Int): Modifier {
+    val shape = insetGroupShape(index, count)
+    return this.padding(horizontal = Spacing.screenMargin).background(SuperinTheme.colors.card, shape).clip(shape)
+}
+
+/** 24 dp on the group's first and last row, square between; a lone row is a full card. */
+internal fun insetGroupShape(index: Int, count: Int): RoundedCornerShape {
     val top = if (index == 0) GroupCorner else 0.dp
     val bottom = if (index == count - 1) GroupCorner else 0.dp
-    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-    return this.padding(horizontal = Spacing.screenMargin).background(SuperinTheme.colors.card, shape).clip(shape)
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** The hairline between two rows of a group, inset from the leading edge (iOS's inset separator). */
@@ -1433,20 +1466,23 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 }
 ```
 
-  Move the import to the top of the file. `ComponentsTest` may assert the header text.
-  If it fails on the uppercase, assert the uppercase string. The spec wants uppercase.
+  Move the import to the top of the file. Apply the `ignoreCase = true` test edits listed
+  under Files.
 
 - [ ] **Step 5: Run the tests and see them pass.**
 
-  Run: `/c/dev/gradle-locked.sh :platform-sdk:testDebugUnitTest`
+  Run: `/c/dev/gradle-locked.sh :platform-sdk:testDebugUnitTest :app:testDebugUnitTest :apps-expenses-ui:testDebugUnitTest :apps-shopping-ui:testDebugUnitTest --continue`
 
-  Expected: PASS, including `FloatingChromeTest` (5 tests) and `ComponentsTest`.
+  Expected: PASS, including `FloatingChromeTest` (7 tests), `ComponentsTest` and every
+  `:app` test listed under Files. Expenses and Shopping render `SectionHeader`, so grep
+  their tests for header strings too and apply the same `ignoreCase` fix.
 
 - [ ] **Step 6: Commit.**
 
 ```bash
 /c/dev/gradle-locked.sh ktlintFormat
-git add platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/FloatingChrome.kt platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/Components.kt platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/FloatingChromeTest.kt platform/android/sdk/src/test/kotlin/com/superin/platform/sdk/ui/ComponentsTest.kt
+git add platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/FloatingChrome.kt platform/android/sdk/src/main/kotlin/com/superin/platform/sdk/ui/Components.kt platform/android/sdk/src/test app/src/test apps/*/ui/src/test
+git diff --cached --stat
 git commit -m "feat(sdk): chrome kit — frosted circle, large title, segmented control, inset groups"
 ```
 
@@ -1549,6 +1585,26 @@ class ScaffoldAccessoryTest {
         assertTrue("last row ${last.bottom} overlaps accessory ${accessory.top}", last.bottom <= accessory.top)
     }
 
+    @Test fun `with chrome insets the accessory sits above the tab bar and the list clears it`() {
+        rule.setContent {
+            SuperinTheme {
+                CompositionLocalProvider(LocalChromeInsets provides WindowInsets(0.dp, 0.dp, 0.dp, 80.dp)) {
+                    SuperinScaffold(accessory = { AccessoryButton(R.drawable.superin_ic_add_circle, "Add", onClick = {}, modifier = Modifier.testTag("acc")) }) { padding ->
+                        LazyColumn(Modifier.testTag("list"), contentPadding = padding) {
+                            items(40) { Text("Row $it", Modifier.testTag("row$it").padding(8.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("list").performScrollToIndex(39)
+        val root = rule.onRoot().getBoundsInRoot()
+        val last = rule.onNodeWithTag("row39").getBoundsInRoot()
+        val accessory = rule.onNodeWithTag("acc").getBoundsInRoot()
+        assertTrue("accessory ${accessory.bottom} not above the 80dp chrome", accessory.bottom <= root.bottom - 80.dp)
+        assertTrue("last row ${last.bottom} overlaps accessory ${accessory.top}", last.bottom <= accessory.top)
+    }
+
     @Test fun `a scaffold snackbar shows`() {
         rule.setContent {
             SuperinTheme {
@@ -1562,7 +1618,7 @@ class ScaffoldAccessoryTest {
 }
 ```
 
-  Add the import `androidx.compose.runtime.LaunchedEffect`. Unused imports from this
+  Add the imports `androidx.compose.runtime.LaunchedEffect`, `androidx.compose.runtime.CompositionLocalProvider`, `androidx.compose.foundation.layout.WindowInsets` and `androidx.compose.ui.test.onRoot`. Unused imports from this
   listing, such as `rememberCoroutineScope` and `getBoundsInRoot`, are removed by
   ktlint/IDE.
 
@@ -1685,7 +1741,7 @@ fun AccessoryField(
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         leading?.invoke()
         Row(
-            Modifier.weight(1f).heightIn(min = 48.dp).frosted(RoundedCornerShape(24.dp)),
+            Modifier.weight(1f).heightIn(min = 48.dp).frosted(MaterialTheme.shapes.large),
             verticalAlignment = Alignment.Bottom,
         ) {
             TextField(
@@ -1729,7 +1785,7 @@ fun SuperinSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0)),
+        // Shape left to BottomSheetDefaults.ExpandedShape: shapes.extraLarge, top corners only (28 dp).
         containerColor = c.sheetSurface,
     ) {
         CompositionLocalProvider(LocalSuperinColors provides c.copy(card = c.elevatedCard)) { content() }
@@ -1742,9 +1798,7 @@ fun SuperinSheet(
   `Brush`, `TextField`, `TextFieldDefaults`, `KeyboardOptions`, `KeyboardActions`,
   `CornerSize`, `ModalBottomSheet`, `SheetState`, `rememberModalBottomSheetState`,
   `ExperimentalMaterial3Api`, `CompositionLocalProvider`, `staticCompositionLocalOf`,
-  `LocalSuperinColors` and `Arrangement`. `extraLarge` is a `RoundedCornerShape`, so cast it
-  if `.copy` needs one, or write `RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)`
-  directly.
+  `LocalSuperinColors` and `Arrangement`.
 
   Add previews:
   - a scaffold with a 20-row list, an `AccessoryButton` and a large title, in light and dark;
@@ -1805,19 +1859,8 @@ git commit -m "feat(sdk): SuperinScaffold with a bottom accessory, LocalChromeIn
     }
 ```
 
-  Add this to `ActionCardTest.kt`. It is the new header's check glyph. The event row still
-  shows its text:
-
-```kotlin
-    @Test fun `the event still reads after the app name`() {
-        rule.setContent {
-            SuperinTheme { ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", event = "Added") { Text("Buy oat milk") } }
-        }
-        rule.onNodeWithText("Todo").assertExists()
-        rule.onNodeWithText("Added").assertExists()
-        rule.onNodeWithText("Buy oat milk").assertExists()
-    }
-```
+  `ActionCardTest`'s existing `the header names the app and what happened` already pins
+  the header. Add nothing there.
 
   Add this to `MonthSwitcherTest.kt`: next is still disabled when `canGoNext = false`, and
   previous is still clickable. If the existing tests already cover this, keep them and add
@@ -1849,8 +1892,7 @@ git commit -m "feat(sdk): SuperinScaffold with a bottom accessory, LocalChromeIn
     (Title 3) and keep everything else.
   - **`ActionCard`.**
     - Use `Card`/`Card(onClick)` with card colours, `shapes.large` and no border.
-    - Set padding to `Spacing.base` horizontally and `Spacing.md + 2.dp` vertically. If
-      the spacing lint objects to `2.dp`, use `Spacing.md`.
+    - Set padding to `Spacing.base` horizontally and `Spacing.md` vertically.
     - The header row has `AppTile(icon, accent, 26.dp)`, then the app name in
       `labelMedium` with `fontWeight = SemiBold` and colour label2, then a `Spacer(weight 1f)`,
       then the event pushed to the end as `superin_ic_check` (14 dp, label2) plus the event

@@ -95,7 +95,7 @@ over each surface they are used on.
 | dialog | `#FFFFFF` | `#2C2C30` | `surfaceContainerHigh` (dialogs, menus); `surfaceContainerHighest` one step further |
 | label | `#0A0A0F` | `#FFFFFF` | `onBackground`, `onSurface` |
 | label2 | `#636368` | `#9C9CA4` | `onSurfaceVariant`; secondary text **on card and background only** |
-| outline | `#949498` | `#6F6F75` | `outline`; unchecked rings, field borders (≥ 3:1 non-text) |
+| outline | `#8E8E93` | `#6F6F75` | `outline`; unchecked rings, field borders (≥ 3:1 non-text) |
 | hairline | `rgba(0,0,0,.08)` | `rgba(255,255,255,.12)` | `outlineVariant`; 0.5 dp chrome edge, separators |
 | tint | `#3150F5` | `#8C9BFF` | `primary`; sent bubble light `#3150F5`, dark `#3D5AFE` |
 | tintSoft | tint @ 10% | `#7C8DFF` @ 16% | `secondaryContainer` (+ `onSecondaryContainer` = tint) → `FilledTonalButton` is the tinted capsule |
@@ -186,7 +186,8 @@ used for icon backgrounds and are never a text colour.
 - `Type.kt` builds **one `FontFamily` per distinct opsz value**. Each family declares
   weights 400, 500, 600 and 700 as
   `Font(R.font.superin_inter_variable, weight, variationSettings = FontVariation.Settings(FontVariation.weight(n), FontVariation.Setting("opsz", size)))`.
-  - There is no `FontVariation.opsz` helper.
+  - `FontVariation.opticalSizing` exists, but it resolves against the font scale. The raw
+    `Setting("opsz", …)` with a clamp is used instead.
   - Every family needs the 700 entry, because Markdown bold inside `bodyLarge` asks for it.
   - opsz is the slot's own size clamped to 14..32. This matches the mock's CSS optical
     sizing.
