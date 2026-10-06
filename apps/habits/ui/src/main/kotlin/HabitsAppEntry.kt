@@ -1,6 +1,9 @@
 package com.superin.apps.habits
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
@@ -10,6 +13,7 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
+import com.superin.platform.sdk.ui.LocalChromeInsets
 
 /** Habits's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val HABITS_ACCENT = AppAccent.Orange
@@ -61,6 +65,10 @@ class HabitsAppEntry : AppEntry {
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `habitId` is Habits' own key, set by its chat card (apps/habits/service/tools.py `_card`).
-        HabitsRoute(viewModel { HabitsViewModel(HabitsApi(platform.http)) }, openHabitId = params["habitId"])
+        // F4 interim, deleted by Task 7 when Habits draws the plugin frame: keeps this pre-frame body
+        // below the shell's Back and Ask circles and its bottom content above the floating bar.
+        Box(Modifier.windowInsetsPadding(LocalChromeInsets.current)) {
+            HabitsRoute(viewModel { HabitsViewModel(HabitsApi(platform.http)) }, openHabitId = params["habitId"])
+        }
     }
 }

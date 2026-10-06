@@ -10,6 +10,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -297,7 +300,7 @@ class ShellNavigationTest {
     private fun openTodoFromTheStore() {
         tap(R.string.tab_store)
         tap(R.string.action_open)
-        // The plugin's top bar, titled by the app's own name -- proof the plugin route is
+        // The plugin's large title, the app's own name -- proof the plugin route is
         // on top before the tab is tapped, so a passing assertion below cannot mean
         // "never left the Store".
         compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
@@ -479,17 +482,36 @@ class ShellNavigationTest {
     }
 
     @Test
-    fun `the floating bar never covers a plugin screen`() {
+    fun `a plugin route has Back and Ask Superin circles, no app bar, and its title below them`() {
         start()
         openTodoFromTheStore()
 
-        // The plugin's scroll node, which fills its whole destination, so its bottom is the route's.
-        // TestAppEntry puts verticalScroll on the empty-state Text itself, so the text may be the
-        // scroll node or sit under it: match both, never the text's own line height.
-        val empty = hasText(string(R.string.apps_empty_title))
-        val body = compose.onNode(hasScrollAction() and (empty or hasAnyDescendant(empty))).getUnclippedBoundsInRoot()
+        val back = compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back))
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val ask = compose.onNodeWithContentDescription(string(R.string.cd_ask_superin))
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        assertEquals("one row", back.top.value, ask.top.value, 0.5f)
+        assertTrue("Back ${back.right} runs into Ask ${ask.left}", back.right < ask.left)
+        // The app's name is said once, by the plugin's own large title: no app bar repeats it.
+        compose.onAllNodesWithText(string(R.string.test_app_todo)).assertCountEquals(1)
+        val title = compose.onNode(hasText(string(R.string.test_app_todo)) and isHeading()).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.top}, circles end at ${back.bottom}", title.top >= back.bottom)
+    }
 
-        assertTrue("plugin ends at ${body.bottom}, bar starts at ${barTop()}", body.bottom <= barTop())
+    @Test
+    fun `a plugin route draws under the floating bar and keeps its content above it`() {
+        // F4 migrated plugin routes (spec §2): no interim padding, so the plugin runs to the window's bottom.
+        start()
+        openTodoFromTheStore()
+
+        val empty = hasText(string(R.string.apps_empty_title))
+        val body = compose.onNode(hasScrollAction() and hasAnyDescendant(empty)).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals(root.bottom.value, body.bottom.value, 0.5f)
+        val line = compose.onNodeWithText(string(R.string.apps_empty_title)).getUnclippedBoundsInRoot()
+        assertTrue("content ends at ${line.bottom}, bar starts at ${barTop()}", line.bottom <= barTop())
     }
 
     @Test
@@ -551,11 +573,11 @@ class ShellNavigationTest {
     }
 
     @Test
-    fun `a plugin screen's top bar names the app`() {
+    fun `a plugin screen's large title names the app`() {
         start()
         openTodoFromTheStore()
 
-        compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.test_app_todo)) and isHeading()).assertIsDisplayed()
     }
 
     @Test

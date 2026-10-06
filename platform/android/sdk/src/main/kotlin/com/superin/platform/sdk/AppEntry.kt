@@ -50,14 +50,11 @@ interface AppEntry {
     val appId: String
 
     /**
-     * The plugin's own name for itself, shown on the shell's title bar.
-     *
-     * A fallback, not the primary source: the shell prefers the name from the
-     * Store catalogue so the title matches the Store listing the user installed
-     * from, and uses this whenever that catalogue is not available -- before the
-     * Store request lands, and permanently if it failed. Without it a user who
-     * opens a plugin from a chat card while the Store is down lands on a blank
-     * title bar with no way to fix it.
+     * The plugin's own name: the large title its screen renders as its first list item
+     * (spec §4, `LargeTitle(stringResource(titleRes))`), and its name everywhere the shell shows
+     * it -- My apps, the Store row, chat cards -- in the app's language
+     * ([com.superin.platform.sdk.ui.appNameOf]). The catalogue's name is used only for an app
+     * this build does not bundle.
      *
      * A resource id rather than a String because it is user-visible copy and this
      * project keeps all of that in `values/` and `values-vi/`.
@@ -68,12 +65,10 @@ interface AppEntry {
     /**
      * The plugin's own icon, shipped in its own module's `res/drawable`.
      *
-     * Resolved the *opposite* way round from [titleRes], on purpose. The title prefers
-     * the Store catalogue so it matches the listing the user installed from; the icon
-     * prefers this, because this is a real vector asset at the right density while the
-     * catalogue carries only an emoji (`StoreAppOut.icon`). The emoji stays as the
-     * fallback for an app this build does not bundle — the Store lists apps that are
-     * not on this classpath, and those can only be drawn from what the server sent.
+     * Resolved like [titleRes]: for a bundled app this real vector asset, at the right density,
+     * wins over the catalogue, which carries only an emoji (`StoreAppOut.icon`). The emoji stays
+     * as the fallback for an app this build does not bundle — the Store lists apps that are not
+     * on this classpath, and those can only be drawn from what the server sent.
      *
      * A resource id rather than a painter for the same reason [titleRes] is one: it is
      * a resource, and only an id lets the platform pick the right density and theme.

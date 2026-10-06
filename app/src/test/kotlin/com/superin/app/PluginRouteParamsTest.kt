@@ -1,16 +1,23 @@
 package com.superin.app
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -59,11 +66,14 @@ class PluginRouteParamsTest {
     /** One entry per composition of the plugin, in order. */
     private val received = mutableListOf<Map<String, String>>()
 
+    /** The top chrome inset each composition of the plugin was handed, in dp. */
+    private val tops = mutableListOf<Dp>()
+
     private inner class FakeEntry : AppEntry {
         override val appId = "fake"
 
-        // Real resources: the shell's top bar renders the title, and the icon has to
-        // resolve if anything ever draws it. The other two are never read here.
+        // Real resources: the icon has to resolve if anything ever draws it. The plugin draws
+        // its own title (spec §2), so this one never shows. The other two are never read here.
         override val titleRes = R.string.app_name
         override val iconRes = com.superin.platform.sdk.R.drawable.superin_ic_extension
         override val descriptionRes = 0
@@ -71,30 +81,36 @@ class PluginRouteParamsTest {
         @Composable
         override fun Content(platform: PlatformContext, params: Map<String, String>) {
             received += params
+            val density = LocalDensity.current
+            tops += with(density) { LocalChromeInsets.current.getTop(density).toDp() }
         }
     }
 
-    /** Drives the shell's own plugin registration inside a real NavHost. */
-    private fun show(startRoute: String) {
+    /** Drives the shell's own plugin registration inside a real NavHost, under [shellTop] of top chrome. */
+    private fun show(startRoute: String, shellTop: Dp = 0.dp) {
         val entry = FakeEntry()
         val platform = PlatformContext(platformHttp(dispatcher) { error("no request expected") })
         compose.setContent {
-            val nav = rememberNavController()
-            NavHost(nav, startDestination = "home") {
-                composable("home") { }
-                pluginDestinations(
-                    entries = listOf(entry),
-                    platform = platform,
-                    onBack = {},
-                    onAskSuperin = {},
-                )
+            CompositionLocalProvider(LocalChromeInsets provides WindowInsets(top = shellTop)) {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = "home") {
+                    composable("home") { }
+                    pluginDestinations(
+                        entries = listOf(entry),
+                        platform = platform,
+                        onBack = {},
+                        onAskSuperin = {},
+                    )
+                }
+                // In a LaunchedEffect, not in the composition body: navigating is an
+                // effect, and inline it would run again on every recomposition.
+                LaunchedEffect(Unit) { nav.navigate(startRoute) }
             }
-            // In a LaunchedEffect, not in the composition body: navigating is an
-            // effect, and inline it would run again on every recomposition.
-            LaunchedEffect(Unit) { nav.navigate(startRoute) }
         }
         compose.waitForIdle()
     }
+
+    private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     @Test
     fun `a card's params arrive at the plugin that was opened`() {
@@ -106,10 +122,22 @@ class PluginRouteParamsTest {
     }
 
     @Test
-    fun `the plugin's top bar is titled by the entry's own name`() {
+    fun `the shell overlays Back and Ask Superin circles and leaves the title to the plugin`() {
         show(AppRegistry.routeOf("fake"))
 
-        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.app_name)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back))
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription(string(R.string.cd_ask_superin)).assertIsDisplayed()
+        // FakeEntry draws no title, so nothing does: the app bar is gone (spec §2).
+        compose.onNodeWithText(string(R.string.app_name)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a plugin's top chrome is the shell's plus the circles' row -- status bar + 62 dp`() {
+        // The shell's own top is the status bar + 8 dp (Shell); Robolectric's status bar is 0.
+        show(AppRegistry.routeOf("fake"), shellTop = 8.dp)
+
+        assertEquals(62f, tops.last().value, 0.5f)
     }
 
     @Test

@@ -328,7 +328,7 @@ internal fun Shell(
     // The tab the user is *inside*, which on a plugin route is the tab that launched
     // it: a plugin screen is a detail pushed over a tab, not a fifth tab. Lighting that
     // tab is what makes the screen's two exits one model instead of two unexplained
-    // ones -- the top bar's back arrow returns to the tab below, and so does tapping
+    // ones -- the Back circle returns to the tab below, and so does tapping
     // that tab in the bar. It is also why the bar stays on screen on a plugin route
     // rather than being hidden: it is usable from there, and now says where "there" is.
     //
@@ -373,9 +373,9 @@ internal fun Shell(
     // belong in a file a screen redesign may rewrite. Null means "not known yet", which
     // routeForCard falls back from rather than reading as "nothing is installed".
     val entitledAppIds by storeViewModel.entitledAppIds.collectAsStateWithLifecycle()
-    // One collector, three readers: the chat cards' app names, the plugin route's top
-    // bar title, and the Chat screen's catalogue. Collected here rather than a second
-    // time downstream, where two copies of one flow would be two things to keep in step.
+    // One collector, two readers: the chat cards' app names and the Chat screen's catalogue.
+    // Collected here rather than a second time downstream, where two copies of one flow
+    // would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
     val openActivityTarget = { target: ActivityTarget ->
         when (target) {

@@ -1,6 +1,9 @@
 package com.superin.apps.journal
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppEntry
@@ -9,6 +12,7 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -59,10 +63,14 @@ class JournalAppEntry : AppEntry {
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `entryId` and `day` are Journal's own keys, set by its chat card
         // (apps/journal/service/tools.py `_card`); the platform never reads them.
-        JournalRoute(
-            viewModel { JournalViewModel(JournalApi(platform.http)) },
-            focusEntryId = params["entryId"],
-            focusMonth = params["day"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
-        )
+        // F4 interim, deleted by Task 8 when Journal draws the plugin frame: keeps this pre-frame body
+        // below the shell's Back and Ask circles and its bottom content above the floating bar.
+        Box(Modifier.windowInsetsPadding(LocalChromeInsets.current)) {
+            JournalRoute(
+                viewModel { JournalViewModel(JournalApi(platform.http)) },
+                focusEntryId = params["entryId"],
+                focusMonth = params["day"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
+            )
+        }
     }
 }
