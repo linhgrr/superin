@@ -53,6 +53,13 @@ ICONS = [
     "remove",
     "chevron_left",
     "chevron_right",
+    "search",
+    "mic",
+    "close",
+    "more_horiz",
+    "add_circle",
+    "notifications_off",
+    "check",
 ]
 
 # Icons a plugin owns rather than the SDK: an app's own identity, shipped in its
