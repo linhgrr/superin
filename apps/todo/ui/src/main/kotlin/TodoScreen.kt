@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -179,7 +178,8 @@ fun TodoScreen(
     fun add() {
         // Clear the draft only once add()'s local update has actually run, so a failed add leaves the
         // typed text in place instead of silently discarding it alongside the error message.
-        if (canAdd) onAdd(input.text.trim()) { input = TextFieldValue("") }
+        // A pasted multi-line title becomes one line: a task title is a single line everywhere it shows.
+        if (canAdd) onAdd(input.text.trim().replace(Regex("""\s*\n\s*"""), " ")) { input = TextFieldValue("") }
     }
 
     // No root IME padding: the accessory rides the keyboard by the union rule, and both together would
