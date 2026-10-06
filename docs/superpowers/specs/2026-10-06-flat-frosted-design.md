@@ -1,8 +1,8 @@
 # Flat Frosted Redesign — Design
 
-**Status:** settled in chat with the owner on 2026-10-06, section by section. The direction,
-"flat frosted", was approved on 2026-10-05 from HTML mocks. This spec is awaiting the
-owner's review.
+**Status:** approved. The owner settled the design section by section in chat on
+2026-10-06, then delegated review gates to Fable. Fable's review was "approve with
+changes" with 14 required changes, and all of them are applied here.
 
 **Goal:** Superin should look and feel like iOS 26 in its layout, controls and rhythm, but
 flat. Chrome floats on near-opaque frosted surfaces with a hairline edge. Content is opaque.
@@ -100,11 +100,35 @@ over each surface they are used on.
 | tint | `#3150F5` | `#8C9BFF` | `primary`; sent bubble light `#3150F5`, dark `#3D5AFE` |
 | tintSoft | tint @ 10% | `#7C8DFF` @ 16% | `secondaryContainer` (+ `onSecondaryContainer` = tint) → `FilledTonalButton` is the tinted capsule |
 | grayFill | `rgba(118,118,128,.12)` | `rgba(118,118,128,.24)` | segmented track, gray "Install/Open" capsule, "…" circle |
+| segmentThumb | `#FFFFFF` | `#5A5A60` | the selected segment (dark `grayFill` over black equals `card`, so a card-coloured thumb would vanish; white on `#5A5A60` is 6.8:1) |
+| activeDot | `#16A34A` | `#16A34A` | My apps "Active" status dot (the Green hue; the word beside it carries the meaning) |
 | receivedBubble | `#E9E9EF` | `#2A2A2F` | `surfaceContainer`; the agent's bubble (text on it is `label`) |
 | red | `#C8251C` | `#FF6961` | `error`; destructive text and capsules |
 | redSoft | red @ 10% | red @ 16% | destructive capsule fill |
-| frosted | `rgba(250,250,253,.94)` | `rgba(30,30,34,.94)` | floating chrome; **alpha floor 0.90 is a token** |
+| frosted | `rgba(250,250,253,.94)` | `rgba(30,30,34,.94)` | floating chrome; **alpha 0.94 is both the value and the floor token** (`FrostedAlphaFloor`). At 0.90, tint on frosted over black is 4.47:1, which fails. The test composites at the floor |
 | edgeFade | groupedBackground @ 98.5% → 0 | same | scroll-edge gradient |
+
+**Derived roles.** Every M3 role not in the table is set explicitly, so nothing silently
+keeps the `lightColorScheme()`/`darkColorScheme()` default. The test enumerates them.
+
+| Roles | Light / Dark | Read by |
+|---|---|---|
+| `primaryContainer` / `onPrimaryContainer` | sent bubble `#3150F5` / `#3D5AFE`, on = white | `UserBubbleCard`, FABs until they are deleted |
+| `secondary`, `tertiary` / `on*` | = `primary` / white (light), `#8C9BFF` / black (dark) | the teal and green identities are gone; stray reads become tint |
+| `tertiaryContainer` / `onTertiaryContainer` | = `tintSoft` / tint | nothing new |
+| `errorContainer` / `onErrorContainer` | = `redSoft` / red | `StatusPill` Attention |
+| `onError` | white | |
+| `surfaceVariant` | = `surfaceContainerHighest` | `SuperinSkeleton`, `onSurfaceVariant` pair |
+| `surfaceBright`, `surfaceDim` | = card / = groupedBackground | `SuperinSkeleton` shimmer |
+| `surfaceContainerHighest` | `#E3E3E9` / `#3A3A3F` | M3 `TextField` container, `Switch` track |
+| `inverseSurface` / `inverseOnSurface` / `inversePrimary` | `#1C1C1F` / `#F4F5FA` / `#8C9BFF` (light), `#F4F5FA` / `#1C1C1F` / `#3150F5` (dark) | snackbar capsule |
+| every `*Fixed`, `*FixedDim`, `on*Fixed*` | the tintSoft / tint pair (solid) | nothing after F1: `AppAccent` moves to hues and `Mood.colors()` moves to hues in F1 |
+| `surfaceTint` | = `primary` | M3 tonal elevation (unused: flat) |
+| `scrim` | black | sheets, dialogs |
+
+Translucent `secondaryContainer` is deliberate. It also makes the `LinearProgressIndicator`
+track, a selected `FilterChip` and the interim F1 `NavigationBarItem` indicator
+translucent.
 
 Values differ from the mock CSS in three places. The mock values fail WCAG AA:
 - the mock's label2 (alpha .62) measures 3.6:1;
@@ -137,22 +161,37 @@ used for icon backgrounds and are never a text colour.
 
 **`ColorSchemeContrastTest`** is extended for both themes. It pins:
 - every pair in the table that is actually used;
-- tint on `grayFill` and on `tintSoft`;
+- tint on `grayFill` and on `tintSoft`; label and white on `segmentThumb`; label2 on
+  `sheetSurface` and `elevatedCard`;
+- **nothing inside `receivedBubble` uses `onSurfaceVariant`**: light label2 on it is
+  4.26:1, which fails, so `ChatMarkdown` quote, code and secondary text use `label`;
 - red on card, background and `redSoft`;
 - white on the sent bubble, and label on `receivedBubble`;
-- nav labels and tint on `frosted`, composited over a worst case of black (light) and white
-  (dark);
+- nav labels and tint on `frosted.copy(alpha = FrostedAlphaFloor)`, composited over a worst
+  case of black (light) and white (dark);
 - the white glyph on every hue at ≥ 3:1;
-- `frosted` alpha ≥ the floor.
+- `frosted` alpha ≥ the floor;
+- `outline` at ≥ 3:1 (non-text) on card.
+
+`AppEntryConformanceTest` additionally asserts that no two bundled plugins share an
+`accent`.
 
 ### Type
 
 - **Inter** replaces Be Vietnam Pro.
 - `fetch_design_assets.py` fetches the OFL variable font `Inter[opsz,wght].ttf` from
-  google/fonts, plus its OFL licence.
-- `Type.kt` uses `FontVariation.Settings` (API 26+). Each type slot sets its `wght` and
-  sets `opsz` to its own size clamped to 14..32. This is what the mock's CSS optical sizing
-  rendered.
+  google/fonts and writes it as **`res/font/superin_inter_variable.ttf`**. The upstream name
+  is not a legal resource name. The script also writes `Inter-OFL.txt` to the licences
+  folder the Be Vietnam Pro licence uses today.
+- `Type.kt` builds **one `FontFamily` per distinct opsz value**. Each family declares
+  weights 400, 500, 600 and 700 as
+  `Font(R.font.superin_inter_variable, weight, variationSettings = FontVariation.Settings(FontVariation.weight(n), FontVariation.Setting("opsz", size)))`.
+  - There is no `FontVariation.opsz` helper.
+  - Every family needs the 700 entry, because Markdown bold inside `bodyLarge` asks for it.
+  - opsz is the slot's own size clamped to 14..32. This matches the mock's CSS optical
+    sizing.
+- The tracking is the mock's, written in `em` with the `.em` unit so it scales with the
+  font size.
 - If the variable font misbehaves under Compose or Robolectric, fall back to static
   instances generated by the same script. That fallback is a plan-level call.
 - Be Vietnam Pro files and their licence are deleted.
@@ -160,19 +199,19 @@ used for icon backgrounds and are never a text colour.
 The scale is iOS's default Dynamic Type mapped onto M3's 15 slots. Tracking is the mock's.
 `LineHeightStyle(Center, Trim.None)` is kept so that Vietnamese stacked diacritics have room.
 
-| M3 slot | Size / line | Weight | iOS role |
-|---|---|---|---|
-| displaySmall | 34 / 41 | Bold | Large Title |
-| headlineLarge | 28 / 34 | Bold | Title 1 |
-| headlineMedium | 22 / 28 | Bold | Title 2 (section headers "All apps") |
-| headlineSmall, titleLarge | 20 / 25 | SemiBold | Title 3 (card title) |
-| titleMedium | 17 / 22 | SemiBold | Headline (row name) |
-| bodyLarge | 17 / 22 | Regular | Body |
-| titleSmall, labelLarge | 15 / 20 | SemiBold | Subhead emphasised, capsule buttons |
-| bodyMedium | 15 / 20 | Regular | Subhead |
-| bodySmall, labelMedium | 13 / 18 | Regular / Medium | Footnote, card header, status |
-| labelSmall | 11 / 13 | SemiBold | tab labels, badges |
-| displayLarge, displayMedium | 57 / 64, 45 / 52 (M3 defaults) | Bold | unused today |
+| M3 slot | Size / line | Weight | Tracking | iOS role |
+|---|---|---|---|---|
+| displaySmall | 34 / 41 | Bold | −0.035em | Large Title |
+| headlineLarge | 28 / 34 | Bold | −0.03em | Title 1 |
+| headlineMedium | 22 / 28 | Bold | −0.03em | Title 2 (section headers "All apps") |
+| headlineSmall, titleLarge | 20 / 25 | SemiBold | −0.03em | Title 3 (card title) |
+| titleMedium | 17 / 22 | SemiBold | −0.025em | Headline (row name) |
+| bodyLarge | 17 / 22 | Regular | −0.025em | Body |
+| titleSmall, labelLarge | 15 / 20 | SemiBold | −0.02em | Subhead emphasised, capsule buttons |
+| bodyMedium | 15 / 20 | Regular | −0.02em | Subhead |
+| bodySmall, labelMedium | 13 / 18 | Regular / Medium | −0.01em | Footnote, card header, status |
+| labelSmall | 11 / 13 | SemiBold | 0em | tab labels, badges |
+| displayLarge, displayMedium | 57 / 64, 45 / 52 (M3 defaults) | Bold | −0.035em | unused today |
 
 ### Shape
 
@@ -188,8 +227,17 @@ The scale is iOS's default Dynamic Type mapped onto M3's 15 slots. Tracking is t
 
 - Material Symbols Rounded is kept through the existing script. Weight 400 is the default.
   A selected tab uses `fill1` for SF ".fill" cut-outs.
-- New glyphs are added to the script: search, mic, chevron, ellipsis, and add-circle for
-  the accessory.
+- New SDK glyphs added to the script, as Material Symbols names:
+  - `search`, `mic` and `close` (the paywall ✕ and closing search);
+  - `more_horiz` for the "…" circle;
+  - `add_circle` for the accessory;
+  - `notifications_off` for the My apps tile;
+  - `check` for card headers and check rows. Today only the plugin-local
+    `habits_ic_check` exists.
+  
+  `chevron_left` and `chevron_right` already exist.
+- Separators and hairlines use `Dp.Hairline` (exactly 1 px). A `0.5.dp` value can round to
+  0 px on mdpi.
 
 ### Blur
 
@@ -212,14 +260,14 @@ is edits in `Components.kt`:
 | `Modifier.frosted(shape)` | frosted fill, 0.5 dp hairline, soft shadow in light only |
 | `FloatingCircleButton(icon, contentDescription, onClick, enabled)` | 44 dp visual, ≥ 48 dp touch target |
 | `BottomAccessory` + `AccessoryButton(icon, label, onClick)` + `AccessoryField(value, onValueChange, placeholder, onPlus?, trailing)` | frosted capsule slot above the tab bar; rides above the IME; field grows to 6 lines |
-| `SuperinScaffold(accessory?, snackbarHost?, content: (PaddingValues) -> Unit)` | wraps M3 `Scaffold`: grouped background, top/bottom `edgeFade`, padding from `LocalChromeInsets` + accessory height, snackbar above the accessory |
+| `SuperinScaffold(accessory?, snackbarHostState?, content: (PaddingValues) -> Unit)` | wraps M3 `Scaffold`; the accessory is that inner Scaffold's **`bottomBar` slot**, so content padding includes it and the snackbar lands above it for free (Gmail/Messages do the same); grouped background, top/bottom `edgeFade`; renders the snackbar host itself with a `PillShape` snackbar, so seven plugins stop each declaring one |
 | `LargeTitle(text)` | 34 Bold heading semantics, the first list item, scrolls away |
 | `CapsuleSegmentedControl(options, selected, onSelect)` | gray track, card thumb, `selectableGroup` + `Role.Tab` |
-| `InsetGroup` / `Modifier.insetGroupItem(index, count)` | 24 corners on first/last item, inset separators; works inside `LazyColumn` |
-| `LocalChromeInsets` | `PaddingValues` the shell provides (status bar, floating controls, tab bar) |
+| `InsetGroup` / `Modifier.insetGroupItem(index, count)` | 24 corners on first/last item, inset `Dp.Hairline` separators; works inside `LazyColumn`. Rows reuse the restyled `SettingsRow`; group labels reuse `SectionHeader`, restyled to an uppercase label2 caption. No new row composable |
+| `LocalChromeInsets` | a **`WindowInsets`** the shell provides: top = status bar + the floating-controls row; bottom = navigation bar + tab-bar clearance. It is a `WindowInsets`, not `PaddingValues`, so it composes with `union` / `consumeWindowInsets` |
 | `SuperinSheet` | `ModalBottomSheet` on `sheetSurface`, 28 corners, provides `elevatedCard` to its content; the chat history/apps sheets, the app detail sheet, `HabitSheet` and `SuperinEditorSheet` all go through it |
 | `AppTile` (restyled) | hue squircle + white glyph |
-| `ActionCard`, `RaisedCard`, `StatusPill`, `SuggestionCard`, `MonthSwitcher`, `SuperinEditorSheet`, `IllustratedState`, `ScreenChrome` | restyled to flat 24-corner cards, capsules, grouped sheets |
+| `ActionCard`, `RaisedCard`, `StatusPill`, `SuggestionCard`, `MonthSwitcher`, `SuperinEditorSheet`, `IllustratedState`, `ScreenChrome`, `SuperinSkeleton` | restyled to flat 24-corner cards, capsules, grouped sheets; skeleton rows match the inset-group row shape |
 
 **Deleted:**
 - `FabClearance`, `ComposerClearance` and `NewNoteClearance` (six copies);
@@ -240,12 +288,31 @@ is edits in `Components.kt`:
   capped at 420 dp. The 840 and 720 dp content caps stay.
 - The shell's `Scaffold` no longer has a `bottomBar`. Content draws under the floating bar,
   and the shell provides `LocalChromeInsets`.
-- With the keyboard open, the accessory rides above the IME. The tab bar stays behind the
-  keyboard, as it does today.
+- **The IME rule.** The accessory's bottom inset is
+  `WindowInsets.ime.union(LocalChromeInsets.only(Bottom))`. That is the larger of the
+  keyboard and the tab-bar clearance, **never their sum**.
+  - A migrated screen drops its root `imePadding()`. Keeping it would stack the two and float
+    the accessory about 94 dp above the keyboard.
+  - The tab bar stays behind the keyboard, as it does today.
+  - Editor sheets are their own window and are unaffected. Do not "fix" them.
+- **The interim rule for F2–F4.** From F2 the shell drops the `Scaffold` `bottomBar`. Every
+  destination not yet migrated then gets one shell-applied
+  `Modifier.windowInsetsPadding(LocalChromeInsets.only(Bottom))` in the NavHost, so its
+  composer, FAB and snackbars stay clear of the floating bar.
+  - Each phase removes that padding from the routes it migrates.
+  - In F2 only Store and My apps draw under the bar.
+- **`PullToRefreshBox`** on Store and My apps offsets its indicator by the top chrome inset.
 - **Plugin route chrome.** The shell's `TopAppBar` is removed. Instead the shell overlays
   floating circles: "‹" Back on the left and the `AgentAvatar` "Ask Superin" on the right,
   with a top `edgeFade`. The plugin renders `LargeTitle(stringResource(titleRes))` as its
   first list item. The content descriptions stay the same.
+  - Geometry: the circles sit at status bar + 10 dp and are 44 dp tall. So the route's top
+    inset is **status bar + 62 dp** (10 + 44 + 8). That is one number from
+    `LocalChromeInsets`, not seven.
+  - Chat's floating controls (avatar + pill) are taller and are Chat's own concern.
+  - **Known trade-off:** the large title scrolls away and there is no inline title, so a
+    scrolled plugin screen shows only the Back circle and avatar. This is YAGNI until users
+    show it confuses them.
 
 ## §3 Chat, Store, My apps
 
@@ -260,6 +327,10 @@ is edits in `Components.kt`:
   - The "Ready · N apps" line is removed.
 - **Timestamps** are centred footnotes ("Today 12:32 PM"). The `DateDivider` pill is gone.
 - **Bubbles are iMessage-style with tails**, using one `Shape` with a tail path.
+  - A `Shape` cannot paint outside its bounds. The bubble's layout therefore reserves 5 dp
+    on the tail side, and the tail is drawn inside that 5 dp.
+  - **Every bubble gets a tail.** A turn renders exactly one user bubble and one reply
+    bubble, so each bubble is the last of its run, as in iMessage.
   - The user's bubble is iris with white text. `UserBubbleCard`'s luminance branch is
     deleted.
   - The agent's reply moves from bubble-less to a `receivedBubble` with a tail. Markdown
@@ -296,10 +367,15 @@ is edits in `Components.kt`:
 
 - `LargeTitle("Store")` is the first item, with no subtitle. A floating search circle sits
   top-right.
-  - **Search** opens a frosted capsule field that filters the list by name and description
-    on the client.
-  - A screen reader announces the result count.
-  - Closing the search clears the filter.
+  - **Search.** Tapping the circle inserts a gray capsule search field (focused, IME up)
+    as the item **directly under the large title**, above the segmented control. The
+    search circle becomes a "✕" circle that closes the field and clears the query.
+    - The query is local `rememberSaveable` state in the Screen, not ViewModel state.
+    - It filters the current segment by name and description, ignoring case and
+      diacritics.
+    - A screen reader announces the result count.
+    - **Zero matches** shows `SuperinEmpty` with a new `store_search_empty` string
+      ("No apps match" / "Không có app nào khớp").
 - **`CapsuleSegmentedControl` "All / Installed"** has no counts.
 - **Featured card (iris):**
   - It shows the first catalogue app that this build bundles and the user has not
@@ -307,6 +383,8 @@ is edits in `Components.kt`:
   - Content: the eyebrow "FEATURED", the app name in Title 2, its store description, its
     first example prompt as a quoted chip, and a white capsule "Install" (or "Upgrade" for
     a locked premium app, as today).
+  - A **78 dp white squircle sits top-right**, holding the app's glyph in Iris, as in
+    `titled-set.png`.
   - No new per-plugin strings.
   - It is drawn on the Iris hue in both themes, as in the mocks, with white text and a
     white capsule whose text is Iris.
@@ -333,11 +411,13 @@ is edits in `Components.kt`:
 - **The grid has 2 columns** (`Fixed(2)` on a phone, adaptive when wide). Each tile is flat
   and about 148 dp tall:
   - a 48 dp squircle;
-  - a gray "…" circle that opens the existing menu;
+  - a 30 dp gray "…" circle with `minimumInteractiveComponentSize()`, so its touch target
+    is ≥ 48 dp. It opens the existing menu;
   - the name;
-  - the status: a green dot "Active", or a bell-off "Notifications off".
+  - the status: an `activeDot` "Active", or `notifications_off` "Notifications off".
   
-  The last tile is the dashed "Add more" tile, which opens the Store.
+  The last tile is the dashed "Add more" tile, which opens the Store. Its dashed border uses
+  `outline`.
 - **"Suggested"** is an inset group of apps not yet installed, with install capsules. It is
   hidden when there is none.
 - The empty state stays the `IllustratedState` mascot.
@@ -353,24 +433,31 @@ is edits in `Components.kt`:
 
 | Plugin | Changes |
 |---|---|
-| Todo | Progress card; `CapsuleSegmentedControl` All / To do / Done; tint check rings; accessory `AccessoryField` "Add a task…" (replaces `TodoComposer`) |
+| Todo | Progress card; `CapsuleSegmentedControl` All / To do / Done **keeping its counts** (the existing `todo_filter_*` strings; counts are information on a task list, whereas Store dropped them as noise); tint check rings; accessory `AccessoryField` "Add a task…" (replaces `TodoComposer`) |
 | Reminders | Day-grouped inset lists; accessory "⊕ Add reminder"; editor `SegmentedButton` → `CapsuleSegmentedControl` |
 | Notes | Gray capsule search field under the title; capsule tag chips; accessory "⊕ New note" (replaces `NewNoteButton`) |
 | Expenses | As mocked: capsule `MonthSwitcher`, 34 Bold total, "By category" card, day-grouped inset list; accessory "⊕ Add expense" |
 | Habits | Habit rows with week dots; accessory "⊕ Add habit" |
-| Journal | `MonthSwitcher`, mood card, entry inset groups; accessory "⊕ New entry"; `Mood.colors()` on hues |
+| Journal | `MonthSwitcher`, mood card, entry inset groups; accessory "⊕ New entry" (`Mood.colors()` already moved to hues in F1) |
 | Shopping | The top `AddField` moves to the accessory `AccessoryField` "Add items…"; aisles become inset groups; "Bought" keeps "Clear"; swipe-to-delete stays |
 
 - Existing strings are reused where they exist (`*_add`). New accessory labels follow the
   `<app_id>_` prefix, in EN and VI.
 - **Editor sheets** (`SuperinEditorSheet`): grouped background, fields inside inset groups
   with no outline. Actions and the "Discard changes?" guard are unchanged.
+- **The plugin contract moves with the code**, in F4:
+  - `tools/new_app.py` stamps a Screen inside `SuperinScaffold`, with `LargeTitle` as its
+    first item and an accessory. It also stamps a distinct `accent` hue.
+  - The `AppEntry.titleRes` KDoc changes: it no longer says "shown on the shell's title
+    bar". It now says it is the plugin's large title and its name everywhere.
 
 **Profile** (mock `profile`):
 - `LargeTitle`.
 - An identity group: an initial avatar on tint-soft, the name and the email.
 - "Your plan": the plan, a quota bar with its reset line, and "Upgrade to Premium ›" in tint.
-- "Settings": Appearance › and Language ›. These still open the existing dialogs.
+- "Settings": Appearance › and Language ›, **each with its current value trailing** in
+  label2, for example "Light" and "System default". These are the values Profile shows as
+  supporting text today. Both rows still open the existing dialogs.
 - "Privacy": Privacy policy › and Terms of use ›.
 - A red group: "Sign out" and "Delete account". The delete flow is unchanged.
 - A version footnote.
@@ -386,8 +473,9 @@ is edits in `Components.kt`:
 - **Sign-in and intro:**
   - The 3D mascot mark and a Title 1 headline.
   - Feature rows in an inset group. `primary.copy(alpha = 0.12f)` becomes `tintSoft`.
-  - The Google button becomes a white capsule with a hairline, as Google's brand rules
-    allow for neutral buttons.
+  - The Google button becomes a white capsule with a 1 px `outline` stroke. Google's
+    light neutral button specifies a `#747775` stroke, and `hairline` would be too faint to
+    stay within that rule.
   - The intro demo inherits the new bubble and card.
   - The page dots become capsules.
 - **First-apps picker:** an inset group of check rows. The bottom holds a `Button` "Start"
@@ -410,14 +498,14 @@ is edits in `Components.kt`:
 - Gradle runs through `/c/dev/gradle-locked.sh`.
 - Gates:
   - the four `AGENTS.md` commands;
-  - `lintDebug` and `assembleRelease`, run in the main checkout at merge time because the
-    keystore lives there;
+  - `lintDebug` and `assembleRelease`. These run in the worktree too:
+    `app/build.gradle.kts` builds unsigned when no keystore is present;
   - `connectedDebugAndroidTest` on the emulator.
 
 | Phase | Content |
 |---|---|
-| **F1 Foundation (SDK)** | Roborazzi spike (≤ ½ day); Inter + type scale; colour remap + `SuperinColors`; 8 hues (every plugin's `AppEntry` and chat card updated in the same phase so it builds green); shapes; new icons; the whole chrome kit with previews and tests; SDK component restyles. After F1 the app has the new font/colours on the old layout |
-| **F2 Shell + Store + My apps** | `CapsuleTabBar`, `LocalChromeInsets`, rail removal, Store (search, segmented, Featured, inset list, detail sheet), My apps (tiles, Activity row, Suggested) |
+| **F1 Foundation (SDK)** | Roborazzi spike (≤ ½ day); Inter + type scale; colour remap (all roles) + `SuperinColors`; 8 hues (every plugin's `AppEntry` and chat card **and Journal's `Mood.colors()`** updated in the same phase so it builds green); shapes; new icons; the whole chrome kit with previews and tests; SDK component restyles. After F1 the app has the new font/colours on the old layout |
+| **F2 Shell + Store + My apps** | `CapsuleTabBar`, `LocalChromeInsets` + the interim bottom padding for unmigrated routes, rail removal, Store (search, segmented, Featured, inset list, detail sheet), My apps (tiles, Activity row, Suggested) |
 | **F3 Chat** | Floating controls, avatar + pill, bubbles with tails, received-bubble markdown, trace row, cards, composer + mic, sheets, empty state, quota |
 | **F4 Plugins** | Shell plugin chrome; all 7 plugins onto `SuperinScaffold` + `LargeTitle` + inset groups + accessory; FAB/clearance/composer deletions; editor sheets; chips |
 | **F5 Rest + audit** | Profile, Activity, Paywall, sign-in/intro/first-apps, dialogs/snackbars; full device pass light/dark × EN/VI; final WCAG audit; Roborazzi goldens committed + CI verify; ask the owner about `v0.4.0` |
@@ -431,12 +519,20 @@ is edits in `Components.kt`:
   - the mic/send swap, and the mic hidden when unavailable;
   - `insetGroupItem` corners;
   - the last list item scrolls clear of the tab bar and the accessory.
-- **Existing screen tests** are updated where structure changes, for example `FilterChip`
-  becoming a segmented control or `TopAppBar` becoming circles. Content descriptions are
-  kept so that semantic tests survive.
+- **Existing screen tests** are updated where structure changes. Examples:
+  - `FilterChip` becoming a segmented control;
+  - `TopAppBar` becoming circles;
+  - the removed subtitles, such as `ShellNavigationTest`'s `store_subtitle` assertion.
+  
+  Content descriptions are kept so that semantic tests survive.
 - **Roborazzi** (if the spike passes):
-  - `roborazzi`, `roborazzi-compose` and the Composable Preview Scanner capture all
-    `@Preview`s;
+  - **Spike exit criterion:** `recordRoborazziDebug` on `:platform-sdk` must succeed with
+    `org.gradle.configuration-cache=true` (already on) and `@GraphicsMode(NATIVE)` (already
+    used by `StoreScreenTest`), and produce a correct PNG of an SDK preview. Otherwise drop
+    Roborazzi.
+  - The new catalogue entries are the `roborazzi` Gradle plugin, `roborazzi`,
+    `roborazzi-compose`, and the Composable Preview Scanner (`sergio-sastre`), which is a
+    separate dependency. They capture all `@Preview`s;
   - turn on `separateOutputDirs` if the spike hits the Gradle 9 input race;
   - F1 to F5 record images only, without committing them, for review;
   - after F5, goldens recorded by the Linux CI job are committed and `verifyRoborazziDebug`
