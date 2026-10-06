@@ -472,10 +472,11 @@ private fun TodoDeadlineRow(task: TodoTaskOut, onEdit: () -> Unit, onClear: () -
         TextButton(
             onClick = onEdit,
             colors = ButtonDefaults.textButtonColors(contentColor = deadlineColor),
-            modifier = Modifier.weight(1f),
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge)
         }
+        // The label starts under the title; a weighted button centred it across the row.
+        Spacer(Modifier.weight(1f))
         if (task.dueAt != null) {
             TextButton(onClick = onClear) {
                 Text(stringResource(R.string.todo_clear_deadline))

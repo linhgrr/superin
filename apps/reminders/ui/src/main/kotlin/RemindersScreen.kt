@@ -346,45 +346,46 @@ private fun RemindersItemRow(
     val c = SuperinTheme.colors
     Column(modifier.insetGroupItem(index, count)) {
         if (index > 0) InsetSeparator()
-        Column(
+        // Delete sits beside the whole text block, not the title line: a 48 dp button in the
+        // title's row pushed the summary a button-height below its title.
+        Row(
             Modifier
                 .fillMaxWidth()
                 // The whole row opens the editor, matching NoteCard and TodoTaskRow.
                 // Role.Button, because a row is not one by shape.
                 .clickable(role = Role.Button, onClick = onOpen)
                 .padding(Spacing.base),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Text(
                     item.text,
                     style = MaterialTheme.typography.titleSmall,
                     color = c.label,
-                    modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
-                        // One resource for every row, not the item's own text: the
-                        // platform's icon-only delete buttons in Notes/Todo carry the
-                        // row's title in theirs, but this plugin's brief pins the plain
-                        // "Delete reminder" string instead.
-                        contentDescription = stringResource(R.string.reminders_delete),
+                Text(
+                    item.summary(resources, zone, locale),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.label2,
+                )
+                // Repeating only: a one-time reminder's summary already carries its instant, so
+                // a "Next:" line would say the same date-time twice.
+                if (item.repeat != null) {
+                    Text(
+                        stringResource(R.string.reminders_next, item.nextFireText(zone, locale)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.label2,
                     )
                 }
             }
-            Text(
-                item.summary(resources, zone, locale),
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.label2,
-            )
-            // Repeating only: a one-time reminder's summary already carries its instant, so
-            // a "Next:" line would say the same date-time twice.
-            if (item.repeat != null) {
-                Text(
-                    stringResource(R.string.reminders_next, item.nextFireText(zone, locale)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.label2,
+            IconButton(onClick = onDelete) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
+                    // One resource for every row, not the item's own text: the
+                    // platform's icon-only delete buttons in Notes/Todo carry the
+                    // row's title in theirs, but this plugin's brief pins the plain
+                    // "Delete reminder" string instead.
+                    contentDescription = stringResource(R.string.reminders_delete),
                 )
             }
         }
