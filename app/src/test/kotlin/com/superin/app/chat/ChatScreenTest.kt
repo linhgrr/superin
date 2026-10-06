@@ -666,7 +666,7 @@ class ChatScreenTest {
         )
 
         // Below the fold on a small screen: the empty state scrolls, so bring the row up first.
-        compose.onNodeWithText(string(R.string.chat_can_also)).assertExists()
+        compose.onNodeWithText(string(R.string.chat_can_also), ignoreCase = true).assertExists()
         compose.onNodeWithText(string(R.string.action_install)).performScrollTo().performClick()
         assertEquals(listOf("notes"), installs)
     }
@@ -727,7 +727,7 @@ class ChatScreenTest {
         renderScreen(ChatUiState(), entitlement = null, entitledAppIds = null)
 
         compose.onNodeWithText(string(greetingRes(plain = true))).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.chat_can_also)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.chat_can_also), ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithContentDescription(string(R.string.cd_open_apps)).assertIsNotEnabled()
         compose.onNodeWithText(string(R.string.chat_apps_empty_title)).assertDoesNotExist()
     }
@@ -890,7 +890,7 @@ class ChatScreenTest {
         )
         show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to TestAppEntry("todo")))
 
-        compose.onNodeWithText(pluralString(R.plurals.chat_cards_done, 2, 2)).assertIsDisplayed()
+        compose.onNodeWithText(pluralString(R.plurals.chat_cards_done, 2, 2), ignoreCase = true).assertIsDisplayed()
     }
 
     @Test
@@ -928,8 +928,8 @@ class ChatScreenTest {
         )
         openHistory(vm)
 
-        compose.onNodeWithText(string(R.string.chat_history_today)).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.chat_history_older)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_history_today), ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.chat_history_older), ignoreCase = true).assertIsDisplayed()
     }
 
     private fun longPressedRow(api: ScriptedChatApi): ChatViewModel {

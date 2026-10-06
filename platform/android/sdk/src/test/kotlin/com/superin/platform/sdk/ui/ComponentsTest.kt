@@ -103,13 +103,30 @@ class ComponentsTest {
     @Test
     fun `a section header is announced as a heading`() {
         compose.setContent { SuperinTheme { SectionHeader("Today") } }
-        compose.onNodeWithText("Today").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText(
+            "Today",
+            ignoreCase = true,
+        ).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
 
     @Test
     fun `a status pill shows its text`() {
         compose.setContent { SuperinTheme { StatusPill("Active", StatusTone.Positive) } }
         compose.onNodeWithText("Active").assertIsDisplayed()
+    }
+
+    @Test
+    fun `status pill tones keep their text`() {
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    StatusPill("Active", StatusTone.Positive)
+                    StatusPill("Premium ended", StatusTone.Attention)
+                    StatusPill("Not installed", StatusTone.Neutral)
+                }
+            }
+        }
+        listOf("Active", "Premium ended", "Not installed").forEach { compose.onNodeWithText(it).assertExists() }
     }
 
     @Test

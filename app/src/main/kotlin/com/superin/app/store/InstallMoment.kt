@@ -76,7 +76,7 @@ internal fun PoppingAppTile(
         )
         val progress = burst.value
         if (progress > 0f && progress < 1f) {
-            val tint = accent.colors().onContainer
+            val tint = accent.colors().container
             // The tag is the only handle on these decorative sparkles, which have no semantics.
             Box(Modifier.testTag(SPARKLES_TAG)) {
                 BURST_ANGLES.forEach { degrees ->

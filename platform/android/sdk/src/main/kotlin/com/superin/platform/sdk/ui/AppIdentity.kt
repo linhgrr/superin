@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.Dp
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.AppIconShape
+import com.superin.platform.sdk.ui.theme.Hues
 
 /** What an app's tile draws: an asset this build ships, or the catalogue's emoji. */
 @Immutable
@@ -68,29 +70,18 @@ fun appNameOf(appId: String, bundled: Map<String, AppEntry>, fallback: String): 
 fun appNameOf(appId: String, bundled: Map<String, AppEntry>, fallback: String, resources: Resources): String =
     bundled[appId]?.let { resources.getString(it.titleRes) } ?: fallback
 
-/** A tile's fill and the `on-` role that stays legible on it. */
+/** A tile's fill and the glyph colour on it. */
 @Immutable
 data class AccentColors(val container: Color, val onContainer: Color)
 
-/**
- * The tonal pair an [AppAccent] names. `*Fixed` roles: identical in light and dark by
- * definition and already asserted at AA by `ColorSchemeContrastTest`.
- */
-@Composable
-fun AppAccent.colors(): AccentColors {
-    val scheme = MaterialTheme.colorScheme
-    return when (this) {
-        AppAccent.Primary -> AccentColors(scheme.primaryFixed, scheme.onPrimaryFixed)
-        AppAccent.Secondary -> AccentColors(scheme.secondaryFixed, scheme.onSecondaryFixed)
-        AppAccent.Tertiary -> AccentColors(scheme.tertiaryFixed, scheme.onTertiaryFixed)
-    }
-}
+/** The hue an [AppAccent] names, with its white glyph (spec §1). Plain, not composable: a hue does not change with the theme. */
+fun AppAccent.colors(): AccentColors = AccentColors(Hues.getValue(this), Color.White)
 
 /**
- * The accent an app wears: the one its [AppEntry] declares, or [AppAccent.Primary] for a
+ * The accent an app wears: the one its [AppEntry] declares, or [AppAccent.Iris] for a
  * catalogue app this build does not bundle. Pure, so every tile asks the same question.
  */
-fun accentOf(appId: String, bundled: Map<String, AppEntry>): AppAccent = bundled[appId]?.accent ?: AppAccent.Primary
+fun accentOf(appId: String, bundled: Map<String, AppEntry>): AppAccent = bundled[appId]?.accent ?: AppAccent.Iris
 
 /**
  * Draws an [AppIcon] inside the tile a caller has already sized and coloured.
@@ -109,15 +100,15 @@ fun AppGlyph(icon: AppIcon, tint: Color, style: TextStyle, modifier: Modifier = 
 }
 
 /**
- * An app's rounded accent tile: a drawable glyph at 60% of the tile, an emoji at half its
- * height in sp, so both scale with [size] rather than with the text scale.
+ * An app's squircle accent tile (white glyph on its hue): a drawable glyph at 60% of the tile,
+ * an emoji at half its height in sp, so both scale with [size] rather than with the text scale.
  */
 @Composable
 fun AppTile(icon: AppIcon, accent: AppAccent, size: Dp, modifier: Modifier = Modifier) {
     val colors = accent.colors()
     val emojiSize = with(LocalDensity.current) { (size * 0.5f).toSp() }
     Box(
-        modifier.size(size).background(colors.container, MaterialTheme.shapes.medium),
+        modifier.size(size).background(colors.container, AppIconShape),
         contentAlignment = Alignment.Center,
     ) {
         AppGlyph(

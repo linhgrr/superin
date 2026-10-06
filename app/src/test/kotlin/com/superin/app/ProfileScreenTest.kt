@@ -188,7 +188,10 @@ class ProfileScreenTest {
     fun `the delete row sits under the Privacy header and opens the dialog`() {
         showScreen()
 
-        val header = compose.onNodeWithText(string(R.string.profile_section_privacy)).getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithText(
+            string(R.string.profile_section_privacy),
+            ignoreCase = true,
+        ).getUnclippedBoundsInRoot()
         val terms = compose.onNodeWithText(string(R.string.settings_terms)).getUnclippedBoundsInRoot()
         val delete = compose.onNodeWithText(string(R.string.settings_delete_account))
             .assert(hasClickAction())
@@ -205,8 +208,8 @@ class ProfileScreenTest {
     fun `the Settings and Privacy section headers are headings`() {
         showScreen()
 
-        compose.onNodeWithText(string(R.string.profile_section_settings)).assert(isHeading())
-        compose.onNodeWithText(string(R.string.profile_section_privacy)).assert(isHeading())
+        compose.onNodeWithText(string(R.string.profile_section_settings), ignoreCase = true).assert(isHeading())
+        compose.onNodeWithText(string(R.string.profile_section_privacy), ignoreCase = true).assert(isHeading())
     }
 
     @Test

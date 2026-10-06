@@ -1,7 +1,6 @@
 package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,11 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -54,38 +54,41 @@ fun ActionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = MaterialTheme.shapes.large
-    val colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val label2 = SuperinTheme.colors.label2
+    val colors = CardDefaults.cardColors(containerColor = SuperinTheme.colors.card)
     val body: @Composable ColumnScope.() -> Unit = {
-        Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Column(
+            Modifier.padding(horizontal = Spacing.base, vertical = Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                // A tile, not a bare tinted glyph: the accents' on*Fixed tints are dark in both
-                // themes and would vanish on a dark card (refinement R3-6).
-                AppTile(icon, accent, 24.dp)
+                AppTile(icon, accent, HEADER_TILE)
                 Text(
                     appName,
                     style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = label2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    // Takes the slack, so only the name ellipsizes and the event stays at the end.
+                    modifier = Modifier.weight(1f),
                 )
                 if (event != null) {
                     Icon(
-                        painterResource(R.drawable.superin_ic_check_circle),
+                        painterResource(R.drawable.superin_ic_check),
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(EVENT_CHECK),
+                        tint = label2,
                     )
                     Text(
                         event,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = label2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
             }
@@ -101,24 +104,25 @@ fun ActionCard(
         }
     }
     if (onClick != null) {
-        OutlinedCard(
+        Card(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
             shape = shape,
             colors = colors,
-            border = border,
             content = body,
         )
     } else {
-        OutlinedCard(
+        Card(
             modifier = modifier.fillMaxWidth(),
             shape = shape,
             colors = colors,
-            border = border,
             content = body,
         )
     }
 }
+
+private val HEADER_TILE = 26.dp
+private val EVENT_CHECK = 14.dp
 
 /**
  * Today's card on the new scaffold: the title, the subtitle when there is one, and Open. What
@@ -160,7 +164,7 @@ private fun ActionCardsDark() = ActionCardsPreview()
 private fun ActionCardsPreview() {
     SuperinTheme {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            ActionCard(AppIcon.Emoji("⏰"), AppAccent.Secondary, "Reminders", event = "Reminder set", onClick = {
+            ActionCard(AppIcon.Emoji("⏰"), AppAccent.Teal, "Reminders", event = "Reminder set", onClick = {
             }, actions = {
                 TextButton(onClick = {}, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") } // noqa: i18n
                 FilledTonalButton(onClick = {
@@ -170,8 +174,8 @@ private fun ActionCardsPreview() {
                 Text("Tomorrow, 9:00", style = MaterialTheme.typography.bodyMedium) // noqa: i18n
             }
             val card = ChatCard(appId = "todo", title = "Buy milk", subtitle = "2 left")
-            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", card, onOpen = {})
-            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", card, onOpen = null)
+            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", card, onOpen = {})
+            DefaultChatCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", card, onOpen = null)
         }
     }
 }

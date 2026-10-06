@@ -12,6 +12,9 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
 
+/** Reminders's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val REMINDERS_ACCENT = AppAccent.Teal
+
 class RemindersAppEntry : AppEntry {
     override val appId = "reminders"
 
@@ -21,7 +24,7 @@ class RemindersAppEntry : AppEntry {
 
     override val descriptionRes = R.string.reminders_store_description
 
-    override val accent = AppAccent.Secondary
+    override val accent = REMINDERS_ACCENT
 
     override val abilities = listOf(
         R.string.reminders_ability_once,

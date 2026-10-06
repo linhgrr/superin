@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
@@ -37,7 +36,7 @@ internal fun chatNoteOf(card: ChatCard): ChatNote? {
 internal fun NoteChatCard(card: ChatNote, onOpen: (() -> Unit)?) {
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.notes_ic_app),
-        accent = AppAccent.Primary,
+        accent = NOTES_ACCENT,
         appName = stringResource(R.string.notes_title),
         event = stringResource(R.string.notes_card_saved),
         onClick = onOpen,

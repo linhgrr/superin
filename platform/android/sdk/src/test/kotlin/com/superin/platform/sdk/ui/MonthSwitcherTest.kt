@@ -2,10 +2,13 @@ package com.superin.platform.sdk.ui
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -43,6 +46,14 @@ class MonthSwitcherTest {
         compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false) } }
         compose.onNodeWithContentDescription(string(R.string.superin_month_next)).assertIsNotEnabled()
         compose.onNodeWithContentDescription(string(R.string.superin_month_previous)).assertIsEnabled()
+    }
+
+    @Test
+    fun `the chevrons keep 48dp touch targets inside the 36dp capsule`() {
+        compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = true) } }
+        compose.onNodeWithContentDescription(string(R.string.superin_month_previous))
+            .assertTouchHeightIsEqualTo(48.dp)
+            .assertTouchWidthIsEqualTo(48.dp)
     }
 
     @Test

@@ -1,0 +1,107 @@
+package com.superin.platform.sdk.ui
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class FloatingChromeTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun `a circle button is a 48dp button that clicks`() {
+        var clicks = 0
+        rule.setContent {
+            SuperinTheme { FloatingCircleButton(R.drawable.superin_ic_search, "Search", onClick = { clicks++ }) }
+        }
+        rule.onNodeWithContentDescription("Search")
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(1, clicks)
+    }
+
+    @Test fun `a disabled circle button does not click`() {
+        var clicks = 0
+        rule.setContent {
+            SuperinTheme {
+                FloatingCircleButton(R.drawable.superin_ic_search, "Search", onClick = { clicks++ }, enabled = false)
+            }
+        }
+        rule.onNodeWithContentDescription("Search").performClick()
+        assertEquals(0, clicks)
+    }
+
+    @Test fun `the large title is a heading`() {
+        rule.setContent { SuperinTheme { LargeTitle("Store") } }
+        rule.onNodeWithText("Store").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test fun `segments are tabs in one selectable group, and select`() {
+        rule.setContent {
+            SuperinTheme {
+                var selected by remember { mutableIntStateOf(0) }
+                CapsuleSegmentedControl(listOf("All", "Installed"), selected, onSelect = { selected = it })
+            }
+        }
+        rule.onNodeWithText("All").assertIsSelected()
+        rule.onNodeWithText("Installed").assertIsNotSelected().assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithText("Installed").assertIsSelected()
+        rule.onNodeWithText("All").assertIsNotSelected()
+    }
+
+    @Test fun `segments carry the Tab role`() {
+        rule.setContent { SuperinTheme { CapsuleSegmentedControl(listOf("All", "Installed"), 0, onSelect = {}) } }
+        rule.onNodeWithText("All").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+    }
+
+    @Test fun `inset group corners round only the ends`() {
+        assertEquals(RoundedCornerShape(24.dp), insetGroupShape(0, 1))
+        assertEquals(
+            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
+            insetGroupShape(0, 3),
+        )
+        assertEquals(RoundedCornerShape(0.dp), insetGroupShape(1, 3))
+        assertEquals(
+            RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
+            insetGroupShape(2, 3),
+        )
+    }
+
+    @Test fun `an inset group shows every row`() {
+        rule.setContent {
+            SuperinTheme {
+                InsetGroup {
+                    Text("Privacy policy")
+                    Text("Terms of use")
+                }
+            }
+        }
+        rule.onNodeWithText("Privacy policy").assertExists()
+        rule.onNodeWithText("Terms of use").assertExists()
+    }
+}

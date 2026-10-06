@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,7 +58,7 @@ fun SuperinEditorSheet(dirty: Boolean, onDismiss: () -> Unit, content: @Composab
         },
     )
 
-    ModalBottomSheet(
+    SuperinSheet(
         // Checked again because M3 1.4.0 calls this unconditionally after a hide() the veto
         // above stopped: from its own back callback, and from the dialog window's
         // touch-outside path, which neither the veto nor the BackHandler below sees.

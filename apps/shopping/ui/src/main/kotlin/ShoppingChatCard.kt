@@ -21,7 +21,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.apps.shopping.generated.ShoppingItemPatch
-import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
@@ -148,7 +147,7 @@ internal fun ShoppingChatCard(
 ) {
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.shopping_ic_app),
-        accent = AppAccent.Primary,
+        accent = SHOPPING_ACCENT,
         appName = stringResource(R.string.shopping_title),
         event = if (card.count > 0) {
             pluralStringResource(R.plurals.shopping_card_added, card.count, card.count)

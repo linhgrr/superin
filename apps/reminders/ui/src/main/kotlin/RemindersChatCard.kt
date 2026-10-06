@@ -21,7 +21,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
-import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
@@ -154,7 +153,7 @@ internal fun ReminderChatCard(
 ) {
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.reminders_ic_app),
-        accent = AppAccent.Secondary,
+        accent = REMINDERS_ACCENT,
         appName = stringResource(R.string.reminders_title),
         event = stringResource(R.string.reminders_card_set),
         onClick = onEdit.takeUnless { ui.deleted },

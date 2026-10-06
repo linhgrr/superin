@@ -11,6 +11,9 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
 
+/** Shopping's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val SHOPPING_ACCENT = AppAccent.Pink
+
 class ShoppingAppEntry : AppEntry {
     override val appId = "shopping"
 
@@ -20,7 +23,7 @@ class ShoppingAppEntry : AppEntry {
 
     override val descriptionRes = R.string.shopping_store_description
 
-    override val accent = AppAccent.Primary
+    override val accent = SHOPPING_ACCENT
 
     override val abilities = listOf(
         R.string.shopping_ability_add,

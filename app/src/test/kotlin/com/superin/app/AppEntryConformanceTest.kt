@@ -40,6 +40,15 @@ class AppEntryConformanceTest {
     }
 
     @Test
+    fun `no two bundled plugins share a hue`() {
+        // Spec §1: the hue is an app's identity on every tile and card; two alike would
+        // read as one app.
+        val accents = AppRegistry.load().map { it.appId to it.accent }
+        val clashes = accents.groupBy({ it.second }, { it.first }).filterValues { it.size > 1 }
+        assertTrue("plugins sharing a hue: $clashes", clashes.isEmpty())
+    }
+
+    @Test
     fun `every entry's resources are its own`() {
         // Generalises the three tests TodoEntryDiscoveryTest used to hold: an id wired
         // to another module's resource draws the wrong plugin's name or icon, and the

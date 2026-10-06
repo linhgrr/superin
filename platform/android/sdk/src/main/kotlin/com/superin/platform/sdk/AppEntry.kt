@@ -18,12 +18,11 @@ data class AppNotification(
 )
 
 /**
- * Which of the palette's three tonal pairs an app wears: its tile, its chat-card glyph
- * and its suggestion chips. One of three on purpose — the `*Fixed` pairs are already
- * checked for WCAG AA by `ColorSchemeContrastTest` and are the same in light and dark,
- * so an app picks an identity without adding a colour anyone has to verify.
+ * An app's hue (spec §1): its tile, its chat-card glyph and its suggestion chips, drawn as a
+ * white glyph on the hue in both themes. Eight named hues, each checked at 3:1 for the glyph
+ * by `ColorSchemeContrastTest`; no two bundled plugins share one (AppEntryConformanceTest).
  */
-enum class AppAccent { Primary, Secondary, Tertiary }
+enum class AppAccent { Iris, Teal, Green, Violet, Sky, Orange, Pink, Indigo }
 
 /**
  * A sentence a user might say to Superin that this app answers, shown as a tappable
@@ -98,7 +97,7 @@ interface AppEntry {
     val descriptionRes: Int
 
     /** See [AppAccent]. */
-    val accent: AppAccent get() = AppAccent.Primary
+    val accent: AppAccent get() = AppAccent.Iris
 
     /**
      * What this app lets Superin do, one short line each ("Add tasks with due dates"),

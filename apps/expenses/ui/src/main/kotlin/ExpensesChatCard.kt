@@ -21,7 +21,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.apps.expenses.generated.ExpenseOut
-import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
@@ -141,7 +140,7 @@ internal fun ExpensesChatCard(
     val locale = LocalConfiguration.current.locales[0]
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
-        accent = AppAccent.Secondary,
+        accent = EXPENSES_ACCENT,
         appName = stringResource(R.string.expenses_title),
         event = stringResource(
             if (card.event ==

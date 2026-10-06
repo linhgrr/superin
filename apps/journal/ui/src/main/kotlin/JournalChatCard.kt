@@ -27,8 +27,8 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
 import java.time.LocalDate
 import com.superin.platform.sdk.R as SdkR
 
-/** Journal's accent (spec §1.1), one value for the AppEntry and its card so the two cannot drift apart. */
-internal val JOURNAL_ACCENT = AppAccent.Secondary
+/** Journal's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val JOURNAL_ACCENT = AppAccent.Indigo
 
 /** The card's mood tile: spec §5.3's 48dp. */
 private val CardTileSize = 48.dp

@@ -3,6 +3,12 @@ package com.superin.platform.sdk.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/** Light by default so a composable outside SuperinTheme (a bare test) still resolves. */
+val LocalSuperinColors = staticCompositionLocalOf { LightSuperinColors }
 
 /**
  * The app's theme, and the one place the design system is assembled.
@@ -18,10 +24,19 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 fun SuperinTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) SuperinDarkColors else SuperinLightColors,
-        typography = SuperinTypography,
-        shapes = SuperinShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalSuperinColors provides if (darkTheme) DarkSuperinColors else LightSuperinColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) SuperinDarkColors else SuperinLightColors,
+            typography = SuperinTypography,
+            shapes = SuperinShapes,
+            content = content,
+        )
+    }
+}
+
+/** `SuperinTheme.colors` -- the roles M3 has no slot for (spec §1). */
+object SuperinTheme {
+    val colors: SuperinColors
+        @Composable @ReadOnlyComposable
+        get() = LocalSuperinColors.current
 }

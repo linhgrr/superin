@@ -8,8 +8,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.InMemoryTokenStore
@@ -36,7 +39,7 @@ class ActionCardTest {
     fun `the header names the app and what happened`() {
         compose.setContent {
             SuperinTheme {
-                ActionCard(AppIcon.Emoji("✅"), AppAccent.Tertiary, "Todo", event = "Task added") { Text("Mua sữa") }
+                ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", event = "Task added") { Text("Mua sữa") }
             }
         }
         compose.onNodeWithText("Todo").assertIsDisplayed()
@@ -45,15 +48,34 @@ class ActionCardTest {
     }
 
     @Test
+    fun `a very long app name ellipsizes and leaves the event at its natural width`() {
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", event = "Reminder set") { Text("A") }
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Long name ".repeat(12), event = "Reminder set") {
+                        Text("B")
+                    }
+                }
+            }
+        }
+        val events = compose.onAllNodesWithText("Reminder set")
+        val natural = events[0].getUnclippedBoundsInRoot().width
+        events[1].assertIsDisplayed()
+        assertEquals(natural, events[1].getUnclippedBoundsInRoot().width)
+        assertTrue(natural > 0.dp)
+    }
+
+    @Test
     fun `a card with somewhere to go is one button, and one without is inert`() {
         var opened = 0
         compose.setContent {
             SuperinTheme {
                 Column {
-                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", null, onClick = {
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Iris, "Todo", null, onClick = {
                         opened++
                     }) { Text("A") }
-                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Primary, "Todo", null) { Text("B") }
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Iris, "Todo", null) { Text("B") }
                 }
             }
         }
@@ -71,7 +93,7 @@ class ActionCardTest {
                     AppIcon.Emoji(
                         "✅",
                     ),
-                    AppAccent.Primary,
+                    AppAccent.Iris,
                     "Todo",
                     ChatCard(appId = "todo", title = "Mua sữa", subtitle = "2"),
                     onOpen = {
@@ -92,7 +114,7 @@ class ActionCardTest {
             SuperinTheme {
                 DefaultChatCard(
                     AppIcon.Emoji("✅"),
-                    AppAccent.Primary,
+                    AppAccent.Iris,
                     "Todo",
                     ChatCard(appId = "todo", title = "Mua sữa"),
                     onOpen = null,
@@ -111,7 +133,7 @@ class ActionCardTest {
                     AppIcon.Emoji(
                         "✅",
                     ),
-                    AppAccent.Primary,
+                    AppAccent.Iris,
                     "A very long app name indeed",
                     ChatCard(
                         appId = "todo",

@@ -4,19 +4,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-internal val SuperinShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-)
-
 /**
- * The design's pill: every button, chip and composer bar in it.
- *
- * Outside [SuperinShapes] because M3 has five shape slots and this is a sixth
- * thing — a fully rounded end cap, not a corner radius. Public and named here so
- * four screens do not each spell `RoundedCornerShape(percent = 50)`.
+ * The design's capsule: every button, chip, composer and the floating tab bar. Declared first
+ * because [SuperinShapes.small] is it -- that slot is what every M3 chip reads, so chips become
+ * capsules through the token rather than per call site (spec §1 Shape).
  */
 val PillShape = RoundedCornerShape(percent = 50)
+
+/** An app icon's squircle: a 23% corner reads as iOS's continuous corner at icon sizes. */
+val AppIconShape = RoundedCornerShape(percent = 23)
+
+/** The large slot's corner, also the radius of an inset group's first and last row. */
+internal val LargeCorner = 24.dp
+
+internal val SuperinShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = PillShape,
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(LargeCorner),
+    extraLarge = RoundedCornerShape(28.dp),
+)

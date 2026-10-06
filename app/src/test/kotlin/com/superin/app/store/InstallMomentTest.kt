@@ -43,8 +43,8 @@ class InstallMomentTest {
         compose.setContent {
             SuperinTheme {
                 Column {
-                    AppTile(AppIcon.Emoji("Y"), AppAccent.Primary, 52.dp)
-                    PoppingAppTile(icon, AppAccent.Primary, 52.dp, popKey = null)
+                    AppTile(AppIcon.Emoji("Y"), AppAccent.Iris, 52.dp)
+                    PoppingAppTile(icon, AppAccent.Iris, 52.dp, popKey = null)
                 }
             }
         }
@@ -59,7 +59,7 @@ class InstallMomentTest {
         var key by mutableStateOf<String?>(null)
         var popped = 0
         compose.setContent {
-            SuperinTheme { PoppingAppTile(icon, AppAccent.Primary, 52.dp, key, onPopped = { popped++ }) }
+            SuperinTheme { PoppingAppTile(icon, AppAccent.Iris, 52.dp, key, onPopped = { popped++ }) }
         }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -96,7 +96,7 @@ class InstallMomentTest {
         var key by mutableStateOf<String?>(null)
         var popped = 0
         compose.setContent {
-            SuperinTheme { PoppingAppTile(icon, AppAccent.Primary, 52.dp, key, onPopped = { popped++ }) }
+            SuperinTheme { PoppingAppTile(icon, AppAccent.Iris, 52.dp, key, onPopped = { popped++ }) }
         }
         key = "todo"
         compose.waitForIdle()

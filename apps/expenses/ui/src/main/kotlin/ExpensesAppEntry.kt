@@ -13,6 +13,9 @@ import com.superin.platform.sdk.ui.DefaultChatCard
 import java.time.LocalDate
 import java.time.YearMonth
 
+/** Expenses's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
+internal val EXPENSES_ACCENT = AppAccent.Sky
+
 class ExpensesAppEntry : AppEntry {
     override val appId = "expenses"
 
@@ -22,7 +25,7 @@ class ExpensesAppEntry : AppEntry {
 
     override val descriptionRes = R.string.expenses_store_description
 
-    override val accent = AppAccent.Secondary
+    override val accent = EXPENSES_ACCENT
 
     override val abilities = listOf(
         R.string.expenses_ability_log,
