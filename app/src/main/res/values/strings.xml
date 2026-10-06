@@ -29,10 +29,10 @@
     <string name="apps_uninstall_body">Your data is kept.</string>
     <string name="cd_app_options">Options for %1$s</string>
     <string name="store_title">Store</string>
-    <string name="store_subtitle">Each app gives Superin a new ability</string>
-    <string name="store_filter_all">All (%1$d)</string>
-    <string name="store_filter_installed">Installed (%1$d)</string>
+    <string name="store_filter_all">All</string>
+    <string name="store_filter_installed">Installed</string>
     <string name="store_badge_premium">Premium</string>
+    <string name="store_all_apps">All apps</string>
     <string name="store_detail_abilities">With this app, Superin can…</string>
     <string name="store_detail_prompts">Try saying…</string>
     <string name="store_detail_data">What it uses</string>

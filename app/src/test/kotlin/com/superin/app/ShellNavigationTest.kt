@@ -21,8 +21,11 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -302,8 +305,24 @@ class ShellNavigationTest {
 
         tap(R.string.tab_store)
 
-        // Not store_title: the tab's own label is the same word, so it matches twice.
-        compose.onNodeWithText(string(R.string.store_subtitle)).assertIsDisplayed()
+        // The Store's large title, a heading: the tab's own label is the same word but no heading.
+        compose.onNode(hasText(string(R.string.store_title)) and isHeading()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h360dp")
+    fun `the Store draws under the bar and its last row scrolls clear of it`() {
+        // LocalChromeInsets reaching a migrated screen: short enough that the catalogue must scroll.
+        start()
+        tap(R.string.tab_store)
+        val list = compose.onNode(hasScrollAction())
+        assertTrue("the Store stops above the bar", list.getUnclippedBoundsInRoot().bottom > barTop())
+
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
+        assertTrue("last row ends at ${last.bottom}, bar starts at ${barTop()}", last.bottom <= barTop())
     }
 
     @Test

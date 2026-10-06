@@ -1,27 +1,19 @@
 package com.superin.app.store
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,25 +21,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
-import com.superin.platform.sdk.ui.RaisedCard
+import com.superin.platform.sdk.ui.CapsuleSegmentedControl
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
-import com.superin.platform.sdk.ui.accentOf
-import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.appNameOf
+import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -129,7 +115,9 @@ fun StoreRoute(
  *   does not have. Told to update rather than hidden: a user who heard about a feature
  *   should learn why it is missing instead of finding nothing.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+private const val SEGMENT_ALL = 0
+private const val SEGMENT_INSTALLED = 1
+
 @Composable
 fun StoreScreen(
     state: ScreenState<StoreContent>,
@@ -147,32 +135,31 @@ fun StoreScreen(
     val data = state as? ScreenState.Data
     // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
     val message = data?.error.takeIf { !sheetOpen }
-    Box(Modifier.fillMaxSize()) {
-        ScreenContent(
-            state,
-            onRetry = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin),
-        ) { content, _ ->
+    // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
+    SuperinScaffold { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
             StoreData(
                 content = content,
                 refreshing = state.isRefreshing,
                 bundled = bundled,
+                padding = padding,
                 onRefresh = onRefresh,
                 onInstall = onInstall,
                 onOpenApp = onOpenApp,
                 onOpenDetails = onOpenDetails,
                 popping = popping,
                 onPopped = onPopped,
-                modifier = Modifier.fillMaxSize(),
             )
         }
-        SuperinMessageSnackbar(
-            message,
-            snackbarHostState,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
     }
+    SuperinMessageSnackbar(
+        message,
+        snackbarHostState,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -181,157 +168,62 @@ private fun StoreData(
     content: StoreContent,
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
+    padding: PaddingValues,
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
     onOpenDetails: (appId: String) -> Unit,
     popping: String?,
     onPopped: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     // Saveable: a rotation must not silently drop the user back to "All".
-    var showInstalledOnly by rememberSaveable { mutableStateOf(false) }
-
-    Column(modifier) {
-        Column(Modifier.padding(Spacing.base)) {
-            Text(stringResource(R.string.store_title), style = MaterialTheme.typography.headlineSmall)
-            Text(
-                stringResource(R.string.store_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    var segment by rememberSaveable { mutableIntStateOf(SEGMENT_ALL) }
+    val visibleApps = if (segment == SEGMENT_INSTALLED) content.apps.filter { it.installed } else content.apps
+    val refreshState = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+        state = refreshState,
+        indicator = {
+            // Under the top chrome, not under the status bar (spec §2).
+            PullToRefreshDefaults.Indicator(
+                state = refreshState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
             )
-        }
-
-        val installedCount = content.apps.count { it.installed }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            FilterChip(
-                selected = !showInstalledOnly,
-                onClick = { showInstalledOnly = false },
-                label = { Text(stringResource(R.string.store_filter_all, content.apps.size)) },
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            )
-            FilterChip(
-                selected = showInstalledOnly,
-                onClick = { showInstalledOnly = true },
-                label = { Text(stringResource(R.string.store_filter_installed, installedCount)) },
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            )
-        }
-
-        val visibleApps = if (showInstalledOnly) content.apps.filter { it.installed } else content.apps
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.weight(1f),
-        ) {
-            LazyColumn(
-                contentPadding = PaddingValues(Spacing.screenMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                items(visibleApps, key = { it.id }) { app ->
-                    StoreAppCard(
-                        app = app,
-                        // Absent from the map == this build has no code for the app.
-                        entry = bundled[app.id],
-                        bundled = bundled,
-                        busy = app.id in content.pending,
-                        popKey = popping.takeIf { it == app.id },
-                        onPopped = onPopped,
-                        onOpenDetails = { onOpenDetails(app.id) },
-                        onAction = { action ->
-                            if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * @param entry the plugin's own entry, or null when this build does not bundle the app. Null
- *   also drops the card's action and its click: there is nothing to open, and installing would
- *   grant an entitlement for code the user does not have. Dropped rather than disabled -- a
- *   disabled Install reads as "try later", and the supporting line already says what to do instead.
- */
-@Composable
-private fun StoreAppCard(
-    app: StoreAppOut,
-    entry: AppEntry?,
-    bundled: Map<String, AppEntry>,
-    busy: Boolean,
-    popKey: String?,
-    onPopped: () -> Unit,
-    onOpenDetails: () -> Unit,
-    onAction: (StoreAction) -> Unit,
-) {
-    val content: @Composable () -> Unit = {
-        Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.base)) {
-                PoppingAppTile(
-                    appIconOf(app.id, bundled, app.icon),
-                    accentOf(app.id, bundled),
-                    52.dp,
-                    popKey,
-                    onPopped = onPopped,
+        },
+    ) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            item(key = "title") { LargeTitle(stringResource(R.string.store_title)) }
+            item(key = "segments") {
+                CapsuleSegmentedControl(
+                    options = listOf(
+                        stringResource(R.string.store_filter_all),
+                        stringResource(R.string.store_filter_installed),
+                    ),
+                    selectedIndex = segment,
+                    onSelect = { segment = it },
+                    modifier = Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    // Wrapping, not sharing: the name keeps the whole line and the badge drops under it
-                    // when the two do not fit. Sharing broke one of them whichever gave way -- the badge to
-                    // "Premiu" / "m" (F-B2), then the name to "No…" (F-Q2). The ellipsis only guards a name
-                    // wider than the whole row.
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            appNameOf(app.id, bundled, app.name),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (app.premium) {
-                            PremiumPill()
-                        }
-                    }
-                    Text(
-                        stringResource(entry?.descriptionRes ?: R.string.store_needs_update),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    entry?.prompts?.take(2)?.forEach { prompt ->
-                        Text(
-                            stringResource(R.string.store_prompt_quoted, stringResource(prompt.textRes)),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontStyle = FontStyle.Italic,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
             }
-            storeAction(app, bundled = entry != null)?.let { action ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    StoreActionButton(action, busy, onAction, Modifier.height(48.dp))
-                }
+            if (segment == SEGMENT_ALL) {
+                item(key = "all-apps") { StoreSectionTitle(stringResource(R.string.store_all_apps)) }
+            }
+            itemsIndexed(visibleApps, key = { _, app -> app.id }) { index, app ->
+                StoreAppRow(
+                    app = app,
+                    bundled = bundled,
+                    index = index,
+                    count = visibleApps.size,
+                    busy = app.id in content.pending,
+                    popKey = popping.takeIf { it == app.id },
+                    onPopped = onPopped,
+                    onOpenDetails = { onOpenDetails(app.id) },
+                    onAction = { action -> if (action == StoreAction.Open) onOpenApp(app.id) else onInstall(app.id) },
+                )
             }
         }
-    }
-    if (entry != null) {
-        // The tap opens Details; say so, so TalkBack does not just announce "double tap to activate".
-        val detailsLabel = stringResource(R.string.apps_action_details)
-        RaisedCard(
-            onClick = onOpenDetails,
-            modifier = Modifier.fillMaxWidth().semantics { onClick(label = detailsLabel, action = null) },
-            content = { content() },
-        )
-    } else {
-        RaisedCard(Modifier.fillMaxWidth(), content = { content() })
     }
 }
 

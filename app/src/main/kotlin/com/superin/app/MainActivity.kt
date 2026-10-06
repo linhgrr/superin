@@ -538,21 +538,19 @@ internal fun Shell(
                     }
                 }
                 composable("store") {
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                        StoreRoute(
-                            storeViewModel,
-                            notificationsViewModel,
-                            bundled,
-                            snackbarHostState,
-                            onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
-                            onPrompt = { text, sendNow ->
-                                navController.openTab("chat")
-                                chatViewModel.requestPrompt(text, sendNow)
-                            },
-                            onToggleNotifications = onToggleNotifications,
-                            onSheetShown = { sheetFor = it },
-                        )
-                    }
+                    StoreRoute(
+                        storeViewModel,
+                        notificationsViewModel,
+                        bundled,
+                        snackbarHostState,
+                        onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                        onPrompt = { text, sendNow ->
+                            navController.openTab("chat")
+                            chatViewModel.requestPrompt(text, sendNow)
+                        },
+                        onToggleNotifications = onToggleNotifications,
+                        onSheetShown = { sheetFor = it },
+                    )
                 }
                 composable("apps") {
                     Box(Modifier.fillMaxSize().clearOfTabBar()) {

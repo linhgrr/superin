@@ -2,9 +2,11 @@ package com.superin.app.store
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -15,22 +17,30 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
@@ -38,6 +48,7 @@ import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -134,14 +145,17 @@ class StoreScreenTest {
     private fun showStore(
         vm: StoreViewModel,
         entries: Map<String, AppEntry> = bundled,
+        chrome: WindowInsets = WindowInsets(0),
         onOpenApp: (String) -> Unit = {},
         onPrompt: (String, Boolean) -> Unit = { _, _ -> },
     ) = compose.setContent {
         SuperinTheme {
-            // The shell owns the host the Route posts to; the test draws it the way the shell's Scaffold does.
-            Box {
-                StoreRoute(vm, notifications, entries, snackbarHost, onOpenApp, onPrompt, notifications::setEnabled)
-                SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+            CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                // The shell owns the host the Route posts to; the test draws it the way the shell does.
+                Box {
+                    StoreRoute(vm, notifications, entries, snackbarHost, onOpenApp, onPrompt, notifications::setEnabled)
+                    SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
     }
@@ -231,25 +245,75 @@ class StoreScreenTest {
     private fun quoted(@StringRes id: Int) = string(R.string.store_prompt_quoted, string(id))
 
     @Test
-    fun `the header names the Store and what an app gives Superin`() {
+    fun `the large title names the Store, with no subtitle`() {
         val vm = viewModel()
         showStore(vm)
         vm.refresh()
         compose.waitForIdle()
-        compose.onNodeWithText(string(R.string.store_title)).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.store_subtitle)).assertIsDisplayed()
+
+        compose.onNode(hasText(string(R.string.store_title)) and isHeading()).assertIsDisplayed()
     }
 
     @Test
-    fun `a card quotes the app's first two prompts`() {
-        val vm = viewModel()
+    fun `a row no longer quotes prompts, which live in the detail sheet`() {
+        // Spec §3: the italic example prompts leave the row. Todo (PreviewEntry, two prompts) is
+        // installed, so it is a row and never the Featured card (Task 5), which features Notes --
+        // an entry with no prompts. No quote anywhere therefore means none in the rows.
+        val vm = mixedViewModel()
         showStore(vm, withPrompts)
         vm.refresh()
         compose.waitForIdle()
 
-        compose.onAllNodesWithText(quoted(R.string.apps_action_details), useUnmergedTree = true).assertCountEquals(1)
-        compose.onAllNodesWithText(quoted(R.string.apps_action_browse_store), useUnmergedTree = true)
-            .assertCountEquals(1)
+        compose.onAllNodesWithText(quoted(R.string.apps_action_details), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `the segmented control filters to installed apps, and each segment is a Tab`() {
+        val vm = mixedViewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        val all = compose.onNode(hasText(string(R.string.store_filter_all)) and isSelectable())
+        val installed = compose.onNode(hasText(string(R.string.store_filter_installed)) and isSelectable())
+        all.assertIsSelected()
+
+        installed.performClick()
+        compose.waitForIdle()
+
+        installed.assertIsSelected()
+        compose.onNodeWithText("Todo").assertIsDisplayed()
+        compose.onAllNodesWithText("Notes").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the large title starts below the top chrome`() {
+        val vm = viewModel()
+        showStore(vm, chrome = WindowInsets(top = 40.dp))
+        vm.refresh()
+        compose.waitForIdle()
+
+        val title = compose.onNode(hasText(string(R.string.store_title)) and isHeading()).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.top}", title.top >= 40.dp)
+    }
+
+    @Test
+    fun `the last row scrolls clear of the bottom chrome`() {
+        val ids = (1..12).map { "a$it" }
+        val apps = ids.joinToString(",", "[", "]") {
+            """{"id":"$it","name":"$it","icon":"x","premium":false,"installed":false}"""
+        }
+        val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
+        showStore(vm, entries = ids.associateWith { TestAppEntry(it) }, chrome = WindowInsets(bottom = 80.dp))
+        vm.refresh()
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollAction())
+
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
+        val chromeTop = compose.onRoot().getUnclippedBoundsInRoot().bottom - 80.dp
+        assertTrue("last row ends at ${last.bottom}, chrome starts at $chromeTop", last.bottom <= chromeTop)
     }
 
     @Test
