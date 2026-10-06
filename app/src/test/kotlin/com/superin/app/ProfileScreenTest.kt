@@ -335,13 +335,14 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun `a premium user sees their plan with its date, the usage and Manage`() {
+    fun `a premium user sees their plan with its expiry time, the usage and Manage`() {
+        // With the time: a date alone made a subscription ending later today read as valid.
         val stamp = "2026-10-25T12:00:00+00:00"
         show(entitlement = plan(premium = true, until = stamp, used = 11, limit = 2000))
 
         val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
-        val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
-            .format(OffsetDateTime.parse(stamp).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate())
+        val date = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
+            .format(OffsetDateTime.parse(stamp).atZoneSameInstant(ZoneId.systemDefault()))
         val premium = string(R.string.store_badge_premium)
         compose.onNodeWithText(
             string(R.string.profile_plan_detail, premium, string(R.string.billing_active_until, date)),

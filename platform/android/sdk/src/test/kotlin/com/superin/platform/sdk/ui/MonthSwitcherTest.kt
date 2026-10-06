@@ -58,8 +58,16 @@ class MonthSwitcherTest {
 
     @Test
     @Config(qualifiers = "vi")
-    fun `the label follows the locale`() {
+    fun `the label reads the Vietnamese way`() {
+        // "Tháng 10 năm 2026", not "Tháng 10 2026": v0.3.0 on-device check.
         compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false) } }
-        compose.onNodeWithText("tháng 10 2026", ignoreCase = true).assertExists()
+        compose.onNodeWithText("Tháng 10 năm 2026").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun `the label reads the English way`() {
+        compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false) } }
+        compose.onNodeWithText("October 2026").assertExists()
     }
 }
