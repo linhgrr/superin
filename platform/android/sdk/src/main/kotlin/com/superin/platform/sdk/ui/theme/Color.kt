@@ -2,131 +2,207 @@ package com.superin.platform.sdk.ui.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * The "Modern Material Iris" palette.
- *
- * Light is copied verbatim from the design system's machine token block — the
- * one Stitch renders the mockups from. Where that block and the document's prose
- * disagree (they do, on `primary`), the block wins, because it is what the
- * approved screens are drawn with.
- *
- * Note `primaryContainer` is more saturated than `primary`, inverting the usual
- * M3 relation. That is the design's intent: the saturated container is the chat
- * user bubble, the selected chip and the tonal button in every mockup.
+ * The flat-frosted palette (spec §1 Colour): iOS 26's neutrals and an iris tint, tuned until
+ * every pair the screens draw clears WCAG AA. Every M3 role is set on purpose so a stock
+ * component never falls back to M3's baseline purple; the roles M3 has no slot for are in
+ * [SuperinColors]. Fills are translucent like iOS fills, so one value reads on a card and on
+ * the background alike; text colours are opaque.
  */
-internal val SuperinLightColors = lightColorScheme(
-    primary = Color(0xFF183CE6),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF3D5AFE),
-    onPrimaryContainer = Color(0xFFF1F0FF),
-    inversePrimary = Color(0xFFBBC3FF),
-    secondary = Color(0xFF006B5E),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF94F0DF),
-    onSecondaryContainer = Color(0xFF006F62),
-    tertiary = Color(0xFF006429),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFF0B7F38),
-    onTertiaryContainer = Color(0xFFCAFFCC),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF93000A),
-    background = Color(0xFFF9F9FC),
-    onBackground = Color(0xFF1A1C1E),
-    surface = Color(0xFFF9F9FC),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFE2E2E5),
-    onSurfaceVariant = Color(0xFF444656),
-    surfaceDim = Color(0xFFDADADC),
-    surfaceBright = Color(0xFFF9F9FC),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF3F3F6),
-    surfaceContainer = Color(0xFFEEEEF0),
-    surfaceContainerHigh = Color(0xFFE8E8EA),
-    surfaceContainerHighest = Color(0xFFE2E2E5),
-    surfaceTint = Color(0xFF2848EE),
-    outline = Color(0xFF757688),
-    outlineVariant = Color(0xFFC5C5D9),
-    inverseSurface = Color(0xFF2F3133),
-    inverseOnSurface = Color(0xFFF0F0F3),
-    primaryFixed = Color(0xFFDEE0FF),
-    primaryFixedDim = Color(0xFFBBC3FF),
-    onPrimaryFixed = Color(0xFF000F5D),
-    onPrimaryFixedVariant = Color(0xFF002CCD),
-    secondaryFixed = Color(0xFF97F3E2),
-    secondaryFixedDim = Color(0xFF7AD7C6),
-    onSecondaryFixed = Color(0xFF00201B),
-    onSecondaryFixedVariant = Color(0xFF005047),
-    tertiaryFixed = Color(0xFF93F9A2),
-    tertiaryFixedDim = Color(0xFF77DC89),
-    onTertiaryFixed = Color(0xFF002109),
-    onTertiaryFixedVariant = Color(0xFF005321),
+private val Iris = Color(0xFF3150F5)
+private val IrisDark = Color(0xFF8C9BFF)
+private val RedLight = Color(0xFFC8251C)
+private val RedDark = Color(0xFFFF6961)
+
+/** At or above this, text on the frosted chrome survives any content scrolling beneath it. */
+@Suppress("ktlint:standard:property-naming") // the spec names it FrostedAlphaFloor
+const val FrostedAlphaFloor = 0.94f
+
+/** Roles M3 has no slot for, read as `SuperinTheme.colors`. */
+@Immutable
+data class SuperinColors(
+    val groupedBackground: Color,
+    val card: Color,
+    val sheetSurface: Color,
+    val elevatedCard: Color,
+    val label: Color,
+    val label2: Color,
+    val outline: Color,
+    val hairline: Color,
+    val tint: Color,
+    val tintSoft: Color,
+    val grayFill: Color,
+    val segmentThumb: Color,
+    val sentBubble: Color,
+    val receivedBubble: Color,
+    val red: Color,
+    val redSoft: Color,
+    val frosted: Color,
+    val activeDot: Color,
+)
+
+internal val LightSuperinColors = SuperinColors(
+    groupedBackground = Color(0xFFF4F5FA),
+    card = Color(0xFFFFFFFF),
+    sheetSurface = Color(0xFFF4F5FA),
+    elevatedCard = Color(0xFFFFFFFF),
+    label = Color(0xFF0A0A0F),
+    label2 = Color(0xFF636368),
+    outline = Color(0xFF8E8E93),
+    hairline = Color(0x14000000),
+    tint = Iris,
+    tintSoft = Color(0x1A3150F5),
+    grayFill = Color(0x1F767680),
+    segmentThumb = Color(0xFFFFFFFF),
+    sentBubble = Iris,
+    receivedBubble = Color(0xFFE9E9EF),
+    red = RedLight,
+    redSoft = Color(0x1AC8251C),
+    frosted = Color(0xF0FAFAFD),
+    activeDot = Color(0xFF16A34A),
+)
+
+internal val DarkSuperinColors = SuperinColors(
+    groupedBackground = Color(0xFF000000),
+    card = Color(0xFF1C1C1F),
+    sheetSurface = Color(0xFF1C1C1F),
+    elevatedCard = Color(0xFF2A2A2F),
+    label = Color(0xFFFFFFFF),
+    label2 = Color(0xFF9C9CA4),
+    outline = Color(0xFF6F6F75),
+    hairline = Color(0x1FFFFFFF),
+    tint = IrisDark,
+    tintSoft = Color(0x297C8DFF),
+    grayFill = Color(0x3D767680),
+    segmentThumb = Color(0xFF5A5A60),
+    sentBubble = Color(0xFF3D5AFE),
+    receivedBubble = Color(0xFF2A2A2F),
+    red = RedDark,
+    redSoft = Color(0x29FF6961),
+    frosted = Color(0xF01E1E22),
+    activeDot = Color(0xFF16A34A),
 )
 
 /**
- * Dark, from the one place the design document describes one: its prose.
- *
- * Roles the prose names are copied as written. Roles it omits take this
- * palette's own `*Fixed` values, which are that hue's light/dark text tones and
- * are already part of the design — nothing here is invented. The four `error`
- * roles and `scrim` keep the `darkColorScheme()` defaults, because the prose's
- * dark error IS the M3 baseline and restating it would only invite drift. The
- * six `*Fixed` roles are theme-independent by M3 definition, so they repeat the
- * light values.
- *
- * ONE DEPARTURE, measured: the prose's dark `primary #536DFE` fails the AA the
- * same document claims — 4.41:1 as text on `surface`, 4.07:1 against a dark
- * `onPrimary`, and 4.21:1 against white. No `onPrimary` rescues it; the tone is
- * a light-theme primary, not a dark-theme one. It is replaced by `#BBC3FF`,
- * which this palette already contains as `inversePrimary`/`primaryFixedDim`, and
- * which measures 10.94:1 and 10.08:1. The saturated blue is not lost: the
- * design uses it as a *fill*, and `primaryContainer #2A337E` is untouched.
+ * The per-app hues (spec §1): white glyph on each, the same in light and dark, decorative
+ * identity only -- never a text colour. Teal, Green, Sky and Orange are the -600 shades of the
+ * mock's hues: the mock's own values put a white glyph under WCAG 1.4.11's 3:1.
  */
+internal val Hues: Map<String, Color> = linkedMapOf(
+    "Iris" to Iris,
+    "Teal" to Color(0xFF0D9488),
+    "Green" to Color(0xFF16A34A),
+    "Violet" to Color(0xFF8B5CF6),
+    "Sky" to Color(0xFF0284C7),
+    "Orange" to Color(0xFFEA580C),
+    "Pink" to Color(0xFFEC4899),
+    "Indigo" to Color(0xFF6366F1),
+)
+
+private val TintSoftSolidLight = Color(0xFFEAEDFE)
+private val TintSoftSolidDark = Color(0xFF2B2E43)
+
+internal val SuperinLightColors = lightColorScheme(
+    primary = Iris,
+    onPrimary = Color.White,
+    primaryContainer = Iris,
+    onPrimaryContainer = Color.White,
+    inversePrimary = IrisDark,
+    secondary = Iris,
+    onSecondary = Color.White,
+    secondaryContainer = LightSuperinColors.tintSoft,
+    onSecondaryContainer = Iris,
+    tertiary = Iris,
+    onTertiary = Color.White,
+    tertiaryContainer = LightSuperinColors.tintSoft,
+    onTertiaryContainer = Iris,
+    error = RedLight,
+    onError = Color.White,
+    errorContainer = LightSuperinColors.redSoft,
+    onErrorContainer = RedLight,
+    background = LightSuperinColors.groupedBackground,
+    onBackground = LightSuperinColors.label,
+    surface = LightSuperinColors.groupedBackground,
+    onSurface = LightSuperinColors.label,
+    surfaceVariant = Color(0xFFE3E3E9),
+    onSurfaceVariant = LightSuperinColors.label2,
+    surfaceDim = LightSuperinColors.groupedBackground,
+    surfaceBright = LightSuperinColors.card,
+    surfaceContainerLowest = LightSuperinColors.card,
+    surfaceContainerLow = LightSuperinColors.sheetSurface,
+    surfaceContainer = LightSuperinColors.receivedBubble,
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFE3E3E9),
+    surfaceTint = Iris,
+    outline = LightSuperinColors.outline,
+    outlineVariant = LightSuperinColors.hairline,
+    inverseSurface = Color(0xFF1C1C1F),
+    inverseOnSurface = Color(0xFFF4F5FA),
+    scrim = Color.Black,
+    primaryFixed = TintSoftSolidLight,
+    primaryFixedDim = TintSoftSolidLight,
+    onPrimaryFixed = Iris,
+    onPrimaryFixedVariant = Iris,
+    secondaryFixed = TintSoftSolidLight,
+    secondaryFixedDim = TintSoftSolidLight,
+    onSecondaryFixed = Iris,
+    onSecondaryFixedVariant = Iris,
+    tertiaryFixed = TintSoftSolidLight,
+    tertiaryFixedDim = TintSoftSolidLight,
+    onTertiaryFixed = Iris,
+    onTertiaryFixedVariant = Iris,
+)
+
 internal val SuperinDarkColors = darkColorScheme(
-    primary = Color(0xFFBBC3FF),
-    onPrimary = Color(0xFF000F5D),
-    primaryContainer = Color(0xFF2A337E),
-    onPrimaryContainer = Color(0xFFDDE1FF),
-    inversePrimary = Color(0xFF183CE6),
-    secondary = Color(0xFF4DB6AC),
-    onSecondary = Color(0xFF00201B),
-    secondaryContainer = Color(0xFF004D40),
-    onSecondaryContainer = Color(0xFF97F3E2),
-    tertiary = Color(0xFF4ADE80),
-    onTertiary = Color(0xFF002109),
-    tertiaryContainer = Color(0xFF005321),
-    onTertiaryContainer = Color(0xFF93F9A2),
-    background = Color(0xFF121316),
-    onBackground = Color(0xFFE2E2E6),
-    surface = Color(0xFF121316),
-    onSurface = Color(0xFFE2E2E6),
-    surfaceVariant = Color(0xFF44474E),
-    onSurfaceVariant = Color(0xFFC4C6D0),
-    surfaceDim = Color(0xFF121316),
-    surfaceBright = Color(0xFF383C43),
-    surfaceContainerLowest = Color(0xFF0D0E11),
-    surfaceContainerLow = Color(0xFF1A1C20),
-    surfaceContainer = Color(0xFF22252A),
-    surfaceContainerHigh = Color(0xFF2D3137),
-    surfaceContainerHighest = Color(0xFF383C43),
-    surfaceTint = Color(0xFFBBC3FF),
-    outline = Color(0xFF8E9099),
-    outlineVariant = Color(0xFF44474E),
-    inverseSurface = Color(0xFFE2E2E6),
-    inverseOnSurface = Color(0xFF1A1C1E),
-    primaryFixed = Color(0xFFDEE0FF),
-    primaryFixedDim = Color(0xFFBBC3FF),
-    onPrimaryFixed = Color(0xFF000F5D),
-    onPrimaryFixedVariant = Color(0xFF002CCD),
-    secondaryFixed = Color(0xFF97F3E2),
-    secondaryFixedDim = Color(0xFF7AD7C6),
-    onSecondaryFixed = Color(0xFF00201B),
-    onSecondaryFixedVariant = Color(0xFF005047),
-    tertiaryFixed = Color(0xFF93F9A2),
-    tertiaryFixedDim = Color(0xFF77DC89),
-    onTertiaryFixed = Color(0xFF002109),
-    onTertiaryFixedVariant = Color(0xFF005321),
+    primary = IrisDark,
+    onPrimary = Color.Black,
+    primaryContainer = DarkSuperinColors.sentBubble,
+    onPrimaryContainer = Color.White,
+    inversePrimary = Iris,
+    secondary = IrisDark,
+    onSecondary = Color.Black,
+    secondaryContainer = DarkSuperinColors.tintSoft,
+    onSecondaryContainer = IrisDark,
+    tertiary = IrisDark,
+    onTertiary = Color.Black,
+    tertiaryContainer = DarkSuperinColors.tintSoft,
+    onTertiaryContainer = IrisDark,
+    error = RedDark,
+    onError = Color.Black,
+    errorContainer = DarkSuperinColors.redSoft,
+    onErrorContainer = RedDark,
+    background = DarkSuperinColors.groupedBackground,
+    onBackground = DarkSuperinColors.label,
+    surface = DarkSuperinColors.groupedBackground,
+    onSurface = DarkSuperinColors.label,
+    surfaceVariant = Color(0xFF3A3A3F),
+    onSurfaceVariant = DarkSuperinColors.label2,
+    surfaceDim = DarkSuperinColors.groupedBackground,
+    surfaceBright = DarkSuperinColors.card,
+    surfaceContainerLowest = DarkSuperinColors.card,
+    surfaceContainerLow = DarkSuperinColors.sheetSurface,
+    surfaceContainer = DarkSuperinColors.receivedBubble,
+    surfaceContainerHigh = Color(0xFF2C2C30),
+    surfaceContainerHighest = Color(0xFF3A3A3F),
+    surfaceTint = IrisDark,
+    outline = DarkSuperinColors.outline,
+    outlineVariant = DarkSuperinColors.hairline,
+    inverseSurface = Color(0xFFF4F5FA),
+    inverseOnSurface = Color(0xFF1C1C1F),
+    scrim = Color.Black,
+    primaryFixed = TintSoftSolidDark,
+    primaryFixedDim = TintSoftSolidDark,
+    onPrimaryFixed = IrisDark,
+    onPrimaryFixedVariant = IrisDark,
+    secondaryFixed = TintSoftSolidDark,
+    secondaryFixedDim = TintSoftSolidDark,
+    onSecondaryFixed = IrisDark,
+    onSecondaryFixedVariant = IrisDark,
+    tertiaryFixed = TintSoftSolidDark,
+    tertiaryFixedDim = TintSoftSolidDark,
+    onTertiaryFixed = IrisDark,
+    onTertiaryFixedVariant = IrisDark,
 )

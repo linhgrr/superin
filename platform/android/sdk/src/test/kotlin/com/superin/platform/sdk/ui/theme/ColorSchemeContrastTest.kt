@@ -2,78 +2,104 @@ package com.superin.platform.sdk.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 
 /**
- * Every text pair in both schemes clears WCAG AA (4.5:1).
- *
- * The design system claims AA, and a palette is the one kind of code where a
- * typo compiles, renders, and is only caught by someone who cannot read the
- * screen. The light scheme is copied from the design and passes as given; the
- * dark scheme has derived entries, and this is what proves a derivation did not
- * quietly break the promise.
+ * Every pair the screens draw clears WCAG AA in both themes (spec §1 Colour): 4.5:1 for text,
+ * 3:1 for a graphic (the white glyph on a hue, the unchecked ring). A translucent colour is
+ * composited over the surface it actually sits on before measuring -- iOS-style fills read
+ * differently on a card and on the background, and both are checked.
  */
 class ColorSchemeContrastTest {
-
-    private fun channel(component: Float): Double {
-        val c = component.toDouble()
-        return if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
-    }
-
-    private fun luminance(color: Color): Double =
-        0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
-
     private fun contrast(a: Color, b: Color): Double {
-        val (hi, lo) = max(luminance(a), luminance(b)) to min(luminance(a), luminance(b))
-        return (hi + 0.05) / (lo + 0.05)
+        val la = a.luminance().toDouble()
+        val lb = b.luminance().toDouble()
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
-    private fun pairs(scheme: ColorScheme): List<Triple<String, Color, Color>> = listOf(
-        Triple("onPrimary/primary", scheme.onPrimary, scheme.primary),
-        Triple("onPrimaryContainer/primaryContainer", scheme.onPrimaryContainer, scheme.primaryContainer),
-        Triple("onSecondary/secondary", scheme.onSecondary, scheme.secondary),
-        Triple("onSecondaryContainer/secondaryContainer", scheme.onSecondaryContainer, scheme.secondaryContainer),
-        Triple("onTertiary/tertiary", scheme.onTertiary, scheme.tertiary),
-        Triple("onTertiaryContainer/tertiaryContainer", scheme.onTertiaryContainer, scheme.tertiaryContainer),
-        Triple("onError/error", scheme.onError, scheme.error),
-        Triple("onErrorContainer/errorContainer", scheme.onErrorContainer, scheme.errorContainer),
-        Triple("onBackground/background", scheme.onBackground, scheme.background),
-        Triple("onSurface/surface", scheme.onSurface, scheme.surface),
-        Triple("onSurfaceVariant/surfaceVariant", scheme.onSurfaceVariant, scheme.surfaceVariant),
-        Triple("onSurface/surfaceContainerLow", scheme.onSurface, scheme.surfaceContainerLow),
-        Triple("onSurface/surfaceContainer", scheme.onSurface, scheme.surfaceContainer),
-        Triple("onSurface/surfaceContainerHigh", scheme.onSurface, scheme.surfaceContainerHigh),
-        Triple("onSurface/surfaceContainerHighest", scheme.onSurface, scheme.surfaceContainerHighest),
-        Triple("onSurfaceVariant/surfaceContainerHigh", scheme.onSurfaceVariant, scheme.surfaceContainerHigh),
-        // Secondary lines on the canvas and in the neutral cards: a settings row's supporting
-        // text, the sign-in consent line, the plan card's reset line.
-        Triple("onSurfaceVariant/surface", scheme.onSurfaceVariant, scheme.surface),
-        Triple("onSurfaceVariant/surfaceContainerLow", scheme.onSurfaceVariant, scheme.surfaceContainerLow),
-        // The notifications-off card's headline.
-        Triple("error/surfaceContainerLow", scheme.error, scheme.surfaceContainerLow),
-        Triple("onPrimaryFixed/primaryFixed", scheme.onPrimaryFixed, scheme.primaryFixed),
-        Triple("onSecondaryFixed/secondaryFixed", scheme.onSecondaryFixed, scheme.secondaryFixed),
-        Triple("onTertiaryFixed/tertiaryFixed", scheme.onTertiaryFixed, scheme.tertiaryFixed),
-        // Accent text drawn straight on the canvas: the assistant badge, a card's
-        // eyebrow line, an inline error.
-        Triple("primary/surface", scheme.primary, scheme.surface),
-        Triple("tertiary/surface", scheme.tertiary, scheme.surface),
-        Triple("error/surface", scheme.error, scheme.surface),
+    private data class Pair(
+        val label: String,
+        val fg: Color,
+        val bg: Color,
+        val over: Color,
+        val min: Double = 4.5,
     )
 
-    private fun assertAllPass(name: String, scheme: ColorScheme) {
-        val failures = pairs(scheme)
-            .map { (label, fg, bg) -> label to contrast(fg, bg) }
-            .filter { (_, ratio) -> ratio < 4.5 }
-            .joinToString("\n") { (label, ratio) -> "  %s: %.2f:1".format(label, ratio) }
-        assertTrue("$name scheme below WCAG AA (4.5:1):\n$failures", failures.isEmpty())
+    private fun pairs(s: ColorScheme, c: SuperinColors, worstUnderChrome: Color) = listOf(
+        Pair("onPrimary/primary", s.onPrimary, s.primary, c.card),
+        Pair("onPrimaryContainer/primaryContainer (sent bubble)", s.onPrimaryContainer, s.primaryContainer, c.card),
+        Pair("onSecondaryContainer/secondaryContainer on card", s.onSecondaryContainer, s.secondaryContainer, c.card),
+        Pair(
+            "onSecondaryContainer/secondaryContainer on background",
+            s.onSecondaryContainer,
+            s.secondaryContainer,
+            s.background,
+        ),
+        Pair("onError/error", s.onError, s.error, c.card),
+        Pair("onErrorContainer/errorContainer on card", s.onErrorContainer, s.errorContainer, c.card),
+        Pair("onBackground/background", s.onBackground, s.background, s.background),
+        Pair("onSurface/surface", s.onSurface, s.surface, s.surface),
+        Pair("onSurfaceVariant/background", s.onSurfaceVariant, s.background, s.background),
+        Pair("onSurfaceVariant/card", s.onSurfaceVariant, c.card, c.card),
+        Pair("onSurfaceVariant/sheetSurface", s.onSurfaceVariant, c.sheetSurface, c.sheetSurface),
+        Pair("onSurfaceVariant/elevatedCard", s.onSurfaceVariant, c.elevatedCard, c.elevatedCard),
+        Pair("onSurfaceVariant/receivedBubble", s.onSurfaceVariant, c.receivedBubble, c.receivedBubble),
+        Pair("onSurfaceVariant/dialog", s.onSurfaceVariant, s.surfaceContainerHigh, s.surfaceContainerHigh),
+        Pair("onSurface/receivedBubble", s.onSurface, s.surfaceContainer, s.surfaceContainer),
+        Pair("onSurface/surfaceContainerHighest", s.onSurface, s.surfaceContainerHighest, s.surfaceContainerHighest),
+        Pair("onPrimaryFixed/primaryFixed", s.onPrimaryFixed, s.primaryFixed, s.primaryFixed),
+        Pair("inverseOnSurface/inverseSurface (snackbar)", s.inverseOnSurface, s.inverseSurface, s.inverseSurface),
+        Pair("primary/background", s.primary, s.background, s.background),
+        Pair("primary/card", s.primary, c.card, c.card),
+        Pair("error/background", s.error, s.background, s.background),
+        Pair("error/card", s.error, c.card, c.card),
+        Pair("tint/grayFill on card", c.tint, c.grayFill, c.card),
+        Pair("label/grayFill on background", c.label, c.grayFill, s.background),
+        Pair("label/segmentThumb", c.label, c.segmentThumb, c.segmentThumb),
+        Pair("label/frosted over worst content", c.label, c.frosted.copy(alpha = FrostedAlphaFloor), worstUnderChrome),
+        Pair("tint/frosted over worst content", c.tint, c.frosted.copy(alpha = FrostedAlphaFloor), worstUnderChrome),
+        Pair(
+            "label2/frosted over worst content (placeholder)",
+            c.label2,
+            c.frosted.copy(alpha = FrostedAlphaFloor),
+            worstUnderChrome,
+        ),
+        Pair("outline/card (ring, non-text)", c.outline, c.card, c.card, 3.0),
+    )
+
+    private fun hueGlyphs() = Hues.map { (name, hue) -> Pair("white glyph/$name", Color.White, hue, hue, 3.0) }
+
+    private fun assertAllPass(name: String, s: ColorScheme, c: SuperinColors, worst: Color) {
+        val failures = (pairs(s, c, worst) + hueGlyphs()).mapNotNull { p ->
+            val bg = p.bg.compositeOver(p.over)
+            val ratio = contrast(p.fg.compositeOver(bg), bg)
+            if (ratio < p.min) "  %s: %.2f:1 (needs %.1f)".format(p.label, ratio, p.min) else null
+        }
+        assertTrue("$name below WCAG AA:\n${failures.joinToString("\n")}", failures.isEmpty())
     }
 
-    @Test fun `light scheme clears AA on every text pair`() = assertAllPass("light", SuperinLightColors)
+    @Test fun `light clears AA everywhere`() =
+        assertAllPass("light", SuperinLightColors, LightSuperinColors, worst = Color.Black)
 
-    @Test fun `dark scheme clears AA on every text pair`() = assertAllPass("dark", SuperinDarkColors)
+    @Test fun `dark clears AA everywhere`() = assertAllPass(
+        "dark",
+        SuperinDarkColors,
+        DarkSuperinColors,
+        worst = Color.White,
+    )
+
+    @Test fun `frosted never drops below its floor`() {
+        assertTrue(LightSuperinColors.frosted.alpha >= FrostedAlphaFloor - 0.001f)
+        assertTrue(DarkSuperinColors.frosted.alpha >= FrostedAlphaFloor - 0.001f)
+    }
+
+    @Test fun `the selected segment is visible on its track in dark`() {
+        val track = DarkSuperinColors.grayFill.compositeOver(SuperinDarkColors.background)
+        assertTrue(contrast(DarkSuperinColors.segmentThumb, track) > 1.5)
+    }
 }
