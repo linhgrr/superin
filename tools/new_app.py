@@ -580,11 +580,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.ui.AccessoryButton
+import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.LargeTitle
+import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
-import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.SuperinRefreshBox
@@ -654,7 +655,13 @@ fun __ID__Screen(
         // ScreenContent draws Loading and Error itself, inside `modifier`, and runs the slot
         // below for Data alone -- so this screen cannot render its list, or its "nothing here
         // yet" line, while the first request is still in flight. Data pads by contentPadding.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            // The title stands over the first load too, so it does not pop in with the data.
+            title = stringResource(R.string.__APP_ID___title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,
@@ -670,7 +677,12 @@ fun __ID__Screen(
                         // the list's nested scroll, and it fades into the first row when one lands.
                         item(key = "empty") {
                             Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
-                                SuperinEmpty(stringResource(R.string.__APP_ID___empty))
+                                // The mascot's empty state, as every shipped plugin's (spec section 4).
+                                IllustratedState(
+                                    MascotPose.Rest,
+                                    title = stringResource(R.string.__APP_ID___empty),
+                                    body = stringResource(R.string.__APP_ID___empty_body),
+                                )
                             }
                         }
                     } else {
@@ -752,6 +764,7 @@ _STRINGS_EN = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="__APP_ID___title">__NAME_XML__</string>
     <string name="__APP_ID___empty">Nothing here yet</string>
+    <string name="__APP_ID___empty_body">Add one below, or just tell Superin.</string>
     <!-- The bottom accessory's label: the screen's one add action. -->
     <string name="__APP_ID___add">Add item</string>
     <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
@@ -770,8 +783,11 @@ _STRINGS_EN = """<?xml version="1.0" encoding="utf-8"?>
 
 _STRINGS_VI = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Translate: a plugin's name follows the app language everywhere it shows (spec R7-5); keep the
+         English only for a true brand name. -->
     <string name="__APP_ID___title">__NAME_XML__</string>
     <string name="__APP_ID___empty">Chưa có gì ở đây</string>
+    <string name="__APP_ID___empty_body">Thêm ở ô bên dưới, hoặc cứ nói với Superin.</string>
     <string name="__APP_ID___add">Thêm mục</string>
     <!-- Placeholder: xem values/strings.xml. -->
     <string name="__APP_ID___store_description">Một dòng mô tả __NAME_XML__.</string>
