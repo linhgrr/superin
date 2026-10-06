@@ -8,6 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -46,6 +48,7 @@ import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.TokenPair
 import com.superin.platform.sdk.ui.LocalChromeInsets
+import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -482,6 +485,33 @@ class ShellNavigationTest {
     }
 
     @Test
+    fun `the floating bar never covers Activity`() {
+        start()
+        openActivityFromMyApps()
+
+        // The list fills the route, so its bottom is the route's -- the two rows alone end high up.
+        val list = compose.onNode(
+            hasScrollAction() and hasAnyDescendant(hasText("Buy milk")),
+        ).getUnclippedBoundsInRoot()
+
+        assertTrue("Activity ends at ${list.bottom}, bar starts at ${barTop()}", list.bottom <= barTop())
+    }
+
+    @Test
+    fun `the paywall's last row scrolls clear of the floating bar`() {
+        start()
+        tap(R.string.tab_profile)
+        compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val restore = compose.onNodeWithText(string(R.string.billing_restore)).getUnclippedBoundsInRoot()
+        assertTrue("Restore ends at ${restore.bottom}, bar starts at ${barTop()}", restore.bottom <= barTop())
+    }
+
+    @Test
     fun `Profile's last line scrolls clear of the floating bar`() {
         start()
         tap(R.string.tab_profile)
@@ -558,8 +588,11 @@ class ShellNavigationTest {
         compose.onNodeWithText(
             string(R.string.store_installed_banner).format(string(R.string.test_app_notes), prompt),
         ).assertIsDisplayed()
-        // The shell's host is lifted above the floating bar, not drawn behind it.
-        val banner = compose.onNodeWithText(string(R.string.store_installed_try)).getUnclippedBoundsInRoot()
+        // The shell's host is lifted above the floating bar, not drawn behind it. The capsule itself
+        // (the Snackbar's PillShape Surface), not its action: the action sits inside its padding.
+        val capsule = SemanticsMatcher.expectValue(SemanticsProperties.Shape, PillShape) and
+            hasAnyDescendant(hasText(string(R.string.store_installed_try)))
+        val banner = compose.onNode(capsule).getUnclippedBoundsInRoot()
         assertTrue("banner ends at ${banner.bottom}, bar starts at ${barTop()}", banner.bottom <= barTop())
 
         tap(R.string.store_installed_try)
