@@ -1,15 +1,14 @@
 package com.superin.app.store
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,33 +18,40 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.app.activity.ActivityApi
-import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
-import com.superin.app.activity.activityTarget
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.generated.ChatCard
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -112,8 +118,6 @@ class AppsScreenTest {
 
     private var seeAllCount = 0
 
-    private val activityTargets = mutableListOf<ActivityTarget>()
-
     private val activityRequests = mutableListOf<String>()
 
     private fun activityRow(n: Int) = ActivityOut(
@@ -173,6 +177,7 @@ class AppsScreenTest {
         prefsBody: String = """{"prefs":[{"app_id":"todo","enabled":true}]}""",
         bundled: Map<String, com.superin.platform.sdk.AppEntry> = mapOf("todo" to TestAppEntry("todo")),
         activity: ActivityViewModel = activityViewModel(),
+        chrome: WindowInsets = WindowInsets(0),
     ) {
         val notifications = notificationsViewModel(
             platformHttp(dispatcher) { request ->
@@ -187,21 +192,22 @@ class AppsScreenTest {
         )
         compose.setContent {
             SuperinTheme {
-                Box {
-                    AppsRoute(
-                        vm,
-                        notifications,
-                        activity,
-                        bundled = bundled,
-                        snackbarHostState = snackbarHost,
-                        onOpenApp = { opened += it },
-                        onBrowseStore = { browseCount++ },
-                        onPrompt = { _, _ -> },
-                        onToggleNotifications = notifications::setEnabled,
-                        onOpenActivity = { seeAllCount++ },
-                        onOpenActivityTarget = { activityTargets += it },
-                    )
-                    SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+                CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                    Box {
+                        AppsRoute(
+                            vm,
+                            notifications,
+                            activity,
+                            bundled = bundled,
+                            snackbarHostState = snackbarHost,
+                            onOpenApp = { opened += it },
+                            onBrowseStore = { browseCount++ },
+                            onPrompt = { _, _ -> },
+                            onToggleNotifications = notifications::setEnabled,
+                            onOpenActivity = { seeAllCount++ },
+                        )
+                        SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
@@ -257,21 +263,81 @@ class AppsScreenTest {
     private val fourRows = (1..4).map(::activityRow)
 
     @Test
-    fun `the strip shows the three newest rows and a way to see all`() {
+    fun `the Recent activity row shows the newest event only, and opens Activity`() {
         show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
 
-        compose.onNodeWithText(string(R.string.apps_recent_activity)).assertIsDisplayed()
-        for (n in 1..3) compose.onNodeWithText("Task $n", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Task 4", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.apps_see_all_activity)).assertIsDisplayed()
+        compose.onNodeWithText("Task 1", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Task 2", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.apps_recent_activity)).performClick()
+
+        assertEquals(1, seeAllCount)
     }
 
     @Test
-    fun `the strip title is a heading for TalkBack`() {
+    fun `the Recent activity row sits above the tiles`() {
         show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
 
-        compose.onNodeWithText(string(R.string.apps_recent_activity))
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val row = compose.onNodeWithText(string(R.string.apps_recent_activity)).getUnclippedBoundsInRoot()
+        val tile = compose.onNodeWithText("Todo", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(row.bottom <= tile.top)
+    }
+
+    // Todo installed, Notes offered: what Suggested is for.
+    private fun suggestingViewModel(): StoreViewModel {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) posted = request.url.encodedPath
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        return storeViewModel(http)
+    }
+
+    private val bothBundled = mapOf("todo" to TestAppEntry("todo"), "notes" to TestAppEntry("notes"))
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp") // tall enough that the list composes the Suggested group
+    fun `an app not yet installed is suggested, and its Install installs it`() {
+        show(suggestingViewModel(), bundled = bothBundled)
+
+        compose.onNode(hasText(string(R.string.apps_suggested)) and isHeading()).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.action_install)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("/v1/store/apps/notes/install", posted)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp")
+    fun `a suggested row opens its detail sheet`() {
+        show(suggestingViewModel(), bundled = bothBundled)
+
+        compose.onNode(hasText(string(R.string.test_app_notes)) and hasClickAction()).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `nothing to suggest shows no Suggested group`() {
+        show(viewModel()) // both installed
+
+        compose.onNodeWithText(string(R.string.apps_suggested)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp")
+    fun `an incomplete last row keeps its tile as wide as a full row's`() {
+        // Todo + Notes + Add more = three cells at two columns: the last row holds one tile.
+        show(viewModel())
+
+        val full = compose.onNode(hasText("Todo") and hasClickAction()).getUnclippedBoundsInRoot()
+        val last = compose.onNode(
+            hasText(string(R.string.apps_add_more)) and hasClickAction(),
+        ).getUnclippedBoundsInRoot()
+        assertEquals(full.width, last.width)
     }
 
     @Test
@@ -292,27 +358,6 @@ class AppsScreenTest {
 
         compose.onNodeWithText(string(R.string.apps_empty_title)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.apps_recent_activity)).assertDoesNotExist()
-    }
-
-    @Test
-    fun `See all activity opens the timeline`() {
-        show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
-
-        compose.onNodeWithText(string(R.string.apps_see_all_activity)).performClick()
-
-        assertEquals(1, seeAllCount)
-    }
-
-    @Test
-    fun `a strip row routes by activityTarget`() {
-        val vm = viewModel()
-        show(vm, activity = activityViewModel(activityPage(fourRows)))
-
-        compose.onNodeWithText("Task 2", useUnmergedTree = true).performClick()
-
-        val expected = activityTarget(fourRows[1], vm.entitledAppIds.value, setOf("todo"))
-        assertTrue(expected is ActivityTarget.Route)
-        assertEquals(listOf(expected), activityTargets)
     }
 
     @Test
@@ -497,12 +542,52 @@ class AppsScreenTest {
     }
 
     @Test
-    fun `the header names the screen and counts the apps`() {
+    fun `the large title names the screen, with no count`() {
         show(viewModel())
 
-        val count = RuntimeEnvironment.getApplication().resources.getQuantityString(R.plurals.apps_count, 2, 2)
-        compose.onNodeWithText(string(R.string.apps_title)).assertIsDisplayed()
-        compose.onNodeWithText(count).assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.apps_title)) and isHeading()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the plus circle opens the Store`() {
+        show(viewModel())
+
+        compose.onNodeWithContentDescription(string(R.string.apps_action_browse_store)).performClick()
+
+        assertEquals(1, browseCount)
+    }
+
+    @Test
+    fun `the large title starts below the top chrome`() {
+        show(viewModel(), chrome = WindowInsets(top = 40.dp))
+
+        val title = compose.onNode(hasText(string(R.string.apps_title)) and isHeading()).getUnclippedBoundsInRoot()
+        assertTrue("title starts at ${title.top}", title.top >= 40.dp)
+    }
+
+    @Test
+    fun `the last tile scrolls clear of the bottom chrome`() {
+        val apps = (1..12).joinToString(",", "[", "]") {
+            """{"id":"a$it","name":"App $it","icon":"x","premium":false,"installed":true,"entitled":true}"""
+        }
+        val vm = storeViewModel(platformHttp(dispatcher) { respond(apps, HttpStatusCode.OK, JSON_HEADERS) })
+        show(vm, prefsBody = """{"prefs":[]}""", chrome = WindowInsets(bottom = 80.dp))
+        val list = compose.onNode(hasScrollAction())
+
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
+        val chromeTop = compose.onRoot().getUnclippedBoundsInRoot().bottom - 80.dp
+        assertTrue("last tile ends at ${last.bottom}, chrome starts at $chromeTop", last.bottom <= chromeTop)
+    }
+
+    @Test
+    fun `two tile columns on any phone, more when wide`() {
+        assertEquals(2, tileColumns(320.dp))
+        assertEquals(2, tileColumns(411.dp))
+        assertEquals(3, tileColumns(600.dp))
+        assertEquals(5, tileColumns(840.dp))
     }
 
     @Test
@@ -776,8 +861,8 @@ class AppsScreenTest {
         val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
 
-        // Scoped to the sheet by its sibling header, like the dialog's confirm button above.
-        compose.onNode(hasText(string(R.string.action_open)) and hasAnySibling(abilities)).performClick()
+        // Scoped to the sheet's window.
+        compose.onNode(hasText(string(R.string.action_open)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
 
         assertEquals(listOf("todo"), opened)

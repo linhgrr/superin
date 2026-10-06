@@ -1,25 +1,47 @@
 package com.superin.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.NotificationsViewModel
+import com.superin.app.store.STORE_FEATURED_TAG
 import com.superin.app.store.StoreViewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
@@ -29,6 +51,8 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.TokenPair
+import com.superin.platform.sdk.ui.LocalChromeInsets
+import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -145,7 +169,7 @@ private class OneReplyChatApi(private val history: ChatApi, private val beforeRe
 // and this test's whole point is a graph made of fakes. The real one would start here
 // -- `create` falls back to memory where AndroidKeyStore is unshadowed -- which is
 // exactly why the reason has to be stated as the fakes and not as a crash.
-@Config(application = android.app.Application::class)
+@Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
 class ShellNavigationTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -253,9 +277,11 @@ class ShellNavigationTest {
         compose.waitForIdle()
     }
 
-    /** For a button the taller Store cards can push below the fold of a short test window. */
-    private fun scrollAndTap(labelRes: Int) {
-        compose.onNodeWithText(string(labelRes)).performScrollTo().performClick()
+    private val inFeatured = hasTestTag(STORE_FEATURED_TAG) or hasAnyAncestor(hasTestTag(STORE_FEATURED_TAG))
+
+    /** Notes is the catalogue's one uninstalled bundled app, so the Featured card's Install is Notes'. */
+    private fun tapFeaturedInstall() {
+        compose.onNode(hasText(string(R.string.action_install)) and inFeatured).performClick()
         compose.waitForIdle()
     }
 
@@ -263,6 +289,8 @@ class ShellNavigationTest {
         compose.onNodeWithText(string(labelRes)).performClick()
         compose.waitForIdle()
     }
+
+    private fun barTop() = compose.onNodeWithTag(TAB_BAR_TAG).getUnclippedBoundsInRoot().top
 
     /** The reported repro, up to the point of the bug: Store tab, then *Open* on the card. */
     private fun openTodoFromTheStore() {
@@ -281,8 +309,24 @@ class ShellNavigationTest {
 
         tap(R.string.tab_store)
 
-        // Not store_title: the tab's own label is the same word, so it matches twice.
-        compose.onNodeWithText(string(R.string.store_subtitle)).assertIsDisplayed()
+        // The Store's large title, a heading: the tab's own label is the same word but no heading.
+        compose.onNode(hasText(string(R.string.store_title)) and isHeading()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h360dp")
+    fun `the Store draws under the bar and its last row scrolls clear of it`() {
+        // LocalChromeInsets reaching a migrated screen: short enough that the catalogue must scroll.
+        start()
+        tap(R.string.tab_store)
+        val list = compose.onNode(hasScrollAction())
+        assertTrue("the Store stops above the bar", list.getUnclippedBoundsInRoot().bottom > barTop())
+
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
+        assertTrue("last row ends at ${last.bottom}, bar starts at ${barTop()}", last.bottom <= barTop())
     }
 
     @Test
@@ -340,10 +384,10 @@ class ShellNavigationTest {
         compose.onNode(hasSetTextAction()).assertIsFocused()
     }
 
-    /** My apps, then the strip's real button -- never a direct `navigate("activity")`. */
+    /** My apps, then the Recent activity row -- never a direct `navigate("activity")`. */
     private fun openActivityFromMyApps() {
         tap(R.string.tab_apps)
-        tap(R.string.apps_see_all_activity)
+        tap(R.string.apps_recent_activity)
         compose.onNodeWithText(string(R.string.activity_title)).assertIsDisplayed()
     }
 
@@ -388,20 +432,29 @@ class ShellNavigationTest {
 
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w700dp-h600dp")
-    fun `at 600 dp and wider the rail shows all four tabs and selecting one works`() {
+    fun `at 600 dp and wider the capsule bar is centred, capped, and still switches tabs`() {
+        // The rail is gone (spec §2): one floating bar serves every width.
         start()
 
-        listOf(R.string.tab_chat, R.string.tab_store, R.string.tab_apps, R.string.tab_profile)
-            .forEach { compose.onNodeWithText(string(it)).assertIsDisplayed() }
-        tap(R.string.tab_store)
+        val bar = compose.onNodeWithTag(TAB_BAR_TAG).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val cap = with(Density(RuntimeEnvironment.getApplication())) { TabBarMaxWidth.toPx() }
+        assertTrue("bar is ${bar.width}px, cap $cap", bar.width <= cap + 1f)
+        assertEquals(root.center.x, bar.center.x, 1f)
+        listOf(R.string.tab_chat, R.string.tab_store, R.string.tab_apps, R.string.tab_profile).forEach {
+            compose.onNode(hasText(string(it)) and isSelectable() and hasAnyAncestor(hasTestTag(TAB_BAR_TAG)))
+                .assertIsDisplayed()
+        }
 
-        // The tab itself, not just its label: the Store's header says the same word.
+        compose.onNode(hasText(string(R.string.tab_store)) and isSelectable()).performClick()
+        compose.waitForIdle()
+
         compose.onNode(hasText(string(R.string.tab_store)) and isSelectable()).assertIsSelected()
     }
 
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w1000dp-h800dp")
-    fun `on a tablet the signed-in content is a column of at most 840 dp, beside the rail`() {
+    fun `on a tablet the signed-in content is a column of at most 840 dp`() {
         start()
         tap(R.string.tab_profile)
 
@@ -410,6 +463,88 @@ class ShellNavigationTest {
         assertTrue("content is ${content.width}px, cap $max", content.width <= max + 1f)
         // Not just narrower than the window: the cap is what set it, so the column is really there.
         assertTrue(content.width >= max - 1f)
+    }
+
+    @Test
+    fun `the floating bar never covers the Chat composer`() {
+        // Spec §2's interim rule: Chat is not migrated until F3, so the shell keeps it clear of the bar.
+        start()
+
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+
+        assertTrue("composer ends at ${field.bottom}, bar starts at ${barTop()}", field.bottom <= barTop())
+    }
+
+    @Test
+    fun `the floating bar never covers a plugin screen`() {
+        start()
+        openTodoFromTheStore()
+
+        // The plugin's scroll node, which fills its whole destination, so its bottom is the route's.
+        // TestAppEntry puts verticalScroll on the empty-state Text itself, so the text may be the
+        // scroll node or sit under it: match both, never the text's own line height.
+        val empty = hasText(string(R.string.apps_empty_title))
+        val body = compose.onNode(hasScrollAction() and (empty or hasAnyDescendant(empty))).getUnclippedBoundsInRoot()
+
+        assertTrue("plugin ends at ${body.bottom}, bar starts at ${barTop()}", body.bottom <= barTop())
+    }
+
+    @Test
+    fun `under the interim padding a screen's own imePadding lands on the keyboard, not a bar above it`() {
+        // Spec §2: the bottom is ime.union(chrome), never the sum. Robolectric has no keyboard, so a
+        // fixed inset stands in for WindowInsets.ime -- imePadding() is windowInsetsPadding(ime).
+        val keyboard = 300.dp
+        compose.setContent {
+            CompositionLocalProvider(LocalChromeInsets provides WindowInsets(bottom = TabBarClearance)) {
+                Box(Modifier.fillMaxSize().clearOfTabBar()) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets(bottom = keyboard)).testTag("screen"))
+                }
+            }
+        }
+
+        val screen = compose.onNodeWithTag("screen").getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - keyboard).value, screen.bottom.value, 1f)
+    }
+
+    @Test
+    fun `the floating bar never covers Activity`() {
+        start()
+        openActivityFromMyApps()
+
+        // The list fills the route, so its bottom is the route's -- the two rows alone end high up.
+        val list = compose.onNode(
+            hasScrollAction() and hasAnyDescendant(hasText("Buy milk")),
+        ).getUnclippedBoundsInRoot()
+
+        assertTrue("Activity ends at ${list.bottom}, bar starts at ${barTop()}", list.bottom <= barTop())
+    }
+
+    @Test
+    fun `the paywall's last row scrolls clear of the floating bar`() {
+        start()
+        tap(R.string.tab_profile)
+        compose.onNodeWithText(string(R.string.profile_upgrade)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val restore = compose.onNodeWithText(string(R.string.billing_restore)).getUnclippedBoundsInRoot()
+        assertTrue("Restore ends at ${restore.bottom}, bar starts at ${barTop()}", restore.bottom <= barTop())
+    }
+
+    @Test
+    fun `Profile's last line scrolls clear of the floating bar`() {
+        start()
+        tap(R.string.tab_profile)
+
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val version = RuntimeEnvironment.getApplication().getString(R.string.profile_version, BuildConfig.VERSION_NAME)
+        val line = compose.onNodeWithText(version).getUnclippedBoundsInRoot()
+        assertTrue("version ends at ${line.bottom}, bar starts at ${barTop()}", line.bottom <= barTop())
     }
 
     @Test
@@ -454,7 +589,7 @@ class ShellNavigationTest {
     fun `a premium Install finishes itself once the purchase verifies`() {
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         // The refusal opened the paywall rather than an error on the Store.
         compose.onNodeWithText(string(R.string.billing_title)).assertIsDisplayed()
 
@@ -471,11 +606,17 @@ class ShellNavigationTest {
         premium = true // the fake server accepts Notes' install
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         val prompt = string(R.string.billing_title)
         compose.onNodeWithText(
             string(R.string.store_installed_banner).format(string(R.string.test_app_notes), prompt),
         ).assertIsDisplayed()
+        // The shell's host is lifted above the floating bar, not drawn behind it. The capsule itself
+        // (the Snackbar's PillShape Surface), not its action: the action sits inside its padding.
+        val capsule = SemanticsMatcher.expectValue(SemanticsProperties.Shape, PillShape) and
+            hasAnyDescendant(hasText(string(R.string.store_installed_try)))
+        val banner = compose.onNode(capsule).getUnclippedBoundsInRoot()
+        assertTrue("banner ends at ${banner.bottom}, bar starts at ${barTop()}", banner.bottom <= barTop())
 
         tap(R.string.store_installed_try)
 
@@ -489,12 +630,12 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        compose.onNodeWithText(string(R.string.test_app_notes)).performScrollTo().performClick()
+        compose.onNode(hasText(string(R.string.test_app_notes)) and !inFeatured).performScrollTo().performClick()
         compose.waitForIdle()
         val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
 
-        compose.onNode(hasText(string(R.string.action_install)) and hasAnySibling(abilities)).performClick()
+        compose.onNode(hasText(string(R.string.action_install)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
 
         // The install ran, so the missing banner is the rule and not an install that never happened.
@@ -507,7 +648,7 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         compose.onNodeWithText(string(R.string.store_installed_try)).assertIsDisplayed()
 
         tap(R.string.tab_chat)
@@ -520,7 +661,7 @@ class ShellNavigationTest {
         premium = true
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         compose.onNodeWithText(string(R.string.store_installed_try)).assertIsDisplayed()
         // A second install lands while the first banner is still up, so its banner is queued.
         storeViewModel.install("notes")
@@ -553,7 +694,7 @@ class ShellNavigationTest {
         // Notes must not be installed behind the user's back.
         start()
         tap(R.string.tab_store)
-        scrollAndTap(R.string.action_install)
+        tapFeaturedInstall()
         compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
         compose.waitForIdle()
         tap(R.string.tab_profile)

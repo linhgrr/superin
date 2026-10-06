@@ -5,20 +5,23 @@ import android.os.Bundle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,11 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -73,21 +73,16 @@ import com.superin.app.store.apps
 import com.superin.app.store.isFreshSignIn
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.appNameOf
+import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import com.superin.platform.sdk.R as SdkR
-
-private data class Tab(
-    val route: String,
-    @StringRes val label: Int,
-    @DrawableRes val icon: Int,
-    @DrawableRes val selectedIcon: Int,
-)
 
 internal val SignedInMaxWidth = 840.dp
 internal val SignedOutMaxWidth = 600.dp
@@ -116,26 +111,9 @@ internal fun CenteredColumn(maxWidth: Dp, modifier: Modifier = Modifier, content
  */
 private const val INSTALL_APP_ID_ARG = "installAppId"
 
-@Composable
-private fun TabIcon(tab: Tab, selected: Boolean) {
-    Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null)
-}
-
 // Pushed details that belong to a tab, keyed by route: the tab stays lit on them, and on a
 // plugin opened from them (the entry under that plugin is the detail, not the tab).
 private val DETAIL_TABS = mapOf("activity" to "apps")
-
-private val TABS = listOf(
-    Tab("chat", R.string.tab_chat, SdkR.drawable.superin_ic_chat, SdkR.drawable.superin_ic_chat_filled),
-    Tab("store", R.string.tab_store, SdkR.drawable.superin_ic_storefront, SdkR.drawable.superin_ic_storefront_filled),
-    Tab("apps", R.string.tab_apps, SdkR.drawable.superin_ic_apps, SdkR.drawable.superin_ic_apps_filled),
-    Tab(
-        "profile",
-        R.string.tab_profile,
-        SdkR.drawable.superin_ic_account_circle,
-        SdkR.drawable.superin_ic_account_circle_filled,
-    ),
-)
 
 class MainActivity : AppCompatActivity() {
     private val deepLinkRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -528,119 +506,92 @@ internal fun Shell(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // One breakpoint, no adaptive-layout library: from 600 dp the bottom bar becomes a rail.
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            if (!wide) {
-                NavigationBar {
-                    TABS.forEach { tab ->
-                        val selected = tab.route == selectedTab
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navController.openTab(tab.route) },
-                            icon = { TabIcon(tab, selected) },
-                            label = { Text(stringResource(tab.label)) },
-                        )
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        // consumeWindowInsets, not just padding: a screen inside here applies
-        // imePadding() to lift its composer over the keyboard, and without the
-        // consume that padding counts the bottom bar's height twice and leaves a
-        // nav-bar-sized gap between the keyboard and the field. The NavigationBar
-        // itself deliberately stays put behind the keyboard.
-        Row {
-            if (wide) {
-                NavigationRail {
-                    TABS.forEach { tab ->
-                        val selected = tab.route == selectedTab
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { navController.openTab(tab.route) },
-                            icon = { TabIcon(tab, selected) },
-                            label = { Text(stringResource(tab.label)) },
-                        )
-                    }
-                }
-            }
-            // R7-4: a centred column on wide screens, a no-op on a phone. The Scaffold's own background
-            // fills the gutters, so they read as the window's surface.
-            Box(
-                Modifier.weight(1f).padding(padding).consumeWindowInsets(padding),
-                contentAlignment = Alignment.TopCenter,
+    // The floating chrome a tab root lays out against (spec §2): top = the status bar plus the gap
+    // that levels a 44 dp circle with the 34 sp large title beside it; bottom = the navigation bar
+    // plus the tab bar's clearance. A WindowInsets, so a screen's accessory can union it with the IME.
+    val statusBars = WindowInsets.statusBars
+    val navigationBars = WindowInsets.navigationBars
+    val chromeInsets = remember(statusBars, navigationBars) {
+        statusBars.only(WindowInsetsSides.Top)
+            .add(navigationBars.only(WindowInsetsSides.Bottom))
+            .add(WindowInsets(top = Spacing.sm, bottom = TabBarClearance))
+    }
+    CompositionLocalProvider(LocalChromeInsets provides chromeInsets) {
+        // No bottomBar and no rail (spec §2): content draws under the floating bar, which sits over
+        // it -- centred and capped on a wide window, so one bar serves every width. It stays put
+        // behind the keyboard: only the navigation bar inset lifts it.
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            // The first tab, named once: openTab()'s pop target, the selected-tab fallback above and
+            // this all mean "the tab the stack is rooted in".
+            NavHost(
+                navController,
+                startDestination = TABS.first().route,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = SignedInMaxWidth)
+                    .fillMaxHeight()
+                    .testTag(SHELL_CONTENT_TAG),
             ) {
-                // The first tab, named once: openTab()'s pop target, the selected-tab
-                // fallback above and this all mean "the tab the stack is rooted in".
-                NavHost(
-                    navController,
-                    startDestination = TABS.first().route,
-                    modifier = Modifier.widthIn(max = SignedInMaxWidth).fillMaxHeight().testTag(SHELL_CONTENT_TAG),
-                ) {
-                    composable("chat") {
-                        // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = ChatMaxWidth)) {
-                                ChatRoute(
-                                    chatViewModel,
-                                    platform = graph.platformContext,
-                                    entitledAppIds = entitledAppIds,
-                                    bundled = bundled,
-                                    apps = storeState.apps,
-                                    pendingInstalls = (storeState as? ScreenState.Data)?.value?.pending.orEmpty(),
-                                    givenName = givenName,
-                                    // A null entitlement is unknown, treated as free -- the same reading
-                                    // the Profile route below gives it.
-                                    entitlement = billingState.entitlement,
-                                    onOpen = { route -> navController.navigate(route) },
-                                    onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
-                                    onInstall = storeViewModel::install,
-                                    onBrowseStore = { navController.openTab("store") },
-                                )
-                            }
+                composable("chat") {
+                    // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
+                    Box(Modifier.fillMaxSize().clearOfTabBar(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = ChatMaxWidth)) {
+                            ChatRoute(
+                                chatViewModel,
+                                platform = graph.platformContext,
+                                entitledAppIds = entitledAppIds,
+                                bundled = bundled,
+                                apps = storeState.apps,
+                                pendingInstalls = (storeState as? ScreenState.Data)?.value?.pending.orEmpty(),
+                                givenName = givenName,
+                                // A null entitlement is unknown, treated as free -- the same reading
+                                // the Profile route below gives it.
+                                entitlement = billingState.entitlement,
+                                onOpen = { route -> navController.navigate(route) },
+                                onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                                onInstall = storeViewModel::install,
+                                onBrowseStore = { navController.openTab("store") },
+                            )
                         }
                     }
-                    composable("store") {
-                        StoreRoute(
-                            storeViewModel,
-                            notificationsViewModel,
-                            bundled,
-                            snackbarHostState,
-                            onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
-                            onPrompt = { text, sendNow ->
-                                navController.openTab("chat")
-                                chatViewModel.requestPrompt(text, sendNow)
-                            },
-                            onToggleNotifications = onToggleNotifications,
-                            onSheetShown = { sheetFor = it },
-                        )
-                    }
-                    composable("apps") {
-                        AppsRoute(
-                            storeViewModel,
-                            notificationsViewModel,
-                            activityViewModel,
-                            bundled,
-                            snackbarHostState,
-                            onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
-                            onOpenActivity = { navController.navigate("activity") },
-                            onOpenActivityTarget = openActivityTarget,
-                            // The same tap the bar's Store button performs, through the same
-                            // function: two ways to reach one tab must not drift apart.
-                            onBrowseStore = { navController.openTab("store") },
-                            onPrompt = { text, sendNow ->
-                                navController.openTab("chat")
-                                chatViewModel.requestPrompt(text, sendNow)
-                            },
-                            onToggleNotifications = onToggleNotifications,
-                            onSheetShown = { sheetFor = it },
-                        )
-                    }
-                    composable("profile") {
+                }
+                composable("store") {
+                    StoreRoute(
+                        storeViewModel,
+                        notificationsViewModel,
+                        bundled,
+                        snackbarHostState,
+                        onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                        onPrompt = { text, sendNow ->
+                            navController.openTab("chat")
+                            chatViewModel.requestPrompt(text, sendNow)
+                        },
+                        onToggleNotifications = onToggleNotifications,
+                        onSheetShown = { sheetFor = it },
+                    )
+                }
+                composable("apps") {
+                    AppsRoute(
+                        storeViewModel,
+                        notificationsViewModel,
+                        activityViewModel,
+                        bundled,
+                        snackbarHostState,
+                        onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
+                        onOpenActivity = { navController.navigate("activity") },
+                        // The same tap the bar's Store button performs, through the same
+                        // function: two ways to reach one tab must not drift apart.
+                        onBrowseStore = { navController.openTab("store") },
+                        onPrompt = { text, sendNow ->
+                            navController.openTab("chat")
+                            chatViewModel.requestPrompt(text, sendNow)
+                        },
+                        onToggleNotifications = onToggleNotifications,
+                        onSheetShown = { sheetFor = it },
+                    )
+                }
+                composable("profile") {
+                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
                         ProfileRoute(
                             vm = profileViewModel,
                             onSignOut = { shellScope.launch { graph.authService.logout() } },
@@ -648,8 +599,10 @@ internal fun Shell(
                             onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                         )
                     }
-                    // A pushed detail over My apps (spec §1), like "billing" -- see DETAIL_TABS for the lit tab.
-                    composable("activity") {
+                }
+                // A pushed detail over My apps (spec §1), like "billing" -- see DETAIL_TABS for the lit tab.
+                composable("activity") {
+                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
                         ActivityRoute(
                             activityViewModel,
                             bundled = bundled,
@@ -659,54 +612,71 @@ internal fun Shell(
                             onOpen = openActivityTarget,
                         )
                     }
-                    // A pushed detail, like a plugin route, not a fifth tab -- see TABS.
-                    //
-                    // installAppId is set only when an Install on a premium row opened the
-                    // paywall (the openBilling collector above). With it, that install runs the
-                    // moment the purchase verifies -- the user finishes the action they started
-                    // instead of being dropped back on the Store to find the row and tap Install
-                    // again. Collected here rather than on the success CTA, so the app is
-                    // installed whether or not they tap through. Profile's and Chat's Upgrade
-                    // navigate to plain "billing", which the nullable query argument still
-                    // matches, so they arrive with null and install nothing.
-                    //
-                    // Scoped to this back-stack entry: leaving the paywall before the verify
-                    // ends it. A second collector of `purchased` beside BillingRoute's is fine --
-                    // it has no replay, so neither sees an earlier visit's purchase.
-                    // onEntitlementChanged refreshes the catalogue just before `purchased`
-                    // emits, and StoreViewModel.install re-asks a refresh still in flight.
-                    composable(
-                        "billing?$INSTALL_APP_ID_ARG={$INSTALL_APP_ID_ARG}",
-                        arguments = listOf(
-                            navArgument(INSTALL_APP_ID_ARG) {
-                                type = NavType.StringType
-                                nullable = true
-                            },
-                        ),
-                    ) { entry ->
-                        val installAppId = entry.arguments?.getString(INSTALL_APP_ID_ARG)
-                        if (installAppId != null) {
-                            LaunchedEffect(installAppId) {
-                                billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
-                            }
+                }
+                // A pushed detail, like a plugin route, not a fifth tab -- see TABS.
+                //
+                // installAppId is set only when an Install on a premium row opened the
+                // paywall (the openBilling collector above). With it, that install runs the
+                // moment the purchase verifies -- the user finishes the action they started
+                // instead of being dropped back on the Store to find the row and tap Install
+                // again. Collected here rather than on the success CTA, so the app is
+                // installed whether or not they tap through. Profile's and Chat's Upgrade
+                // navigate to plain "billing", which the nullable query argument still
+                // matches, so they arrive with null and install nothing.
+                //
+                // Scoped to this back-stack entry: leaving the paywall before the verify
+                // ends it. A second collector of `purchased` beside BillingRoute's is fine --
+                // it has no replay, so neither sees an earlier visit's purchase.
+                // onEntitlementChanged refreshes the catalogue just before `purchased`
+                // emits, and StoreViewModel.install re-asks a refresh still in flight.
+                composable(
+                    "billing?$INSTALL_APP_ID_ARG={$INSTALL_APP_ID_ARG}",
+                    arguments = listOf(
+                        navArgument(INSTALL_APP_ID_ARG) {
+                            type = NavType.StringType
+                            nullable = true
+                        },
+                    ),
+                ) { entry ->
+                    val installAppId = entry.arguments?.getString(INSTALL_APP_ID_ARG)
+                    if (installAppId != null) {
+                        LaunchedEffect(installAppId) {
+                            billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
                         }
+                    }
+                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
                         BillingRoute(
                             billingViewModel,
                             onClose = { navController.popBackStack() },
                             onPurchased = { navController.popBackStack() },
                         )
                     }
-                    pluginDestinations(
-                        entries = entries,
-                        platform = graph.platformContext,
-                        onBack = { navController.popBackStack() },
-                        onAskSuperin = {
-                            navController.openTab("chat")
-                            chatViewModel.requestComposerFocus()
-                        },
-                    )
                 }
+                pluginDestinations(
+                    entries = entries,
+                    platform = graph.platformContext,
+                    onBack = { navController.popBackStack() },
+                    onAskSuperin = {
+                        navController.openTab("chat")
+                        chatViewModel.requestComposerFocus()
+                    },
+                )
             }
+            CapsuleTabBar(
+                tabs = TABS,
+                selected = selectedTab,
+                onSelect = { navController.openTab(it) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = Spacing.screenMargin)
+                    .padding(bottom = Spacing.sm),
+            )
+            // Above the bar, not behind it: the host is lifted by the same bottom chrome.
+            SnackbarHost(
+                snackbarHostState,
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Bottom)),
+            ) { Snackbar(it, shape = PillShape) }
         }
     }
 

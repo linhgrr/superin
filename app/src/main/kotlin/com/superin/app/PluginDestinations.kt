@@ -41,6 +41,8 @@ import com.superin.platform.sdk.ui.theme.Spacing
  * plugin destination *is* in this shell is one fact, in the one file whose test drives
  * it, and the NavHost is left naming destinations instead of drawing them.
  *
+ * Until F4 draws plugin routes for the floating bar, each one is kept clear of it ([clearOfTabBar]).
+ *
  * @param onBack what the back arrow does. A lambda rather than the NavController,
  *   because "pop the plugin off the stack" is the only thing this needs from it.
  * @param onAskSuperin what the top bar's Superin button does: the shell switches to Chat
@@ -65,7 +67,7 @@ internal fun NavGraphBuilder.pluginDestinations(
             // parent recomposes — re-running the Base64 decode each time, and breaking
             // the `LaunchedEffect(params)` that AppEntry.Content's own docs recommend.
             val params = remember(raw) { AppRegistry.decodeParams(raw) }
-            Column {
+            Column(Modifier.clearOfTabBar()) {
                 TopAppBar(
                     title = {
                         // The route this destination IS, not the shell's current

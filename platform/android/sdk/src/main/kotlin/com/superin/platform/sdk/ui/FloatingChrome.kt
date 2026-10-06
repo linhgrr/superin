@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,12 +61,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -277,10 +281,11 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 }
 
 /**
- * What the floating chrome covers, provided by the shell (spec §2): top = status bar + the
- * floating-controls row, bottom = navigation bar + tab-bar clearance. A WindowInsets, not
- * PaddingValues, so the accessory can take `ime.union(...)` -- the larger of keyboard and tab
- * bar, never their sum. Zero by default: previews and tests have no shell.
+ * What the floating chrome covers, provided by the shell (spec §2). Top: the status bar plus the
+ * gap the shell's floating controls need -- 8 dp on a tab root, where the one circle shares the
+ * large title's row (F4 adds plugin routes' row). Bottom: the navigation bar plus the tab bar's
+ * clearance. A WindowInsets, not PaddingValues, so the accessory can take `ime.union(...)` -- the
+ * larger of keyboard and tab bar, never their sum. Zero by default: previews and tests have no shell.
  */
 val LocalChromeInsets = staticCompositionLocalOf { WindowInsets(0, 0, 0, 0) }
 
@@ -539,6 +544,80 @@ private fun AccessoryFieldPreview(text: String) {
                 leading = { FloatingCircleButton(R.drawable.superin_ic_add, "Add", onClick = {}) },
                 trailing = { FloatingCircleButton(R.drawable.superin_ic_send, "Send", onClick = {}) },
             )
+        }
+    }
+}
+
+private val SearchIconSize = 20.dp
+
+/**
+ * iOS's search field (spec §3 Store, §4 Notes): a gray capsule with a magnifier and a placeholder,
+ * one line, with Search as the IME action. The caller owns the text and the focus: [modifier]
+ * lands on the field itself, so `focusRequester` works. Meant for the grouped background, where
+ * label2 on grayFill clears AA (pinned in ColorSchemeContrastTest).
+ */
+@Composable
+fun CapsuleSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = SuperinTheme.colors
+    val style = MaterialTheme.typography.bodyLarge
+    val keyboard = LocalSoftwareKeyboardController.current
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        // The placeholder is a sibling Text, not the field's own label: name the field for TalkBack.
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchHeight)
+            .semantics { contentDescription = placeholder },
+        singleLine = true,
+        textStyle = style.copy(color = c.label),
+        cursorBrush = SolidColor(c.tint),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Results update as the user types, so Search only puts the keyboard away.
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        decorationBox = { field ->
+            Row(
+                Modifier.fillMaxWidth().background(c.grayFill, PillShape).padding(horizontal = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Icon(
+                    painterResource(R.drawable.superin_ic_search),
+                    contentDescription = null,
+                    tint = c.label2,
+                    modifier = Modifier.size(SearchIconSize),
+                )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = style, color = c.label2, maxLines = 1)
+                    field()
+                }
+            }
+        },
+    )
+}
+
+@Preview(name = "Search field, light", widthDp = 360, showBackground = true)
+@Composable
+private fun SearchFieldLight() = SearchFieldPreview(darkTheme = false)
+
+@Preview(name = "Search field, dark", widthDp = 360, showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchFieldDark() = SearchFieldPreview(darkTheme = true)
+
+@Composable
+private fun SearchFieldPreview(darkTheme: Boolean) {
+    SuperinTheme(darkTheme = darkTheme) {
+        Column(
+            Modifier.background(SuperinTheme.colors.groupedBackground).padding(Spacing.screenMargin),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            CapsuleSearchField("", {}, placeholder = "Search apps") // noqa: i18n
+            CapsuleSearchField("notes", {}, placeholder = "Search apps") // noqa: i18n
         }
     }
 }

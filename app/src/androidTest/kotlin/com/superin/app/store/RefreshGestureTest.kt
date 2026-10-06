@@ -163,7 +163,6 @@ class RefreshGestureTest {
                     onPrompt = { _, _ -> },
                     onToggleNotifications = { _, _ -> },
                     onOpenActivity = {},
-                    onOpenActivityTarget = {},
                 )
             }
         }

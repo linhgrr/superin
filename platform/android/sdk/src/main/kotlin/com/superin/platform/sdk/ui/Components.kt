@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -72,7 +74,14 @@ fun IllustratedState(
     }
 }
 
-/** A group's label above an inset group (spec §4): uppercase footnote in label2; announced as a heading. */
+/**
+ * A group's label above an inset group (spec §4): an uppercase footnote in label2, announced as a
+ * heading in the caller's own case -- a screen reader can spell an all-caps word letter by letter.
+ *
+ * Its frame is the kit's: a full-width parent, the one [InsetGroup] and [insetGroupItem] assume.
+ * The 32 dp start (the group's 16 dp margin plus a [SettingsRow]'s 16 dp padding) lines it up with
+ * the text of the rows it labels.
+ */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
@@ -80,13 +89,22 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
         text.uppercase(locale),
         modifier
             .padding(start = Spacing.screenMargin + Spacing.base, top = Spacing.lg, bottom = Spacing.sm)
-            .semantics { heading() },
+            // Replaces the Text's own (uppercased) semantics: same node, cleared from here inward.
+            .clearAndSetSemantics {
+                heading()
+                this.text = AnnotatedString(text)
+            },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
-/** A settings line (spec §9): flush with its [SectionHeader], the whole row one 48 dp button. */
+/**
+ * A settings line (spec §9), the whole row one 48 dp button, padded 16 dp each side. It is meant to sit
+ * inside a full-width [InsetGroup] frame, where its text lines up with the [SectionHeader] above that
+ * group. In a column that already pads its own sides (Profile until F5: rows at 32 dp, headers at
+ * 48 dp) the two do not line up.
+ */
 @Composable
 fun SettingsRow(
     headline: String,
@@ -100,7 +118,7 @@ fun SettingsRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = Spacing.md),
+            .padding(horizontal = Spacing.base, vertical = Spacing.md),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)

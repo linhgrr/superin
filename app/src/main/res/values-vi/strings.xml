@@ -10,10 +10,7 @@
     <string name="action_uninstall">Gỡ bỏ</string>
     <string name="apps_title">App của tôi</string>
     <string name="apps_recent_activity">Hoạt động gần đây</string>
-    <string name="apps_see_all_activity">Xem tất cả hoạt động</string>
-    <plurals name="apps_count">
-        <item quantity="other">%d app</item>
-    </plurals>
+    <string name="apps_suggested">Gợi ý</string>
     <string name="apps_status_active">Đang dùng</string>
     <string name="apps_status_notifications_off">Đã tắt thông báo</string>
     <string name="apps_status_premium_ended">Premium hết hạn</string>
@@ -27,10 +24,18 @@
     <string name="apps_uninstall_body">Dữ liệu của bạn vẫn được giữ lại.</string>
     <string name="cd_app_options">Tùy chọn cho %1$s</string>
     <string name="store_title">Cửa hàng</string>
-    <string name="store_subtitle">Mỗi app cho Superin thêm một khả năng</string>
-    <string name="store_filter_all">Tất cả (%1$d)</string>
-    <string name="store_filter_installed">Đã cài (%1$d)</string>
+    <string name="store_filter_all">Tất cả</string>
+    <string name="store_filter_installed">Đã cài</string>
     <string name="store_badge_premium">Premium</string>
+    <string name="store_all_apps">Tất cả app</string>
+    <string name="store_featured">Nổi bật</string>
+    <string name="store_search">Tìm app</string>
+    <string name="store_search_close">Đóng tìm kiếm</string>
+    <string name="store_search_empty">Không có app nào khớp</string>
+    <string name="store_installed_empty">Chưa cài app nào</string>
+    <plurals name="store_search_results">
+        <item quantity="other">%d app</item>
+    </plurals>
     <string name="store_detail_abilities">Với app này, Superin có thể…</string>
     <string name="store_detail_prompts">Thử nói…</string>
     <string name="store_detail_data">Dữ liệu app dùng</string>

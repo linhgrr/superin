@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -101,12 +102,17 @@ class ComponentsTest {
     }
 
     @Test
-    fun `a section header is announced as a heading`() {
+    fun `a section header shows uppercase but reads its own words, as a heading`() {
         compose.setContent { SuperinTheme { SectionHeader("Today") } }
-        compose.onNodeWithText(
-            "Today",
-            ignoreCase = true,
-        ).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        // Exact case: TalkBack can spell an all-caps word letter by letter, so the node keeps the caller's text.
+        compose.onNodeWithText("Today").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("TODAY").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a settings row insets its text by a row's padding, as a row of an inset group`() {
+        compose.setContent { SuperinTheme { SettingsRow("Appearance", onClick = {}) } }
+        compose.onNodeWithText("Appearance", useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(16.dp)
     }
 
     @Test

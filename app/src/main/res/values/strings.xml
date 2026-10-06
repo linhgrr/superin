@@ -11,11 +11,7 @@
     <string name="action_uninstall">Remove</string>
     <string name="apps_title">My apps</string>
     <string name="apps_recent_activity">Recent activity</string>
-    <string name="apps_see_all_activity">See all activity</string>
-    <plurals name="apps_count">
-        <item quantity="one">%d app</item>
-        <item quantity="other">%d apps</item>
-    </plurals>
+    <string name="apps_suggested">Suggested</string>
     <string name="apps_status_active">Active</string>
     <string name="apps_status_notifications_off">Notifications off</string>
     <string name="apps_status_premium_ended">Premium ended</string>
@@ -29,10 +25,19 @@
     <string name="apps_uninstall_body">Your data is kept.</string>
     <string name="cd_app_options">Options for %1$s</string>
     <string name="store_title">Store</string>
-    <string name="store_subtitle">Each app gives Superin a new ability</string>
-    <string name="store_filter_all">All (%1$d)</string>
-    <string name="store_filter_installed">Installed (%1$d)</string>
+    <string name="store_filter_all">All</string>
+    <string name="store_filter_installed">Installed</string>
     <string name="store_badge_premium">Premium</string>
+    <string name="store_all_apps">All apps</string>
+    <string name="store_featured">Featured</string>
+    <string name="store_search">Search apps</string>
+    <string name="store_search_close">Close search</string>
+    <string name="store_search_empty">No apps match</string>
+    <string name="store_installed_empty">No apps installed yet</string>
+    <plurals name="store_search_results">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
     <string name="store_detail_abilities">With this app, Superin can…</string>
     <string name="store_detail_prompts">Try saying…</string>
     <string name="store_detail_data">What it uses</string>

@@ -17,7 +17,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +38,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.SuperinSheet
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -66,11 +66,7 @@ internal fun ChatAppsSheet(
     // onDismiss would drop the window mid-frame, and a prompt's focus request belongs to the
     // composer once the sheet is gone.
     val closeThen = { action: () -> Unit -> scope.launch { sheetState.hide() }.invokeOnCompletion { action() } }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    SuperinSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         if (installed.isEmpty()) {
             IllustratedState(
                 MascotPose.Present,

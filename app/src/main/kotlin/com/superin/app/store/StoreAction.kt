@@ -4,8 +4,10 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.R
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.theme.PillShape
+import com.superin.platform.sdk.ui.theme.SuperinTheme
 
 internal enum class StoreAction { Install, Open, Upgrade }
 
@@ -43,9 +46,12 @@ internal fun storeAction(app: StoreAppOut, bundled: Boolean): StoreAction? = whe
     else -> StoreAction.Install
 }
 
+private val SpinnerSize = 20.dp
+
 /**
- * The Store card's and the detail sheet's primary button: the same label, busy state and
- * shape, differing only in the [modifier] each lays it out with.
+ * Every Store capsule: one label, busy state and shape wherever it sits. The inset list passes
+ * [grayCapsuleColors], the Featured card passes a white capsule, and the detail sheet passes null,
+ * which is a tint capsule (tonal for Open).
  *
  * While busy a spinner is drawn over the label, which stays laid out (invisible, and out of the
  * semantics) so the button keeps its width; the button keeps the name for TalkBack instead.
@@ -56,25 +62,39 @@ internal fun StoreActionButton(
     busy: Boolean,
     onAction: (StoreAction) -> Unit,
     modifier: Modifier = Modifier,
+    colors: ButtonColors? = null,
 ) {
     val name = stringResource(action.labelRes)
-    val buttonModifier = modifier.semantics { if (busy) contentDescription = name }
-    val label: @Composable () -> Unit = {
+    Button(
+        onClick = { onAction(action) },
+        enabled = !busy,
+        shape = PillShape,
+        colors = colors ?: if (action == StoreAction.Open) {
+            ButtonDefaults.filledTonalButtonColors()
+        } else {
+            ButtonDefaults.buttonColors()
+        },
+        modifier = modifier.semantics { if (busy) contentDescription = name },
+    ) {
         Box(contentAlignment = Alignment.Center) {
             Text(name, if (busy) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (busy) {
+                CircularProgressIndicator(
+                    Modifier.size(SpinnerSize),
+                    color = LocalContentColor.current,
+                    strokeWidth = 2.dp,
+                )
+            }
         }
     }
-    if (action == StoreAction.Open) {
-        FilledTonalButton(
-            onClick = { onAction(action) },
-            enabled = !busy,
-            shape = PillShape,
-            modifier = buttonModifier,
-        ) { label() }
-    } else {
-        Button(onClick = {
-            onAction(action)
-        }, enabled = !busy, shape = PillShape, modifier = buttonModifier) { label() }
-    }
 }
+
+/** The inset list's capsule (spec §3): gray fill, tint text -- pinned on card in ColorSchemeContrastTest. */
+@Composable
+internal fun grayCapsuleColors(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = SuperinTheme.colors.grayFill,
+    contentColor = SuperinTheme.colors.tint,
+    // Busy keeps the capsule: the M3 disabled pair would dim it to onSurface at 12%.
+    disabledContainerColor = SuperinTheme.colors.grayFill,
+    disabledContentColor = SuperinTheme.colors.tint,
+)
