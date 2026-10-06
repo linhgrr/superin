@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,9 +47,24 @@ internal const val FEATURED_CHIP_ALPHA = 0.12f
 
 private val FeaturedArtSize = 78.dp
 
-/** The first catalogue app this build bundles and the user has not installed (spec §3), or null. */
+/**
+ * The first catalogue app this build bundles and the user has not installed (spec §3), or null.
+ * Uninstalled only, so its action is always Install: the spec's Upgrade case cannot occur here.
+ */
 internal fun featuredApp(apps: List<StoreAppOut>, bundled: Map<String, AppEntry>): StoreAppOut? =
     apps.firstOrNull { !it.installed && it.id in bundled }
+
+/** White capsule, Iris text -- the same pair busy, so the capsule does not fade into the card. */
+@Composable
+internal fun featuredCapsuleColors(): ButtonColors {
+    val hue = AppAccent.Iris.colors()
+    return ButtonDefaults.buttonColors(
+        containerColor = hue.onContainer,
+        contentColor = hue.container,
+        disabledContainerColor = hue.onContainer,
+        disabledContentColor = hue.container,
+    )
+}
 
 /**
  * The Store's Featured card (spec §3): on the Iris hue in both themes, with white text, the eyebrow
@@ -109,8 +125,14 @@ internal fun FeaturedCard(
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            entry.prompts.firstOrNull()?.let { prompt ->
+        // SpaceBetween, not a Spacer, so the chip can take every dp the button leaves (a Spacer's
+        // weight would split it 50/50 and ellipsize the chip on a 360 dp phone).
+        Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            val prompt = entry.prompts.firstOrNull()
+            if (prompt == null) {
+                // No chip to push the capsule right.
+                Spacer(Modifier.weight(1f))
+            } else {
                 Text(
                     stringResource(R.string.store_prompt_quoted, stringResource(prompt.textRes)),
                     Modifier
@@ -123,7 +145,6 @@ internal fun FeaturedCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.weight(1f))
             // Bundled by construction (featuredApp), so the rule never returns null here.
             storeAction(app, bundled = true)?.let { action ->
                 StoreActionButton(
@@ -131,10 +152,7 @@ internal fun FeaturedCard(
                     busy,
                     onAction,
                     Modifier.padding(start = Spacing.sm),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = hue.onContainer,
-                        contentColor = hue.container,
-                    ),
+                    colors = featuredCapsuleColors(),
                 )
             }
         }

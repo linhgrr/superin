@@ -94,4 +94,7 @@ internal fun StoreActionButton(
 internal fun grayCapsuleColors(): ButtonColors = ButtonDefaults.buttonColors(
     containerColor = SuperinTheme.colors.grayFill,
     contentColor = SuperinTheme.colors.tint,
+    // Busy keeps the capsule: the M3 disabled pair would dim it to onSurface at 12%.
+    disabledContainerColor = SuperinTheme.colors.grayFill,
+    disabledContentColor = SuperinTheme.colors.tint,
 )

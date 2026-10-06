@@ -53,8 +53,10 @@ import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -371,6 +373,42 @@ class StoreScreenTest {
         compose.onNode(hasTestTag(STORE_FEATURED_TAG)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text widths
+    fun `a long prompt chip takes the width the capsule leaves, not half of it`() {
+        // With a Spacer weighing against the chip, the leftover split 50/50 and the chip was
+        // ellipsized at about 60 dp on a 360 dp phone.
+        val longPrompt = object : AppEntry by TestAppEntry("todo") {
+            override val prompts = listOf(AppPrompt(R.string.billing_renewal_terms))
+        }
+        val vm = viewModel()
+        showStore(vm, bundled + ("todo" to longPrompt))
+        vm.refresh()
+        compose.waitForIdle()
+
+        val chip = compose.onNode(
+            hasText(quoted(R.string.billing_renewal_terms)) and inFeatured,
+            useUnmergedTree = true,
+        )
+            .getUnclippedBoundsInRoot()
+        val button = compose.onNode(hasText(installLabel) and inFeatured).getUnclippedBoundsInRoot()
+        val card = compose.onNode(hasTestTag(STORE_FEATURED_TAG)).getUnclippedBoundsInRoot()
+        val free = (card.right - card.left) - Spacing.lg * 2 - (button.right - button.left)
+        assertTrue("chip ${chip.right - chip.left} of $free free", chip.right - chip.left > free / 2)
+    }
+
+    @Test
+    fun `a busy capsule keeps its colours, on the card and in the list`() {
+        compose.setContent {
+            SuperinTheme {
+                for (colors in listOf(grayCapsuleColors(), featuredCapsuleColors())) {
+                    assertEquals(colors.containerColor, colors.disabledContainerColor)
+                    assertEquals(colors.contentColor, colors.disabledContentColor)
+                }
+            }
+        }
     }
 
     @Test
