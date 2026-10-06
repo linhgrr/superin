@@ -31,7 +31,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.superin.app.FloatingCircleEdgeInset
-import com.superin.app.FloatingCircleTouch
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
@@ -41,6 +40,7 @@ import com.superin.platform.sdk.ui.AccessoryField
 import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.FloatingCircleButton
+import com.superin.platform.sdk.ui.FloatingTouchHeight
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
@@ -56,10 +56,10 @@ private val PillHeight = 32.dp
 private val PillChevronSize = 14.dp
 
 /** How far Chat's floating controls reach below the shell's top chrome: the avatar, then the pill's touch row. */
-internal val ChatControlsHeight = HeaderAvatarSize + FloatingCircleTouch
+internal val ChatControlsHeight = HeaderAvatarSize + FloatingTouchHeight
 
 /** The centre column's side inset: past a circle's touch box, plus a gap, so a long status never runs under it. */
-private val CentreInset = FloatingCircleEdgeInset + FloatingCircleTouch + Spacing.sm
+private val CentreInset = FloatingCircleEdgeInset + FloatingTouchHeight + Spacing.sm
 
 /**
  * Chat's top (spec §3): no app bar. History on the left, New chat on the right -- both disabled

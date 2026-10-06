@@ -23,7 +23,7 @@ internal fun AppTile(appId: String, bundled: Map<String, AppEntry>, apps: List<S
     size,
 )
 
-/** A finished step's words (spec §2.3), shared by Chat's trace and the Activity rows: the plugin's label, else "Used <app>". */
+/** A finished step's words (spec §3), shared by Chat's trace and the Activity rows: the plugin's label, else "Used <app>". */
 @Composable
 internal fun doneStepText(tool: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
     when (val label = stepLabel(tool, bundled, bundled.keys + apps.map { it.id })) {

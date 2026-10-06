@@ -180,11 +180,15 @@ private object LabelledEntry : AppEntry {
 }
 
 /** An installed app with one prompt, any string that exists. */
-private class PromptedEntry(override val appId: String, sendNow: Boolean) : AppEntry {
+private class PromptedEntry(
+    override val appId: String,
+    sendNow: Boolean,
+    more: List<AppPrompt> = emptyList(),
+) : AppEntry {
     override val titleRes = R.string.app_name
     override val iconRes = SdkR.drawable.superin_ic_extension
     override val descriptionRes = R.string.chat_apps_empty_body
-    override val prompts = listOf(AppPrompt(R.string.action_open, sendNow))
+    override val prompts = listOf(AppPrompt(R.string.action_open, sendNow)) + more
 
     @androidx.compose.runtime.Composable
     override fun Content(platform: com.superin.platform.sdk.PlatformContext, params: Map<String, String>) = Unit
@@ -542,6 +546,28 @@ class ChatScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(string(R.string.chat_apps_sheet_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `mid-turn the sheet's send-now chips wait while its draft chips stay live`() {
+        val entry = PromptedEntry("todo", sendNow = true, more = listOf(AppPrompt(R.string.action_upgrade)))
+        val streaming = ChatUiState(messages = listOf(ChatMessage("hi", fromUser = true, id = "u1")), streaming = true)
+        renderScreen(
+            streaming,
+            entitlement = null,
+            bundled = mapOf("todo" to entry),
+            apps = listOf(todoApp),
+            entitledAppIds = setOf("todo"),
+        )
+
+        // The pill's text is the live status mid-turn, so it is found by its live region.
+        compose.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        ).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.action_open)).assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.action_upgrade)).assertIsEnabled()
     }
 
     private val shellChrome = WindowInsets(top = 24.dp, bottom = 100.dp)

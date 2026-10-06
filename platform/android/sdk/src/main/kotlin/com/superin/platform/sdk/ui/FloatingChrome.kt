@@ -80,9 +80,12 @@ import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
-private val CircleSize = 44.dp
+/** A floating circle's visible size. */
+val FloatingCircleSize = 44.dp
 private val LightShadow = 1.dp
-private val TouchHeight = 48.dp
+
+/** A floating control's touch box: M3's minimum interactive size, the circles' and every pill row's. */
+val FloatingTouchHeight = 48.dp
 private val TrackHeight = 34.dp
 private val SegmentInset = 2.dp
 private const val FADE_STRENGTH = 0.985f
@@ -116,7 +119,7 @@ fun FloatingCircle(
             // Unbounded and circle-sized: the touch target is 48 dp, but the ripple follows the 44 dp circle.
             .clickable(
                 interactionSource = null,
-                indication = ripple(bounded = false, radius = CircleSize / 2),
+                indication = ripple(bounded = false, radius = FloatingCircleSize / 2),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -124,7 +127,10 @@ fun FloatingCircle(
             .minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(CircleSize).frosted(CircleShape).clip(CircleShape), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(FloatingCircleSize).frosted(CircleShape).clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             content()
         }
     }
@@ -177,7 +183,7 @@ fun CapsuleSegmentedControl(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .heightIn(min = FloatingTouchHeight)
             .drawBehind {
                 val inset = (size.height - TrackHeight.toPx()) / 2
                 val h = size.height - 2 * inset
@@ -199,7 +205,7 @@ fun CapsuleSegmentedControl(
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = TouchHeight)
+                    .heightIn(min = FloatingTouchHeight)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) }),
                 contentAlignment = Alignment.Center,
             ) {
@@ -356,7 +362,7 @@ fun AccessoryButton(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .heightIn(min = FloatingTouchHeight)
             .frosted(PillShape)
             .clip(PillShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -400,7 +406,7 @@ fun AccessoryField(
     ) {
         leading?.invoke()
         Row(
-            Modifier.weight(1f).heightIn(min = TouchHeight).frosted(MaterialTheme.shapes.large),
+            Modifier.weight(1f).heightIn(min = FloatingTouchHeight).frosted(MaterialTheme.shapes.large),
             verticalAlignment = Alignment.Bottom,
         ) {
             BasicTextField(
@@ -419,7 +425,7 @@ fun AccessoryField(
                 decorationBox = { field ->
                     Box(
                         Modifier
-                            .heightIn(min = TouchHeight)
+                            .heightIn(min = FloatingTouchHeight)
                             .padding(horizontal = Spacing.base, vertical = Spacing.md),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -429,7 +435,7 @@ fun AccessoryField(
                 },
             )
             trailing?.let {
-                Box(Modifier.heightIn(min = TouchHeight), contentAlignment = Alignment.Center) { it() }
+                Box(Modifier.heightIn(min = FloatingTouchHeight), contentAlignment = Alignment.Center) { it() }
             }
         }
     }
@@ -580,7 +586,7 @@ fun CapsuleSearchField(
         // The placeholder is a sibling Text, not the field's own label: name the field for TalkBack.
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .heightIn(min = FloatingTouchHeight)
             .semantics { contentDescription = placeholder },
         singleLine = true,
         textStyle = style.copy(color = c.label),

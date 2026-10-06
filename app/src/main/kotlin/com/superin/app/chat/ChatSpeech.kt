@@ -8,12 +8,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.util.Locale
 
 /**
@@ -48,7 +52,11 @@ internal fun rememberSpeechInput(onText: (String) -> Unit): (() -> Unit)? {
     // The in-app language (AppCompat per-app locales land in the configuration), not the device's.
     val locale = LocalConfiguration.current.locales[0]
     val intent = remember(locale) { speechIntent(locale) }
-    val available = remember(intent) { intent.resolveActivity(context.packageManager) != null }
+    var available by remember(intent) { mutableStateOf(intent.resolveActivity(context.packageManager) != null) }
+    // A recognizer installed or removed while the app was away is picked up on return.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        available = intent.resolveActivity(context.packageManager) != null
+    }
     val latest by rememberUpdatedState(onText)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         spokenText(it.resultCode, it.data)?.let(latest)
@@ -58,7 +66,7 @@ internal fun rememberSpeechInput(onText: (String) -> Unit): (() -> Unit)? {
         try {
             launcher.launch(intent)
         } catch (e: ActivityNotFoundException) {
-            // Resolved at composition; a recognizer uninstalled since is a tap that does nothing, not a crash.
+            // Resolved at the last resume; a recognizer removed since is a tap that does nothing, not a crash.
         }
     }
 }

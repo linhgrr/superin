@@ -50,9 +50,10 @@ private val SheetTileSize = 40.dp
 private val RowMinHeight = 48.dp
 
 /**
- * The composer's `+` sheet (spec §2.5): each installed app with its first two prompts as
+ * The composer's `+` sheet (spec §3): each installed app with its first two prompts as
  * chips, then a way to the Store. [onPrompt] gets the resolved text; the sheet closes itself
- * through [onDismiss] after any choice.
+ * through [onDismiss] after any choice. While a turn is [streaming], the chips that would send
+ * wait it out; the ones that only fill the draft stay live.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -60,6 +61,7 @@ internal fun ChatAppsSheet(
     installed: List<AppEntry>,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
+    streaming: Boolean,
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onBrowseStore: () -> Unit,
     onDismiss: () -> Unit,
@@ -121,6 +123,7 @@ internal fun ChatAppsSheet(
                                                 onDismiss()
                                             }
                                         },
+                                        enabled = !(streaming && prompt.sendNow),
                                         shape = PillShape,
                                     ) { Text(text) }
                                 }
@@ -166,7 +169,8 @@ internal fun ChatAppsSheet(
 @Composable
 private fun ChatAppsSheetPreview() = SuperinTheme {
     Surface {
-        ChatAppsSheet(PREVIEW_BUNDLED.values.take(2).toList(), PREVIEW_BUNDLED, PREVIEW_APPS, { _, _ -> }, {}, {})
+        ChatAppsSheet(PREVIEW_BUNDLED.values.take(2).toList(), PREVIEW_BUNDLED, PREVIEW_APPS, false, { _, _ ->
+        }, {}, {})
     }
 }
 
@@ -180,5 +184,5 @@ private fun ChatAppsSheetPreview() = SuperinTheme {
 )
 @Composable
 private fun ChatAppsSheetEmptyPreview() = SuperinTheme {
-    Surface { ChatAppsSheet(emptyList(), emptyMap(), emptyList(), { _, _ -> }, {}, {}) }
+    Surface { ChatAppsSheet(emptyList(), emptyMap(), emptyList(), false, { _, _ -> }, {}, {}) }
 }

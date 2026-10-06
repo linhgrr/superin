@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.superin.platform.sdk.ui.FloatingCircleSize
+import com.superin.platform.sdk.ui.FloatingTouchHeight
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.frosted
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -73,17 +75,11 @@ private val TabIconSize = 24.dp
 /** On a window of 600 dp and more the bar is centred and capped here (spec §2): the rail is gone. */
 internal val TabBarMaxWidth = 420.dp
 
-// Mirrors the SDK FloatingCircle: a 44 dp circle in a 48 dp touch box (FloatingChrome.kt).
-private val FloatingCircleSize = 44.dp
-
-/** A floating control's touch box (M3's minimum interactive size): the circles', and Chat's pill row. */
-internal val FloatingCircleTouch = 48.dp
-
 /**
  * Where a floating circle's 48 dp box goes so that its visible 44 dp edge, not the box, sits on
  * screenMargin: Store's search, My apps' "+", Chat's History and New chat.
  */
-internal val FloatingCircleEdgeInset = Spacing.screenMargin - (FloatingCircleTouch - FloatingCircleSize) / 2
+internal val FloatingCircleEdgeInset = Spacing.screenMargin - (FloatingTouchHeight - FloatingCircleSize) / 2
 
 /** What the bar covers above the navigation bar: its height, plus a gap under it and one above it. */
 internal val TabBarClearance = TabBarHeight + Spacing.sm * 2

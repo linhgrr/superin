@@ -58,7 +58,7 @@ private val TraceChevronSize: Dp = 16.dp
 
 /**
  * What a turn did with the apps: a "Used Reminders · Todo" row that toggles one labelled
- * row per [ToolStep] (spec 2.3). Open while a call is still running or the turn has no
+ * row per [ToolStep] (spec §3). Open while a call is still running or the turn has no
  * prose -- the steps are then the only account of the turn there is -- and togglable
  * otherwise. A step says what happened, never how long it took.
  */

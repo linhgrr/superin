@@ -465,6 +465,7 @@ fun ChatScreen(
             installed = installed.orEmpty(),
             bundled = bundled,
             apps = apps,
+            streaming = state.streaming,
             onPrompt = onPrompt,
             onBrowseStore = onBrowseStore,
             onDismiss = { appsSheetOpen = false },
