@@ -335,6 +335,8 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
  * Colours for an M3 TextField inside an [InsetGroup] (spec §4 editor sheets: fields in inset groups
  * with no outline): no container of its own, since the group is the card, and no indicator line.
  * The floating label stays, so the field keeps its name once it holds text (WCAG 3.3.2).
+ * The error underline is transparent too, so an error state needs `supportingText` (or an icon) from
+ * the caller; otherwise the error shows by colour only.
  */
 @Composable
 fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
@@ -424,7 +426,10 @@ fun SuperinScaffold(
 /**
  * Pull-to-refresh for a screen under the floating chrome (spec §2): the indicator drops from under
  * the top chrome -- [topInset], the scaffold's top padding -- not from under the status bar, where
- * the floating circles would cover it.
+ * the floating circles would cover it. Pass the scaffold's `padding.calculateTopPadding()` as [topInset].
+ *
+ * The content must be scrollable: a [PullToRefreshBox] only sees nested-scroll events, so a static
+ * empty state swallows the pull. Give it a `verticalScroll` column instead.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -650,8 +655,7 @@ private fun ChromeKitPreview() {
                     Text(label, Modifier.fillMaxWidth().padding(Spacing.base), color = SuperinTheme.colors.label)
                 }
                 InsetSeparator()
-                // noqa: i18n
-                TextField("Lunch", {}, label = { Text("What for") }, colors = insetFieldColors())
+                TextField("Lunch", {}, label = { Text("What for") }, colors = insetFieldColors()) // noqa: i18n
             }
         }
     }

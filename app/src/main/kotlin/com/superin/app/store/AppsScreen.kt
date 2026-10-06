@@ -280,7 +280,6 @@ private const val ADD_MORE_KEY = "add-more"
 internal fun tileColumns(width: Dp): Int =
     maxOf(2, ((width - Spacing.screenMargin * 2 + Spacing.md) / (TileMinWidth + Spacing.md)).toInt())
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppsData(
     content: StoreContent,

@@ -63,10 +63,10 @@ fun IconButtonColors.animatedEnabled(enabled: Boolean): IconButtonColors {
 }
 
 /**
- * A list row that fades and places in with the app's motion: the transcript's and the history
- * sheet's. With [exits] false a removed row goes at once instead of fading -- the transcript's
- * pending turn, which fading out lingered as a ghost under the reply. ponytail: fade + placement
- * only; the spec's 8 dp rise is skipped.
+ * A list row that fades in and out and slides to its new place with the app's motion, for any
+ * LazyColumn row that is inserted, removed or reordered. With [exits] false a removed row goes at
+ * once instead of fading (Chat's pending turn, whose fade-out lingered as a ghost under the reply).
+ * ponytail: fade + placement only; the spec's 8 dp rise is skipped.
  */
 fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateItem(
     fadeInSpec = Motion.fast(),

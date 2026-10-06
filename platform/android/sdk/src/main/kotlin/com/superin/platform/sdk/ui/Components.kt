@@ -201,6 +201,7 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
  * keeps its selected semantics and its leading icon slot; the 48 dp touch target is added here.
  * So the touch target is 48 dp tall around the capsule: a wrapping FlowRow of these needs no
  * verticalArrangement spacing, or the visible gap between rows grows to about 20 dp.
+ * Multi-select semantics (FilterChip: a toggle, not a radio): a single-choice row uses CapsuleSegmentedControl.
  */
 @Composable
 fun CapsuleChip(
