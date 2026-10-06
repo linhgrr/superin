@@ -340,7 +340,9 @@ private fun NotesTagRow(
                 .fillMaxWidth()
                 // Padded inside the scroll, so a chip scrolls out to the screen's edge, not to the margin.
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.screenMargin),
+                .padding(horizontal = Spacing.screenMargin)
+                // The gap below rides inside the animated row, so it leaves with the chips.
+                .padding(bottom = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             CapsuleChip(
@@ -406,7 +408,7 @@ private fun NotesList(
             )
         }
         item(key = "tags") {
-            NotesTagRow(content.tags, content.tag, onSelectTag, rowMotion().padding(bottom = Spacing.sm))
+            NotesTagRow(content.tags, content.tag, onSelectTag, rowMotion())
         }
         if (notes.isEmpty()) {
             item(key = "empty") {
