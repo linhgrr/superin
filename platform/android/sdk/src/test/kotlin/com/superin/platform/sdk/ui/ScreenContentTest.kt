@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -156,7 +160,7 @@ class ScreenContentTest {
         var state: ScreenState<String> by mutableStateOf(ScreenState.Loading)
         compose.setContent {
             SuperinTheme(darkTheme = false) {
-                Box(Modifier.size(360.dp, 400.dp).background(Color.Black).testTag("frame")) {
+                Box(Modifier.size(320.dp, 400.dp).background(Color.Black).testTag("frame")) {
                     ScreenContent(state, onRetry = {}) { value, _ -> Text(value) }
                 }
             }
@@ -192,10 +196,12 @@ class ScreenContentTest {
         // Keyed on the state's kind: Data -> Data must not cross-fade a list into itself.
         var state: ScreenState<String> by mutableStateOf(ScreenState.Data("Buy milk"))
         var live = 0
+        var entered = 0
         compose.setContent {
             SuperinTheme {
                 ScreenContent(state, onRetry = {}) { value, _ ->
                     DisposableEffect(Unit) {
+                        entered++
                         live++
                         onDispose { live-- }
                     }
@@ -213,6 +219,45 @@ class ScreenContentTest {
         compose.mainClock.advanceTimeByFrame()
 
         assertEquals(1, live)
+        // Dispose-and-recreate would also leave one live: the slot must never have been entered again.
+        assertEquals(1, entered)
         compose.onNodeWithText("Buy bread").assertExists()
+    }
+
+    @Test
+    fun `the cross-fade keys on a fixed value per kind, not on a per-process class identity`() {
+        // AnimatedContent composes each child under key(contentKey): a KClass key hashes by
+        // identity, which differs after process death, so a saved list scroll would not restore.
+        assertEquals(ScreenState.Data("Buy milk").contentKey(), ScreenState.Data("Buy bread").contentKey())
+        assertEquals(
+            listOf(0, 1, 2),
+            listOf(
+                ScreenState.Loading.contentKey(),
+                ScreenState.Data("x").contentKey(),
+                ScreenState.Error(network).contentKey(),
+            ),
+        )
+    }
+
+    @Test
+    fun `a saveable inside the content slot survives a saved-state restore`() {
+        // In one process even a KClass key restores (the key test above pins the cross-process
+        // part); this guards the slot's composition key against anything else that would break it.
+        val tester = StateRestorationTester(compose)
+        var saved: MutableIntState? = null
+        tester.setContent {
+            SuperinTheme {
+                ScreenContent(ScreenState.Data("Buy milk"), onRetry = {}) { value, _ ->
+                    saved = rememberSaveable { mutableIntStateOf(0) }
+                    Text(value)
+                }
+            }
+        }
+        compose.runOnIdle { saved!!.intValue = 7 }
+        saved = null
+
+        tester.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle { assertEquals(7, saved!!.intValue) }
     }
 }

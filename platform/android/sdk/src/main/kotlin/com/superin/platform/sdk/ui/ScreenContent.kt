@@ -66,7 +66,9 @@ import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
  *   and [ScreenState.Error] -- and not to the content slot.
  * @param title the screen's large title (spec §2). Given, Loading and Error draw it above the
  *   skeleton or the retry, at the place the slot's own first-item title will stand, so the
- *   first load cross-fades with no title popping in. The slot still draws its own.
+ *   first load cross-fades with no title popping in. The slot still draws its own. A titled
+ *   screen gives [modifier] a bounded height (`fillMaxSize()`), or the retry has no room under
+ *   the title.
  *
  * The three states cross-fade with [Motion.fast], keyed on the state's kind: a new payload,
  * or a refresh, updates the content in place. Only the state on screen is spoken. Two
@@ -86,7 +88,7 @@ fun <T> ScreenContent(
 ) {
     AnimatedContent(
         targetState = state,
-        contentKey = { it::class },
+        contentKey = { it.contentKey() },
         transitionSpec = {
             fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
                 SizeTransform(clip = false) { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
@@ -117,6 +119,17 @@ fun <T> ScreenContent(
             is ScreenState.Data -> Column(spoken) { content(shown.value, shown.error) }
         }
     }
+}
+
+/**
+ * [ScreenContent]'s cross-fade key: one fixed value per kind, so a new payload updates in place.
+ * Not `it::class`: AnimatedContent keys each child's composition on it, and a KClass hashes by
+ * identity, so a saveable in the slot (a list's scroll) would miss its saved value after process death.
+ */
+internal fun ScreenState<*>.contentKey(): Int = when (this) {
+    ScreenState.Loading -> 0
+    is ScreenState.Data -> 1
+    is ScreenState.Error -> 2
 }
 
 /**
