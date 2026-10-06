@@ -431,7 +431,7 @@ class JournalScreenTest {
     }
 
     @Test
-    fun `a month step cross-fades the trend line yet TalkBack hears one summary mid-fade`() {
+    fun `one trend summary is spoken through a month step`() {
         var state by mutableStateOf<ScreenState<JournalContent>>(ScreenState.Data(content()))
         compose.setContent { JournalScreenUnderTest(state) }
         compose.mainClock.autoAdvance = false

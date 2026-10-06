@@ -126,7 +126,7 @@ fun JournalRoute(vm: JournalViewModel, focusEntryId: String?, focusMonth: YearMo
 }
 
 /**
- * Layout B (spec §5.4): the month, its mood trend, then the entries newest first. Rows open the
+ * Layout B (spec §5.4): the large title, the month, its mood trend, then the entries newest first. Rows open the
  * editor; the accessory writes a new entry.
  *
  * @param today what "Today" and "Yesterday" mean, a new entry's date and the picker's last day.
