@@ -1,16 +1,15 @@
 package com.superin.apps.notes
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,25 +19,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.AccessoryButton
+import com.superin.platform.sdk.ui.CapsuleChip
+import com.superin.platform.sdk.ui.CapsuleSearchField
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
-import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.theme.rowMotion
 
 /**
  * The editor's target while composing a note the server has not seen yet.
@@ -154,69 +161,53 @@ fun NotesScreen(
         draftTags = tags
     }
 
-    // Same treatment as the chat composer: the bottom-anchored new-note button is the last
-    // child, so the root lifts over the keyboard the search field raises. foundation-layout
-    // only -- the plugin stays isolation-clean.
-    Box(Modifier.fillMaxSize().imePadding()) {
-        Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin)) {
-                // ScreenContent draws Loading and Error itself and runs the slot below for
-                // Data alone, so this screen cannot render its list -- or its "nothing here
-                // yet" line, or a search box over a list that does not exist yet -- while the
-                // first request is still in flight.
-                ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                    NotesSearchField(content.query, onSearch)
-                    NotesTagRow(content.tags, content.tag, onSelectTag)
-
-                    PullToRefreshBox(
-                        isRefreshing = state.isRefreshing,
-                        onRefresh = onRefresh,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    ) {
-                        // A Column inside the box, not the if/else directly: BoxScope and
-                        // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                        // receiver is hidden here -- and both branches below need it, the
-                        // empty state for its weight and the list for its own.
-                        Column(Modifier.fillMaxSize()) {
-                            if (content.notes.isEmpty()) {
-                                // PullToRefreshBox delivers its gesture through nested scroll
-                                // alone -- no pointer input of its own -- so a non-scrollable
-                                // child here would leave the pull with nothing to dispatch to.
-                                // Centred inside a scrollable Column, as the shell's empty states are:
-                                // IllustratedState is Top-arranged, so weight alone parks it at the top.
-                                val (title, body) = emptyLine(content)
-                                Column(
-                                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    IllustratedState(MascotPose.Rest, title = title, body = body)
-                                }
-                            } else {
-                                NotesList(
-                                    notes = content.notes,
-                                    highlightedNoteId = highlightedNoteId,
-                                    hasMore = content.hasMore,
-                                    onOpen = { openEditor(it) },
-                                    onLoadMore = onLoadMore,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
+    // No imePadding: the accessory rides the keyboard by the union rule, and both together would
+    // float it a tab bar's height above it (spec §2). The search field's keyboard needs nothing:
+    // the field sits at the top, and the list scrolls under it.
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = {
+            // Present from the first frame, enabled once the first load lands: `create` applies its
+            // result through a helper that is deliberately a no-op on any other state, so a note
+            // created before the list existed would be one this screen then never shows. TodoScreen
+            // gates its add on the same condition.
+            AccessoryButton(
+                icon = com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                label = stringResource(R.string.notes_action_new),
+                onClick = { openEditor(null) },
+                enabled = state is ScreenState.Data,
+            )
+        },
+    ) { padding ->
+        // ScreenContent draws Loading and Error itself and runs the slot below for Data alone, so
+        // this screen cannot render its list -- or its "nothing here yet" line, or a search box over
+        // a list that does not exist yet -- while the first request is still in flight. `modifier`
+        // reaches only those two; Data lays out its own list with contentPadding.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                NotesList(
+                    content = content,
+                    highlightedNoteId = highlightedNoteId,
+                    padding = padding,
+                    onSearch = onSearch,
+                    onSelectTag = onSelectTag,
+                    onOpen = { openEditor(it) },
+                    onLoadMore = onLoadMore,
+                )
             }
-
-            NewNoteButton(canCreate = state is ScreenState.Data, onClick = { openEditor(null) })
         }
-        SuperinMessageSnackbar(
-            data?.error.takeUnless { inlineError },
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        // Above the new-note button, so the snackbar never covers it.
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = NewNoteClearance))
     }
+    SuperinMessageSnackbar(
+        data?.error.takeUnless { inlineError },
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     target?.let { id ->
         val dirty = if (id == NEW_NOTE) {
@@ -300,31 +291,30 @@ private fun emptyLine(content: NotesContent): Pair<String, String?> = when {
     else -> stringResource(R.string.notes_empty) to stringResource(R.string.notes_empty_body)
 }
 
+/** The rows above the first note: the large title, the search field and the tag row. */
+private const val NOTES_FIRST_ITEM = 3
+
 /**
  * The search box, which drives the `q` parameter.
  *
  * Every keystroke goes straight out to [NotesViewModel.search] -- the debounce is there,
  * not here, because *when to ask the server* is a fact about the request and a screen that
  * held a timer of its own could not be driven from a state literal.
+ *
+ * The spec's gray capsule (§4). Its placeholder goes once there is text, but the capsule also
+ * carries the placeholder as its semantic name, so the field a screen reader lands on after the
+ * first keystroke is still "Search your notes" (WCAG 3.3.2, Level A).
  */
 @Composable
-private fun NotesSearchField(query: String, onSearch: (String) -> Unit) {
-    OutlinedTextField(
+private fun NotesSearchField(query: String, onSearch: (String) -> Unit, modifier: Modifier = Modifier) {
+    CapsuleSearchField(
         value = query,
         // Capped like the editor's fields, and for the same reason: `q` is declared
         // max_length=200, so a pasted 201st character would answer validation_error on
         // every keystroke past the cap instead of just not fitting.
         onValueChange = { if (it.length <= NOTE_QUERY_MAX) onSearch(it) },
-        // A floating label rather than a placeholder, which is what the chat and Todo
-        // composers use: a placeholder is gone the moment there is text, so the field a
-        // screen reader lands on after the first keystroke would have no name at all
-        // (WCAG 3.3.2, Level A). The label survives the input, and the notch it sits in is
-        // also why the shape is `large` and not the design's pill -- a notch cut into a
-        // fully rounded outline lands on the curve.
-        label = { Text(stringResource(R.string.notes_search_placeholder)) },
-        singleLine = true,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
+        placeholder = stringResource(R.string.notes_search_placeholder),
+        modifier = modifier,
     )
 }
 
@@ -332,48 +322,62 @@ private fun NotesSearchField(query: String, onSearch: (String) -> Unit) {
  * The tag filter, which drives the `tag` parameter and combines with the search above.
  *
  * Horizontally scrollable rather than wrapped: a note may carry twenty tags, and a row that
- * grew downwards would push the list off the screen. Absent entirely until some loaded note
- * has a tag, so a user who does not use tags never sees a filter for them.
+ * grew downwards would push the list off the screen. Draws nothing until some loaded note has
+ * a tag, so a user who does not use tags never sees a filter for them -- but its list item is
+ * always there, so the notes always start at [NOTES_FIRST_ITEM], and the row's arrival moves
+ * the notes down through rowMotion instead of jumping them.
  */
 @Composable
-private fun NotesTagRow(tags: List<String>, selected: String?, onSelectTag: (String?) -> Unit) {
+private fun NotesTagRow(
+    tags: List<String>,
+    selected: String?,
+    onSelectTag: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (tags.isNotEmpty()) {
         Row(
-            Modifier
+            modifier
                 .fillMaxWidth()
+                // Padded inside the scroll, so a chip scrolls out to the screen's edge, not to the margin.
                 .horizontalScroll(rememberScrollState())
-                .padding(bottom = Spacing.sm),
+                .padding(horizontal = Spacing.screenMargin),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            FilterChip(
+            CapsuleChip(
                 selected = selected == null,
                 onClick = { onSelectTag(null) },
-                label = { Text(stringResource(R.string.notes_filter_all)) },
-                modifier = Modifier.minimumInteractiveComponentSize(),
+                label = stringResource(R.string.notes_filter_all),
             )
             tags.forEach { tag ->
-                FilterChip(
+                CapsuleChip(
                     selected = selected == tag,
                     // Tapping the selected chip clears the filter, so the row needs no
                     // second control to undo itself.
                     onClick = { onSelectTag(tag.takeIf { it != selected }) },
-                    label = { Text(tag) },
-                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    label = tag,
                 )
             }
         }
     }
 }
 
+/**
+ * Everything the loaded screen shows, as one LazyColumn under the floating chrome: the large
+ * title, the search field, the tag row, then the notes as one inset group or the empty line.
+ * One list, so the title and the search scroll away with the notes (spec §2) and every row
+ * moves with [rowMotion].
+ */
 @Composable
 private fun NotesList(
-    notes: List<NoteRow>,
+    content: NotesContent,
     highlightedNoteId: String?,
-    hasMore: Boolean,
+    padding: PaddingValues,
+    onSearch: (String) -> Unit,
+    onSelectTag: (String?) -> Unit,
     onOpen: (NoteRow) -> Unit,
     onLoadMore: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
+    val notes = content.notes
     val listState = rememberLazyListState()
     // Keyed on whether the row is locatable, not on where it is: `notes` arrives after the
     // first frame, and the index is -1 both then and for a note on a page this screen never
@@ -389,38 +393,72 @@ private fun NotesList(
     val highlightedIndex = notes.indexOfFirst { it.id == highlightedNoteId }
     val located = highlightedIndex >= 0
     LaunchedEffect(highlightedNoteId, located) {
-        if (located) listState.animateScrollToItem(highlightedIndex)
+        if (located) listState.animateScrollToItem(highlightedIndex + NOTES_FIRST_ITEM)
     }
 
-    LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        items(notes, key = { it.id }) { note ->
-            NoteCard(note, highlighted = note.id == highlightedNoteId, onOpen = { onOpen(note) })
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.notes_title)) }
+        item(key = "search") {
+            NotesSearchField(
+                content.query,
+                onSearch,
+                rowMotion().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+            )
         }
-        // The client half of the endpoint's cursor paging. Without it the screen would show
-        // only the first page, for good and in silence.
-        if (hasMore) {
-            item { SuperinLoadMoreRow(onLoadMore) }
+        item(key = "tags") {
+            NotesTagRow(content.tags, content.tag, onSelectTag, rowMotion().padding(bottom = Spacing.sm))
+        }
+        if (notes.isEmpty()) {
+            item(key = "empty") {
+                // An item, not a sibling of the list: the pull reaches it through the list's nested
+                // scroll, the search field stays above a search that found nothing, and the empty
+                // line and the first note fade into each other. Centred in the viewport, as the
+                // shell's empty states are -- IllustratedState itself is Top-arranged.
+                val (title, body) = emptyLine(content)
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(MascotPose.Rest, title = title, body = body)
+                }
+            }
+        } else {
+            itemsIndexed(notes, key = { _, note -> note.id }) { index, note ->
+                NoteCard(
+                    note,
+                    highlighted = note.id == highlightedNoteId,
+                    index = index,
+                    count = notes.size,
+                    onOpen = { onOpen(note) },
+                    modifier = rowMotion(),
+                )
+            }
+            // The client half of the endpoint's cursor paging. Without it the screen would show
+            // only the first page, for good and in silence.
+            if (content.hasMore) {
+                item(key = "more") { SuperinLoadMoreRow(onLoadMore, rowMotion()) }
+            }
         }
     }
 }
 
+/** One note: a row of the notes' inset group -- title and time, a two-line excerpt, its tags. */
 @Composable
-private fun NoteCard(note: NoteRow, highlighted: Boolean, onOpen: () -> Unit) {
-    RaisedCard(
-        // The card already owns this row's background, so the highlight is its
-        // container colour rather than a Modifier.background underneath it -- two
-        // backgrounds would leave the tint clipped to the card's corners.
-        containerColor = if (highlighted) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-    ) {
+private fun NoteCard(
+    note: NoteRow,
+    highlighted: Boolean,
+    index: Int,
+    count: Int,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = SuperinTheme.colors
+    // The note a chat card was about, tinted under the group's clip so the tint keeps the row's corners.
+    val tint = animatedColor(if (highlighted) c.tintSoft else Color.Transparent, "highlight")
+    Column(modifier.insetGroupItem(index, count).background(tint)) {
+        if (index > 0) InsetSeparator()
         Column(
             Modifier
                 .fillMaxWidth()
-                // The whole card opens the editor, which is also this plugin's only route
-                // to editing and deleting. Role.Button, because a card is not one by shape.
+                // The whole row opens the editor, which is also this plugin's only route
+                // to editing and deleting. Role.Button, because a row is not one by shape.
                 .clickable(role = Role.Button, onClick = onOpen)
                 .padding(Spacing.base),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -434,11 +472,11 @@ private fun NoteCard(note: NoteRow, highlighted: Boolean, onOpen: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 // The title takes the weight and ellipsizes, so a long one shortens itself
-                // rather than pushing the timestamp off the card.
+                // rather than pushing the timestamp off the row.
                 Text(
                     updatedLine(note.updatedAtMillis),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.label2,
                     modifier = Modifier.padding(start = Spacing.sm),
                 )
             }
@@ -450,7 +488,7 @@ private fun NoteCard(note: NoteRow, highlighted: Boolean, onOpen: () -> Unit) {
                 Text(
                     note.body,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.label2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -471,32 +509,11 @@ internal fun NoteTagRow(tags: List<String>, modifier: Modifier = Modifier) {
             Text(
                 stringResource(R.string.notes_tags_more, tags.size - CARD_TAGS),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = SuperinTheme.colors.label2,
                 modifier = Modifier.align(Alignment.CenterVertically),
             )
         }
     }
-}
-
-private val NewNoteButtonHeight = 48.dp
-private val NewNoteClearance = NewNoteButtonHeight + Spacing.screenMargin * 2
-
-/**
- * @param canCreate false until the first load has landed: `create` applies its result
- *   through a helper that is deliberately a no-op on any other state, so a note created
- *   before the list existed would be one this screen then never shows. TodoScreen gates its
- *   add button on the same condition.
- */
-@Composable
-private fun NewNoteButton(canCreate: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = canCreate,
-        shape = PillShape,
-        // 48dp is the design's own control height, and here it is the touch target too --
-        // this is the widest, most-used affordance on the screen.
-        modifier = Modifier.fillMaxWidth().padding(Spacing.screenMargin).heightIn(min = NewNoteButtonHeight),
-    ) { Text(stringResource(R.string.notes_action_new)) }
 }
 
 /**

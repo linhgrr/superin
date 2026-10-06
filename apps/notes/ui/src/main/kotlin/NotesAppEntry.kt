@@ -1,9 +1,6 @@
 package com.superin.apps.notes
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
@@ -13,7 +10,6 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
-import com.superin.platform.sdk.ui.LocalChromeInsets
 
 /** Notes's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val NOTES_ACCENT = AppAccent.Violet
@@ -64,13 +60,9 @@ class NotesAppEntry : AppEntry {
         // carries the id on to a composable that tints and scrolls to that note, so
         // reading it on recomposition costs nothing -- the shell already `remember`s one
         // map instance per route (see PluginDestinations) so the value is stable.
-        // F4 interim, deleted by Task 5 when Notes draws the plugin frame: keeps this pre-frame body
-        // below the shell's Back and Ask circles and its bottom content above the floating bar.
-        Box(Modifier.windowInsetsPadding(LocalChromeInsets.current)) {
-            NotesRoute(
-                viewModel { NotesViewModel(NotesApi(platform.http)) },
-                noteId = params["noteId"],
-            )
-        }
+        NotesRoute(
+            viewModel { NotesViewModel(NotesApi(platform.http)) },
+            noteId = params["noteId"],
+        )
     }
 }
