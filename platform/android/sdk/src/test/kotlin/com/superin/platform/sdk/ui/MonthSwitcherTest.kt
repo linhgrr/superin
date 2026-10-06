@@ -1,5 +1,8 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -69,5 +72,25 @@ class MonthSwitcherTest {
     fun `the label reads the English way`() {
         compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false) } }
         compose.onNodeWithText("October 2026").assertExists()
+    }
+
+    @Test
+    fun `a month change cross-fades the label instead of swapping it`() {
+        var month by mutableStateOf(YearMonth.of(2026, 10))
+        compose.setContent { SuperinTheme { MonthSwitcher(month, {}, {}, canGoNext = true) } }
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { month = YearMonth.of(2026, 11) }
+        // One frame composes the new label; reading the tree lays it out, and the next frame starts its fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("October 2026").assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade, both months are on screen.
+        compose.onNodeWithText("October 2026").assertExists()
+        compose.onNodeWithText("November 2026").assertExists()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("October 2026").assertDoesNotExist()
     }
 }

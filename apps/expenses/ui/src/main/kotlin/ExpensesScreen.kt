@@ -1,16 +1,15 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +34,11 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.AccessoryButton
+import com.superin.platform.sdk.ui.CapsuleChip
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.MonthSwitcher
 import com.superin.platform.sdk.ui.RaisedCard
@@ -43,10 +46,15 @@ import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.MathContext
@@ -59,12 +67,11 @@ import java.util.Locale
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (NotesScreen's NEW_NOTE). */
 private const val NEW_EXPENSE = ""
 
-/** The FAB's band, as RemindersScreen: 56dp is M3's FloatingActionButton, which has no public token. */
-private val FabSize = 56.dp
-private val FabClearance = FabSize + Spacing.screenMargin * 2
-
 /** A row's category tile: AppTile's 40dp list size. */
 private val CategoryTileSize = 40.dp
+
+/** Where a row's text starts: the row's 16 dp inset, the category tile, the gap. The separator lines up on it. */
+private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
 
 /**
  * Integration half: collects the ViewModel and hands its methods on, so [ExpensesScreen] stays a
@@ -103,7 +110,7 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
 
 /**
  * Layout A (spec §2.4): the month, its total against the previous month's, the categories as
- * bars, then the expenses by day. Rows open the editor; the FAB adds one.
+ * bars, then the expenses by day. Rows open the editor; the accessory adds one.
  *
  * @param today what "Today" and "Yesterday" mean, a new expense's date and the picker's last day.
  * @param editExpenseId an expense to open in the editor once it is in the loaded month; the
@@ -185,59 +192,48 @@ fun ExpensesScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                MonthSwitcher(content.month, onPreviousMonth, onNextMonth, content.canGoNext)
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column, so both branches get ColumnScope's weight (see NotesScreen).
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.items.isEmpty()) {
-                            // Scrollable, so the pull has something to dispatch to; centred.
-                            Column(
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(
-                                    MascotPose.Rest,
-                                    title = stringResource(R.string.expenses_empty_title),
-                                    body = stringResource(R.string.expenses_empty_body),
-                                )
-                            }
-                        } else {
-                            ExpensesList(content, today, locale, onSelectCurrency, ::openEditor, Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Only over a standing month: a first load in flight shows no dead-looking FAB.
-        if (state is ScreenState.Data) {
-            FloatingActionButton(
+    // No imePadding: the accessory rides the keyboard by the union rule (spec §2). The scaffold
+    // hosts the one snackbar, Undo and errors alike, above the accessory.
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = {
+            // Present from the start, enabled once a month stands: a first load in flight has no
+            // month to add to.
+            AccessoryButton(
+                com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                label = stringResource(R.string.expenses_add),
                 onClick = { openEditor(null) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.screenMargin),
+                enabled = state is ScreenState.Data,
+            )
+        },
+    ) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
-                    contentDescription = stringResource(R.string.expenses_add),
+                ExpensesList(
+                    content,
+                    today,
+                    locale,
+                    padding,
+                    onPreviousMonth,
+                    onNextMonth,
+                    onSelectCurrency,
+                    ::openEditor,
                 )
             }
         }
-
-        // One host for Undo and errors, above the FAB.
-        SuperinMessageSnackbar(
-            data?.error.takeUnless { inlineError },
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
+    SuperinMessageSnackbar(
+        data?.error.takeUnless { inlineError },
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     val id = target
     val open = draft
@@ -267,14 +263,21 @@ fun ExpensesScreen(
     }
 }
 
+/**
+ * The loaded month as one LazyColumn under the floating chrome: the large title, the month
+ * capsule, then the empty state, or the summary and the days as inset groups. One list, so the
+ * title scrolls away with the rows (spec §2) and every row moves with [rowMotion].
+ */
 @Composable
 private fun ExpensesList(
     content: ExpensesContent,
     today: LocalDate,
     locale: Locale,
+    padding: PaddingValues,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
     onSelectCurrency: (String) -> Unit,
     onOpen: (ExpenseOut) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     // Two currencies are never summed: the list, like the total, is the selected one's. The
     // server sends the month newest day first, so grouping keeps the days in order. Totals
@@ -284,16 +287,43 @@ private fun ExpensesList(
             .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
             .groupBy { it.spentOn }
     }
-    LazyColumn(
-        modifier,
-        // The last row scrolls clear of the FAB.
-        contentPadding = PaddingValues(bottom = FabClearance),
-    ) {
-        item(key = "summary") { MonthSummary(content, locale, onSelectCurrency) }
-        days.forEach { (day, rows) ->
-            // A day is never an ObjectId, so it cannot collide with a row's key.
-            item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), Modifier.animateItem()) }
-            items(rows, key = { it.id }) { ExpenseRow(it, locale, { onOpen(it) }, Modifier.animateItem()) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.expenses_title)) }
+        item(key = "month") {
+            // There on an empty month too: one the user can step back from.
+            MonthSwitcher(
+                content.month,
+                onPreviousMonth,
+                onNextMonth,
+                content.canGoNext,
+                rowMotion().padding(horizontal = Spacing.screenMargin),
+            )
+        }
+        if (content.items.isEmpty()) {
+            item(key = "empty") {
+                // An item, so the pull reaches it through the list and it fades with the rows; centred
+                // in the viewport, as the shell's empty states are.
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.expenses_empty_title),
+                        body = stringResource(R.string.expenses_empty_body),
+                    )
+                }
+            }
+        } else {
+            item(key = "summary") {
+                MonthSummary(content, locale, onSelectCurrency, rowMotion().padding(horizontal = Spacing.screenMargin))
+            }
+            days.forEach { (day, rows) ->
+                // A day is never an ObjectId or one of the keys above, so it cannot collide.
+                item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
+                itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
+                    ExpenseRow(row, locale, {
+                        onOpen(row)
+                    }, rowMotion().insetGroupItem(i, rows.size), separator = i > 0)
+                }
+            }
         }
     }
 }
@@ -307,25 +337,28 @@ internal fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale): String 
 
 /** The currency chips, the total, the comparison line and the category card. */
 @Composable
-private fun MonthSummary(content: ExpensesContent, locale: Locale, onSelectCurrency: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+private fun MonthSummary(
+    content: ExpensesContent,
+    locale: Locale,
+    onSelectCurrency: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (content.currencies.size >= 2) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 content.currencies.forEach { code ->
-                    FilterChip(
-                        selected = code == content.selectedCurrency,
-                        onClick = { onSelectCurrency(code) },
-                        label = { Text(code) },
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    )
+                    CapsuleChip(code == content.selectedCurrency, onClick = { onSelectCurrency(code) }, label = code)
                 }
             }
         }
         val total = content.selectedTotal ?: return@Column
-        Text(formatMoney(total.total, total.currency, locale), style = MaterialTheme.typography.headlineMedium)
+        // The spec's 34 Bold total (§4): the Large Title tier. A currency switch cross-fades it.
+        Crossfade(formatMoney(total.total, total.currency, locale), animationSpec = Motion.fast(), label = "total") {
+            Text(it, style = MaterialTheme.typography.displaySmall)
+        }
         content.previousTotal?.let { ComparisonLine(total, it, content.month.minusMonths(1), locale) }
         if (total.byCategory.isNotEmpty()) CategoryCard(total, locale)
     }
@@ -367,7 +400,7 @@ private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, l
     val category = ExpenseCategory.of(row.category.value)
     // A layout fraction, not money: the one place a float is right.
     val target = if (max.signum() > 0) BigDecimal(row.total).divide(max, MathContext.DECIMAL32).toFloat() else 0f
-    val fraction by animateFloatAsState(target, label = "categoryBar")
+    val fraction by animateFloatAsState(target, Motion.medium(), label = "categoryBar")
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(category.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -382,7 +415,7 @@ private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, l
             Modifier
                 .fillMaxWidth()
                 .height(Spacing.xs)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, PillShape),
+                .background(SuperinTheme.colors.grayFill, PillShape),
         ) {
             Box(
                 Modifier
@@ -394,44 +427,54 @@ private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, l
     }
 }
 
+/** One expense: a row of its day's inset group, opening the editor. */
 @Composable
-private fun ExpenseRow(expense: ExpenseOut, locale: Locale, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun ExpenseRow(
+    expense: ExpenseOut,
+    locale: Locale,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    separator: Boolean = false,
+) {
     val category = ExpenseCategory.of(expense.category.value)
-    Row(
-        modifier
-            .fillMaxWidth()
-            // The whole row opens the editor, this screen's route to editing and deleting.
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
+    Column(modifier) {
+        if (separator) InsetSeparator(startIndent = RowTextIndent)
+        Row(
             Modifier
-                .size(CategoryTileSize)
-                .background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.medium),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                // The whole row opens the editor, this screen's route to editing and deleting.
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Decorative: the category's name is the row's second line.
-            Icon(
-                painterResource(category.icon),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
+            Box(
+                Modifier
+                    .size(CategoryTileSize)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.medium),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Decorative: the category's name is the row's second line.
+                Icon(
+                    painterResource(category.icon),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
+                Text(
+                    expense.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    stringResource(category.label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(formatMoney(expense.amount, expense.currency, locale), style = MaterialTheme.typography.titleSmall)
         }
-        Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
-            Text(
-                expense.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                stringResource(category.label),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(formatMoney(expense.amount, expense.currency, locale), style = MaterialTheme.typography.titleSmall)
     }
 }
 

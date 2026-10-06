@@ -12,7 +12,7 @@
     <string name="expenses_category_health">Health</string>
     <string name="expenses_category_other">Other</string>
     <string name="expenses_empty_title">No expenses this month</string>
-    <string name="expenses_empty_body">Tell Superin what you spent, or tap + to add one.</string>
+    <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>
     <string name="expenses_vs_previous_down">↓ %1$s vs %2$s</string>
     <string name="expenses_by_category">By category</string>
