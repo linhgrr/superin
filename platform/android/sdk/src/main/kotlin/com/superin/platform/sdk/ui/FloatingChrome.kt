@@ -42,8 +42,6 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
@@ -59,7 +57,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -376,6 +373,10 @@ fun AccessoryButton(
  * The bottom accessory as a field (spec §2): an optional [leading] circle outside the capsule
  * (Chat's "+"), the capsule field growing to six lines, and a [trailing] slot riding its last
  * line (mic or send). The caller owns the text, focus and key handling through [fieldModifier].
+ *
+ * A [BasicTextField], not M3's TextField: that one is at least 56 dp, so a 48 dp circle beside it
+ * could never share its midline. Here one line is exactly the 48 dp touch height, and the leading
+ * and trailing 48 dp boxes centre on it; a grown field keeps them on its last line.
  */
 @Composable
 fun AccessoryField(
@@ -391,6 +392,7 @@ fun AccessoryField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val c = SuperinTheme.colors
+    val style = MaterialTheme.typography.bodyLarge
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -401,24 +403,30 @@ fun AccessoryField(
             Modifier.weight(1f).heightIn(min = TouchHeight).frosted(MaterialTheme.shapes.large),
             verticalAlignment = Alignment.Bottom,
         ) {
-            TextField(
+            BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = fieldModifier.weight(1f),
+                // The placeholder is a sibling Text, not the field's own label: name the field for
+                // TalkBack, as CapsuleSearchField does.
+                modifier = fieldModifier.weight(1f).semantics { contentDescription = placeholder },
                 enabled = enabled,
-                placeholder = { Text(placeholder, color = c.label2) },
-                maxLines = 6,
+                // Disabled text dims as M3's does (38%).
+                textStyle = style.copy(color = if (enabled) c.label else c.label.copy(alpha = 0.38f)),
+                cursorBrush = SolidColor(c.tint),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
-                textStyle = MaterialTheme.typography.bodyLarge,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
+                maxLines = 6,
+                decorationBox = { field ->
+                    Box(
+                        Modifier
+                            .heightIn(min = TouchHeight)
+                            .padding(horizontal = Spacing.base, vertical = Spacing.md),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (value.text.isEmpty()) Text(placeholder, style = style, color = c.label2, maxLines = 1)
+                        field()
+                    }
+                },
             )
             trailing?.let {
                 Box(Modifier.heightIn(min = TouchHeight), contentAlignment = Alignment.Center) { it() }
