@@ -34,6 +34,14 @@
     <string name="store_badge_premium">Premium</string>
     <string name="store_all_apps">All apps</string>
     <string name="store_featured">Featured</string>
+    <string name="store_search">Search apps</string>
+    <string name="store_search_close">Close search</string>
+    <string name="store_search_empty">No apps match</string>
+    <string name="store_installed_empty">No apps installed yet</string>
+    <plurals name="store_search_results">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
     <string name="store_detail_abilities">With this app, Superin can…</string>
     <string name="store_detail_prompts">Try saying…</string>
     <string name="store_detail_data">What it uses</string>

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -44,6 +46,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.superin.app.JSON_HEADERS
@@ -816,6 +819,116 @@ class StoreScreenTest {
         showStore(vm, entries = mapOf("notes" to entry))
         vm.refresh()
         compose.waitForIdle()
+    }
+    private fun pluralString(id: Int, n: Int) =
+        RuntimeEnvironment.getApplication().resources.getQuantityString(id, n, n)
+
+    private fun openSearch() {
+        compose.onNodeWithContentDescription(string(R.string.store_search)).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun searchField() = compose.onNode(hasSetTextAction())
+
+    private val politeLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+
+    @Test
+    fun `the search circle opens a focused field between the title and the segments`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        openSearch()
+
+        searchField().assertIsFocused()
+        val title = compose.onNode(hasText(string(R.string.store_title)) and isHeading()).getUnclippedBoundsInRoot()
+        val field = searchField().getUnclippedBoundsInRoot()
+        val segments = compose.onNode(
+            hasText(string(R.string.store_filter_all)) and isSelectable(),
+        ).getUnclippedBoundsInRoot()
+        assertTrue(title.bottom <= field.top && field.bottom <= segments.top)
+        compose.onNodeWithContentDescription(string(R.string.store_search_close)).assertExists()
+    }
+
+    @Test
+    fun `typing filters by name ignoring case, and the count is announced`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        openSearch()
+
+        searchField().performTextInput("NOTES")
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Notes").assertIsDisplayed()
+        compose.onNodeWithText("Todo").assertDoesNotExist()
+        compose.onNode(
+            hasText(pluralString(R.plurals.store_search_results, 1)) and politeLiveRegion,
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a word from the description matches too`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        openSearch()
+
+        // Both fixture apps share TestAppEntry's description; its first word finds both.
+        val word = string(R.string.chat_apps_empty_body).substringBefore(' ')
+        searchField().performTextInput(word)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(pluralString(R.plurals.store_search_results, 2)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no match says so, inside the current segment`() {
+        val vm = mixedViewModel() // notes is not installed
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        compose.onNode(hasText(string(R.string.store_filter_installed)) and isSelectable()).performClick()
+        openSearch()
+
+        searchField().performTextInput("notes")
+        compose.waitForIdle()
+
+        compose.onNode(hasText(string(R.string.store_search_empty)) and politeLiveRegion).assertIsDisplayed()
+    }
+
+    @Test
+    fun `closing search clears the query and brings every row back`() {
+        val vm = viewModel()
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+        openSearch()
+        searchField().performTextInput("notes")
+
+        compose.onNodeWithContentDescription(string(R.string.store_search_close)).performClick()
+        compose.waitForIdle()
+
+        searchField().assertDoesNotExist()
+        compose.onNode(inList(hasText("Todo"))).assertIsDisplayed()
+        openSearch()
+        compose.onNodeWithText(string(R.string.store_search)).assertExists() // the placeholder: the field is empty
+    }
+
+    @Test
+    fun `Installed with nothing installed says so, politely`() {
+        val vm = viewModel() // neither app installed
+        showStore(vm)
+        vm.refresh()
+        compose.waitForIdle()
+
+        compose.onNode(hasText(string(R.string.store_filter_installed)) and isSelectable()).performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasText(string(R.string.store_installed_empty)) and politeLiveRegion).assertIsDisplayed()
     }
 }
 

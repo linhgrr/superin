@@ -32,6 +32,13 @@
     <string name="store_badge_premium">Premium</string>
     <string name="store_all_apps">Tất cả app</string>
     <string name="store_featured">Nổi bật</string>
+    <string name="store_search">Tìm app</string>
+    <string name="store_search_close">Đóng tìm kiếm</string>
+    <string name="store_search_empty">Không có app nào khớp</string>
+    <string name="store_installed_empty">Chưa cài app nào</string>
+    <plurals name="store_search_results">
+        <item quantity="other">%d app</item>
+    </plurals>
     <string name="store_detail_abilities">Với app này, Superin có thể…</string>
     <string name="store_detail_prompts">Thử nói…</string>
     <string name="store_detail_data">Dữ liệu app dùng</string>

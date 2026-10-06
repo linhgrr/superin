@@ -1,12 +1,18 @@
 package com.superin.app.store
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -20,7 +26,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
@@ -28,15 +41,22 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.CapsuleSearchField
 import com.superin.platform.sdk.ui.CapsuleSegmentedControl
+import com.superin.platform.sdk.ui.FloatingCircleButton
 import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import java.text.Normalizer
+import java.util.Locale
+import com.superin.platform.sdk.R as SdkR
 
 /**
  * The Store tab's integration half: the ViewModel's state collected here, its methods
@@ -107,6 +127,20 @@ fun StoreRoute(
     )
 }
 
+private val CombiningMarks = Regex("\\p{Mn}+")
+
+/** Lowercase with accents stripped. đ is mapped by hand: Unicode does not decompose it. */
+internal fun foldForSearch(text: String): String =
+    Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(CombiningMarks, "")
+        .replace('đ', 'd')
+
+/** Case- and accent-blind containment in any field (spec §3 Store search); a blank query matches all. */
+internal fun matchesQuery(query: String, vararg fields: String?): Boolean {
+    val q = foldForSearch(query.trim())
+    return q.isEmpty() || fields.any { it != null && foldForSearch(it).contains(q) }
+}
+
 private const val SEGMENT_ALL = 0
 private const val SEGMENT_INSTALLED = 1
 
@@ -135,22 +169,57 @@ fun StoreScreen(
     val data = state as? ScreenState.Data
     // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
     val message = data?.error.takeIf { !sheetOpen }
+    // Saveable: a rotation must not drop the user out of a search. The query is the Screen's own
+    // state, not the ViewModel's (spec §3).
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Focus once, on opening: an item scrolled away and back must not pull the keyboard up again.
+    var focusPending by remember { mutableStateOf(false) }
     // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
     SuperinScaffold { padding ->
-        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
-        // so the two paddings never stack.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
-            StoreData(
-                content = content,
-                refreshing = state.isRefreshing,
-                bundled = bundled,
-                padding = padding,
-                onRefresh = onRefresh,
-                onInstall = onInstall,
-                onOpenApp = onOpenApp,
-                onOpenDetails = onOpenDetails,
-                popping = popping,
-                onPopped = onPopped,
+        Box(Modifier.fillMaxSize()) {
+            // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+            // so the two paddings never stack.
+            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) {
+                    content,
+                    _,
+                ->
+                StoreData(
+                    content = content,
+                    refreshing = state.isRefreshing,
+                    bundled = bundled,
+                    padding = padding,
+                    search = query.takeIf { searching },
+                    onQueryChange = { query = it },
+                    focusPending = focusPending,
+                    onFocused = { focusPending = false },
+                    onRefresh = onRefresh,
+                    onInstall = onInstall,
+                    onOpenApp = onOpenApp,
+                    onOpenDetails = onOpenDetails,
+                    popping = popping,
+                    onPopped = onPopped,
+                )
+            }
+            // Spec §3: the floating search circle, level with the large title; "✕" closes and clears.
+            // Outside ScreenContent so it does not blink through a refresh's skeleton or an error.
+            FloatingCircleButton(
+                icon = if (searching) SdkR.drawable.superin_ic_close else SdkR.drawable.superin_ic_search,
+                contentDescription = stringResource(
+                    if (searching) R.string.store_search_close else R.string.store_search,
+                ),
+                onClick = {
+                    if (searching) {
+                        searching = false
+                        query = ""
+                    } else {
+                        searching = true
+                        focusPending = true
+                    }
+                },
+                modifier = Modifier.align(
+                    Alignment.TopEnd,
+                ).padding(top = padding.calculateTopPadding(), end = Spacing.md),
             )
         }
     }
@@ -169,6 +238,10 @@ private fun StoreData(
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
     padding: PaddingValues,
+    search: String?,
+    onQueryChange: (String) -> Unit,
+    focusPending: Boolean,
+    onFocused: () -> Unit,
     onRefresh: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
@@ -178,9 +251,23 @@ private fun StoreData(
 ) {
     // Saveable: a rotation must not silently drop the user back to "All".
     var segment by rememberSaveable { mutableIntStateOf(SEGMENT_ALL) }
-    val visibleApps = if (segment == SEGMENT_INSTALLED) content.apps.filter { it.installed } else content.apps
-    // Hidden off "All". Task 6's search hides it while a query is typed, by gating it here too.
-    val featured = featuredApp(content.apps, bundled).takeIf { segment == SEGMENT_ALL }
+    val searchFocus = remember { FocusRequester() }
+    val query = search.orEmpty()
+    val resources = LocalResources.current
+    val segmentApps = if (segment == SEGMENT_INSTALLED) content.apps.filter { it.installed } else content.apps
+    val visibleApps = if (query.isBlank()) {
+        segmentApps
+    } else {
+        segmentApps.filter { app ->
+            matchesQuery(
+                query,
+                appNameOf(app.id, bundled, app.name, resources),
+                bundled[app.id]?.let { resources.getString(it.descriptionRes) },
+            )
+        }
+    }
+    // Neither under "Installed" nor while searching: both would feature an app the list excludes.
+    val featured = featuredApp(content.apps, bundled).takeIf { segment == SEGMENT_ALL && search == null }
     val refreshState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -196,8 +283,45 @@ private fun StoreData(
             )
         },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        // Spec §2's IME rule: the list's bottom is max(chrome, keyboard), never their sum. The chrome
+        // padding is consumed first, so imePadding adds only what the keyboard covers beyond it.
+        LazyColumn(
+            Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(),
+            contentPadding = padding,
+        ) {
             item(key = "title") { LargeTitle(stringResource(R.string.store_title)) }
+            if (search != null) {
+                item(key = "search") {
+                    LaunchedEffect(focusPending) {
+                        if (focusPending) {
+                            searchFocus.requestFocus()
+                            onFocused()
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs)) {
+                        CapsuleSearchField(
+                            query,
+                            onQueryChange,
+                            placeholder = stringResource(R.string.store_search),
+                            modifier = Modifier.focusRequester(searchFocus),
+                        )
+                        if (query.isNotBlank() && visibleApps.isNotEmpty()) {
+                            Text(
+                                pluralStringResource(
+                                    R.plurals.store_search_results,
+                                    visibleApps.size,
+                                    visibleApps.size,
+                                ),
+                                Modifier
+                                    .padding(start = Spacing.base, top = Spacing.xs)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SuperinTheme.colors.label2,
+                            )
+                        }
+                    }
+                }
+            }
             item(key = "segments") {
                 CapsuleSegmentedControl(
                     options = listOf(
@@ -222,8 +346,24 @@ private fun StoreData(
                     )
                 }
             }
-            if (segment == SEGMENT_ALL) {
+            if (segment == SEGMENT_ALL && search == null) {
                 item(key = "all-apps") { StoreSectionTitle(stringResource(R.string.store_all_apps)) }
+            }
+            // Nothing to list: a search with no match, or "Installed" before the first install.
+            val emptyText = when {
+                visibleApps.isNotEmpty() -> null
+                query.isNotBlank() -> R.string.store_search_empty
+                segment == SEGMENT_INSTALLED -> R.string.store_installed_empty
+                else -> null
+            }
+            if (emptyText != null) {
+                item(key = "empty") {
+                    SuperinEmpty(
+                        stringResource(emptyText),
+                        // Merged: the live region must sit on the node that carries the text.
+                        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
             itemsIndexed(visibleApps, key = { _, app -> app.id }) { index, app ->
                 StoreAppRow(
