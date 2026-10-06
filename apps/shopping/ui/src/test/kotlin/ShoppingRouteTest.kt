@@ -79,8 +79,9 @@ class ShoppingRouteTest {
     @Test
     fun `the add field keeps its draft when the Activity is recreated`() {
         val http = platformHttp(dispatcher) { respond("""{"items":[$MILK]}""", HttpStatusCode.OK, JSON_HEADERS) }
+        val vm = ShoppingViewModel(ShoppingApi(http))
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { SuperinTheme { ShoppingRoute(ShoppingViewModel(ShoppingApi(http))) } }
+        restoration.setContent { SuperinTheme { ShoppingRoute(vm) } }
         settle()
         compose.onNode(hasSetTextAction()).performTextInput("eggs, bread")
 
