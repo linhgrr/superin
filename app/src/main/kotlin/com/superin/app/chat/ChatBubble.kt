@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +95,9 @@ private const val TAIL_HEIGHT = 18f
 /** Spec §3 risks: a bubble is at most three quarters of the transcript; code blocks scroll inside it. */
 private const val BUBBLE_MAX_FRACTION = 0.75f
 
+/** The bubble's own box (fill, tail and padding), for tests that measure it rather than its text. */
+internal const val BUBBLE_TAG = "chat-bubble"
+
 /** A bubble's fill and its text colour. */
 internal data class BubbleColors(val container: Color, val content: Color)
 
@@ -152,11 +156,14 @@ internal fun Bubble(fromUser: Boolean, modifier: Modifier = Modifier, content: @
     val shape = remember(fromUser) { BubbleShape(tailAtEnd = fromUser) }
     Box(
         modifier
+            .testTag(BUBBLE_TAG)
             .background(colors.container, shape)
             .padding(
                 start = if (fromUser) Spacing.md else Spacing.md + BubbleTail,
                 end = if (fromUser) Spacing.md + BubbleTail else Spacing.md,
-                top = Spacing.sm,
+                // The Markdown renderer leads with a Spacing.xs block spacer; take it off the
+                // received bubble's top so the reply sits centred.
+                top = if (fromUser) Spacing.sm else Spacing.sm - Spacing.xs,
                 bottom = Spacing.sm,
             ),
     ) {
@@ -196,7 +203,7 @@ internal fun PendingTurn() {
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentAvatar(thinking = true, size = 24.dp)
+        AgentAvatar(thinking = true, size = TraceAvatarSize)
         ThinkingDots()
     }
 }
@@ -223,10 +230,12 @@ private fun AgentTurn(
 ) {
     val body = message.text.trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        // Its default description, Superin, is TalkBack's speaker attribution for the turn.
-        AgentAvatar(thinking = thinking && body.isEmpty(), size = 24.dp)
+        val avatarThinking = thinking && body.isEmpty()
         if (message.steps.isNotEmpty()) {
-            ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty())
+            ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty(), avatarThinking = avatarThinking)
+        } else {
+            // Its default description, Superin, is TalkBack's speaker attribution for the turn.
+            AgentAvatar(thinking = avatarThinking, size = TraceAvatarSize)
         }
         if (body.isNotEmpty()) {
             // Wraps a short reply; never wider than three quarters of the transcript.
@@ -241,7 +250,12 @@ private fun AgentTurn(
         if (thinking) ThinkingDots()
         if (message.cards.size >= 2) {
             val n = message.cards.size
-            SectionHeader(pluralStringResource(R.plurals.chat_cards_done, n, n))
+            // SectionHeader assumes a full-width parent; the transcript pads its sides by
+            // screenMargin, so pull it back to line up with the cards' text.
+            SectionHeader(
+                pluralStringResource(R.plurals.chat_cards_done, n, n),
+                Modifier.offset(x = -Spacing.screenMargin),
+            )
         }
         message.cards.forEach { card ->
             ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), platform, bundled, apps, onOpen)

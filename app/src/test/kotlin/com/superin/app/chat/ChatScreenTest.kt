@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -801,6 +802,35 @@ class ChatScreenTest {
         // One node: the apps row. The step (labelled the same, with no plugin label)
         // is hidden.
         compose.onAllNodesWithText(finishedRow).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a turn that used an app opens with one row, Superin's avatar inside it`() {
+        show(finishedTraceViewModel(), apps = listOf(todoApp))
+
+        // The collapsible row merges its children, so the avatar's name is the row's.
+        compose.onNode(
+            hasText(string(R.string.chat_apps_used, "Viec can lam")) and
+                hasContentDescription(string(SdkR.string.superin_agent_name)),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a turn's done header lines up with its cards' text`() {
+        val vm = ChatViewModel(
+            ScriptedChatApi(
+                listOf(
+                    ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Một")),
+                    ChatEvent(type = ChatEvent.Type.card, card = ChatCard(appId = "todo", title = "Hai")),
+                    ChatEvent(type = ChatEvent.Type.done),
+                ),
+            ),
+        )
+        show(vm, apps = listOf(todoApp), bundled = mapOf("todo" to TestAppEntry("todo")))
+
+        val header = compose.onNodeWithText(pluralString(R.plurals.chat_cards_done, 2, 2)).getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText("Một", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(title.left.value, header.left.value, 0.5f)
     }
 
     @Test

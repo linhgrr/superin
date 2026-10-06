@@ -37,17 +37,24 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.app.AppTile
 import com.superin.app.R
 import com.superin.app.doneStepText
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.AgentAvatar
 import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.R as SdkR
 
 private const val MAX_TILES = 3
+
+/** The avatar that opens every turn: alone, or leading the trace row. */
+internal val TraceAvatarSize: Dp = 22.dp
+private val TraceChipSize: Dp = 18.dp
+private val TraceChevronSize: Dp = 16.dp
 
 /**
  * What a turn did with the apps: a "Used Reminders · Todo" row that toggles one labelled
@@ -61,6 +68,7 @@ internal fun ToolTrace(
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     noReplyText: Boolean,
+    avatarThinking: Boolean,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val pinnedOpen = noReplyText || steps.any { it.ok == null }
@@ -78,6 +86,7 @@ internal fun ToolTrace(
             apps = apps,
             showSteps = showSteps,
             animate = animate,
+            avatarThinking = avatarThinking,
             onToggle = if (pinnedOpen) null else ({ expanded = !expanded }),
         )
         AnimatedVisibility(
@@ -101,8 +110,9 @@ internal fun nameOf(subject: String, bundled: Map<String, AppEntry>, apps: List<
     appLabel(subject, bundled, apps) ?: subject
 
 /**
- * A null [onToggle] means the steps are pinned open: the row is then not clickable and
- * grows no chevron, rather than offering a tap that would do nothing.
+ * The turn's opening row (spec §3): Superin's avatar, the chips of the apps it used, then "Used
+ * Reminders · Todo ›". A null [onToggle] means the steps are pinned open: the row is then not
+ * clickable and grows no chevron, rather than offering a tap that would do nothing.
  */
 @Composable
 private fun AppsRow(
@@ -112,6 +122,7 @@ private fun AppsRow(
     apps: List<StoreAppOut>,
     showSteps: Boolean,
     animate: Boolean,
+    avatarThinking: Boolean,
     onToggle: (() -> Unit)?,
 ) {
     // The whole row is the control, so it carries the state TalkBack reads.
@@ -119,7 +130,7 @@ private fun AppsRow(
         if (showSteps) R.string.chat_trace_steps_shown else R.string.chat_trace_steps_hidden,
     )
     val chevron by animateFloatAsState(
-        if (showSteps) 180f else 0f,
+        if (showSteps) 90f else 0f,
         animationSpec = if (animate) tween() else snap(),
         label = "trace-chevron",
     )
@@ -138,21 +149,23 @@ private fun AppsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
+        // Its default description, Superin, is TalkBack's speaker attribution for the turn.
+        AgentAvatar(thinking = avatarThinking, size = TraceAvatarSize)
         subjects.filter { it in appIds }.take(MAX_TILES).forEach { id ->
-            AppTile(id, bundled, apps, 20.dp)
+            AppTile(id, bundled, apps, TraceChipSize)
         }
         Text(
             stringResource(R.string.chat_apps_used, names.joinToString(" · ")),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (onToggle != null) {
             Icon(
-                painterResource(SdkR.drawable.superin_ic_expand_more),
+                painterResource(SdkR.drawable.superin_ic_chevron_right),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.rotate(chevron),
+                modifier = Modifier.size(TraceChevronSize).rotate(chevron),
             )
         }
     }

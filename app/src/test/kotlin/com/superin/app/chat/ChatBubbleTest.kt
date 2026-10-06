@@ -6,7 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.superin.platform.sdk.ui.theme.SuperinColors
@@ -45,14 +45,22 @@ class ChatBubbleTest {
     }
 
     @Test
-    fun `a long message's bubble stays within three quarters of the transcript`() {
+    fun `a long sent bubble stays within three quarters of the transcript`() =
+        assertWithinThreeQuarters(fromUser = true)
+
+    @Test
+    fun `a long received bubble stays within three quarters of the transcript`() =
+        assertWithinThreeQuarters(fromUser = false)
+
+    /** Measures the bubble itself, tail and padding included: its text alone leaves slack for both. */
+    private fun assertWithinThreeQuarters(fromUser: Boolean) {
         val long = List(80) { "word" }.joinToString(" ")
         compose.setContent {
             SuperinTheme {
                 // requiredWidth, not width: Robolectric's default window is narrower than 400 dp.
                 Box(Modifier.requiredWidth(400.dp)) {
                     ChatBubble(
-                        ChatMessage(long, fromUser = true),
+                        ChatMessage(long, fromUser = fromUser),
                         entitledAppIds = emptySet(),
                         bundled = emptyMap(),
                         platform = PreviewPlatform,
@@ -63,7 +71,13 @@ class ChatBubbleTest {
                 }
             }
         }
-        val text = compose.onNodeWithText(long).getBoundsInRoot()
-        assertTrue("text is ${text.width} wide", text.width <= 300.dp)
+        // Markdown parses off the main thread: the received bubble is only its padding until then.
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onNodeWithTag(BUBBLE_TAG).getBoundsInRoot().width >= 100.dp
+        }
+        val bubble = compose.onNodeWithTag(BUBBLE_TAG).getBoundsInRoot()
+        assertTrue("bubble is ${bubble.width} wide", bubble.width <= 300.dp)
+        // Long enough to fill the cap: a bubble that merely shrank would pass the line above.
+        assertTrue("bubble is ${bubble.width} wide", bubble.width >= 280.dp)
     }
 }
