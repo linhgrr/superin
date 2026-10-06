@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -87,6 +88,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.superin.platform.sdk.R as SdkR
 
 internal val SignedInMaxWidth = 840.dp
 internal val SignedOutMaxWidth = 600.dp
@@ -658,12 +660,14 @@ internal fun Shell(
                             billingViewModel.purchased.collect { storeViewModel.install(installAppId) }
                         }
                     }
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                        BillingRoute(
-                            billingViewModel,
-                            onClose = dropUnlessResumed { navController.popBackStack() },
-                            onPurchased = { navController.popBackStack() },
-                        )
+                    // The paywall's way out is a Close circle where Back sits (spec §4), with no Ask beside it.
+                    DetailChrome(
+                        onBack = dropUnlessResumed { navController.popBackStack() },
+                        onAskSuperin = null,
+                        backIcon = SdkR.drawable.superin_ic_close,
+                        backDescription = stringResource(R.string.billing_cd_close),
+                    ) {
+                        BillingRoute(billingViewModel, onPurchased = { navController.popBackStack() })
                     }
                 }
                 pluginDestinations(

@@ -9,16 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
@@ -37,7 +34,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.ui.FloatingCircleSize
 import com.superin.platform.sdk.ui.FloatingTouchHeight
-import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.frosted
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -165,17 +161,6 @@ internal fun CapsuleTabBar(
         }
     }
 }
-
-/**
- * F2–F5 only, spec §2's interim rule: a destination not yet drawn for the floating bar keeps its
- * bottom content (composer, FAB, snackbar) above it. It is padding that consumes the insets, so a
- * screen's own `imePadding()` still lands the composer on the keyboard rather than a bar's height
- * above it. Each phase deletes it from the routes it migrates (Store and My apps in F2, Chat in F3,
- * every plugin route in F4); F5 deletes the function with Profile, Activity and the paywall.
- */
-@Composable
-internal fun Modifier.clearOfTabBar(): Modifier =
-    windowInsetsPadding(LocalChromeInsets.current.only(WindowInsetsSides.Bottom))
 
 @Preview(name = "Tab bar, light", widthDp = 360)
 @Composable
