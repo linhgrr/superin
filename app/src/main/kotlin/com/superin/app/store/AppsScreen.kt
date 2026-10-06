@@ -260,7 +260,7 @@ fun AppsScreen(
                 onClick = onBrowseStore,
                 modifier = Modifier.align(
                     Alignment.TopEnd,
-                ).padding(top = padding.calculateTopPadding(), end = PlusEndInset),
+                ).padding(top = padding.calculateTopPadding(), end = FloatingCircleEndInset),
             )
         }
     }
@@ -278,8 +278,8 @@ private val TileMinWidth = 148.dp
 private val PlusCircleSize = 44.dp
 private val PlusTouchSize = 48.dp
 
-/** Puts the 44 dp circle's visible edge on the tiles' screenMargin, not its 48 dp touch box's. */
-private val PlusEndInset = Spacing.screenMargin - (PlusTouchSize - PlusCircleSize) / 2
+/** A tab root's floating circle (Store, My apps): its visible 44 dp edge, not its 48 dp box, sits on screenMargin. */
+internal val FloatingCircleEndInset = Spacing.screenMargin - (PlusTouchSize - PlusCircleSize) / 2
 private val TileMinHeight = 148.dp
 private const val ADD_MORE_KEY = "add-more"
 

@@ -227,7 +227,7 @@ fun StoreScreen(
                 },
                 modifier = Modifier.align(
                     Alignment.TopEnd,
-                ).padding(top = padding.calculateTopPadding(), end = Spacing.md),
+                ).padding(top = padding.calculateTopPadding(), end = FloatingCircleEndInset),
             )
         }
     }
@@ -373,7 +373,7 @@ private fun StoreData(
                     )
                 }
             }
-            itemsIndexed(visibleApps, key = { _, app -> app.id }) { index, app ->
+            itemsIndexed(visibleApps, key = { _, app -> "row-${app.id}" }) { index, app ->
                 StoreAppRow(
                     app = app,
                     bundled = bundled,

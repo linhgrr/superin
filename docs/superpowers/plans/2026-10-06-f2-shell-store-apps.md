@@ -59,6 +59,7 @@ where "Deviations" below says otherwise.
 - **`SettingsRow` gains only its 16 dp horizontal padding now.** The F1 plan put "horizontal padding and a trailing value" in F2. The trailing value moves to F5 with Profile, its first consumer.
 - **The shell snackbar becomes a `PillShape` capsule in F2, not F5.** The host moves in Task 3 anyway, and `SuperinScaffold` already draws its snackbar this way.
 - **`CapsuleTabBar`'s preview is not recorded by Roborazzi.** The spec puts the bar in `:app`, and Roborazzi runs on `:platform-sdk` only. Its review artefact is the emulator screenshot.
+- **My apps tiles keep a third status, the Attention pill for Premium ended** (spec §3 lists Active / Notifications off only). It is the one status the user can act on. Recorded after the F2 final review.
 
 ## File map
 

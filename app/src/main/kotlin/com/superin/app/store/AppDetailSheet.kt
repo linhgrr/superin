@@ -116,6 +116,7 @@ internal fun AppDetailSheet(
 
 private val HeroTileSize = 72.dp
 private val CheckIconSize = 20.dp
+private val RowMinHeight = 48.dp
 
 /** Where an ability's text starts inside its card, so the separator under it starts there too. */
 private val CheckRowTextIndent = Spacing.base + CheckIconSize + Spacing.md
@@ -188,7 +189,7 @@ private fun AppDetailContent(
                 if (i > 0) InsetSeparator(startIndent = CheckRowTextIndent)
                 Row(
                     Modifier.fillMaxWidth().heightIn(
-                        min = 48.dp,
+                        min = RowMinHeight,
                     ).padding(horizontal = Spacing.base, vertical = Spacing.md),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                     verticalAlignment = Alignment.CenterVertically,
@@ -244,7 +245,7 @@ private fun AppDetailContent(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = RowMinHeight)
                             .toggleable(on, role = Role.Switch, onValueChange = onToggleNotifications)
                             .padding(horizontal = Spacing.base),
                         horizontalArrangement = Arrangement.SpaceBetween,
