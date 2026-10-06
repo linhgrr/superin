@@ -2,7 +2,7 @@
 <resources>
     <string name="reminders_title">Nhắc nhở</string>
     <string name="reminders_empty">Chưa có lời nhắc nào</string>
-    <string name="reminders_empty_body">Bấm + hoặc nói với Superin: “7h mỗi sáng nhắc tôi …”</string>
+    <string name="reminders_empty_body">Bấm Thêm lời nhắc hoặc nói với Superin: “7h mỗi sáng nhắc tôi …”</string>
     <string name="reminders_not_found">Lời nhắc này không còn nữa.</string>
     <string name="reminders_store_description">Nhắc bạn đúng giờ, một lần hoặc lặp lại.</string>
     <string name="reminders_push_title">Nhắc nhở</string>
@@ -39,6 +39,8 @@
     <string name="reminders_decrease">Giảm</string>
     <string name="reminders_deleted">Đã xoá lời nhắc</string>
     <string name="reminders_undo">Hoàn tác</string>
+    <string name="reminders_today">Hôm nay</string>
+    <string name="reminders_tomorrow">Ngày mai</string>
     <string name="reminders_ability_once">Nhắc bạn vào đúng giờ bạn chọn</string>
     <string name="reminders_ability_repeat">Lặp lại hằng ngày, hằng tuần hoặc hằng tháng</string>
     <string name="reminders_ability_manage">Liệt kê hoặc huỷ lời nhắc</string>

@@ -1,16 +1,14 @@
 package com.superin.apps.journal
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -42,16 +39,24 @@ import com.superin.apps.journal.generated.EntryIn
 import com.superin.apps.journal.generated.EntryOut
 import com.superin.apps.journal.generated.EntryUpdate
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.AccessoryButton
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.MonthSwitcher
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -67,12 +72,14 @@ internal const val ENTRY_MAX_LINES = 4
 /** The editor's target while writing: a stored id is a Mongo ObjectId, never empty (NotesScreen's NEW_NOTE). */
 private const val NEW_ENTRY = ""
 
-/** The FAB's band, as ExpensesScreen: 56dp is M3's FloatingActionButton, which has no public token. */
-private val FabSize = 56.dp
-private val FabClearance = FabSize + Spacing.screenMargin * 2
-
 /** A row's mood tile: AppTile's 40dp list size. */
 private val RowTileSize = 40.dp
+
+/** The rows above the first entry: the large title, the month and the trend card. */
+private const val ENTRIES_FIRST_ITEM = 3
+
+/** Where a row's text starts: the row's 16 dp inset, the mood tile, the gap. The separator lines up on it. */
+private val TextIndent = Spacing.base + RowTileSize + Spacing.md
 
 /** The trend: its plot height, the axis glyphs at its ends, and the line, dot and midline it draws. */
 private val TrendHeight = 96.dp
@@ -119,8 +126,8 @@ fun JournalRoute(vm: JournalViewModel, focusEntryId: String?, focusMonth: YearMo
 }
 
 /**
- * Layout B (spec §5.4): the month, its mood trend, then the entries newest first. Rows open the
- * editor; the FAB writes a new entry.
+ * Layout B (spec §5.4): the large title, the month, its mood trend, then the entries newest first. Rows open the
+ * editor; the accessory writes a new entry.
  *
  * @param today what "Today" and "Yesterday" mean, a new entry's date and the picker's last day.
  * @param zone the zone a row's written time is read in.
@@ -181,8 +188,8 @@ fun JournalScreen(
         // (clamped to the current month, as the ViewModel clamps it).
         if (focusMonth != null && shown.month != minOf(focusMonth, shown.currentMonth)) return@LaunchedEffect
         val index = shown.entries.indexOfFirst { it.id == id }
-        // + 1: the trend card is item 0.
-        if (index >= 0) listState.animateScrollToItem(index + 1)
+        // Past the title, the month and the trend card.
+        if (index >= 0) listState.animateScrollToItem(index + ENTRIES_FIRST_ITEM)
         // Spent either way: an entry deleted since the card must not linger across reloads (HabitsScreen).
         onFocusConsumed()
     }
@@ -205,59 +212,38 @@ fun JournalScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                MonthSwitcher(content.month, onPreviousMonth, onNextMonth, content.canGoNext)
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column, so both branches get ColumnScope's weight (see NotesScreen).
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.entries.isEmpty()) {
-                            // Scrollable, so the pull has something to dispatch to; centred.
-                            Column(
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(
-                                    MascotPose.Rest,
-                                    title = stringResource(R.string.journal_empty_title),
-                                    body = stringResource(R.string.journal_empty_body),
-                                )
-                            }
-                        } else {
-                            JournalList(content, today, zone, listState, ::openEditor, Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Only over a standing month: a first load in flight shows no dead-looking FAB.
-        if (state is ScreenState.Data) {
-            FloatingActionButton(
+    // The accessory rides the keyboard by the union rule (spec §2), so this screen pads no ime. It is
+    // present from the first frame and enabled once a month is in, its colour easing (AccessoryButton).
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = {
+            AccessoryButton(
+                com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                stringResource(R.string.journal_add),
                 onClick = { openEditor(null) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.screenMargin),
+                enabled = state is ScreenState.Data,
+            )
+        },
+    ) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Icon(
-                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_add),
-                    contentDescription = stringResource(R.string.journal_add),
-                )
+                JournalList(content, today, zone, listState, padding, onPreviousMonth, onNextMonth, ::openEditor)
             }
         }
-
-        // One host for Undo and errors, above the FAB.
-        SuperinMessageSnackbar(
-            data?.error.takeUnless { inlineError },
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
+    // The scaffold hosts Undo and errors alike, above the accessory.
+    SuperinMessageSnackbar(
+        data?.error.takeUnless { inlineError },
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     val id = target
     val open = draft
@@ -287,25 +273,59 @@ fun JournalScreen(
     }
 }
 
+/**
+ * The loaded month as one LazyColumn under the floating chrome: the large title, the month, then
+ * the empty state, or the mood card and the month's entries in one inset group. One list, so the
+ * title scrolls away with the rows (spec §2) and every row moves with [rowMotion]: a month step
+ * fades one month's rows out and the next one's in.
+ */
 @Composable
 private fun JournalList(
     content: JournalContent,
     today: LocalDate,
     zone: ZoneId,
     state: LazyListState,
+    padding: PaddingValues,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
     onOpen: (EntryOut) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
-        modifier,
-        state = state,
-        // The last row scrolls clear of the FAB.
-        contentPadding = PaddingValues(bottom = FabClearance),
-    ) {
-        // Item 0, which JournalScreen's card focus counts on.
-        item(key = "trend") { MoodTrendCard(content, Modifier.padding(vertical = Spacing.sm)) }
-        // Ids are ObjectIds, so none collides with the "trend" key.
-        items(content.entries, key = { it.id }) { EntryRow(it, today, zone, { onOpen(it) }, Modifier.animateItem()) }
+    val entries = content.entries
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.journal_title)) }
+        item(key = "month") {
+            MonthSwitcher(
+                content.month,
+                onPreviousMonth,
+                onNextMonth,
+                content.canGoNext,
+                rowMotion().padding(horizontal = Spacing.screenMargin),
+            )
+        }
+        if (entries.isEmpty()) {
+            item(key = "empty") {
+                // An item, not a sibling of the list: the pull reaches it through the list's nested
+                // scroll, and it fades with the rows. Centred in the viewport, as the shell's are.
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.journal_empty_title),
+                        body = stringResource(R.string.journal_empty_body),
+                    )
+                }
+            }
+        } else {
+            item(key = "trend") {
+                MoodTrendCard(
+                    content,
+                    rowMotion().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+                )
+            }
+            // Ids are ObjectIds, so none collides with the keys above.
+            itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+                EntryRow(entry, index, entries.size, today, zone, { onOpen(entry) }, rowMotion())
+            }
+        }
     }
 }
 
@@ -345,7 +365,15 @@ private fun MoodTrendCard(content: JournalContent, modifier: Modifier = Modifier
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                MoodLine(points, content.month.lengthOfMonth(), Modifier.weight(1f).fillMaxHeight())
+                // Inside the Row's cleared semantics, so TalkBack still reads the one summary.
+                Crossfade(
+                    points to content.month.lengthOfMonth(),
+                    Modifier.weight(1f).fillMaxHeight(),
+                    animationSpec = Motion.fast(),
+                    label = "moodLine",
+                ) { (shown, days) ->
+                    MoodLine(shown, days, Modifier.fillMaxSize())
+                }
             }
         }
     }
@@ -383,37 +411,43 @@ private fun MoodLine(points: List<Pair<Int, Float>>, daysInMonth: Int, modifier:
     }
 }
 
+/** One entry: a row of the month's inset group. The whole row opens the editor. */
 @Composable
 private fun EntryRow(
     entry: EntryOut,
+    index: Int,
+    count: Int,
     today: LocalDate,
     zone: ZoneId,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val mood = Mood.of(entry)
-    Row(
-        modifier
-            .fillMaxWidth()
-            // The whole row opens the editor, this screen's route to editing and deleting.
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        MoodTile(mood, RowTileSize)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(stringResource(mood.heading), style = MaterialTheme.typography.titleSmall)
-            Text(
-                dayLine(entry, today, zone),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                entry.text,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = ENTRY_MAX_LINES,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Column(modifier.insetGroupItem(index, count)) {
+        if (index > 0) InsetSeparator(startIndent = TextIndent)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // The whole row opens the editor, this screen's route to editing and deleting.
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = Spacing.base, vertical = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            MoodTile(mood, RowTileSize)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(stringResource(mood.heading), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    dayLine(entry, today, zone),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SuperinTheme.colors.label2,
+                )
+                Text(
+                    entry.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = ENTRY_MAX_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

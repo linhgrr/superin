@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -25,8 +24,12 @@ import com.superin.apps.journal.generated.EntryIn
 import com.superin.apps.journal.generated.EntryOut
 import com.superin.apps.journal.generated.EntryUpdate
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.CapsuleSegmentedControl
+import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.insetFieldColors
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -42,6 +45,9 @@ private const val MAX_TEXT = 5000
 
 /** The text field's height before it grows: room for a few lines of a day. */
 private const val TEXT_MIN_LINES = 4
+
+/** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
+private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
 
 /**
  * What the editor's fields hold, as typed. [Serializable] so [JournalScreen] keeps it across a
@@ -103,76 +109,78 @@ internal fun EntryEditorSheet(
     var picking by rememberSaveable { mutableStateOf(false) }
 
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
+        // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                // Kept: the sheet is its own window, outside the accessory's union rule (spec §2).
                 .imePadding()
-                .padding(horizontal = Spacing.screenMargin)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Text(
                 stringResource(if (editing) R.string.journal_editor_edit else R.string.journal_editor_new),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
+                modifier = ScreenEdge.semantics { heading() },
             )
 
-            OutlinedTextField(
-                value = draft.text,
-                onValueChange = { onDraft(draft.copy(text = it)) },
-                label = { Text(stringResource(R.string.journal_field_text)) },
-                minLines = TEXT_MIN_LINES,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Text(stringResource(R.string.journal_field_mood), style = MaterialTheme.typography.labelLarge)
-            // Wrapping, not scrolling, as ExpenseEditor's category chips: all five stay in view.
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Mood.entries.forEach { mood ->
-                    FilterChip(
-                        selected = draft.mood == mood,
-                        onClick = { onDraft(draft.copy(mood = mood)) },
-                        label = { Text(stringResource(mood.label)) },
-                        leadingIcon = {
-                            Icon(
-                                painterResource(mood.icon),
-                                contentDescription = null,
-                                Modifier.size(FilterChipDefaults.IconSize),
-                            )
-                        },
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    )
-                }
-            }
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    // Role.Button: not one by shape, but it opens a picker like one.
-                    .clickable(role = Role.Button) { picking = true }
-                    // Inside the clickable, so the whole 48dp it reserves is the touch target.
-                    .minimumInteractiveComponentSize()
-                    .padding(vertical = Spacing.sm),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.journal_field_date), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
+            // The field inside an inset group with no outline (spec §4 editor sheets).
+            InsetGroup {
+                TextField(
+                    value = draft.text,
+                    onValueChange = { onDraft(draft.copy(text = it)) },
+                    label = { Text(stringResource(R.string.journal_field_text)) },
+                    minLines = TEXT_MIN_LINES,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    colors = insetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            error?.let { SuperinInlineError(it) }
+            Text(
+                stringResource(R.string.journal_field_mood),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = ScreenEdge,
+            )
+            // Five equal segments on one row in both languages. Five icon chips need about 84 dp
+            // each against the 62 dp a 360 dp phone leaves them, so "Bad" / "Tệ" wrapped alone.
+            // ponytail: the mood glyphs leave the picker; the list's mood headings still carry them.
+            // Upgrade path: a stacked glyph+label segment variant if a second caller wants glyphs.
+            CapsuleSegmentedControl(
+                options = Mood.entries.map { stringResource(it.label) },
+                selectedIndex = draft.mood.ordinal,
+                onSelect = { onDraft(draft.copy(mood = Mood.entries[it])) },
+                modifier = ScreenEdge,
+            )
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                InsetGroup {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            // Role.Button: not one by shape, but it opens a picker like one.
+                            .clickable(role = Role.Button) { picking = true }
+                            // Inside the clickable, so the whole 48dp it reserves is the touch target.
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.journal_field_date), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
+            }
+
+            Row(ScreenEdge.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 onDelete?.let { delete ->
                     TextButton(
                         onClick = delete,

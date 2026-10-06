@@ -2,26 +2,35 @@ package com.superin.apps.expenses
 
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
@@ -32,7 +41,9 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -52,6 +63,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import com.superin.platform.sdk.R as SdkR
 
 private val TODAY = LocalDate.of(2026, 10, 5)
@@ -103,23 +115,26 @@ private fun ExpensesScreenUnderTest(
     onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (ExpenseOut, (ExpenseOut) -> Unit) -> Unit = { _, _ -> },
     onRestore: (ExpenseOut) -> Unit = {},
+    chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
-    SuperinTheme {
-        ExpensesScreen(
-            state = state,
-            today = TODAY,
-            editExpenseId = editExpenseId,
-            onEditConsumed = onEditConsumed,
-            onRefresh = onRefresh,
-            onPreviousMonth = onPreviousMonth,
-            onNextMonth = {},
-            onSelectCurrency = onSelectCurrency,
-            onCreate = onCreate,
-            onUpdate = onUpdate,
-            onDelete = onDelete,
-            onRestore = onRestore,
-            onErrorShown = {},
-        )
+    CompositionLocalProvider(LocalChromeInsets provides chrome) {
+        SuperinTheme {
+            ExpensesScreen(
+                state = state,
+                today = TODAY,
+                editExpenseId = editExpenseId,
+                onEditConsumed = onEditConsumed,
+                onRefresh = onRefresh,
+                onPreviousMonth = onPreviousMonth,
+                onNextMonth = {},
+                onSelectCurrency = onSelectCurrency,
+                onCreate = onCreate,
+                onUpdate = onUpdate,
+                onDelete = onDelete,
+                onRestore = onRestore,
+                onErrorShown = {},
+            )
+        }
     }
 }
 
@@ -233,7 +248,7 @@ class ExpensesScreenTest {
         compose.onNodeWithText(string(R.string.expenses_empty_title)).assertIsDisplayed()
         // Still a month the user can step back from.
         compose.onNodeWithText("October 2026").assertIsDisplayed()
-        compose.onNodeWithContentDescription(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
         compose.onNodeWithText(string(R.string.expenses_editor_new)).assertIsDisplayed()
     }
 
@@ -287,7 +302,7 @@ class ExpensesScreenTest {
             )
         }
 
-        compose.onNodeWithContentDescription(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
         // The date row opens a picker, so it is a full touch target.
         compose.onNodeWithText(string(R.string.expenses_field_date)).assertHeightIsAtLeast(48.dp)
         saveButton().assertIsNotEnabled()
@@ -388,8 +403,87 @@ class ExpensesScreenTest {
         }
 
         compose.onNodeWithText(string(R.string.expenses_not_found)).assertIsDisplayed()
-        compose.onNodeWithContentDescription(string(R.string.expenses_add)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_add)).assertIsNotEnabled()
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
         assertEquals(1, refreshed)
+    }
+
+    /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
+    private val shellChrome = WindowInsets(bottom = 100.dp)
+
+    /** Thirty expenses on one day: a month longer than the 1000 dp window. */
+    private fun longMonth(): ScreenState<ExpensesContent> {
+        val items = List(30) { expense("x$it", "1.00", "Item $it") }
+        return ScreenState.Data(
+            content(
+                items = items,
+                totals = listOf(
+                    total(
+                        "USD",
+                        "30.00",
+                        CategoryTotal.Category.food to "30.00",
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `the large title is the list's first item`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content())) }
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.expenses_title)) and isHeading())
+    }
+
+    @Test
+    fun `the last expense scrolls clear of the tab bar and the accessory`() {
+        compose.setContent { ExpensesScreenUnderTest(longMonth(), chrome = shellChrome) }
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val accessory = compose.onNodeWithText(string(R.string.expenses_add)).getUnclippedBoundsInRoot()
+        val last = compose.onNodeWithText("Item 29").getUnclippedBoundsInRoot()
+        assertTrue(
+            "last expense ends at ${last.bottom}, accessory starts at ${accessory.top}",
+            last.bottom <= accessory.top,
+        )
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content()), chrome = shellChrome) }
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val accessory = compose.onNodeWithText(string(R.string.expenses_add)).getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - 100.dp - Spacing.sm).value, accessory.bottom.value, 1f)
+    }
+
+    @Test
+    fun `a currency switch cross-fades the total but exposes one total at a time`() {
+        val pho = expense("e4", "50000", "Phở", currency = "VND")
+        // A month's VND total no row repeats; its one category bar does, hence onFirst below.
+        val vnd = total("VND", "75000", CategoryTotal.Category.food to "75000")
+        val both = listOf(pho) + USD_ITEMS
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(items = both, totals = listOf(USD, vnd))),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state) }
+        compose.onNodeWithText("$616.50").assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread {
+            state =
+                ScreenState.Data(content(items = both, totals = listOf(USD, vnd), selected = "VND"))
+        }
+        // One frame composes the new total; reading the tree lays it out; the next starts the fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("$616.50").assertExists()
+        compose.mainClock.advanceTimeByFrame()
+
+        // Mid-fade the old total is still drawn but no longer spoken.
+        compose.onAllNodesWithText(formatMoney("75000", "VND", Locale.US)).onFirst().assertExists()
+        compose.onNodeWithText("$616.50").assertDoesNotExist()
     }
 }

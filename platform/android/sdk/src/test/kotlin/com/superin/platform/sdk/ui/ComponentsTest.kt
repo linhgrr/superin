@@ -3,6 +3,9 @@ package com.superin.platform.sdk.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -13,7 +16,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -156,5 +162,17 @@ class ComponentsTest {
             SuperinTheme { AgentAvatar(thinking = false, animate = false, contentDescription = null) }
         }
         compose.onAllNodesWithContentDescription("Superin").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a capsule chip is a 48dp selectable that reports its state and clicks`() {
+        var selected by mutableStateOf(false)
+        compose.setContent {
+            SuperinTheme { CapsuleChip(selected, onClick = { selected = !selected }, label = "Food") }
+        }
+
+        compose.onNodeWithText("Food").assertTouchHeightIsEqualTo(48.dp).assertIsNotSelected().performClick()
+
+        compose.onNodeWithText("Food").assertIsSelected()
     }
 }

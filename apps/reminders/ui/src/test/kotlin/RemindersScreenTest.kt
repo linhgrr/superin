@@ -2,27 +2,40 @@ package com.superin.apps.reminders
 
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.Repeat
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -43,7 +56,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import com.superin.platform.sdk.R as SdkR
 
 private const val EMPTY_PAGE = "{\"items\":[],\"next_cursor\":null}"
@@ -83,19 +99,30 @@ private fun RemindersScreenUnderTest(
     onUpdate: (String, ReminderIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (String, () -> Unit) -> Unit = { _, _ -> },
     onRestore: (String, ReminderIn) -> Unit = { _, _ -> },
+    today: LocalDate = LocalDate.now(),
+    chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
-    SuperinTheme {
-        RemindersScreen(
-            state = ScreenState.Data(RemindersContent(items), error = error, reloadFailed = reloadFailed),
-            onRefresh = onRefresh,
-            onCreate = onCreate,
-            onUpdate = onUpdate,
-            onDelete = onDelete,
-            onRestore = onRestore,
-            onErrorShown = onErrorShown,
-            editReminderId = editReminderId,
-        )
+    CompositionLocalProvider(LocalChromeInsets provides chrome) {
+        SuperinTheme {
+            RemindersScreen(
+                state = ScreenState.Data(RemindersContent(items), error = error, reloadFailed = reloadFailed),
+                onRefresh = onRefresh,
+                onCreate = onCreate,
+                onUpdate = onUpdate,
+                onDelete = onDelete,
+                onRestore = onRestore,
+                onErrorShown = onErrorShown,
+                today = today,
+                editReminderId = editReminderId,
+            )
+        }
     }
+}
+
+/** A one-time reminder due at noon, device time, on [day]: noon so no zone moves it to another day. */
+private fun dueOn(id: String, text: String, day: LocalDate): ReminderOut {
+    val at = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toOffsetDateTime().toString()
+    return ReminderOut(id = id, text = text, at = at, repeat = null, nextFireAt = at)
 }
 
 /**
@@ -167,6 +194,8 @@ class RemindersScreenTest {
         // blank screen would pass the second assertion on its own.
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         compose.onNodeWithText(string(R.string.reminders_empty)).assertDoesNotExist()
+        // Present from the start, enabled once a standing Data exists to create against.
+        compose.onNodeWithText(string(R.string.reminders_add)).assertIsNotEnabled()
     }
 
     @Test
@@ -229,12 +258,12 @@ class RemindersScreenTest {
     }
 
     @Test
-    fun `the FAB opens the editor for a new reminder`() {
+    fun `the accessory opens the editor for a new reminder`() {
         compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"))) }
 
         compose.onNodeWithText(string(R.string.reminders_field_text)).assertDoesNotExist()
 
-        compose.onNodeWithContentDescription(string(R.string.reminders_add)).performClick()
+        compose.onNodeWithText(string(R.string.reminders_add)).performClick()
 
         compose.onNodeWithText(string(R.string.reminders_field_text)).assertExists()
     }
@@ -252,7 +281,7 @@ class RemindersScreenTest {
             )
         }
 
-        compose.onNodeWithContentDescription(string(R.string.reminders_add)).performClick()
+        compose.onNodeWithText(string(R.string.reminders_add)).performClick()
         compose.onNodeWithText(string(R.string.reminders_field_text)).performTextInput("Take pills")
         compose.onNodeWithText(string(R.string.reminders_save)).performClick()
 
@@ -475,16 +504,82 @@ class RemindersScreenTest {
     }
 
     @Test
-    fun `the deleted snackbar sits above the FAB, not over it`() {
+    fun `the deleted snackbar sits above the accessory, not over it`() {
         compose.setContent {
             RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch")), onDelete = { _, done -> done() })
         }
         deleteButton(0).performClick()
 
-        val fabTop = compose.onNodeWithContentDescription(string(R.string.reminders_add))
+        val accessoryTop = compose.onNodeWithText(string(R.string.reminders_add))
             .fetchSemanticsNode().boundsInRoot.top
         val undoBottom = compose.onNodeWithText(string(R.string.reminders_undo))
             .fetchSemanticsNode().boundsInRoot.bottom
-        assertTrue("snackbar bottom $undoBottom is below the FAB's top $fabTop", undoBottom <= fabTop)
+        assertTrue("snackbar bottom $undoBottom is below the accessory's top $accessoryTop", undoBottom <= accessoryTop)
+    }
+
+    /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
+    private val shellChrome = WindowInsets(bottom = 100.dp)
+
+    private val thirty = List(30) { dailyReminder("id-$it", "Reminder $it") }
+
+    @Test
+    fun `the large title is the list's first item`() {
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch"))) }
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.reminders_title)) and isHeading())
+    }
+
+    @Test
+    fun `the last reminder scrolls clear of the tab bar and the accessory`() {
+        compose.setContent { RemindersScreenUnderTest(thirty, chrome = shellChrome) }
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val accessory = compose.onNodeWithText(string(R.string.reminders_add)).getUnclippedBoundsInRoot()
+        // The row is one clickable, so its text finds the whole row.
+        val last = compose.onNodeWithText("Reminder 29").getUnclippedBoundsInRoot()
+        assertTrue(
+            "last row ends at ${last.bottom}, accessory starts at ${accessory.top}",
+            last.bottom <= accessory.top,
+        )
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
+        compose.setContent { RemindersScreenUnderTest(listOf(dailyReminder("id-1", "Stretch")), chrome = shellChrome) }
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val accessory = compose.onNodeWithText(string(R.string.reminders_add)).getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - 100.dp - Spacing.sm).value, accessory.bottom.value, 1f)
+    }
+
+    @Test
+    // A tall screen: on the default one the third day's row is below the fold, so it is never composed.
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h800dp")
+    fun `reminders group under their next fire's day -- today, tomorrow, then a date`() {
+        val today = LocalDate.of(2026, 9, 25)
+        val later = LocalDate.of(2026, 10, 1)
+        compose.setContent {
+            RemindersScreenUnderTest(
+                listOf(
+                    dueOn("a", "Pills", today),
+                    dueOn("b", "Call mum", today.plusDays(1)),
+                    dueOn("c", "Pay rent", later),
+                ),
+                today = today,
+            )
+        }
+        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        val laterLabel = later.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+
+        val headers = listOf(string(R.string.reminders_today), string(R.string.reminders_tomorrow), laterLabel)
+            .map { compose.onNode(hasText(it) and isHeading()).getUnclippedBoundsInRoot().top }
+        val rows = listOf("Pills", "Call mum", "Pay rent")
+            .map { compose.onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        // Each day's header, then its row, in the ViewModel's soonest-first order.
+        assertTrue("headers $headers, rows $rows", headers[0] < rows[0] && rows[0] < headers[1])
+        assertTrue("headers $headers, rows $rows", headers[1] < rows[1] && rows[1] < headers[2] && headers[2] < rows[2])
     }
 }

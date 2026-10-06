@@ -1,6 +1,9 @@
 package com.superin.app
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +22,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.ui.LargeTitle
+import com.superin.platform.sdk.ui.SuperinScaffold
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +46,7 @@ internal class TestAppEntry(override val appId: String = "test-app") : AppEntry 
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
-        TestAppRoute(viewModel { TestAppViewModel(TestAppApi(platform.http)) })
+        TestAppRoute(viewModel { TestAppViewModel(TestAppApi(platform.http)) }, titleRes)
     }
 }
 
@@ -77,32 +82,36 @@ private class TestAppViewModel(private val api: TestAppApi) : ViewModel() {
 }
 
 @Composable
-private fun TestAppRoute(viewModel: TestAppViewModel) {
+private fun TestAppRoute(viewModel: TestAppViewModel, @StringRes title: Int) {
     LaunchedEffect(Unit) { viewModel.refresh() }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    TestAppScreen(state = state, onRefresh = viewModel::refresh)
+    TestAppScreen(state = state, title = title, onRefresh = viewModel::refresh)
 }
 
 @Composable
-private fun TestAppScreen(state: TestAppState, onRefresh: () -> Unit) {
-    PullToRefreshBox(
-        isRefreshing = state.refreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        if (state.items.isEmpty()) {
-            // verticalScroll is load-bearing, not decoration: PullToRefreshBox drives the
-            // pull through a nested-scroll connection, so the empty branch still needs a
-            // scrollable child or the gesture never reaches onRefresh. The only thing that
-            // fails without it is RefreshGestureTest's empty case, and no Gradle gate runs
-            // instrumented tests -- only compiles them -- so nothing else would catch it.
-            Text(
-                text = stringResource(R.string.apps_empty_title),
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            )
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(state.items) { item -> Text(item) }
+private fun TestAppScreen(state: TestAppState, @StringRes title: Int, onRefresh: () -> Unit) {
+    // The plugin frame (spec §4): under the floating chrome, the large title first.
+    SuperinScaffold { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (state.items.isEmpty()) {
+                // verticalScroll is load-bearing, not decoration: PullToRefreshBox drives the
+                // pull through a nested-scroll connection, so the empty branch still needs a
+                // scrollable child or the gesture never reaches onRefresh. The only thing that
+                // fails without it is RefreshGestureTest's empty case, and no Gradle gate runs
+                // instrumented tests -- only compiles them -- so nothing else would catch it.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
+                    LargeTitle(stringResource(title))
+                    Text(stringResource(R.string.apps_empty_title))
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                    item { LargeTitle(stringResource(title)) }
+                    items(state.items) { item -> Text(item) }
+                }
             }
         }
     }

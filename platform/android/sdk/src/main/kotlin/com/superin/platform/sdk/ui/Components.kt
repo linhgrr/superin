@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
 
 /**
  * The shared empty / first-run / full-screen-error layout: mascot, title, optional body and action.
@@ -191,6 +195,43 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * A chip as spec §4 draws it: a capsule (shapes.small) with a gray fill, tint-soft with tint text
+ * when selected, and no outline. The two colours ease rather than snap. M3's FilterChip underneath
+ * keeps its selected semantics and its leading icon slot; the 48 dp touch target is added here.
+ * The 48 dp layout box keeps wrapped rows apart; a FlowRow may add `Spacing.xs`.
+ * Multi-select semantics (FilterChip: a toggle, not a radio): a single-choice row uses CapsuleSegmentedControl.
+ */
+@Composable
+fun CapsuleChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    val c = SuperinTheme.colors
+    val container = animatedColor(if (selected) c.tintSoft else c.grayFill, "chipContainer")
+    val content = animatedColor(if (selected) c.tint else c.label, "chipContent")
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1) },
+        modifier = modifier.minimumInteractiveComponentSize(),
+        leadingIcon = leadingIcon,
+        // Both states hold the one eased colour, so FilterChip's own selected switch changes nothing.
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = container,
+            labelColor = content,
+            iconColor = content,
+            selectedContainerColor = container,
+            selectedLabelColor = content,
+            selectedLeadingIconColor = content,
+        ),
+        border = null,
+    )
+}
+
 /** One tappable prompt card with an optional leading glyph; a single button to accessibility. */
 @Composable
 fun SuggestionCard(
@@ -234,6 +275,10 @@ private fun ComponentsPreview() {
                     StatusPill("Not installed", StatusTone.Neutral)
                     StatusPill("Active", StatusTone.Positive)
                     StatusPill("Premium ended", StatusTone.Attention)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    CapsuleChip(selected = true, onClick = {}, label = "Food") // noqa: i18n
+                    CapsuleChip(selected = false, onClick = {}, label = "Bills") // noqa: i18n
                 }
             }
         }

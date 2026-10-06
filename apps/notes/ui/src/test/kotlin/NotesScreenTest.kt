@@ -3,29 +3,44 @@ package com.superin.apps.notes
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -68,29 +83,34 @@ private fun NotesScreenUnderTest(
     reloadFailed: Boolean = false,
     onRefresh: () -> Unit = {},
     onErrorShown: () -> Unit = {},
+    onSearch: (String) -> Unit = {},
     query: String = "",
     tag: String? = null,
     // 320 dp is too short to lay the empty state out at all; its test passes a roomy screen.
     height: Dp = 320.dp,
+    // The shell's floating chrome the screen lays out under; none, unless a test is about it.
+    chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
-    SuperinTheme {
-        Box(Modifier.fillMaxWidth().height(height)) {
-            NotesScreen(
-                state = ScreenState.Data(
-                    NotesContent(notes, query = query, tag = tag),
-                    error = error,
-                    reloadFailed = reloadFailed,
-                ),
-                highlightedNoteId = highlighted,
-                onRefresh = onRefresh,
-                onSearch = {},
-                onSelectTag = {},
-                onCreate = { _, _, _, _ -> },
-                onUpdate = { _, _, _, _, _ -> },
-                onDelete = { _, _ -> },
-                onLoadMore = {},
-                onErrorShown = onErrorShown,
-            )
+    CompositionLocalProvider(LocalChromeInsets provides chrome) {
+        SuperinTheme {
+            Box(Modifier.fillMaxWidth().height(height)) {
+                NotesScreen(
+                    state = ScreenState.Data(
+                        NotesContent(notes, query = query, tag = tag),
+                        error = error,
+                        reloadFailed = reloadFailed,
+                    ),
+                    highlightedNoteId = highlighted,
+                    onRefresh = onRefresh,
+                    onSearch = onSearch,
+                    onSelectTag = {},
+                    onCreate = { _, _, _, _ -> },
+                    onUpdate = { _, _, _, _, _ -> },
+                    onDelete = { _, _ -> },
+                    onLoadMore = {},
+                    onErrorShown = onErrorShown,
+                )
+            }
         }
     }
 }
@@ -129,6 +149,62 @@ class NotesScreenTest {
         RuntimeEnvironment.getApplication().getString(id, *args)
 
     private fun notFound() = UserMessage(R.string.notes_note_not_found)
+
+    /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
+    private val shellChrome = WindowInsets(bottom = 100.dp)
+
+    @Test
+    fun `the large title is the list's first item`() {
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null) }
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.notes_title)) and isHeading())
+    }
+
+    @Test
+    fun `the search field keeps its name once it holds text, and every edit searches`() {
+        // WCAG 3.3.2: the capsule's placeholder is gone once there is text, so the field's name
+        // has to live in its semantics, where TalkBack still finds it with "milk" typed.
+        val searched = mutableListOf<String>()
+        compose.setContent {
+            NotesScreenUnderTest(rows(3), highlighted = null, query = "milk", onSearch = {
+                searched +=
+                    it
+            })
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.notes_search_placeholder)).assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("bread")
+
+        assertEquals("bread", searched.last())
+    }
+
+    @Test
+    fun `the last note scrolls clear of the tab bar and the accessory`() {
+        compose.setContent { NotesScreenUnderTest(rows(30), highlighted = null, chrome = shellChrome) }
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val accessory = compose.onNodeWithText(string(R.string.notes_action_new)).getUnclippedBoundsInRoot()
+        // The row's clickable merges its texts, so this is the whole row, padding included.
+        val last = compose.onNodeWithText("Note 30").getUnclippedBoundsInRoot()
+        assertTrue(
+            "last note ends at ${last.bottom}, accessory starts at ${accessory.top}",
+            last.bottom <= accessory.top,
+        )
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
+        // Measured against the list, not the root: the helper's box is shorter than the window,
+        // and the list fills the scaffold, so its bottom is the screen's.
+        compose.setContent { NotesScreenUnderTest(rows(3), highlighted = null, chrome = shellChrome) }
+
+        val screen = compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
+        val accessory = compose.onNodeWithText(string(R.string.notes_action_new)).getUnclippedBoundsInRoot()
+        assertEquals((screen.bottom - 100.dp - Spacing.sm).value, accessory.bottom.value, 1f)
+    }
 
     @Test
     fun `a first load in flight is a spinner, not an empty list`() {

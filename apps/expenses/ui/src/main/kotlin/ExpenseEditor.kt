@@ -28,8 +28,13 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.CapsuleChip
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.insetFieldColors
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -42,6 +47,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Currency
 import java.util.Locale
+
+/** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
+private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
 
 /**
  * What the editor's fields hold, as typed. [Serializable] so [ExpensesScreen] keeps it across a
@@ -127,61 +135,72 @@ internal fun ExpenseEditorSheet(
     var picking by rememberSaveable { mutableStateOf(false) }
 
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
+        // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                // Kept: the sheet is its own window, outside the accessory's union rule (spec §2).
                 .imePadding()
-                .padding(horizontal = Spacing.screenMargin)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Text(
                 stringResource(if (editing) R.string.expenses_editor_edit else R.string.expenses_editor_new),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
+                modifier = ScreenEdge.semantics { heading() },
             )
 
-            OutlinedTextField(
-                value = draft.amount,
-                onValueChange = { onDraft(draft.copy(amount = it)) },
-                label = { Text(stringResource(R.string.expenses_field_amount)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Fields inside an inset group with no outline (spec §4 editor sheets).
+            InsetGroup {
+                TextField(
+                    value = draft.amount,
+                    onValueChange = { onDraft(draft.copy(amount = it)) },
+                    label = { Text(stringResource(R.string.expenses_field_amount)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                    colors = insetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InsetSeparator()
+                CurrencyField(
+                    selected = draft.currency,
+                    // The month's, the locale's, and the draft's own, which an edit must still offer (spec §2.4).
+                    options = (currencies + defaultCurrency(emptyList(), locale) + draft.currency).distinct(),
+                    onSelect = { onDraft(draft.copy(currency = it)) },
+                )
+                InsetSeparator()
+                TextField(
+                    value = draft.title,
+                    onValueChange = { onDraft(draft.copy(title = it)) },
+                    label = { Text(stringResource(R.string.expenses_field_title)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done,
+                    ),
+                    colors = insetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
-            CurrencyField(
-                selected = draft.currency,
-                // The month's, the locale's, and the draft's own, which an edit must still offer (spec §2.4).
-                options = (currencies + defaultCurrency(emptyList(), locale) + draft.currency).distinct(),
-                onSelect = { onDraft(draft.copy(currency = it)) },
+            Text(
+                stringResource(R.string.expenses_field_category),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = ScreenEdge,
             )
-
-            OutlinedTextField(
-                value = draft.title,
-                onValueChange = { onDraft(draft.copy(title = it)) },
-                label = { Text(stringResource(R.string.expenses_field_title)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Text(stringResource(R.string.expenses_field_category), style = MaterialTheme.typography.labelLarge)
             // Wrapping, not scrolling, as ReminderEditor's weekday chips: seven never hide off-screen.
             FlowRow(
-                Modifier.fillMaxWidth(),
+                ScreenEdge.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 ExpenseCategory.entries.forEach { category ->
-                    FilterChip(
+                    CapsuleChip(
                         selected = draft.category == category,
                         onClick = { onDraft(draft.copy(category = category)) },
-                        label = { Text(stringResource(category.label)) },
+                        label = stringResource(category.label),
                         leadingIcon = {
                             Icon(
                                 painterResource(category.icon),
@@ -189,33 +208,37 @@ internal fun ExpenseEditorSheet(
                                 Modifier.size(FilterChipDefaults.IconSize),
                             )
                         },
-                        modifier = Modifier.minimumInteractiveComponentSize(),
                     )
                 }
             }
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    // Role.Button: not one by shape, but it opens a picker like one.
-                    .clickable(role = Role.Button) { picking = true }
-                    // Inside the clickable, so the whole 48dp it reserves is the touch target.
-                    .minimumInteractiveComponentSize()
-                    .padding(vertical = Spacing.sm),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                InsetGroup {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            // Role.Button: not one by shape, but it opens a picker like one.
+                            .clickable(role = Role.Button) { picking = true }
+                            // Inside the clickable, so the whole 48dp it reserves is the touch target.
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
 
-            error?.let { SuperinInlineError(it) }
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(ScreenEdge.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 onDelete?.let { delete ->
                     TextButton(
                         onClick = delete,
@@ -248,13 +271,14 @@ internal fun ExpenseEditorSheet(
 private fun CurrencyField(selected: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
+        TextField(
             value = selected,
             onValueChange = {},
             readOnly = true,
             singleLine = true,
             label = { Text(stringResource(R.string.expenses_field_currency)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = insetFieldColors(),
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

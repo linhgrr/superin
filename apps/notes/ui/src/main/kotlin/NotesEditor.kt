@@ -12,10 +12,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.StatusPill
 import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.insetFieldColors
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -31,6 +35,9 @@ internal const val NOTE_BODY_MAX = 20_000
 internal const val NOTE_TAG_MAX = 40
 internal const val NOTE_TAG_LIMIT = 20
 internal const val NOTE_QUERY_MAX = 200
+
+/** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
+private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
 
 /**
  * The tags a comma-separated field means.
@@ -90,80 +97,94 @@ internal fun NotesEditorSheet(
     onDismiss: () -> Unit,
 ) {
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
+        // No horizontal padding of its own: the inset group pads the screen margin itself.
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                // Kept: the sheet is its own window, outside the accessory's union rule (spec §2).
                 .imePadding()
-                .padding(horizontal = Spacing.screenMargin)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            // Actions at the top, not under the fields: the body field is deliberately
-            // tall, so a bottom-anchored Save is the one control a long note pushes out
-            // of reach. Delete stays at the far end for the opposite reason.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.notes_action_cancel)) }
-                Text(
-                    stringResource(if (editing) R.string.notes_editor_edit else R.string.notes_action_new),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
-                )
-                Button(
-                    onClick = onSave,
-                    // A title is the one required field (1..200 server-side), and it is
-                    // also the line the list is scanned by, so an untitled note would be
-                    // an unfindable one.
-                    enabled = title.isNotBlank(),
-                    shape = PillShape,
-                ) { Text(stringResource(R.string.notes_action_save)) }
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                // Actions at the top, not under the fields: the body field is deliberately
+                // tall, so a bottom-anchored Save is the one control a long note pushes out
+                // of reach. Delete stays at the far end for the opposite reason.
+                Row(ScreenEdge, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.notes_action_cancel)) }
+                    Text(
+                        stringResource(if (editing) R.string.notes_editor_edit else R.string.notes_action_new),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                    )
+                    Button(
+                        onClick = onSave,
+                        // A title is the one required field (1..200 server-side), and it is
+                        // also the line the list is scanned by, so an untitled note would be
+                        // an unfindable one.
+                        enabled = title.isNotBlank(),
+                        shape = PillShape,
+                    ) { Text(stringResource(R.string.notes_action_save)) }
+                }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
 
-            error?.let { SuperinInlineError(it) }
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                // Fields inside one inset group with no outline (spec §4 editor sheets).
+                InsetGroup {
+                    TextField(
+                        value = title,
+                        onValueChange = { if (it.length <= NOTE_TITLE_MAX) onTitleChange(it) },
+                        label = { Text(stringResource(R.string.notes_field_title)) },
+                        singleLine = true,
+                        colors = insetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InsetSeparator()
+                    TextField(
+                        value = body,
+                        onValueChange = { if (it.length <= NOTE_BODY_MAX) onBodyChange(it) },
+                        label = { Text(stringResource(R.string.notes_field_body)) },
+                        // minLines rather than a height: the field is the tallest thing here by
+                        // design, and a dp would be a layout constant where the design system has
+                        // none to offer.
+                        minLines = 6,
+                        colors = insetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InsetSeparator()
+                    TextField(
+                        value = tagText,
+                        onValueChange = onTagTextChange,
+                        label = { Text(stringResource(R.string.notes_field_tags)) },
+                        supportingText = { Text(stringResource(R.string.notes_field_tags_help)) },
+                        singleLine = true,
+                        colors = insetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
-            OutlinedTextField(
-                value = title,
-                onValueChange = { if (it.length <= NOTE_TITLE_MAX) onTitleChange(it) },
-                label = { Text(stringResource(R.string.notes_field_title)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = body,
-                onValueChange = { if (it.length <= NOTE_BODY_MAX) onBodyChange(it) },
-                label = { Text(stringResource(R.string.notes_field_body)) },
-                // minLines rather than a height: the field is the tallest thing here by
-                // design, and a dp would be a layout constant where the design system has
-                // none to offer.
-                minLines = 6,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = tagText,
-                onValueChange = onTagTextChange,
-                label = { Text(stringResource(R.string.notes_field_tags)) },
-                supportingText = { Text(stringResource(R.string.notes_field_tags_help)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // The parse, rendered back. A comma-separated field is guessing until the user
-            // can see where this plugin put the boundaries -- and it is also where the two
-            // caps in parseTags become visible instead of silent.
-            val tags = parseTags(tagText)
-            if (tags.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    tags.forEach { NoteTagPill(it) }
+                // The parse, rendered back. A comma-separated field is guessing until the user
+                // can see where this plugin put the boundaries -- and it is also where the two
+                // caps in parseTags become visible instead of silent.
+                val tags = parseTags(tagText)
+                AnimatedRow(tags.takeIf { it.isNotEmpty() }, topGap = Spacing.md) { shown ->
+                    Row(ScreenEdge, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        shown.forEach { NoteTagPill(it) }
+                    }
                 }
             }
 
             onDelete?.let { delete ->
                 TextButton(
                     onClick = delete,
-                    modifier = Modifier.padding(top = Spacing.base),
+                    modifier = ScreenEdge.padding(top = Spacing.base),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) {
                     Icon(
@@ -183,10 +204,8 @@ internal fun NotesEditorSheet(
  * A tag, as the design's pill. Shared by the cards and the editor so a tag looks like the
  * same thing in both places.
  *
- * Neutral rather than an accent colour, and specifically not `secondaryContainer`: that is
- * what tints the card of the note a chat card pointed at, so a pill in the same colour
- * would disappear on exactly that card. `onSurfaceVariant/surfaceContainerHigh` is one of
- * the pairs `ColorSchemeContrastTest` pins at AA in both schemes.
+ * Neutral (grayFill + label, AA in both schemes) rather than Positive: a highlighted note's card
+ * is tinted tint-soft, so a tint-soft pill would disappear on exactly that card.
  */
 @Composable
 internal fun NoteTagPill(tag: String, modifier: Modifier = Modifier) {

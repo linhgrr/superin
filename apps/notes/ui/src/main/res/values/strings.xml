@@ -2,7 +2,7 @@
 <resources>
     <string name="notes_title">Notes</string>
     <string name="notes_empty">No notes yet</string>
-    <string name="notes_empty_body">Write one with +, or tell Superin what to remember.</string>
+    <string name="notes_empty_body">Write one with New note, or tell Superin what to remember.</string>
     <!-- Three empty states, because they call for three different next actions: write
          your first note, search for something else, or pick another tag. -->
     <string name="notes_empty_search">Nothing matches “%1$s”</string>

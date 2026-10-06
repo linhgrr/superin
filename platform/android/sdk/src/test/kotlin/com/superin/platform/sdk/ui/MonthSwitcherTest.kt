@@ -1,9 +1,14 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -69,5 +74,26 @@ class MonthSwitcherTest {
     fun `the label reads the English way`() {
         compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false) } }
         compose.onNodeWithText("October 2026").assertExists()
+    }
+
+    @Test
+    fun `a month change cross-fades the label instead of swapping it`() {
+        var month by mutableStateOf(YearMonth.of(2026, 10))
+        compose.setContent { SuperinTheme { MonthSwitcher(month, {}, {}, canGoNext = true) } }
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { month = YearMonth.of(2026, 11) }
+        // One frame composes the new label; reading the tree lays it out, and the next frame starts its fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("October 2026").assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade the outgoing label is still drawn but no longer spoken: one month, one heading.
+        compose.onNodeWithText("November 2026").assertExists()
+        compose.onNodeWithText("October 2026").assertDoesNotExist()
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("October 2026").assertDoesNotExist()
     }
 }

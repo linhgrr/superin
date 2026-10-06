@@ -65,6 +65,14 @@ _KOTLIN_HARD_KEYWORDS = frozenset([
 
 _SERVICE_FILE = "ui/src/main/resources/META-INF/services/com.superin.platform.sdk.AppEntry"
 
+# AppAccent's entries in declaration order (platform/android/sdk/.../AppEntry.kt);
+# test_the_hue_list_is_app_accents_own_order holds the two together.
+_HUES = ("Iris", "Teal", "Green", "Violet", "Sky", "Orange", "Pink", "Indigo")
+
+# Both ways a plugin declares its hue: on the entry itself, or as the `<ID>_ACCENT` constant
+# a plugin shares between its entry and its chat card (apps/todo/ui/.../TodoAppEntry.kt).
+_ACCENT = re.compile(r"(?:override val accent|_ACCENT)\s*=\s*AppAccent\.(\w+)")
+
 _REPO = Path(__file__).resolve().parents[1]
 
 # Two files the stamped plugin takes verbatim from the repo instead of re-declaring:
@@ -300,8 +308,9 @@ class __ID__AppEntry : AppEntry {
 
     override val descriptionRes = R.string.__APP_ID___store_description
 
-    // pick an unused hue: AppEntryConformanceTest rejects two plugins sharing one
-    override val accent = AppAccent.Iris
+    // The first hue no plugin in apps/ had when this was stamped (tools/new_app.py _free_hue):
+    // AppEntryConformanceTest rejects two plugins sharing one, so re-pick if one landed since.
+    override val accent = AppAccent.__HUE__
 
     override val abilities = listOf(
         R.string.__APP_ID___ability_list,
@@ -554,39 +563,37 @@ class __ID__ViewModel(private val api: __ID__Api) : ViewModel() {
 _SCREEN = """package com.superin.apps.__APP_ID__
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.platform.sdk.ui.AccessoryButton
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 
 /**
  * This screen's integration half: the ViewModel's state collected here, its methods
@@ -605,6 +612,10 @@ fun __ID__Route(vm: __ID__ViewModel) {
     __ID__Screen(
         state = vm.state.collectAsStateWithLifecycle().value,
         onRefresh = vm::refresh,
+        // A placeholder, like the store description: this generator stamps a read path only.
+        // Add a POST to service/api.py and a create to __ID__ViewModel (its four rules), then
+        // point this at it -- or open the editor sheet that collects the new item first.
+        onAdd = {},
         onLoadMore = vm::loadMore,
         onErrorShown = vm::errorShown,
     )
@@ -614,85 +625,91 @@ fun __ID__Route(vm: __ID__ViewModel) {
 fun __ID__Screen(
     // The whole ScreenState, not its unwrapped payload: ScreenContent below is what
     // matches on it, in one place, so no Route ever has to. The comment is also what
-    // keeps ktlint's function-signature rule from collapsing these four parameters
-    // onto one line, which for a long app id would then break max_line_length.
+    // keeps ktlint's function-signature rule from collapsing these parameters onto
+    // one line, which for a long app id would then break max_line_length.
     state: ScreenState<__ID__Content>,
     onRefresh: () -> Unit,
+    onAdd: () -> Unit,
     onLoadMore: () -> Unit,
     onErrorShown: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
     val data = state as? ScreenState.Data
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-            // ScreenContent draws Loading and Error itself and runs the slot below for
-            // Data alone, so this screen cannot render its list -- or its "nothing here
-            // yet" line -- while the first request is still in flight.
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column inside the box, not the if/else directly: BoxScope and
-                    // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                    // receiver is hidden here -- and both branches below need it, the
-                    // empty state for its weight and the list for being declared on
-                    // ColumnScope.
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.items.isEmpty()) {
-                            // PullToRefreshBox delivers its gesture through nested scroll
-                            // alone -- no pointer input of its own -- so a non-scrollable
-                            // child here would leave the pull with nothing to dispatch to.
-                            SuperinEmpty(
-                                stringResource(R.string.__APP_ID___empty),
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            ) {
-                                items(content.items, key = { it.id }) { item -> __ID__ItemRow(item) }
-                                // The client half of the endpoint's cursor paging. Without
-                                // it the screen would show only the first page, for good
-                                // and in silence.
-                                if (content.hasMore) {
-                                    item { SuperinLoadMoreRow(onLoadMore) }
-                                }
+    // The plugin frame (spec section 4): under the shell's floating chrome, the add action in the
+    // bottom accessory above the tab bar. No keyboard padding here: the accessory rides the
+    // keyboard by the scaffold's union rule, and a second one would float it a bar too high.
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = {
+            // Enabled once the first load lands: a create applies its result to the loaded
+            // list (rule 3 in __ID__ViewModel), and until then there is none.
+            AccessoryButton(
+                com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                label = stringResource(R.string.__APP_ID___add),
+                onClick = onAdd,
+                enabled = state is ScreenState.Data,
+            )
+        },
+    ) { padding ->
+        // ScreenContent draws Loading and Error itself, inside `modifier`, and runs the slot
+        // below for Data alone -- so this screen cannot render its list, or its "nothing here
+        // yet" line, while the first request is still in flight. Data pads by contentPadding.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                    // The large title is the list's first item, so it scrolls away under the
+                    // chrome (spec section 2). Every row below moves with rowMotion().
+                    item(key = "title") { LargeTitle(stringResource(R.string.__APP_ID___title)) }
+                    if (content.items.isEmpty()) {
+                        // An item, not a sibling of the list: the pull still reaches it through
+                        // the list's nested scroll, and it fades into the first row when one lands.
+                        item(key = "empty") {
+                            Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                                SuperinEmpty(stringResource(R.string.__APP_ID___empty))
                             }
+                        }
+                    } else {
+                        itemsIndexed(content.items, key = { _, item -> item.id }) { index, item ->
+                            // One inset group: corners on its ends, a hairline above every row but the first.
+                            Column(rowMotion().insetGroupItem(index, content.items.size)) {
+                                if (index > 0) InsetSeparator()
+                                __ID__ItemRow(item)
+                            }
+                        }
+                        // The client half of the endpoint's cursor paging. Without it the
+                        // screen would show only the first page, for good and in silence.
+                        if (content.hasMore) {
+                            item(key = "more") { SuperinLoadMoreRow(onLoadMore, rowMotion()) }
                         }
                     }
                 }
             }
         }
-        // Spec section 9 Feedback: an action's outcome, or a reload that failed over standing
-        // content, is a snackbar. Retry only for the reload -- a failed action keeps its own
-        // control. A screen with a bottom composer or button pads this host above it, so the
-        // snackbar never covers the input. A failure inside a sheet, dialog or editor stays
-        // inline, with SuperinInlineError.
-        SuperinMessageSnackbar(
-            data?.error,
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    // Spec section 9 Feedback: an action's outcome, or a reload that failed over standing
+    // content, is a snackbar -- hosted by the scaffold above the accessory, so it never covers
+    // it. Retry only for the reload: a failed action keeps its own control. A failure inside a
+    // sheet, dialog or editor stays inline, with SuperinInlineError.
+    SuperinMessageSnackbar(
+        data?.error,
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 }
 
 @Composable
 private fun __ID__ItemRow(item: __ID__ItemOut) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Text(
-            item.title,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.fillMaxWidth().padding(Spacing.base),
-        )
-    }
+    Text(
+        item.title,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.base, vertical = Spacing.md),
+    )
 }
 
 // Both themes, because the palette is defined for both and a screen that only looks
@@ -719,6 +736,7 @@ private fun __ID__ScreenPreview(darkTheme: Boolean) {
         __ID__Screen(
             state = ScreenState.Data(__ID__Content(items)),
             onRefresh = {},
+            onAdd = {},
             onLoadMore = {},
             onErrorShown = {},
         )
@@ -734,6 +752,8 @@ _STRINGS_EN = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="__APP_ID___title">__NAME_XML__</string>
     <string name="__APP_ID___empty">Nothing here yet</string>
+    <!-- The bottom accessory's label: the screen's one add action. -->
+    <string name="__APP_ID___add">Add item</string>
     <!-- Placeholder: this is the sentence the Store row shows. Replace it, here and
          in values-vi/, before anyone can install this plugin. -->
     <string name="__APP_ID___store_description">One line about what __NAME_XML__ does.</string>
@@ -752,6 +772,7 @@ _STRINGS_VI = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="__APP_ID___title">__NAME_XML__</string>
     <string name="__APP_ID___empty">Chưa có gì ở đây</string>
+    <string name="__APP_ID___add">Thêm mục</string>
     <!-- Placeholder: xem values/strings.xml. -->
     <string name="__APP_ID___store_description">Một dòng mô tả __NAME_XML__.</string>
     <!-- Placeholder: xem values/strings.xml. -->
@@ -811,9 +832,16 @@ _SCREEN_TEST = """package com.superin.apps.__APP_ID__
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -885,6 +913,25 @@ class __ID__ScreenTest {
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         compose.onNodeWithText(string(R.string.__APP_ID___empty)).assertDoesNotExist()
     }
+
+    @Test
+    fun `the large title is the list's first item`() {
+        // The plugin frame (spec section 4): the shell draws no title bar, so the screen names itself.
+        compose.setContent {
+            SuperinTheme {
+                __ID__Screen(
+                    state = ScreenState.Data(__ID__Content(emptyList())),
+                    onRefresh = {},
+                    onAdd = {},
+                    onLoadMore = {},
+                    onErrorShown = {},
+                )
+            }
+        }
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.__APP_ID___title)) and isHeading())
+    }
 }
 """
 
@@ -922,6 +969,18 @@ def _class_name(app_id: str) -> str:
     return "".join(part.capitalize() for part in app_id.split("_"))
 
 
+def _free_hue(apps_dir: Path) -> str:
+    """The first AppAccent that no plugin under `apps_dir` declares yet."""
+    taken = {
+        hue
+        for f in Path(apps_dir).glob("*/ui/src/main/kotlin/*.kt")
+        for hue in _ACCENT.findall(f.read_text(encoding="utf-8"))
+    }
+    # ponytail: eight hues for eight plugins. The ninth shares Iris and AppEntryConformanceTest
+    # fails it until AppAccent grows a hue -- add one there (and to _HUES) when that day comes.
+    return next((hue for hue in _HUES if hue not in taken), "Iris")
+
+
 def generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = False) -> None:
     """Write `apps_dir/app_id`, a plugin that passes every gate but codegen drift.
 
@@ -954,6 +1013,8 @@ def generate(apps_dir: Path, app_id: str, name: str, icon: str, premium: bool = 
         "__NAME_XML__": escape(name),
         "__ICON__": icon,
         "__PREMIUM__": str(premium).lower(),
+        # Read before this plugin's directory exists, so it never counts its own hue.
+        "__HUE__": _free_hue(apps_dir),
     }
 
     def render(text: str) -> str:

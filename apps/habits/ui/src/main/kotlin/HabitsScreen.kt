@@ -1,13 +1,13 @@
 package com.superin.apps.habits
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,35 +15,37 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.AccessoryButton
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
-import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.LocalDate
 import com.superin.platform.sdk.R as SdkR
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (NotesScreen's NEW_NOTE). */
 private const val NEW_HABIT = ""
-
-/** The FAB's band, as RemindersScreen: 56dp is M3's FloatingActionButton, which has no public token. */
-private val FabSize = 56.dp
-private val FabClearance = FabSize + Spacing.screenMargin * 2
 
 /**
  * Integration half: collects the ViewModel and hands its methods on, so [HabitsScreen] stays a pure
@@ -76,8 +78,8 @@ fun HabitsRoute(vm: HabitsViewModel, openHabitId: String?) {
 }
 
 /**
- * Layout A (spec §3.5): how many are done today, then a card per habit whose dots each toggle their
- * day. A card opens the habit; the FAB adds one.
+ * Layout A (spec §3.5, §4): the large title, how many are done today, then the habits in one inset
+ * group, whose dots each toggle their day. A row opens the habit; the accessory adds one.
  *
  * @param openHabitId a habit to scroll to and open once it is listed; the Screen calls
  *   [onOpenConsumed] when it has.
@@ -139,86 +141,43 @@ fun HabitsScreen(
             if (habits != null) onOpenConsumed()
             return@LaunchedEffect
         }
-        listState.animateScrollToItem(index)
+        listState.animateScrollToItem(index + HABITS_FIRST_ITEM)
         onOpenHabit(id)
         onOpenConsumed()
     }
 
     val snackbar = remember { SnackbarHostState() }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                if (content.habits.isNotEmpty()) {
-                    Text(
-                        pluralStringResource(
-                            R.plurals.habits_done_today,
-                            content.habits.size,
-                            content.doneToday,
-                            content.habits.size,
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(vertical = Spacing.md),
-                    )
-                }
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    // A Column, so both branches get ColumnScope's weight (see NotesScreen).
-                    Column(Modifier.fillMaxSize()) {
-                        if (content.habits.isEmpty()) {
-                            // Scrollable, so the pull has something to dispatch to; centred.
-                            Column(
-                                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                IllustratedState(
-                                    MascotPose.Rest,
-                                    title = stringResource(R.string.habits_empty_title),
-                                    body = stringResource(R.string.habits_empty_body),
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                Modifier.weight(1f),
-                                state = listState,
-                                contentPadding = PaddingValues(bottom = FabClearance),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                            ) {
-                                items(content.habits, key = { it.id }) { habit ->
-                                    HabitRow(habit, content.today, onOpen = { onOpenHabit(habit.id) }) { day, on ->
-                                        onToggle(habit.id, day, on)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Only over a standing list: a first load in flight shows no dead-looking FAB.
-        if (state is ScreenState.Data) {
-            FloatingActionButton(
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = {
+            AccessoryButton(
+                SdkR.drawable.superin_ic_add_circle,
+                label = stringResource(R.string.habits_add),
                 onClick = { openEditor(NEW_HABIT, "") },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.screenMargin),
+                // There from the start, live once the first load lands: a create's result goes into the loaded list.
+                enabled = state is ScreenState.Data,
+            )
+        },
+    ) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Icon(
-                    painterResource(SdkR.drawable.superin_ic_add),
-                    contentDescription = stringResource(R.string.habits_add),
-                )
+                HabitList(content, listState, padding, onOpenHabit, onToggle)
             }
         }
-
-        SuperinMessageSnackbar(
-            data?.error.takeUnless { inlineError },
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
+    SuperinMessageSnackbar(
+        data?.error.takeUnless { inlineError },
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     target?.let { id ->
         HabitNameEditor(
@@ -257,15 +216,80 @@ fun HabitsScreen(
     }
 }
 
+/** The rows above the first habit: the large title and the done-today line. */
+private const val HABITS_FIRST_ITEM = 2
+
+/**
+ * The loaded list as one LazyColumn under the floating chrome: the large title, then the empty
+ * state, or the done-today line and the habits in one inset group. One list, so the title scrolls
+ * away with the rows (spec §2) and every row moves with [rowMotion].
+ */
+@Composable
+private fun HabitList(
+    content: HabitsContent,
+    listState: LazyListState,
+    padding: PaddingValues,
+    onOpenHabit: (String) -> Unit,
+    onToggle: (String, LocalDate, Boolean) -> Unit,
+) {
+    val habits = content.habits
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.habits_title)) }
+        if (habits.isEmpty()) {
+            item(key = "empty") {
+                // An item, not a sibling of the list: the pull reaches it through the list's nested
+                // scroll, and the empty state and the first habit fade into each other. Centred in the
+                // viewport; IllustratedState itself is Top-arranged.
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.habits_empty_title),
+                        body = stringResource(R.string.habits_empty_body),
+                    )
+                }
+            }
+        } else {
+            item(key = "done") {
+                val line =
+                    pluralStringResource(R.plurals.habits_done_today, habits.size, content.doneToday, habits.size)
+                // A check-in changes the count: the line cross-fades rather than snapping, and only the
+                // incoming count is spoken.
+                Crossfade(
+                    line,
+                    rowMotion().padding(horizontal = Spacing.screenMargin, vertical = Spacing.md),
+                    animationSpec = Motion.fast(),
+                    label = "doneToday",
+                ) { Text(it, Modifier.semanticsOnlyWhen(it == line), style = MaterialTheme.typography.titleMedium) }
+            }
+            itemsIndexed(habits, key = { _, habit -> habit.id }) { index, habit ->
+                HabitRow(
+                    habit,
+                    content.today,
+                    index = index,
+                    count = habits.size,
+                    onOpen = { onOpenHabit(habit.id) },
+                    onToggle = { day, on -> onToggle(habit.id, day, on) },
+                    modifier = rowMotion(),
+                )
+            }
+        }
+    }
+}
+
+/** One habit: a row of its inset group. The row opens the habit; each dot inside it is its own toggle. */
 @Composable
 private fun HabitRow(
     habit: HabitSummary,
     today: LocalDate,
+    index: Int,
+    count: Int,
     onOpen: () -> Unit,
     onToggle: (LocalDate, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // The card opens the habit; each dot inside it is its own toggle.
-    RaisedCard(Modifier.fillMaxWidth(), onClick = onOpen) {
+    // Role.Button, as the card this replaces announced itself; clipped by the group, so the ripple keeps its corners.
+    Column(modifier.insetGroupItem(index, count).clickable(role = Role.Button, onClick = onOpen)) {
+        if (index > 0) InsetSeparator()
         HabitBody(habit.name, habit.streak, habit.week, today, Modifier.padding(Spacing.base), onToggle)
     }
 }

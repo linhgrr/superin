@@ -2,6 +2,10 @@ package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,8 +29,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -62,12 +68,24 @@ fun MonthSwitcher(
                     stringResource(R.string.superin_month_previous),
                 )
             }
-            Text(
+            // A month change cross-fades the label, so stepping reads as a move, not a redraw.
+            AnimatedContent(
                 label,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f).semantics { heading() },
-                textAlign = TextAlign.Center,
-            )
+                modifier = Modifier.weight(1f),
+                transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
+                label = "month",
+            ) { shown ->
+                // The outgoing label only fades on screen: one month spoken, and only it is the heading.
+                val current = shown == label
+                Text(
+                    shown,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (current) Modifier.semantics { heading() } else Modifier)
+                        .semanticsOnlyWhen(current),
+                    textAlign = TextAlign.Center,
+                )
+            }
             IconButton(onClick = onNext, enabled = canGoNext) {
                 Icon(painterResource(R.drawable.superin_ic_chevron_right), stringResource(R.string.superin_month_next))
             }

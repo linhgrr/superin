@@ -2,7 +2,7 @@
 <resources>
     <string name="reminders_title">Reminders</string>
     <string name="reminders_empty">No reminders yet</string>
-    <string name="reminders_empty_body">Tap + or tell Superin: “remind me every day at 7:00 to …”</string>
+    <string name="reminders_empty_body">Tap Add reminder or tell Superin: “remind me every day at 7:00 to …”</string>
     <string name="reminders_not_found">This reminder no longer exists.</string>
     <string name="reminders_store_description">Get reminded at the right time, once or on a repeat.</string>
     <string name="reminders_push_title">Reminder</string>
@@ -39,6 +39,8 @@
     <string name="reminders_decrease">Decrease</string>
     <string name="reminders_deleted">Reminder deleted</string>
     <string name="reminders_undo">Undo</string>
+    <string name="reminders_today">Today</string>
+    <string name="reminders_tomorrow">Tomorrow</string>
     <string name="reminders_ability_once">Remind you at the time you choose</string>
     <string name="reminders_ability_repeat">Repeat every day, week or month</string>
     <string name="reminders_ability_manage">List or cancel your reminders</string>

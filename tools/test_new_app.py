@@ -197,3 +197,65 @@ def test_a_generated_app_reports_feedback_through_a_snackbar(tmp_path):
     kotlin = tmp_path / "pantry/ui/src/main/kotlin"
     assert "SuperinMessageSnackbar(" in (kotlin / "PantryScreen.kt").read_text(encoding="utf-8")
     assert "fun errorShown()" in (kotlin / "PantryViewModel.kt").read_text(encoding="utf-8")
+
+
+def test_a_generated_screen_is_in_the_plugin_frame(tmp_path):
+    # Spec §4 (F4): the plugin contract moves with the code. A stamped plugin starts under the
+    # floating chrome -- the scaffold, the large title as the list's first item, its add action
+    # in the bottom accessory -- not in the layout every shipped plugin left behind in F4.
+    new_app.generate(apps_dir=tmp_path, app_id="pantry", name="Pantry", icon="🥫")
+    ui = tmp_path / "pantry/ui/src"
+    screen = (ui / "main/kotlin/PantryScreen.kt").read_text(encoding="utf-8")
+
+    for piece in (
+        "SuperinScaffold(",
+        "SuperinRefreshBox(",
+        "LargeTitle(stringResource(R.string.pantry_title))",
+        "AccessoryButton(",
+        "rowMotion()",
+        "insetGroupItem(",
+    ):
+        assert piece in screen, piece
+    # A FAB, a second snackbar host or the accessory padded by the keyboard twice are each what
+    # F4 removed from the seven plugins; a stamp that brought one back would undo it per plugin.
+    for gone in ("FloatingActionButton", "imePadding", "SnackbarHost("):
+        assert gone not in screen, gone
+    # The title is the list's first item: nothing in the LazyColumn is declared before it.
+    assert screen.index("LazyColumn(") < screen.index('item(key = "title")') < screen.index('item(key = "empty")')
+    test = (ui / "test/kotlin/PantryScreenTest.kt").read_text(encoding="utf-8")
+    assert "the large title is the list's first item" in test
+    for locale in ("values", "values-vi"):
+        strings = (ui / f"main/res/{locale}/strings.xml").read_text(encoding="utf-8")
+        assert 'name="pantry_add"' in strings, locale
+
+
+def test_a_generated_app_takes_the_first_hue_no_plugin_has(tmp_path):
+    # AppEntryConformanceTest rejects two plugins sharing a hue, so the stamp picks a free one.
+    # Both declaration forms count: the entry's own `override val accent`, and the
+    # `<ID>_ACCENT` constant that the shipped plugins share with their chat cards.
+    kotlin = tmp_path / "todo/ui/src/main/kotlin"
+    kotlin.mkdir(parents=True)
+    (kotlin / "TodoAppEntry.kt").write_text("internal val TODO_ACCENT = AppAccent.Iris\n", encoding="utf-8")
+
+    new_app.generate(apps_dir=tmp_path, app_id="pantry", name="Pantry", icon="🥫")
+
+    entry = (tmp_path / "pantry/ui/src/main/kotlin/PantryAppEntry.kt").read_text(encoding="utf-8")
+    assert "override val accent = AppAccent.Teal" in entry
+    # The stamped form is read back too, so the plugin after this one skips Teal as well.
+    assert new_app._free_hue(tmp_path) == "Green"
+
+
+def test_with_every_hue_taken_the_stamp_falls_back_to_iris(tmp_path):
+    for hue in new_app._HUES:
+        kotlin = tmp_path / hue.lower() / "ui/src/main/kotlin"
+        kotlin.mkdir(parents=True)
+        (kotlin / "Entry.kt").write_text(f"    override val accent = AppAccent.{hue}\n", encoding="utf-8")
+
+    assert new_app._free_hue(tmp_path) == "Iris"
+
+
+def test_the_hue_list_is_app_accents_own_order():
+    # _HUES copies the Kotlin enum; this is what notices the enum gaining a hue.
+    sdk = Path(__file__).resolve().parents[1] / "platform/android/sdk/src/main/kotlin/com/superin/platform/sdk"
+    entries = re.search(r"enum class AppAccent \{([^}]*)\}", (sdk / "AppEntry.kt").read_text(encoding="utf-8"))
+    assert tuple(e.strip() for e in entries.group(1).split(",")) == new_app._HUES

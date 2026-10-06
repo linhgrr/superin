@@ -16,14 +16,22 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.superin.apps.shopping.generated.ShoppingItemOut
 import com.superin.apps.shopping.generated.ShoppingItemPatch
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.CapsuleChip
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.insetFieldColors
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import java.io.Serializable
 
 /** The longest quantity the server takes (apps/shopping/service/models.py `Quantity`). */
 private const val QUANTITY_MAX = 40
+
+/** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
+private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
 
 /**
  * What the editor's fields hold, as typed. [Serializable] so [ShoppingScreen] keeps it across a
@@ -67,64 +75,79 @@ internal fun ShoppingItemEditor(
     onDismiss: () -> Unit,
 ) {
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
+        // No horizontal padding of its own: the inset group pads the screen margin itself.
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                // Kept: the sheet is its own window, outside the accessory's union rule (spec §2).
                 .imePadding()
-                .padding(horizontal = Spacing.screenMargin)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Text(
                 stringResource(R.string.shopping_editor_title),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
+                modifier = ScreenEdge.semantics { heading() },
             )
-            OutlinedTextField(
-                value = draft.name,
-                onValueChange = { onDraft(draft.copy(name = it)) },
-                label = { Text(stringResource(R.string.shopping_field_name)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Next,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = draft.quantity,
-                onValueChange = { onDraft(draft.copy(quantity = it)) },
-                label = { Text(stringResource(R.string.shopping_field_quantity)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(stringResource(R.string.shopping_field_aisle), style = MaterialTheme.typography.labelLarge)
-            // Wrapping, not scrolling, as ExpenseEditorSheet's categories: ten never hide off-screen.
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                ShoppingAisle.entries.forEach { aisle ->
-                    FilterChip(
-                        selected = draft.aisle == aisle,
-                        onClick = { onDraft(draft.copy(aisle = aisle)) },
-                        label = { Text(stringResource(aisle.label)) },
-                        leadingIcon = {
-                            Icon(
-                                painterResource(aisle.icon),
-                                contentDescription = null,
-                                Modifier.size(FilterChipDefaults.IconSize),
-                            )
-                        },
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    )
-                }
+            // Fields inside an inset group with no outline (spec §4 editor sheets).
+            InsetGroup {
+                TextField(
+                    value = draft.name,
+                    onValueChange = { onDraft(draft.copy(name = it)) },
+                    label = { Text(stringResource(R.string.shopping_field_name)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next,
+                    ),
+                    colors = insetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InsetSeparator()
+                TextField(
+                    value = draft.quantity,
+                    onValueChange = { onDraft(draft.copy(quantity = it)) },
+                    label = { Text(stringResource(R.string.shopping_field_quantity)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    colors = insetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            error?.let { SuperinInlineError(it) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Text(
+                stringResource(R.string.shopping_field_aisle),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = ScreenEdge,
+            )
+            // No spacedBy here: the row below brings its own gap, so the gap opens and closes
+            // with it instead of hopping at either end of the animation.
+            Column(Modifier.fillMaxWidth()) {
+                // Wrapping, not scrolling, as ExpenseEditorSheet's categories: ten never hide off-screen.
+                FlowRow(
+                    ScreenEdge.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    ShoppingAisle.entries.forEach { aisle ->
+                        CapsuleChip(
+                            selected = draft.aisle == aisle,
+                            onClick = { onDraft(draft.copy(aisle = aisle)) },
+                            label = stringResource(aisle.label),
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(aisle.icon),
+                                    contentDescription = null,
+                                    Modifier.size(FilterChipDefaults.IconSize),
+                                )
+                            },
+                        )
+                    }
+                }
+                AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
+            }
+            Row(ScreenEdge.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Button(onClick = onSave, enabled = draft.canSave, shape = PillShape) {
                     Text(stringResource(R.string.shopping_save))
                 }

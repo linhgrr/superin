@@ -6,6 +6,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -76,6 +79,7 @@ import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.appNameOf
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -328,7 +332,7 @@ internal fun Shell(
     // The tab the user is *inside*, which on a plugin route is the tab that launched
     // it: a plugin screen is a detail pushed over a tab, not a fifth tab. Lighting that
     // tab is what makes the screen's two exits one model instead of two unexplained
-    // ones -- the top bar's back arrow returns to the tab below, and so does tapping
+    // ones -- the Back circle returns to the tab below, and so does tapping
     // that tab in the bar. It is also why the bar stays on screen on a plugin route
     // rather than being hidden: it is usable from there, and now says where "there" is.
     //
@@ -373,9 +377,9 @@ internal fun Shell(
     // belong in a file a screen redesign may rewrite. Null means "not known yet", which
     // routeForCard falls back from rather than reading as "nothing is installed".
     val entitledAppIds by storeViewModel.entitledAppIds.collectAsStateWithLifecycle()
-    // One collector, three readers: the chat cards' app names, the plugin route's top
-    // bar title, and the Chat screen's catalogue. Collected here rather than a second
-    // time downstream, where two copies of one flow would be two things to keep in step.
+    // One collector, two readers: the chat cards' app names and the Chat screen's catalogue.
+    // Collected here rather than a second time downstream, where two copies of one flow
+    // would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
     val openActivityTarget = { target: ActivityTarget ->
         when (target) {
@@ -536,6 +540,12 @@ internal fun Shell(
                     .widthIn(max = SignedInMaxWidth)
                     .fillMaxHeight()
                     .testTag(SHELL_CONTENT_TAG),
+                // A plain cross-fade on the shared spec, not Navigation's 700 ms default; no slide, so
+                // the floating chrome (bar, circles) stays put while the route under it changes.
+                enterTransition = { fadeIn(Motion.fast()) },
+                exitTransition = { fadeOut(Motion.fast()) },
+                popEnterTransition = { fadeIn(Motion.fast()) },
+                popExitTransition = { fadeOut(Motion.fast()) },
             ) {
                 composable("chat") {
                     // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
@@ -614,7 +624,8 @@ internal fun Shell(
                             bundled = bundled,
                             apps = storeState.apps,
                             entitledAppIds = entitledAppIds,
-                            onBack = { navController.popBackStack() },
+                            // The entry's lifecycle, as the plugin Back circle: a double tap pops once.
+                            onBack = dropUnlessResumed { navController.popBackStack() },
                             onOpen = openActivityTarget,
                         )
                     }
@@ -653,7 +664,7 @@ internal fun Shell(
                     Box(Modifier.fillMaxSize().clearOfTabBar()) {
                         BillingRoute(
                             billingViewModel,
-                            onClose = { navController.popBackStack() },
+                            onClose = dropUnlessResumed { navController.popBackStack() },
                             onPurchased = { navController.popBackStack() },
                         )
                     }

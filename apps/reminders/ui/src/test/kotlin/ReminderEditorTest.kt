@@ -2,6 +2,10 @@ package com.superin.apps.reminders
 
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -198,5 +202,46 @@ class ReminderEditorTest {
 
         compose.onNodeWithText("Take pills").assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_repeat_week)).assertIsSelected()
+    }
+
+    @Test
+    fun `the repeat kinds are one capsule segmented control with the draft's kind selected`() {
+        val draft = newDraft()
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+        val segments = compose.onAllNodes(tab).assertCountEquals(RepeatKind.entries.size)
+        // The segments run in RepeatKind order, so the draft's own kind names the one selected.
+        segments[draft.kind.ordinal].assertIsSelected()
+    }
+
+    @Test
+    fun `a label that changes in place cross-fades, and only the new text is spoken mid-fade`() {
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = newDraft(), isNew = true, onDismiss = {}, onSave = {}) }
+        }
+        compose.mainClock.autoAdvance = false
+
+        // Daily to Weekly: the stepper's label swaps in place.
+        compose.onNodeWithText(string(R.string.reminders_repeat_week)).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_FADE_MS)
+        compose.onNodeWithText(string(R.string.reminders_interval_weeks, 1)).assertExists()
+        compose.onNodeWithText(string(R.string.reminders_interval_days, 1)).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(SETTLED_MS)
+
+        // Weekly to Once: the date row's label swaps from "Starts on" to "Date".
+        compose.onNodeWithText(string(R.string.reminders_repeat_once)).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(MID_FADE_MS)
+        compose.onNodeWithText(string(R.string.reminders_field_date)).assertExists()
+        compose.onNodeWithText(string(R.string.reminders_field_start)).assertDoesNotExist()
+    }
+
+    private companion object {
+        const val MID_FADE_MS = 100L
+        const val SETTLED_MS = 2_000L
     }
 }

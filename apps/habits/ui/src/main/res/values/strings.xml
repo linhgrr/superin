@@ -22,7 +22,7 @@
     <!-- Screen -->
     <string name="habits_add">Add habit</string>
     <string name="habits_empty_title">No habits yet</string>
-    <string name="habits_empty_body">Tap + to start one, or tell Superin what you did today.</string>
+    <string name="habits_empty_body">Tap Add habit to start one, or tell Superin what you did today.</string>
     <plurals name="habits_done_today">
         <item quantity="one">%1$d of %2$d done today</item>
         <item quantity="other">%1$d of %2$d done today</item>

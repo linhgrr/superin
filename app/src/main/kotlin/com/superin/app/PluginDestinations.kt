@@ -1,33 +1,53 @@
 package com.superin.app
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.ui.AgentAvatar
-import com.superin.platform.sdk.ui.AppIcon
-import com.superin.platform.sdk.ui.AppTile
+import com.superin.platform.sdk.ui.FloatingCircle
+import com.superin.platform.sdk.ui.FloatingCircleButton
+import com.superin.platform.sdk.ui.FloatingCircleSize
+import com.superin.platform.sdk.ui.FloatingTouchHeight
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.R as SdkR
+
+/** The Ask Superin avatar inside its 44 dp circle. */
+private val AskAvatarSize = 32.dp
 
 /**
- * Registers one navigation destination per bundled plugin: the shell's chrome, and
- * the plugin's own content underneath it.
+ * How far a plugin route's floating circles reach below the shell's top chrome (status bar + 8 dp):
+ * the 44 dp circle's visible bottom -- 2 dp into its 48 dp box, plus 44 -- and a gap. With the
+ * shell's 8 dp that is spec §2's status bar + 62 dp (10 + 44 + 8), one number for seven plugins.
+ */
+internal val PluginControlsHeight: Dp = (FloatingTouchHeight + FloatingCircleSize) / 2 + Spacing.sm
+
+/**
+ * Registers one navigation destination per bundled plugin: the plugin's own content, and the
+ * shell's floating circles over it (spec §2).
  *
  * Extracted from the shell's NavHost rather than left inline, because this is the
  * only code that knows how a card's params reach a plugin — the route pattern, the
@@ -37,18 +57,17 @@ import com.superin.platform.sdk.ui.theme.Spacing
  * Both now fail it. The `remember` below is still not covered — see that test's own
  * KDoc for why it cannot be.
  *
- * The top bar lives here rather than in the NavHost block for the same reason: what a
- * plugin destination *is* in this shell is one fact, in the one file whose test drives
- * it, and the NavHost is left naming destinations instead of drawing them.
+ * The circles live here rather than in the NavHost block for the same reason: what a plugin
+ * destination *is* in this shell is one fact, in the one file whose test drives it. The plugin
+ * draws its own large title and lays out under the chrome by [LocalChromeInsets], which this adds
+ * the circles' row to; it draws under the floating bar, as Store, My apps and Chat do.
  *
- * Until F4 draws plugin routes for the floating bar, each one is kept clear of it ([clearOfTabBar]).
- *
- * @param onBack what the back arrow does. A lambda rather than the NavController,
- *   because "pop the plugin off the stack" is the only thing this needs from it.
- * @param onAskSuperin what the top bar's Superin button does: the shell switches to Chat
- *   and asks the composer for focus.
+ * @param onBack what the Back circle does, at most once per visit (taps during the exit fade are
+ *   dropped). A lambda rather than the NavController, because "pop the plugin off the stack" is
+ *   the only thing this needs from it.
+ * @param onAskSuperin what the avatar circle does: the shell switches to Chat and asks the
+ *   composer for focus.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 internal fun NavGraphBuilder.pluginDestinations(
     entries: List<AppEntry>,
     platform: PlatformContext,
@@ -67,44 +86,52 @@ internal fun NavGraphBuilder.pluginDestinations(
             // parent recomposes — re-running the Base64 decode each time, and breaking
             // the `LaunchedEffect(params)` that AppEntry.Content's own docs recommend.
             val params = remember(raw) { AppRegistry.decodeParams(raw) }
-            Column(Modifier.clearOfTabBar()) {
-                TopAppBar(
-                    title = {
-                        // The route this destination IS, not the shell's current
-                        // route -- reading the latter titled the bar from whatever
-                        // the back stack happened to be showing. The title is the
-                        // app's own name in the app's language (appNameOf's rule),
-                        // which is the entry's title: this destination exists only
-                        // for a bundled app, so the catalogue's name, used only for
-                        // an app this build lacks, never applies here.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppTile(AppIcon.Drawable(entry.iconRes), entry.accent, 32.dp)
-                            Spacer(Modifier.width(Spacing.sm))
-                            Text(stringResource(entry.titleRes))
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = onAskSuperin) {
-                            AgentAvatar(
-                                thinking = false,
-                                size = 32.dp,
-                                contentDescription = stringResource(R.string.cd_ask_superin),
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_arrow_back),
-                                contentDescription = stringResource(
-                                    com.superin.platform.sdk.R.string.superin_cd_back,
-                                ),
-                            )
-                        }
-                    },
+            // Here, where the lifecycle owner is this route's back-stack entry: a second tap during
+            // the exit fade (entry no longer RESUMED) is dropped instead of popping the tab below too.
+            val back = dropUnlessResumed(block = onBack)
+            val chrome = LocalChromeInsets.current
+            val pluginChrome = remember(chrome) { chrome.add(WindowInsets(top = PluginControlsHeight)) }
+            Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalChromeInsets provides pluginChrome) { entry.Content(platform, params) }
+                // Drawn after the plugin, so it floats over the list; placed under the shell's top chrome.
+                PluginTopControls(
+                    back,
+                    onAskSuperin,
+                    Modifier.windowInsetsPadding(chrome.only(WindowInsetsSides.Top)),
                 )
-                entry.Content(platform, params)
             }
+        }
+    }
+}
+
+/**
+ * "‹" Back on the left, Superin on the right (spec §2). The large title is the plugin's, so a
+ * scrolled plugin shows only these two -- the spec's known trade-off.
+ */
+@Composable
+private fun PluginTopControls(onBack: () -> Unit, onAskSuperin: () -> Unit, modifier: Modifier = Modifier) {
+    // Read before the plugin's list, which draws from the top of the window under these.
+    Box(
+        modifier
+            .fillMaxWidth()
+            .semantics {
+                isTraversalGroup = true
+                traversalIndex = -1f
+            },
+    ) {
+        FloatingCircleButton(
+            SdkR.drawable.superin_ic_chevron_left,
+            contentDescription = stringResource(SdkR.string.superin_cd_back),
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = FloatingCircleEdgeInset),
+        )
+        FloatingCircle(
+            onClick = onAskSuperin,
+            contentDescription = stringResource(R.string.cd_ask_superin),
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = FloatingCircleEdgeInset),
+        ) {
+            // The circle carries the name; the avatar saying it too would be read twice.
+            AgentAvatar(thinking = false, size = AskAvatarSize, contentDescription = null)
         }
     }
 }

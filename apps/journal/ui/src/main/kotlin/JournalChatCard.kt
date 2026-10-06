@@ -108,7 +108,7 @@ private fun Pill(text: String) = Text(
     text,
     style = MaterialTheme.typography.labelMedium,
     modifier = Modifier
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PillShape)
+        .background(SuperinTheme.colors.grayFill, PillShape)
         .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
 )
 
