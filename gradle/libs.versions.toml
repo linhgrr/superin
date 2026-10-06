@@ -24,6 +24,9 @@ serializationJson = "1.11.0"
 coroutines = "1.11.0"
 junit = "4.13.2"
 robolectric = "4.16.1"
+# Records every SDK @Preview as a PNG (record-only until F5). The scanner finds the previews.
+roborazzi = "1.76.0"
+composablePreviewScanner = "0.9.3"
 # Robolectric ships no android-all for API 37 yet; 36 runs the same bytecode.
 robolectricAndroidAll = "16-robolectric-13921718-i7"
 credentials = "1.6.0"
@@ -81,6 +84,10 @@ firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version =
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+roborazzi-previewscanner = { module = "io.github.takahirom.roborazzi:roborazzi-compose-preview-scanner-support", version.ref = "roborazzi" }
+composable-preview-scanner = { module = "io.github.sergio-sastre.ComposablePreviewScanner:android", version.ref = "composablePreviewScanner" }
 robolectric-android-all = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll" }
 # Both BOM-versioned. -junit4 is the test API; -manifest supplies the empty Activity
 # createComposeRule() hosts the composition in, and is debug-only so it never ships.
@@ -104,3 +111,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 google-services = { id = "com.google.gms.google-services", version = "4.4.2" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
