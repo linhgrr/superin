@@ -1,19 +1,35 @@
 package com.superin.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingViewModel
@@ -29,6 +45,7 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.TokenPair
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -263,6 +280,8 @@ class ShellNavigationTest {
         compose.waitForIdle()
     }
 
+    private fun barTop() = compose.onNodeWithTag(TAB_BAR_TAG).getUnclippedBoundsInRoot().top
+
     /** The reported repro, up to the point of the bug: Store tab, then *Open* on the card. */
     private fun openTodoFromTheStore() {
         tap(R.string.tab_store)
@@ -387,20 +406,29 @@ class ShellNavigationTest {
 
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w700dp-h600dp")
-    fun `at 600 dp and wider the rail shows all four tabs and selecting one works`() {
+    fun `at 600 dp and wider the capsule bar is centred, capped, and still switches tabs`() {
+        // The rail is gone (spec §2): one floating bar serves every width.
         start()
 
-        listOf(R.string.tab_chat, R.string.tab_store, R.string.tab_apps, R.string.tab_profile)
-            .forEach { compose.onNodeWithText(string(it)).assertIsDisplayed() }
-        tap(R.string.tab_store)
+        val bar = compose.onNodeWithTag(TAB_BAR_TAG).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val cap = with(Density(RuntimeEnvironment.getApplication())) { TabBarMaxWidth.toPx() }
+        assertTrue("bar is ${bar.width}px, cap $cap", bar.width <= cap + 1f)
+        assertEquals(root.center.x, bar.center.x, 1f)
+        listOf(R.string.tab_chat, R.string.tab_store, R.string.tab_apps, R.string.tab_profile).forEach {
+            compose.onNode(hasText(string(it)) and isSelectable() and hasAnyAncestor(hasTestTag(TAB_BAR_TAG)))
+                .assertIsDisplayed()
+        }
 
-        // The tab itself, not just its label: the Store's header says the same word.
+        compose.onNode(hasText(string(R.string.tab_store)) and isSelectable()).performClick()
+        compose.waitForIdle()
+
         compose.onNode(hasText(string(R.string.tab_store)) and isSelectable()).assertIsSelected()
     }
 
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w1000dp-h800dp")
-    fun `on a tablet the signed-in content is a column of at most 840 dp, beside the rail`() {
+    fun `on a tablet the signed-in content is a column of at most 840 dp`() {
         start()
         tap(R.string.tab_profile)
 
@@ -409,6 +437,61 @@ class ShellNavigationTest {
         assertTrue("content is ${content.width}px, cap $max", content.width <= max + 1f)
         // Not just narrower than the window: the cap is what set it, so the column is really there.
         assertTrue(content.width >= max - 1f)
+    }
+
+    @Test
+    fun `the floating bar never covers the Chat composer`() {
+        // Spec §2's interim rule: Chat is not migrated until F3, so the shell keeps it clear of the bar.
+        start()
+
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+
+        assertTrue("composer ends at ${field.bottom}, bar starts at ${barTop()}", field.bottom <= barTop())
+    }
+
+    @Test
+    fun `the floating bar never covers a plugin screen`() {
+        start()
+        openTodoFromTheStore()
+
+        // The plugin's scroll node, which fills its whole destination, so its bottom is the route's.
+        // TestAppEntry puts verticalScroll on the empty-state Text itself, so the text may be the
+        // scroll node or sit under it: match both, never the text's own line height.
+        val empty = hasText(string(R.string.apps_empty_title))
+        val body = compose.onNode(hasScrollAction() and (empty or hasAnyDescendant(empty))).getUnclippedBoundsInRoot()
+
+        assertTrue("plugin ends at ${body.bottom}, bar starts at ${barTop()}", body.bottom <= barTop())
+    }
+
+    @Test
+    fun `under the interim padding a screen's own imePadding lands on the keyboard, not a bar above it`() {
+        // Spec §2: the bottom is ime.union(chrome), never the sum. Robolectric has no keyboard, so a
+        // fixed inset stands in for WindowInsets.ime -- imePadding() is windowInsetsPadding(ime).
+        val keyboard = 300.dp
+        compose.setContent {
+            CompositionLocalProvider(LocalChromeInsets provides WindowInsets(bottom = TabBarClearance)) {
+                Box(Modifier.fillMaxSize().clearOfTabBar()) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets(bottom = keyboard)).testTag("screen"))
+                }
+            }
+        }
+
+        val screen = compose.onNodeWithTag("screen").getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - keyboard).value, screen.bottom.value, 1f)
+    }
+
+    @Test
+    fun `Profile's last line scrolls clear of the floating bar`() {
+        start()
+        tap(R.string.tab_profile)
+
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val version = RuntimeEnvironment.getApplication().getString(R.string.profile_version, BuildConfig.VERSION_NAME)
+        val line = compose.onNodeWithText(version).getUnclippedBoundsInRoot()
+        assertTrue("version ends at ${line.bottom}, bar starts at ${barTop()}", line.bottom <= barTop())
     }
 
     @Test
@@ -475,6 +558,9 @@ class ShellNavigationTest {
         compose.onNodeWithText(
             string(R.string.store_installed_banner).format(string(R.string.test_app_notes), prompt),
         ).assertIsDisplayed()
+        // The shell's host is lifted above the floating bar, not drawn behind it.
+        val banner = compose.onNodeWithText(string(R.string.store_installed_try)).getUnclippedBoundsInRoot()
+        assertTrue("banner ends at ${banner.bottom}, bar starts at ${barTop()}", banner.bottom <= barTop())
 
         tap(R.string.store_installed_try)
 

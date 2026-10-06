@@ -281,10 +281,11 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 }
 
 /**
- * What the floating chrome covers, provided by the shell (spec §2): top = status bar + the
- * floating-controls row, bottom = navigation bar + tab-bar clearance. A WindowInsets, not
- * PaddingValues, so the accessory can take `ime.union(...)` -- the larger of keyboard and tab
- * bar, never their sum. Zero by default: previews and tests have no shell.
+ * What the floating chrome covers, provided by the shell (spec §2). Top: the status bar plus the
+ * gap the shell's floating controls need -- 8 dp on a tab root, where the one circle shares the
+ * large title's row (F4 adds plugin routes' row). Bottom: the navigation bar plus the tab bar's
+ * clearance. A WindowInsets, not PaddingValues, so the accessory can take `ime.union(...)` -- the
+ * larger of keyboard and tab bar, never their sum. Zero by default: previews and tests have no shell.
  */
 val LocalChromeInsets = staticCompositionLocalOf { WindowInsets(0, 0, 0, 0) }
 
