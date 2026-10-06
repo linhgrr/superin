@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -204,8 +206,9 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier) {
 
 /**
  * iOS's segmented control: a gray capsule track, the selected segment a raised thumb that slides
- * between segments. Each segment is a Tab in one selectable group, 48 dp tall for touch; the
- * 34 dp visual is drawn inside.
+ * between segments. Each segment is a Tab in one selectable group, or a RadioButton when [role] says
+ * the control is a form choice (Reminders' repeat, Journal's mood), 48 dp tall for touch; the 34 dp
+ * visual is drawn inside.
  */
 @Composable
 fun CapsuleSegmentedControl(
@@ -213,6 +216,7 @@ fun CapsuleSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    role: Role = Role.Tab,
 ) {
     val c = SuperinTheme.colors
     // The 34 dp track is drawn behind, centred in the 48 dp row, so each segment's own
@@ -254,7 +258,7 @@ fun CapsuleSegmentedControl(
                     Modifier
                         .weight(1f)
                         .heightIn(min = FloatingTouchHeight)
-                        .selectable(selected = index == selectedIndex, role = Role.Tab, onClick = { onSelect(index) }),
+                        .selectable(selected = index == selectedIndex, role = role, onClick = { onSelect(index) }),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -264,6 +268,12 @@ fun CapsuleSegmentedControl(
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        // At large text a long label shrinks toward labelSmall before it would cut off
+                        // (carry 6); TalkBack reads the whole label either way.
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
+                        ),
                     )
                 }
             }
@@ -291,10 +301,24 @@ fun Modifier.thumbAt(index: Int): Modifier {
  * One row of an inset group inside a LazyColumn (spec §2): card fill, 24 dp corners on the
  * group's first and last row, inset 16 dp from the screen edge. Put an [InsetSeparator] at the
  * top of the row's own content for every row but the first, so it sits on the card.
+ *
+ * The corners ease with [Motion.medium] when the row's place in its group changes -- a row
+ * inserted under it, the row below deleted, the row moving into another group -- so a corner
+ * rounds or squares off as the rows settle instead of in one frame.
  */
 @Composable
 fun Modifier.insetGroupItem(index: Int, count: Int): Modifier {
-    val shape = insetGroupShape(index, count)
+    val top by animateDpAsState(
+        if (index == 0) LargeCorner else 0.dp,
+        Motion.medium(Dp.VisibilityThreshold),
+        label = "groupTop",
+    )
+    val bottom by animateDpAsState(
+        if (index == count - 1) LargeCorner else 0.dp,
+        Motion.medium(Dp.VisibilityThreshold),
+        label = "groupBottom",
+    )
+    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
     return this.padding(horizontal = Spacing.screenMargin).background(SuperinTheme.colors.card, shape).clip(shape)
 }
 
@@ -335,8 +359,6 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
  * Colours for an M3 TextField inside an [InsetGroup] (spec §4 editor sheets: fields in inset groups
  * with no outline): no container of its own, since the group is the card, and no indicator line.
  * The floating label stays, so the field keeps its name once it holds text (WCAG 3.3.2).
- * The error underline is transparent too, so an error state needs `supportingText` (or an icon) from
- * the caller; otherwise the error shows by colour only.
  */
 @Composable
 fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
@@ -347,7 +369,9 @@ fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
-    errorIndicatorColor = Color.Transparent,
+    // Not transparent: in error the line comes back in the error colour, so the state has a shape as
+    // well as a colour (WCAG 1.4.1). A field in error should still say why in supportingText.
+    errorIndicatorColor = MaterialTheme.colorScheme.error,
 )
 
 /**
