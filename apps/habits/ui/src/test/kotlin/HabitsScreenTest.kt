@@ -1,33 +1,53 @@
 package com.superin.apps.habits
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.apps.habits.generated.HabitStats
 import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +59,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private val TODAY = LocalDate.of(2026, 10, 5)
+
+/** The test's frame around the screen: the bounds the frame tests measure against. */
+private const val FRAME = "frame"
+
+/** The shell's bottom chrome in the frame tests: a navigation bar plus the floating tab bar. */
+private val SHELL_CHROME = WindowInsets(bottom = 100.dp)
 
 /** A HabitSummary literal; [week] is seven 0/1 digits, oldest first. */
 private fun habit(id: String, name: String, streak: Int = 0, week: String = "0000000") = HabitSummary(
@@ -82,6 +108,8 @@ class HabitsScreenTest {
         height: Dp = 640.dp,
         // The open sheet, as the ViewModel would hold it.
         detail: HabitDetail? = null,
+        // The shell's chrome around the plugin: zero unless a test is about the frame.
+        chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
         onCreate: (String, () -> Unit) -> Unit = { name, done ->
             calls += "create $name"
             done()
@@ -89,24 +117,26 @@ class HabitsScreenTest {
     ) {
         shown = ScreenState.Data(HabitsContent(habits, TODAY, detail))
         compose.setContent {
-            SuperinTheme {
-                Box(Modifier.fillMaxWidth().height(height)) {
-                    HabitsScreen(
-                        state = shown,
-                        openHabitId = openHabitId,
-                        onOpenConsumed = { calls += "consumed" },
-                        onRefresh = {},
-                        onToggle = { id, day, on -> calls += "toggle $id $day $on" },
-                        onOpenHabit = { calls += "open $it" },
-                        onCloseHabit = { calls += "close" },
-                        onCreate = onCreate,
-                        onRename = { id, name, done ->
-                            calls += "rename $id $name"
-                            done()
-                        },
-                        onDelete = { calls += "delete $it" },
-                        onErrorShown = {},
-                    )
+            CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                SuperinTheme {
+                    Box(Modifier.fillMaxWidth().height(height).testTag(FRAME)) {
+                        HabitsScreen(
+                            state = shown,
+                            openHabitId = openHabitId,
+                            onOpenConsumed = { calls += "consumed" },
+                            onRefresh = {},
+                            onToggle = { id, day, on -> calls += "toggle $id $day $on" },
+                            onOpenHabit = { calls += "open $it" },
+                            onCloseHabit = { calls += "close" },
+                            onCreate = onCreate,
+                            onRename = { id, name, done ->
+                                calls += "rename $id $name"
+                                done()
+                            },
+                            onDelete = { calls += "delete $it" },
+                            onErrorShown = {},
+                        )
+                    }
                 }
             }
         }
@@ -191,13 +221,13 @@ class HabitsScreenTest {
         setScreen(emptyList())
 
         compose.onNodeWithText(string(R.string.habits_empty_title)).assertIsDisplayed()
-        compose.onNodeWithContentDescription(string(R.string.habits_add)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.habits_add)).assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
     fun `the add button opens a blank editor whose Save creates the trimmed name`() {
         setScreen(emptyList())
-        compose.onNodeWithContentDescription(string(R.string.habits_add)).performClick()
+        compose.onNodeWithText(string(R.string.habits_add)).performClick()
         compose.onNodeWithText(string(R.string.habits_save)).assertIsNotEnabled()
 
         compose.onNodeWithText(string(R.string.habits_field_name)).performTextInput("  Read  ")
@@ -211,7 +241,10 @@ class HabitsScreenTest {
     fun `a habit a chat card points at is scrolled to and opened, once`() {
         setScreen((1..30).map { habit("h$it", "Habit $it") }, openHabitId = "h25", height = 320.dp)
 
-        compose.onNodeWithText("Habit 25", useUnmergedTree = true).assertIsDisplayed()
+        val name = compose.onNodeWithText("Habit 25", useUnmergedTree = true).assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        // The row's top edge, plus its 16 dp padding: the habit is the first row on screen.
+        assertTrue("Habit 25 starts at ${name.top}", name.top < Spacing.xxl)
         assertEquals(listOf("open h25", "consumed"), calls)
     }
 
@@ -234,7 +267,7 @@ class HabitsScreenTest {
                 shown = ScreenState.Data(HabitsContent(emptyList(), TODAY), error = failure)
             },
         )
-        compose.onNodeWithContentDescription(string(R.string.habits_add)).performClick()
+        compose.onNodeWithText(string(R.string.habits_add)).performClick()
         compose.onNodeWithText(string(R.string.habits_field_name)).performTextInput("Read")
         compose.onNodeWithText(string(R.string.habits_save)).performClick()
         compose.waitForIdle()
@@ -242,6 +275,99 @@ class HabitsScreenTest {
         compose.onNodeWithText(string(R.string.habits_save)).assertIsDisplayed()
         // Inline in the sheet; the screen's snackbar is suppressed, so it is not drawn twice.
         compose.onAllNodesWithText(string(R.string.habits_limit_reached)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `the add button is there but disabled until the first load lands`() {
+        // A create before the list loads would land nowhere: the ViewModel only updates a loaded list.
+        setScreen(emptyList())
+        shown = ScreenState.Loading
+
+        compose.onNodeWithText(string(R.string.habits_add)).assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the large title is the list's first item`() {
+        setScreen(listOf(habit("h1", "Read")))
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.habits_title)) and isHeading())
+    }
+
+    @Test
+    fun `the last habit scrolls clear of the tab bar and the accessory`() {
+        setScreen((1..30).map { habit("h$it", "Habit $it") }, chrome = SHELL_CHROME)
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val accessory = compose.onNodeWithText(string(R.string.habits_add)).getUnclippedBoundsInRoot()
+        // Today's dot is the bottom of a habit's row, and the last one composed is Habit 30's.
+        val last = compose.onAllNodesWithContentDescription(
+            dateFormat.format(TODAY),
+        ).onLast().getUnclippedBoundsInRoot()
+        assertTrue(
+            "last habit ends at ${last.bottom}, accessory starts at ${accessory.top}",
+            last.bottom <= accessory.top,
+        )
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec section 2: the accessory's bottom is ime.union(chrome); with no keyboard, that is the chrome alone.
+        setScreen(listOf(habit("h1", "Read")), chrome = SHELL_CHROME)
+
+        val frame = compose.onNodeWithTag(FRAME).getUnclippedBoundsInRoot()
+        val accessory = compose.onNodeWithText(string(R.string.habits_add)).getUnclippedBoundsInRoot()
+        assertEquals((frame.bottom - 100.dp - Spacing.sm).value, accessory.bottom.value, 1f)
+    }
+
+    @Test
+    fun `a check-in cross-fades the done-today line and speaks only the new count`() {
+        setScreen(listOf(habit("h1", "Read"), habit("h2", "Run")))
+        val before = plural(R.plurals.habits_done_today, 2, 0, 2)
+        val after = plural(R.plurals.habits_done_today, 2, 1, 2)
+        compose.onNodeWithText(before).assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread {
+            shown =
+                ScreenState.Data(HabitsContent(listOf(habit("h1", "Read", 1, "0000001"), habit("h2", "Run")), TODAY))
+        }
+        // One frame composes the new line; reading the tree lays it out, and the next frame starts its fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText(before).assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade the old line is still drawn but no longer spoken: one count.
+        compose.onNodeWithText(after).assertExists()
+        compose.onNodeWithText(before).assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText(after).assertExists()
+    }
+
+    @Test
+    fun `the stats cross-fade in over the spinner, and mid-fade only the stats are spoken`() {
+        setScreen(listOf(habit("h1", "Read", streak = 3)), detail = HabitDetail("h1"))
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread {
+            shown =
+                ScreenState.Data(
+                    HabitsContent(listOf(habit("h1", "Read", streak = 3)), TODAY, HabitDetail("h1", stats)),
+                )
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade the spinner is still drawn but no longer spoken; the stats are.
+        compose.onNode(hasText("9") and hasText(string(R.string.habits_stat_total))).assertExists()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNode(hasText("9") and hasText(string(R.string.habits_stat_total))).assertIsDisplayed()
     }
 
     @Test

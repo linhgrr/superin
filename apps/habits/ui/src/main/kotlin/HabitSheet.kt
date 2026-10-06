@@ -1,6 +1,10 @@
 package com.superin.apps.habits
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,8 +31,12 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoading
+import com.superin.platform.sdk.ui.SuperinSheet
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
+import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -68,7 +76,7 @@ internal fun HabitSheet(
     onDismiss: () -> Unit,
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(
+    SuperinSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -87,17 +95,32 @@ internal fun HabitSheet(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            val stats = detail.stats
-            if (stats != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    StatTile(stats.streak, R.string.habits_stat_streak, Modifier.weight(1f))
-                    StatTile(stats.bestStreak, R.string.habits_stat_best, Modifier.weight(1f))
-                    StatTile(stats.total, R.string.habits_stat_total, Modifier.weight(1f))
+            // The stats land after the sheet opens: the spinner cross-fades into them. The content is
+            // keyed on whether they have arrived, so a refetch after a check-in updates in place.
+            AnimatedContent(
+                detail.stats,
+                transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
+                contentKey = { it != null },
+                label = "stats",
+            ) { stats ->
+                // The outgoing child stays composed while it fades: only the one matching the current
+                // state keeps its semantics, so TalkBack never reads the spinner and the stats together.
+                Column(
+                    Modifier.semanticsOnlyWhen((stats != null) == (detail.stats != null)),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    if (stats != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            StatTile(stats.streak, R.string.habits_stat_streak, Modifier.weight(1f))
+                            StatTile(stats.bestStreak, R.string.habits_stat_best, Modifier.weight(1f))
+                            StatTile(stats.total, R.string.habits_stat_total, Modifier.weight(1f))
+                        }
+                        SectionHeader(stringResource(R.string.habits_last_12_weeks))
+                        CheckInGrid(stats.days, today)
+                    } else if (detail.error == null) {
+                        SuperinLoading()
+                    }
                 }
-                SectionHeader(stringResource(R.string.habits_last_12_weeks))
-                CheckInGrid(stats.days, today)
-            } else if (detail.error == null) {
-                SuperinLoading()
             }
             (detail.error ?: error)?.let { SuperinInlineError(it) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +161,8 @@ internal fun HabitSheet(
 private fun StatTile(value: Int, @StringRes label: Int, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
+            // On card (the sheet's elevatedCard), not grayFill: the label2 caption on grayFill is 4.13:1 and fails AA.
+            .background(SuperinTheme.colors.card, MaterialTheme.shapes.medium)
             .padding(Spacing.md)
             // One stop for TalkBack: "12, Current streak".
             .semantics(mergeDescendants = true) {},
@@ -176,9 +200,9 @@ private fun CheckInGrid(days: List<String>, today: LocalDate) {
                         } else {
                             cell.background(
                                 if (day in checked) {
-                                    MaterialTheme.colorScheme.tertiary
+                                    SuperinTheme.colors.tint
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                    SuperinTheme.colors.grayFill
                                 },
                                 MaterialTheme.shapes.extraSmall,
                             )
