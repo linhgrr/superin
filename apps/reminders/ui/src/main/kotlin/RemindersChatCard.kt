@@ -4,10 +4,8 @@ import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -28,6 +26,7 @@ import com.superin.platform.sdk.generated.Repeat
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -159,23 +158,18 @@ internal fun ReminderChatCard(
         onClick = onEdit.takeUnless { ui.deleted },
         actions = if (ui.deleted) {
             if (ui.canUndo) {
-                { TextButton(onClick = onUndo) { Text(stringResource(R.string.reminders_undo)) } }
+                { CardAction(stringResource(R.string.reminders_undo), onUndo) }
             } else {
                 null
             }
         } else {
             {
-                onEdit?.let { edit ->
-                    TextButton(onClick = edit) { Text(stringResource(R.string.reminders_card_edit)) }
-                }
-                TextButton(
-                    onClick = onDelete,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(R.string.reminders_card_delete)) }
+                onEdit?.let { edit -> CardAction(stringResource(R.string.reminders_card_edit), edit) }
+                CardAction(stringResource(R.string.reminders_card_delete), onDelete, destructive = true)
             }
         },
     ) {
-        Text(card.text, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(card.text, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (ui.deleted) {
             CardLine(stringResource(R.string.reminders_deleted))
         } else {

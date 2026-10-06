@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -14,6 +13,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.R as SdkR
@@ -41,10 +41,10 @@ internal fun NoteChatCard(card: ChatNote, onOpen: (() -> Unit)?) {
         event = stringResource(R.string.notes_card_saved),
         onClick = onOpen,
         actions = onOpen?.let { open ->
-            { TextButton(onClick = open) { Text(stringResource(SdkR.string.superin_action_open)) } }
+            { CardAction(stringResource(SdkR.string.superin_action_open), open) }
         },
     ) {
-        Text(card.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(card.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         card.excerpt?.let {
             Text(
                 it,

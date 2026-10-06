@@ -27,6 +27,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -156,12 +157,12 @@ internal fun ShoppingChatCard(
         },
         onClick = onOpen,
         actions = onOpen?.let { open ->
-            { TextButton(onClick = open) { Text(stringResource(SdkR.string.superin_action_open)) } }
+            { CardAction(stringResource(SdkR.string.superin_action_open), open) }
         },
     ) {
         Text(
             stringResource(R.string.shopping_list_title),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() },
         )
         card.rows.forEach { row ->

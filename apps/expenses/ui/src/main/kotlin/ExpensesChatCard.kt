@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,6 +25,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -153,16 +152,11 @@ internal fun ExpensesChatCard(
         ),
         onClick = onOpen.takeUnless { ui.deleted },
         actions = if (ui.deleted) {
-            { TextButton(onClick = onUndo) { Text(stringResource(R.string.expenses_undo)) } }
+            { CardAction(stringResource(R.string.expenses_undo), onUndo) }
         } else {
             {
-                onOpen?.let { open ->
-                    TextButton(onClick = open) { Text(stringResource(R.string.expenses_card_edit)) }
-                }
-                TextButton(
-                    onClick = onDelete,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(R.string.expenses_delete)) }
+                onOpen?.let { open -> CardAction(stringResource(R.string.expenses_card_edit), open) }
+                CardAction(stringResource(R.string.expenses_delete), onDelete, destructive = true)
             }
         },
     ) {

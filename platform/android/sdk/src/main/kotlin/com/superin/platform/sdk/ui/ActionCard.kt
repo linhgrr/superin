@@ -7,16 +7,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +39,7 @@ import com.superin.platform.sdk.ui.theme.SuperinTheme
  *
  * @param event what the agent did ("Reminder set"), after the app name with a check; null for none.
  * @param onClick the whole card, when the thing it shows can be opened; null leaves it inert.
- * @param actions the footer: at most two `TextButton`/`FilledTonalButton`s (each 48 dp tall).
+ * @param actions the footer: at most two [CardAction]s -- tinted, or red-soft for a destructive one.
  */
 @Composable
 fun ActionCard(
@@ -137,19 +136,40 @@ fun DefaultChatCard(icon: AppIcon, accent: AppAccent, appName: String, card: Cha
         appName = appName,
         event = null,
         onClick = onOpen,
-        actions = onOpen?.let { open ->
-            {
-                FilledTonalButton(onClick = open, shape = PillShape, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.superin_action_open))
-                }
-            }
-        },
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.superin_action_open), open) } },
     ) {
-        Text(card.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(card.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         card.subtitle?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * A chat card's footer action (spec §3 Cards): a tinted capsule ("Edit", "Open"), or with
+ * [destructive] a red-soft one ("Delete"). [ActionCard]'s footer right-aligns them. M3 gives the
+ * button its 48 dp touch height.
+ */
+@Composable
+fun CardAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    val c = SuperinTheme.colors
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = PillShape,
+        colors = if (destructive) {
+            ButtonDefaults.filledTonalButtonColors(containerColor = c.redSoft, contentColor = c.red)
+        } else {
+            ButtonDefaults.filledTonalButtonColors()
+        },
+    ) { Text(label) }
 }
 
 @Preview(name = "Action cards, light", showBackground = true)
@@ -166,11 +186,10 @@ private fun ActionCardsPreview() {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             ActionCard(AppIcon.Emoji("⏰"), AppAccent.Teal, "Reminders", event = "Reminder set", onClick = {
             }, actions = {
-                TextButton(onClick = {}, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") } // noqa: i18n
-                FilledTonalButton(onClick = {
-                }, shape = PillShape, modifier = Modifier.heightIn(min = 48.dp)) { Text("Snooze") } // noqa: i18n
+                CardAction("Edit", onClick = {}) // noqa: i18n
+                CardAction("Delete", onClick = {}, destructive = true) // noqa: i18n
             }) {
-                Text("Call the dentist", style = MaterialTheme.typography.titleMedium) // noqa: i18n
+                Text("Call the dentist", style = MaterialTheme.typography.titleLarge) // noqa: i18n
                 Text("Tomorrow, 9:00", style = MaterialTheme.typography.bodyMedium) // noqa: i18n
             }
             val card = ChatCard(appId = "todo", title = "Buy milk", subtitle = "2 left")
