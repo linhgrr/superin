@@ -97,8 +97,8 @@ fun ShoppingRoute(vm: ShoppingViewModel) {
 }
 
 /**
- * Layout B (spec §4.4): the "Add items…" pill, what is left to buy under its aisles, then
- * "Bought · N" with Clear. A row's checkbox ticks it, a tap opens its editor, a swipe deletes it
+ * Layout B (spec §4.4): the large title, what is left to buy in one inset group per aisle, then
+ * "Bought · N" with Clear; the "Add items…" field rides the bottom accessory. A row's checkbox ticks it, a tap opens its editor, a swipe deletes it
  * and offers Undo.
  */
 @Composable
