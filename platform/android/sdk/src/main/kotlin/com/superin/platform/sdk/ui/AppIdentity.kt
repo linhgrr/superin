@@ -100,8 +100,8 @@ fun AppGlyph(icon: AppIcon, tint: Color, style: TextStyle, modifier: Modifier = 
 }
 
 /**
- * An app's squircle accent tile (white glyph on its hue): a drawable glyph at 60% of the tile, an emoji at half its
- * height in sp, so both scale with [size] rather than with the text scale.
+ * An app's squircle accent tile (white glyph on its hue): a drawable glyph at 60% of the tile,
+ * an emoji at half its height in sp, so both scale with [size] rather than with the text scale.
  */
 @Composable
 fun AppTile(icon: AppIcon, accent: AppAccent, size: Dp, modifier: Modifier = Modifier) {

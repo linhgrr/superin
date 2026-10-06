@@ -206,14 +206,17 @@ private fun ComponentsDark() = ComponentsPreview()
 @Composable
 private fun ComponentsPreview() {
     SuperinTheme {
-        Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(Spacing.sm)) {
-            IllustratedState(MascotPose.Rest, "Nothing yet", body = "Ask Superin to do something")
-            SectionHeader("Today")
-            SuggestionCard("Plan my day tomorrow", onClick = {})
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                StatusPill("Not installed", StatusTone.Neutral)
-                StatusPill("Active", StatusTone.Positive)
-                StatusPill("Premium ended", StatusTone.Attention)
+        // Surface, not a bare background: it also sets the content colour the text reads.
+        Surface(color = SuperinTheme.colors.groupedBackground) {
+            Column(Modifier.padding(Spacing.sm)) {
+                IllustratedState(MascotPose.Rest, "Nothing yet", body = "Ask Superin to do something")
+                SectionHeader("Today")
+                SuggestionCard("Plan my day tomorrow", onClick = {})
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    StatusPill("Not installed", StatusTone.Neutral)
+                    StatusPill("Active", StatusTone.Positive)
+                    StatusPill("Premium ended", StatusTone.Attention)
+                }
             }
         }
     }

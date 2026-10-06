@@ -8,8 +8,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.InMemoryTokenStore
@@ -42,6 +45,25 @@ class ActionCardTest {
         compose.onNodeWithText("Todo").assertIsDisplayed()
         compose.onNodeWithText("Task added").assertIsDisplayed()
         compose.onNodeWithText("Mua sữa").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a very long app name ellipsizes and leaves the event at its natural width`() {
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Todo", event = "Reminder set") { Text("A") }
+                    ActionCard(AppIcon.Emoji("✅"), AppAccent.Green, "Long name ".repeat(12), event = "Reminder set") {
+                        Text("B")
+                    }
+                }
+            }
+        }
+        val events = compose.onAllNodesWithText("Reminder set")
+        val natural = events[0].getUnclippedBoundsInRoot().width
+        events[1].assertIsDisplayed()
+        assertEquals(natural, events[1].getUnclippedBoundsInRoot().width)
+        assertTrue(natural > 0.dp)
     }
 
     @Test

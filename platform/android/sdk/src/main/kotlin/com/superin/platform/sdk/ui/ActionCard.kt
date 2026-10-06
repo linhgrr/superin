@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -74,9 +73,9 @@ fun ActionCard(
                     color = label2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    // Takes the slack, so only the name ellipsizes and the event stays at the end.
+                    modifier = Modifier.weight(1f),
                 )
-                // The event sits at the row's end; both texts ellipsize rather than push it off.
-                Spacer(Modifier.weight(1f))
                 if (event != null) {
                     Icon(
                         painterResource(R.drawable.superin_ic_check),

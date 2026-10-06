@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -177,6 +178,6 @@ private fun SuperinSkeletonPreviewDark() = SuperinSkeletonPreview(darkTheme = tr
 private fun SuperinSkeletonPreview(darkTheme: Boolean) {
     SuperinTheme(darkTheme = darkTheme) {
         // animate off so the still frame is deterministic.
-        SuperinSkeleton(Modifier.padding(Spacing.screenMargin), animate = false)
+        Surface(color = SuperinTheme.colors.groupedBackground) { SuperinSkeleton(animate = false) }
     }
 }
