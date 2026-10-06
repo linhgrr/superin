@@ -37,7 +37,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.superin.app.auth.UserIdentity
-import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi

@@ -16,8 +16,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.app.AppTile
-import com.superin.app.chat.serverTimeMillis
 import com.superin.app.doneStepText
+import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.ActivityOut
 import com.superin.platform.sdk.generated.ChatCard

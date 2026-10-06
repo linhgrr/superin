@@ -1,4 +1,4 @@
-package com.superin.app.push
+package com.superin.app.store
 
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.NotificationPrefIn

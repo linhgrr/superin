@@ -11,8 +11,8 @@ import com.superin.app.billing.StubBillingClient
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatApiImpl
 import com.superin.app.push.DeviceApi
-import com.superin.app.push.NotificationApi
 import com.superin.app.push.PushRegistrar
+import com.superin.app.store.NotificationApi
 import com.superin.app.store.StoreApi
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp

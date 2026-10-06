@@ -1,4 +1,4 @@
-package com.superin.app.push
+package com.superin.app
 
 import android.Manifest
 import android.content.pm.PackageManager

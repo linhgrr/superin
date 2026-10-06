@@ -57,6 +57,7 @@ import androidx.navigation.navArgument
 import com.superin.app.activity.ActivityRoute
 import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
+import com.superin.app.activity.latest
 import com.superin.app.auth.AuthViewModel
 import com.superin.app.auth.CredentialManagerGoogleIdTokenProvider
 import com.superin.app.auth.IntroStore
@@ -67,7 +68,6 @@ import com.superin.app.billing.BillingViewModel
 import com.superin.app.chat.ChatRoute
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.push.NotificationPresenter
-import com.superin.app.push.rememberNotificationPermissionAsk
 import com.superin.app.store.AppsRoute
 import com.superin.app.store.FirstAppsGate
 import com.superin.app.store.NotificationsViewModel
@@ -383,6 +383,7 @@ internal fun Shell(
     // Collected here rather than a second time downstream, where two copies of one flow
     // would be two things to keep in step.
     val storeState by storeViewModel.state.collectAsStateWithLifecycle()
+    val activityState by activityViewModel.state.collectAsStateWithLifecycle()
     val openActivityTarget = { target: ActivityTarget ->
         when (target) {
             is ActivityTarget.Route -> navController.navigate(target.route)
@@ -592,7 +593,8 @@ internal fun Shell(
                     AppsRoute(
                         storeViewModel,
                         notificationsViewModel,
-                        activityViewModel,
+                        latestActivity = activityState.latest,
+                        onRefreshActivity = activityViewModel::refresh,
                         bundled,
                         snackbarHostState,
                         onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },

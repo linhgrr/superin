@@ -55,8 +55,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.CenteredColumn
 import com.superin.app.R
 import com.superin.app.SignedOutMaxWidth
-import com.superin.app.chat.ThinkingDots
-import com.superin.app.chat.UserBubbleCard
+import com.superin.app.ThinkingDots
+import com.superin.app.UserBubbleCard
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ActionCard

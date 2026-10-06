@@ -1,4 +1,4 @@
-package com.superin.app.store
+package com.superin.app
 
 import com.superin.platform.sdk.generated.StoreAppOut
 import org.junit.Assert.assertEquals

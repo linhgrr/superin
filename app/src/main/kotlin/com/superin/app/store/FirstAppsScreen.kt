@@ -45,10 +45,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.CenteredColumn
+import com.superin.app.PremiumPill
+import com.superin.app.PreviewEntry
 import com.superin.app.R
 import com.superin.app.SignedOutMaxWidth
-import com.superin.app.chat.PREVIEW_BUNDLED
-import com.superin.app.push.rememberNotificationPermissionAsk
+import com.superin.app.rememberNotificationPermissionAsk
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AppTile
@@ -262,7 +263,14 @@ private val PREVIEW_OFFER = listOf(
 
 @Composable
 private fun FirstAppsPreview() = SuperinTheme {
-    FirstAppsScreen(PREVIEW_OFFER, PREVIEW_BUNDLED, setOf("todo", "reminders"), {}, {}, {})
+    FirstAppsScreen(
+        PREVIEW_OFFER,
+        mapOf("todo" to PreviewEntry, "reminders" to PreviewEntry, "notes" to PreviewEntry),
+        setOf("todo", "reminders"),
+        {},
+        {},
+        {},
+    )
 }
 
 @Preview(name = "First apps light", showBackground = true)

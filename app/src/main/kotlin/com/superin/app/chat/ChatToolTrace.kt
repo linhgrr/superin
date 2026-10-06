@@ -5,18 +5,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -225,38 +221,4 @@ private fun Modifier.spinning(spinning: Boolean): Modifier {
         label = "tool-angle",
     )
     return graphicsLayer { rotationZ = angle }
-}
-
-/**
- * Three dots whose alpha cycles in sequence while Superin has nothing to show yet. Still
- * dots when animators are off.
- */
-@Composable
-internal fun ThinkingDots(modifier: Modifier = Modifier) {
-    val description = stringResource(R.string.cd_superin_thinking)
-    val transition = if (ValueAnimator.areAnimatorsEnabled()) rememberInfiniteTransition(label = "dots") else null
-    Row(
-        modifier.heightIn(min = 24.dp).semantics { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        repeat(3) { i ->
-            val dotAlpha = transition?.animateFloat(
-                initialValue = 0.3f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    tween(450, easing = LinearEasing),
-                    RepeatMode.Reverse,
-                    initialStartOffset = StartOffset(i * 150),
-                ),
-                label = "dot$i",
-            )
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .graphicsLayer { alpha = dotAlpha?.value ?: 1f }
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
-            )
-        }
-    }
 }

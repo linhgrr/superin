@@ -33,11 +33,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.app.PreviewAppEntry
 import com.superin.app.R
-import com.superin.app.billing.countText
-import com.superin.app.billing.messagesResetMillis
+import com.superin.app.countText
+import com.superin.app.messagesResetMillis
 import com.superin.app.routeForCard
-import com.superin.app.store.PreviewAppEntry
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage

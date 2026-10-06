@@ -18,7 +18,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.superin.app.PremiumPill
 import com.superin.app.R
+import com.superin.app.StoreAction
+import com.superin.app.StoreActionButton
+import com.superin.app.grayCapsuleColors
+import com.superin.app.storeAction
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.InsetSeparator

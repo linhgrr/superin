@@ -34,9 +34,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.FloatingCircleEdgeInset
+import com.superin.app.PreviewAppEntry
+import com.superin.app.PreviewEntry
 import com.superin.app.R
+import com.superin.app.StoreAction
 import com.superin.platform.sdk.AppEntry
-import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.CapsuleSearchField
@@ -376,28 +378,6 @@ private fun StoreData(
             }
         }
     }
-}
-
-/**
- * A stand-in for a bundled plugin, for the previews in this package.
- *
- * Deliberately not the real `TodoAppEntry()` the screen tests construct: `:app/src/main`
- * reaches plugins only through `AppRegistry.load()`, and naming one here would be the
- * shell's first compile-time dependency on a specific plugin -- with `bundledAppIds` in
- * app/build.gradle.kts discovered from the filesystem, deleting that plugin would then
- * stop the shell compiling. The screens read exactly three things off an entry (its
- * `iconRes`, its `descriptionRes`, and the presence of its map key -- never its own
- * `appId`), so any real resource ids satisfy all three. Not reachable at runtime either:
- * discovery is by `META-INF/services`, which only a plugin module writes.
- */
-internal object PreviewAppEntry : AppEntry {
-    override val appId = "preview"
-    override val titleRes = R.string.store_title
-    override val iconRes = com.superin.platform.sdk.R.drawable.superin_ic_extension
-    override val descriptionRes = R.string.chat_apps_empty_body
-
-    @Composable
-    override fun Content(platform: PlatformContext, params: Map<String, String>) = Unit
 }
 
 /**

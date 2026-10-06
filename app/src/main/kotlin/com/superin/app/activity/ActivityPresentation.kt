@@ -1,7 +1,7 @@
 package com.superin.app.activity
 
-import com.superin.app.chat.serverTimeMillis
 import com.superin.app.routeForCard
+import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.generated.ActivityOut
 import java.time.Instant
 import java.time.LocalDate

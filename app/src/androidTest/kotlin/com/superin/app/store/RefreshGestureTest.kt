@@ -3,6 +3,7 @@ package com.superin.app.store
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +22,7 @@ import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.app.activity.ActivityApi
 import com.superin.app.activity.ActivityViewModel
+import com.superin.app.activity.latest
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.pluginDestinations
@@ -152,10 +155,12 @@ class RefreshGestureTest {
         )
         compose.setContent {
             SuperinTheme {
+                val activityState by activity.state.collectAsStateWithLifecycle()
                 AppsRoute(
                     vm,
                     notifications,
-                    activity,
+                    latestActivity = activityState.latest,
+                    onRefreshActivity = activity::refresh,
                     bundled = emptyMap(),
                     snackbarHostState = SnackbarHostState(),
                     onOpenApp = {},

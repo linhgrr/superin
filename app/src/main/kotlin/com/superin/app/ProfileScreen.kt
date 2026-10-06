@@ -62,10 +62,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.superin.app.billing.MANAGE_SUBSCRIPTION_URL
-import com.superin.app.billing.activeUntilText
-import com.superin.app.billing.countText
-import com.superin.app.billing.messagesResetMillis
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.InsetSeparator
