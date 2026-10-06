@@ -1,16 +1,12 @@
 package com.superin.app
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.remember
@@ -25,9 +21,8 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.ui.AgentAvatar
-import com.superin.platform.sdk.ui.AppGlyph
 import com.superin.platform.sdk.ui.AppIcon
-import com.superin.platform.sdk.ui.colors
+import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.theme.Spacing
 
 /**
@@ -81,17 +76,7 @@ internal fun NavGraphBuilder.pluginDestinations(
                         // for a bundled app, so the catalogue's name, used only for
                         // an app this build lacks, never applies here.
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val accent = entry.accent.colors()
-                            Box(
-                                Modifier.size(32.dp).background(accent.container, MaterialTheme.shapes.medium),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                AppGlyph(
-                                    AppIcon.Drawable(entry.iconRes),
-                                    tint = accent.onContainer,
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                            }
+                            AppTile(AppIcon.Drawable(entry.iconRes), entry.accent, 32.dp)
                             Spacer(Modifier.width(Spacing.sm))
                             Text(stringResource(entry.titleRes))
                         }

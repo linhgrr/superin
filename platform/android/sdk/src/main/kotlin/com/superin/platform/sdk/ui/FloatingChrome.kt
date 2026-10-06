@@ -68,17 +68,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
+import com.superin.platform.sdk.ui.theme.LargeCorner
 import com.superin.platform.sdk.ui.theme.LocalSuperinColors
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 
 private val CircleSize = 44.dp
-private val GroupCorner = 24.dp
 private val LightShadow = 1.dp
 private val TouchHeight = 48.dp
 private val TrackHeight = 34.dp
@@ -223,6 +224,7 @@ fun CapsuleSegmentedControl(
                         color = c.label,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -243,8 +245,8 @@ fun Modifier.insetGroupItem(index: Int, count: Int): Modifier {
 
 /** 24 dp on the group's first and last row, square between; a lone row is a full card. */
 internal fun insetGroupShape(index: Int, count: Int): RoundedCornerShape {
-    val top = if (index == 0) GroupCorner else 0.dp
-    val bottom = if (index == count - 1) GroupCorner else 0.dp
+    val top = if (index == 0) LargeCorner else 0.dp
+    val bottom = if (index == count - 1) LargeCorner else 0.dp
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
@@ -268,8 +270,8 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
         modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.screenMargin)
-            .background(SuperinTheme.colors.card, RoundedCornerShape(GroupCorner))
-            .clip(RoundedCornerShape(GroupCorner)),
+            .background(SuperinTheme.colors.card, MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.large),
         content = content,
     )
 }
@@ -507,7 +509,11 @@ private fun ScaffoldPreview() {
             LazyColumn(contentPadding = padding) {
                 item { LargeTitle("Expenses") }
                 items(20) {
-                    Text("Row $it", Modifier.fillMaxWidth().padding(Spacing.base), color = SuperinTheme.colors.label)
+                    Text( // noqa: i18n
+                        "Row $it",
+                        Modifier.fillMaxWidth().padding(Spacing.base),
+                        color = SuperinTheme.colors.label,
+                    )
                 }
             }
         }

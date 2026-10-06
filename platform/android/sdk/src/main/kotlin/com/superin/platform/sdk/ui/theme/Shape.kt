@@ -14,10 +14,13 @@ val PillShape = RoundedCornerShape(percent = 50)
 /** An app icon's squircle: a 23% corner reads as iOS's continuous corner at icon sizes. */
 val AppIconShape = RoundedCornerShape(percent = 23)
 
+/** The large slot's corner, also the radius of an inset group's first and last row. */
+internal val LargeCorner = 24.dp
+
 internal val SuperinShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = PillShape,
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(LargeCorner),
     extraLarge = RoundedCornerShape(28.dp),
 )

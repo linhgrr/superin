@@ -75,7 +75,7 @@ fun appNameOf(appId: String, bundled: Map<String, AppEntry>, fallback: String, r
 data class AccentColors(val container: Color, val onContainer: Color)
 
 /** The hue an [AppAccent] names, with its white glyph (spec §1). Plain, not composable: a hue does not change with the theme. */
-fun AppAccent.colors(): AccentColors = AccentColors(Hues.getValue(name), Color.White)
+fun AppAccent.colors(): AccentColors = AccentColors(Hues.getValue(this), Color.White)
 
 /**
  * The accent an app wears: the one its [AppEntry] declares, or [AppAccent.Iris] for a

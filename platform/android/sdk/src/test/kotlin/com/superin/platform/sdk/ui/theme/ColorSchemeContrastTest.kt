@@ -98,7 +98,9 @@ class ColorSchemeContrastTest {
         )
     }
 
-    private fun hueGlyphs() = Hues.map { (name, hue) -> ContrastCase("white glyph/$name", Color.White, hue, hue, 3.0) }
+    private fun hueGlyphs() = Hues.map { (accent, hue) ->
+        ContrastCase("white glyph/$accent", Color.White, hue, hue, 3.0)
+    }
 
     private fun assertAllPass(name: String, s: ColorScheme, c: SuperinColors, worst: Color) {
         val failures = (cases(s, c, worst) + hueGlyphs()).mapNotNull { p ->

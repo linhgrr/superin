@@ -159,7 +159,7 @@ private val SKELETON_BUTTON_WIDTH = 68.dp
 private val SKELETON_BUTTON_HEIGHT = 30.dp
 
 /** Row inset + tile + gap: where the text starts, so the separator lines up with it (spec §2). */
-private val SKELETON_SEPARATOR_INDENT = 80.dp
+private val SKELETON_SEPARATOR_INDENT = Spacing.base + SKELETON_TILE + Spacing.md
 
 private const val SKELETON_CARDS = 4
 

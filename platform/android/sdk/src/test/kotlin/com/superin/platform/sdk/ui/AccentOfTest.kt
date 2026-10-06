@@ -38,7 +38,7 @@ class AccentOfTest {
         AppAccent.entries.forEach { accent ->
             val c = accent.colors()
             assertEquals(Color.White, c.onContainer)
-            assertEquals(Hues.getValue(accent.name), c.container)
+            assertEquals(Hues.getValue(accent), c.container)
         }
     }
 }

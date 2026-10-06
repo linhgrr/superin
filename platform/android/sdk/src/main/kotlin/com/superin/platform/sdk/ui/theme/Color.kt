@@ -4,6 +4,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.superin.platform.sdk.AppAccent
 
 /**
  * The flat-frosted palette (spec §1 Colour): iOS 26's neutrals and an iris tint, tuned until
@@ -90,15 +91,15 @@ internal val DarkSuperinColors = SuperinColors(
  * identity only -- never a text colour. Teal, Green, Sky and Orange are the -600 shades of the
  * mock's hues: the mock's own values put a white glyph under WCAG 1.4.11's 3:1.
  */
-internal val Hues: Map<String, Color> = mapOf(
-    "Iris" to Iris,
-    "Teal" to Color(0xFF0D9488),
-    "Green" to Color(0xFF16A34A),
-    "Violet" to Color(0xFF8B5CF6),
-    "Sky" to Color(0xFF0284C7),
-    "Orange" to Color(0xFFEA580C),
-    "Pink" to Color(0xFFEC4899),
-    "Indigo" to Color(0xFF6366F1),
+internal val Hues: Map<AppAccent, Color> = mapOf(
+    AppAccent.Iris to Iris,
+    AppAccent.Teal to Color(0xFF0D9488),
+    AppAccent.Green to Color(0xFF16A34A),
+    AppAccent.Violet to Color(0xFF8B5CF6),
+    AppAccent.Sky to Color(0xFF0284C7),
+    AppAccent.Orange to Color(0xFFEA580C),
+    AppAccent.Pink to Color(0xFFEC4899),
+    AppAccent.Indigo to Color(0xFF6366F1),
 )
 
 private val TintSoftSolidLight = Color(0xFFEAEDFE)

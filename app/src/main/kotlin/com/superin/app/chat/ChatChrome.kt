@@ -39,12 +39,11 @@ import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
-import com.superin.platform.sdk.ui.AppGlyph
+import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
-import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.R as SdkR
@@ -275,23 +274,17 @@ internal fun InstalledAppChip(
     apps: List<StoreAppOut>,
     onOpen: (route: String) -> Unit,
 ) {
-    val colors = accentOf(entry.appId, bundled).colors()
     AssistChip(
         onClick = { onOpen(AppRegistry.routeOf(entry.appId)) },
         label = { Text(entryLabel(entry)) },
+        // The hue stays on the tile: a hue is decorative identity, never the label's background.
         leadingIcon = {
-            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                AppGlyph(
-                    appIconOf(entry.appId, bundled, apps.firstOrNull { it.id == entry.appId }?.icon),
-                    tint = colors.onContainer,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
+            AppTile(
+                appIconOf(entry.appId, bundled, apps.firstOrNull { it.id == entry.appId }?.icon),
+                accentOf(entry.appId, bundled),
+                AssistChipDefaults.IconSize,
+            )
         },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = colors.container,
-            labelColor = colors.onContainer,
-        ),
         shape = PillShape,
         modifier = Modifier.minimumInteractiveComponentSize(),
     )

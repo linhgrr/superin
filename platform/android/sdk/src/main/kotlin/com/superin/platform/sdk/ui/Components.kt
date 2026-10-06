@@ -127,7 +127,7 @@ fun RaisedCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CardDefaults.cardColors(containerColor = containerColor)
-    val elevation = CardDefaults.cardElevation(0.dp)
+    val elevation = CardDefaults.cardElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp, 0.dp)
     if (onClick == null) {
         Card(modifier, shape = MaterialTheme.shapes.large, colors = colors, elevation = elevation, content = content)
     } else {
