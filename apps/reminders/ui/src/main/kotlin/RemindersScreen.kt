@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,6 +95,8 @@ fun RemindersRoute(vm: RemindersViewModel, editReminderId: String? = null) {
         onDelete = vm::delete,
         onRestore = vm::restore,
         onErrorShown = vm::errorShown,
+        // ponytail: read per recomposition, so a screen left open past midnight keeps yesterday's
+        // Today/Tomorrow until its next state change; key it on a day-tick if that ever matters.
         today = LocalDate.now(),
         editReminderId = editReminderId,
     )
