@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -43,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,14 +89,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.LargeCorner
 import com.superin.platform.sdk.ui.theme.LocalSuperinColors
@@ -103,6 +108,7 @@ import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedColor
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** A floating circle's visible size. */
@@ -112,6 +118,9 @@ private val LightShadow = 1.dp
 /** A floating control's touch box: M3's minimum interactive size, the circles' and every pill row's. */
 val FloatingTouchHeight = 48.dp
 private val TrackHeight = 34.dp
+
+/** The track's gap above and below in the 48 dp row; a wrapped label grows the track, not this. */
+private val TrackInset = (FloatingTouchHeight - TrackHeight) / 2
 private val SegmentInset = 2.dp
 private const val FADE_STRENGTH = 0.985f
 
@@ -208,7 +217,8 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier) {
  * iOS's segmented control: a gray capsule track, the selected segment a raised thumb that slides
  * between segments. Each segment is a Tab in one selectable group, or a RadioButton when [role] says
  * the control is a form choice (Reminders' repeat, Journal's mood), 48 dp tall for touch; the 34 dp
- * visual is drawn inside.
+ * visual is drawn inside. A label never ellipsizes: it shrinks toward labelSmall on one line, then
+ * wraps to two, and the track and thumb grow with it.
  */
 @Composable
 fun CapsuleSegmentedControl(
@@ -227,8 +237,8 @@ fun CapsuleSegmentedControl(
             .fillMaxWidth()
             .heightIn(min = FloatingTouchHeight)
             .drawBehind {
-                val inset = (size.height - TrackHeight.toPx()) / 2
-                val h = size.height - 2 * inset
+                val inset = TrackInset.toPx()
+                val h = max(TrackHeight.toPx(), size.height - 2 * inset)
                 drawRoundRect(
                     c.grayFill,
                     topLeft = Offset(0f, inset),
@@ -243,10 +253,14 @@ fun CapsuleSegmentedControl(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (selectedIndex in options.indices) {
+            // The row's height less the track's gap and the thumb's own inset: 30 dp at rest, taller
+            // with a wrapped label. matchParentSize, so the thumb follows the row and never sizes it.
             Box(
                 Modifier
+                    .matchParentSize()
+                    .padding(vertical = TrackInset + SegmentInset)
+                    .wrapContentWidth(Alignment.Start)
                     .fillMaxWidth(1f / options.size)
-                    .height(TrackHeight - SegmentInset * 2)
                     .thumbAt(selectedIndex)
                     .background(c.segmentThumb, PillShape)
                     .border(Dp.Hairline, c.hairline, PillShape),
@@ -258,7 +272,9 @@ fun CapsuleSegmentedControl(
                     Modifier
                         .weight(1f)
                         .heightIn(min = FloatingTouchHeight)
-                        .selectable(selected = index == selectedIndex, role = role, onClick = { onSelect(index) }),
+                        .selectable(selected = index == selectedIndex, role = role, onClick = { onSelect(index) })
+                        // Inside the touch box: a wrapped label stays within the thumb.
+                        .padding(vertical = TrackInset + SegmentInset),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -266,13 +282,11 @@ fun CapsuleSegmentedControl(
                         style = MaterialTheme.typography.labelLarge,
                         color = c.label,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        // At large text a long label shrinks toward labelSmall before it would cut off
-                        // (carry 6); TalkBack reads the whole label either way.
-                        autoSize = TextAutoSize.StepBased(
-                            minFontSize = MaterialTheme.typography.labelSmall.fontSize,
-                            maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
+                        maxLines = 2,
+                        // At large text a long label shrinks toward labelSmall, then wraps (carry 6).
+                        autoSize = ShrinkThenWrap(
+                            MaterialTheme.typography.labelSmall.fontSize,
+                            MaterialTheme.typography.labelLarge.fontSize,
                         ),
                     )
                 }
@@ -280,6 +294,24 @@ fun CapsuleSegmentedControl(
         }
     }
 }
+
+/**
+ * Carry 6's order for a segment label: the largest size from [max] down to [min] that fits on one
+ * line, else [min] wrapped to the Text's maxLines. StepBased with two lines would wrap first, at
+ * full size, so a label that only needed a smaller size would grow the control at rest.
+ */
+private data class ShrinkThenWrap(val min: TextUnit, val max: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        var size = max
+        while (size > min) {
+            if (performLayout(constraints, text, size).lineCount == 1) return size
+            size = (size.value - SHRINK_STEP_SP).sp
+        }
+        return min
+    }
+}
+
+private const val SHRINK_STEP_SP = 0.5f
 
 /**
  * A thumb one segment wide -- its own width is the segment's -- placed under equal segment
@@ -320,13 +352,6 @@ fun Modifier.insetGroupItem(index: Int, count: Int): Modifier {
     )
     val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
     return this.padding(horizontal = Spacing.screenMargin).background(SuperinTheme.colors.card, shape).clip(shape)
-}
-
-/** 24 dp on the group's first and last row, square between; a lone row is a full card. */
-internal fun insetGroupShape(index: Int, count: Int): RoundedCornerShape {
-    val top = if (index == 0) LargeCorner else 0.dp
-    val bottom = if (index == count - 1) LargeCorner else 0.dp
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** The hairline between two rows of a group, inset from the leading edge (iOS's inset separator). */

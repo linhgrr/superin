@@ -5,11 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,13 +20,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -41,9 +45,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -134,19 +142,6 @@ class FloatingChromeTest {
     @Test fun `segments carry the Tab role`() {
         rule.setContent { SuperinTheme { CapsuleSegmentedControl(listOf("All", "Installed"), 0, onSelect = {}) } }
         rule.onNodeWithText("All").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-    }
-
-    @Test fun `inset group corners round only the ends`() {
-        assertEquals(RoundedCornerShape(24.dp), insetGroupShape(0, 1))
-        assertEquals(
-            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
-            insetGroupShape(0, 3),
-        )
-        assertEquals(RoundedCornerShape(0.dp), insetGroupShape(1, 3))
-        assertEquals(
-            RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
-            insetGroupShape(2, 3),
-        )
     }
 
     @Test fun `an inset group shows every row`() {
@@ -241,8 +236,12 @@ class FloatingChromeTest {
             SuperinTheme {
                 Column {
                     CapsuleSegmentedControl(listOf("All", "Done"), selectedIndex = 0, onSelect = {})
-                    CapsuleSegmentedControl(listOf("Great", "Bad"), selectedIndex = 0, onSelect = {
-                    }, role = Role.RadioButton)
+                    CapsuleSegmentedControl(
+                        listOf("Great", "Bad"),
+                        selectedIndex = 0,
+                        onSelect = {},
+                        role = Role.RadioButton,
+                    )
                 }
             }
         }
@@ -250,5 +249,63 @@ class FloatingChromeTest {
         rule.onNodeWithText("Great")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsSelected()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text measurement, so lines break where they would
+    fun `a segment label too long for one line at 200 percent wraps inside the thumb, never cut off`() {
+        // Carry 6: a label shrinks toward labelSmall first; past that it wraps and the track grows with it.
+        val long = "Quite a good day"
+        rule.setContent {
+            SuperinTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                    CapsuleSegmentedControl(
+                        listOf(long, "Bad"),
+                        selectedIndex = 0,
+                        onSelect = {},
+                        modifier = Modifier.width(300.dp).testTag("control"),
+                    )
+                }
+            }
+        }
+        val label = rule.onNodeWithText(long, useUnmergedTree = true)
+        val results = mutableListOf<TextLayoutResult>()
+        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        // An ellipsis does not count as visual overflow, so ask each line.
+        assertFalse("the label is cut off", (0 until layout.lineCount).any { layout.isLineEllipsized(it) })
+        assertFalse(layout.hasVisualOverflow)
+        assertEquals(2, layout.lineCount)
+
+        // The thumb fills the control less the track's 7 dp and its own 2 dp a side: the label sits in that band.
+        val control = rule.onNodeWithTag("control").getUnclippedBoundsInRoot()
+        val text = label.getUnclippedBoundsInRoot()
+        val band = 9.dp
+        assertTrue("the track grew: ${control.height}", control.height > 48.dp)
+        assertTrue("label top ${text.top} above the thumb", text.top >= control.top + band - 0.5.dp)
+        assertTrue("label bottom ${text.bottom} below the thumb", text.bottom <= control.bottom - band + 0.5.dp)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text measurement, so lines break where they would
+    fun `a label that fits by shrinking stays on one line in a 48 dp control`() {
+        // At rest nothing moves: the shrink comes before any wrap.
+        rule.setContent {
+            SuperinTheme {
+                CapsuleSegmentedControl(
+                    listOf("Never", "Daily", "Weekdays", "Weekly", "Monthly"),
+                    selectedIndex = 0,
+                    onSelect = {},
+                    modifier = Modifier.width(300.dp).testTag("control"),
+                )
+            }
+        }
+        rule.onNodeWithTag("control").assertHeightIsEqualTo(48.dp)
+        val results = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Weekdays", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertEquals(1, results.single().lineCount)
+        assertFalse(results.single().isLineEllipsized(0))
     }
 }

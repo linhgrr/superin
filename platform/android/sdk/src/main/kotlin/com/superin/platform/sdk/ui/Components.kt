@@ -37,6 +37,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
@@ -150,7 +151,8 @@ fun SettingsRow(
                 // At most half the row, measured before the headline takes the rest. A weight would split
                 // the row in two and leave the value's unused half as a gap, so it would not sit trailing.
                 Modifier.layout { measurable, constraints ->
-                    val text = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth / 2))
+                    val cap = if (constraints.hasBoundedWidth) constraints.maxWidth / 2 else Constraints.Infinity
+                    val text = measurable.measure(constraints.copy(maxWidth = cap))
                     layout(text.width, text.height) { text.placeRelative(0, 0) }
                 },
                 style = MaterialTheme.typography.bodyLarge,

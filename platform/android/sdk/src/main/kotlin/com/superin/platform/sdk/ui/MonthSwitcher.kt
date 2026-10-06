@@ -88,9 +88,9 @@ fun MonthSwitcher(
                 Text(
                     shown,
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.fillMaxWidth()
-                        .then(if (current) Modifier.semantics { heading() } else Modifier)
-                        .semanticsOnlyWhen(current),
+                    modifier = Modifier.semanticsOnlyWhen(current)
+                        .fillMaxWidth()
+                        .then(if (current) Modifier.semantics { heading() } else Modifier),
                     textAlign = TextAlign.Center,
                 )
             }
