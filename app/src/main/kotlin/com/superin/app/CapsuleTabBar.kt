@@ -3,6 +3,7 @@ package com.superin.app
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import com.superin.platform.sdk.ui.FloatingCircleSize
 import com.superin.platform.sdk.ui.FloatingTouchHeight
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.frosted
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -142,12 +144,15 @@ internal fun CapsuleTabBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        painterResource(if (lit) tab.selectedIcon else tab.icon),
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(TabIconSize),
-                    )
+                    // The outline glyph and the filled one cross-fade as the tab lights, with the pill and label.
+                    Crossfade(lit, animationSpec = Motion.fast(), label = "tabGlyph") { on ->
+                        Icon(
+                            painterResource(if (on) tab.selectedIcon else tab.icon),
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(TabIconSize),
+                        )
+                    }
                     Text(
                         stringResource(tab.label),
                         style = MaterialTheme.typography.labelSmall,

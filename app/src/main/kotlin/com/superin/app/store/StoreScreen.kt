@@ -14,9 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +48,7 @@ import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinEmpty
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.isRefreshing
@@ -277,21 +275,7 @@ private fun StoreData(
     }
     // Neither under "Installed" nor while searching: both would feature an app the list excludes.
     val featured = featuredApp(content.apps, bundled).takeIf { segment == SEGMENT_ALL && search == null }
-    val refreshState = rememberPullToRefreshState()
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
-        state = refreshState,
-        indicator = {
-            // Under the top chrome, not under the status bar (spec §2).
-            PullToRefreshDefaults.Indicator(
-                state = refreshState,
-                isRefreshing = refreshing,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
-            )
-        },
-    ) {
+    SuperinRefreshBox(refreshing, onRefresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
         // Spec §2's IME rule: the list's bottom is max(chrome, keyboard), never their sum. The chrome
         // padding is consumed first, so imePadding adds only what the keyboard covers beyond it.
         LazyColumn(

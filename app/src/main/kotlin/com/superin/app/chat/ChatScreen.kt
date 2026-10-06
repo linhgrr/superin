@@ -56,6 +56,7 @@ import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 
 internal const val CHAT_SCREEN_TAG = "chat_screen"
 

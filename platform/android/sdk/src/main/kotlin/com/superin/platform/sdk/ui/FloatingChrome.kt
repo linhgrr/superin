@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,7 +52,13 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -67,6 +74,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -324,6 +332,23 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 }
 
 /**
+ * Colours for an M3 TextField inside an [InsetGroup] (spec §4 editor sheets: fields in inset groups
+ * with no outline): no container of its own, since the group is the card, and no indicator line.
+ * The floating label stays, so the field keeps its name once it holds text (WCAG 3.3.2).
+ */
+@Composable
+fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+    disabledContainerColor = Color.Transparent,
+    errorContainerColor = Color.Transparent,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent,
+    errorIndicatorColor = Color.Transparent,
+)
+
+/**
  * What the floating chrome covers, provided by the shell (spec §2). Top: the status bar plus the
  * gap the shell's floating controls need -- 8 dp on a tab root, where the one circle shares the
  * large title's row (F4 adds plugin routes' row). Bottom: the navigation bar plus the tab bar's
@@ -392,6 +417,56 @@ fun SuperinScaffold(
                         Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade.copy(alpha = FADE_STRENGTH))),
                     ),
             )
+        }
+    }
+}
+
+/**
+ * Pull-to-refresh for a screen under the floating chrome (spec §2): the indicator drops from under
+ * the top chrome -- [topInset], the scaffold's top padding -- not from under the status bar, where
+ * the floating circles would cover it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SuperinRefreshBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    topInset: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier,
+        state = state,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
+            )
+        },
+        content = content,
+    )
+}
+
+@Preview(name = "Refresh box, light", widthDp = 360, heightDp = 240, showBackground = true)
+@Composable
+private fun RefreshBoxLight() = RefreshBoxPreview(darkTheme = false)
+
+@Preview(name = "Refresh box, dark", widthDp = 360, heightDp = 240, showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun RefreshBoxDark() = RefreshBoxPreview(darkTheme = true)
+
+@Composable
+private fun RefreshBoxPreview(darkTheme: Boolean) {
+    SuperinTheme(darkTheme = darkTheme) {
+        SuperinRefreshBox(isRefreshing = true, onRefresh = {}, topInset = Spacing.xxl) {
+            LazyColumn(Modifier.fillMaxSize().background(SuperinTheme.colors.groupedBackground)) {
+                item { LargeTitle("Todo") } // noqa: i18n
+            }
         }
     }
 }
@@ -574,6 +649,9 @@ private fun ChromeKitPreview() {
                     if (i > 0) InsetSeparator()
                     Text(label, Modifier.fillMaxWidth().padding(Spacing.base), color = SuperinTheme.colors.label)
                 }
+                InsetSeparator()
+                // noqa: i18n
+                TextField("Lunch", {}, label = { Text("What for") }, colors = insetFieldColors())
             }
         }
     }

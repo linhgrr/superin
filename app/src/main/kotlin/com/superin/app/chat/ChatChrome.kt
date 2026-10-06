@@ -12,7 +12,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -40,7 +39,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.app.FloatingCircleEdgeInset
@@ -191,18 +189,6 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
         }
     }
 }
-
-/**
- * A list row that fades and places in with the app's motion: the transcript's and the history
- * sheet's. With [exits] false a removed row goes at once instead of fading -- the transcript's
- * pending turn, which fading out lingered as a ghost under the reply. ponytail: fade + placement
- * only; the spec's 8 dp rise is skipped.
- */
-internal fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateItem(
-    fadeInSpec = Motion.fast(),
-    placementSpec = Motion.medium(IntOffset.VisibilityThreshold),
-    fadeOutSpec = if (exits) Motion.fast() else null,
-)
 
 /**
  * An opaque card under a status line that floats in the accessory over the transcript: text never

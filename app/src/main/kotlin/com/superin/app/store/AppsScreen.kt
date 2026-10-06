@@ -33,9 +33,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +85,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.StatusPill
 import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
@@ -305,21 +303,7 @@ private fun AppsData(
     // Every installed app, locked ones included -- this tab owns Uninstall, and an app
     // that disappears from it the day a subscription lapses is an app nothing can remove.
     val installed = content.installed()
-    val refreshState = rememberPullToRefreshState()
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
-        state = refreshState,
-        indicator = {
-            // Under the top chrome, not under the status bar (spec §2).
-            PullToRefreshDefaults.Indicator(
-                state = refreshState,
-                isRefreshing = refreshing,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
-            )
-        },
-    ) {
+    SuperinRefreshBox(refreshing, onRefresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
         if (installed.isEmpty()) {
             // PullToRefreshBox only ever sees nested-scroll events, so a non-scrollable empty state
             // swallows the gesture and the pull does nothing, silently. An empty tab is exactly where

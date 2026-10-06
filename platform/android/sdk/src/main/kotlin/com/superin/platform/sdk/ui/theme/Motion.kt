@@ -4,12 +4,16 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
 
 /**
  * The app's two motion specs, so no screen picks its own duration. A plain object, like
@@ -57,3 +61,15 @@ fun IconButtonColors.animatedEnabled(enabled: Boolean): IconButtonColors {
     val content = animatedColor(if (enabled) contentColor else disabledContentColor, "content")
     return copy(container, content, container, content)
 }
+
+/**
+ * A list row that fades and places in with the app's motion: the transcript's and the history
+ * sheet's. With [exits] false a removed row goes at once instead of fading -- the transcript's
+ * pending turn, which fading out lingered as a ghost under the reply. ponytail: fade + placement
+ * only; the spec's 8 dp rise is skipped.
+ */
+fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateItem(
+    fadeInSpec = Motion.fast(),
+    placementSpec = Motion.medium(IntOffset.VisibilityThreshold),
+    fadeOutSpec = if (exits) Motion.fast() else null,
+)

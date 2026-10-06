@@ -1,5 +1,7 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -10,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,6 +23,8 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,7 +37,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.rowMotion
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -141,5 +148,28 @@ class FloatingChromeTest {
         }
         rule.onNodeWithText("Privacy policy").assertExists()
         rule.onNodeWithText("Terms of use").assertExists()
+    }
+
+    @Test fun `rowMotion is public, so a plugin list can animate its rows`() {
+        // Carry 1: it was internal to :app's chat package.
+        rule.setContent {
+            SuperinTheme {
+                LazyColumn { items(3, key = { it }) { Text("Row $it", rowMotion()) } }
+            }
+        }
+        rule.onNodeWithText("Row 2").assertExists()
+    }
+
+    @Test fun `the refresh indicator drops from under the top chrome, not from under the status bar`() {
+        rule.setContent {
+            SuperinTheme {
+                SuperinRefreshBox(isRefreshing = true, onRefresh = {}, topInset = 100.dp) {
+                    LazyColumn(Modifier.fillMaxSize()) { items(5) { Text("Row $it") } }
+                }
+            }
+        }
+        val indicator = rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .getUnclippedBoundsInRoot()
+        assertTrue("indicator starts at ${indicator.top}", indicator.top >= 100.dp)
     }
 }
