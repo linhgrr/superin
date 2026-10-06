@@ -307,6 +307,7 @@ private data class ShrinkThenWrap(val min: TextUnit, val max: TextUnit) : TextAu
             if (performLayout(constraints, text, size).lineCount == 1) return size
             size = (size.value - SHRINK_STEP_SP).sp
         }
+        // ponytail: past two lines at [min] the Text clips; grow maxLines if a real label ever needs it.
         return min
     }
 }
