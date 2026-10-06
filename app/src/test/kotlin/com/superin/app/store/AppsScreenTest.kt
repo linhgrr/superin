@@ -9,9 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,13 +39,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.superin.app.JSON_HEADERS
 import com.superin.app.R
 import com.superin.app.TestAppEntry
 import com.superin.app.activity.ActivityApi
-import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
-import com.superin.app.activity.activityTarget
 import com.superin.app.notificationsViewModel
 import com.superin.app.platformHttp
 import com.superin.app.storeViewModel
@@ -121,8 +117,6 @@ class AppsScreenTest {
     private var browseCount = 0
 
     private var seeAllCount = 0
-
-    private val activityTargets = mutableListOf<ActivityTarget>()
 
     private val activityRequests = mutableListOf<String>()
 
@@ -211,7 +205,6 @@ class AppsScreenTest {
                             onPrompt = { _, _ -> },
                             onToggleNotifications = notifications::setEnabled,
                             onOpenActivity = { seeAllCount++ },
-                            onOpenActivityTarget = { activityTargets += it },
                         )
                         SnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
                     }
@@ -270,21 +263,81 @@ class AppsScreenTest {
     private val fourRows = (1..4).map(::activityRow)
 
     @Test
-    fun `the strip shows the three newest rows and a way to see all`() {
+    fun `the Recent activity row shows the newest event only, and opens Activity`() {
         show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
 
-        compose.onNodeWithText(string(R.string.apps_recent_activity)).assertIsDisplayed()
-        for (n in 1..3) compose.onNodeWithText("Task $n", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Task 4", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.apps_see_all_activity)).assertIsDisplayed()
+        compose.onNodeWithText("Task 1", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Task 2", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.apps_recent_activity)).performClick()
+
+        assertEquals(1, seeAllCount)
     }
 
     @Test
-    fun `the strip title is a heading for TalkBack`() {
+    fun `the Recent activity row sits above the tiles`() {
         show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
 
-        compose.onNodeWithText(string(R.string.apps_recent_activity))
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val row = compose.onNodeWithText(string(R.string.apps_recent_activity)).getUnclippedBoundsInRoot()
+        val tile = compose.onNodeWithText("Todo", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(row.bottom <= tile.top)
+    }
+
+    // Todo installed, Notes offered: what Suggested is for.
+    private fun suggestingViewModel(): StoreViewModel {
+        val apps = """
+            [{"id":"todo","name":"Todo","icon":"x","premium":false,"installed":true,"entitled":true},
+             {"id":"notes","name":"Notes","icon":"y","premium":false,"installed":false}]
+        """.trimIndent()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) posted = request.url.encodedPath
+            respond(apps, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        return storeViewModel(http)
+    }
+
+    private val bothBundled = mapOf("todo" to TestAppEntry("todo"), "notes" to TestAppEntry("notes"))
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp") // tall enough that the list composes the Suggested group
+    fun `an app not yet installed is suggested, and its Install installs it`() {
+        show(suggestingViewModel(), bundled = bothBundled)
+
+        compose.onNode(hasText(string(R.string.apps_suggested)) and isHeading()).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.action_install)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("/v1/store/apps/notes/install", posted)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp")
+    fun `a suggested row opens its detail sheet`() {
+        show(suggestingViewModel(), bundled = bothBundled)
+
+        compose.onNode(hasText(string(R.string.test_app_notes)) and hasClickAction()).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `nothing to suggest shows no Suggested group`() {
+        show(viewModel()) // both installed
+
+        compose.onNodeWithText(string(R.string.apps_suggested)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h900dp")
+    fun `an incomplete last row keeps its tile as wide as a full row's`() {
+        // Todo + Notes + Add more = three cells at two columns: the last row holds one tile.
+        show(viewModel())
+
+        val full = compose.onNode(hasText("Todo") and hasClickAction()).getUnclippedBoundsInRoot()
+        val last = compose.onNode(
+            hasText(string(R.string.apps_add_more)) and hasClickAction(),
+        ).getUnclippedBoundsInRoot()
+        assertEquals(full.width, last.width)
     }
 
     @Test
@@ -305,27 +358,6 @@ class AppsScreenTest {
 
         compose.onNodeWithText(string(R.string.apps_empty_title)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.apps_recent_activity)).assertDoesNotExist()
-    }
-
-    @Test
-    fun `See all activity opens the timeline`() {
-        show(viewModel(), activity = activityViewModel(activityPage(fourRows)))
-
-        compose.onNodeWithText(string(R.string.apps_see_all_activity)).performClick()
-
-        assertEquals(1, seeAllCount)
-    }
-
-    @Test
-    fun `a strip row routes by activityTarget`() {
-        val vm = viewModel()
-        show(vm, activity = activityViewModel(activityPage(fourRows)))
-
-        compose.onNodeWithText("Task 2", useUnmergedTree = true).performClick()
-
-        val expected = activityTarget(fourRows[1], vm.entitledAppIds.value, setOf("todo"))
-        assertTrue(expected is ActivityTarget.Route)
-        assertEquals(listOf(expected), activityTargets)
     }
 
     @Test

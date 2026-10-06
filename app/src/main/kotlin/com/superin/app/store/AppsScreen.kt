@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -58,7 +58,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,10 +67,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
-import com.superin.app.activity.ActivityRow
-import com.superin.app.activity.ActivityTarget
 import com.superin.app.activity.ActivityViewModel
-import com.superin.app.activity.activityTarget
+import com.superin.app.chat.AppTile
+import com.superin.app.chat.doneStepText
 import com.superin.app.routeForApp
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
@@ -93,6 +91,7 @@ import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.appNameOf
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -119,18 +118,16 @@ fun AppsRoute(
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
     onOpenActivity: () -> Unit,
-    onOpenActivityTarget: (ActivityTarget) -> Unit,
     onSheetShown: (appId: String?) -> Unit = {},
 ) {
     val state = vm.state.collectAsStateWithLifecycle().value
     val notificationPrefs by notifications.prefs.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { notifications.refreshIfUnloaded() }
-    // Fresh on every entry (R5-5). The strip is optional (R5-6): only Data with rows shows it,
-    // so a failed or empty feed leaves the tab exactly as it was.
+    // Fresh on every entry (R5-5). Optional (R5-6): only Data with a row shows it, so a failed or
+    // empty feed leaves the tab exactly as it was.
     val activityState by activity.state.collectAsStateWithLifecycle()
-    val entitledAppIds by vm.entitledAppIds.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { activity.refresh() }
-    val recent = (activityState as? ScreenState.Data)?.value?.items.orEmpty().take(RECENT_ACTIVITY_ROWS)
+    val latestActivity = (activityState as? ScreenState.Data)?.value?.items?.firstOrNull()
     // The OS switch is the user's to flip in Settings, so it is re-read on every resume.
     val context = LocalContext.current
     val osNotifications = remember(context) { NotificationManagerCompat.from(context) }
@@ -149,9 +146,9 @@ fun AppsRoute(
         snackbarHostState = snackbarHostState,
         notificationPrefs = notificationPrefs,
         osNotificationsAllowed = osAllowed,
-        recentActivity = recent,
-        onSeeAllActivity = onOpenActivity,
-        onActivityRow = { row -> onOpenActivityTarget(activityTarget(row, entitledAppIds, bundled.keys)) },
+        latestActivity = latestActivity,
+        onOpenActivity = onOpenActivity,
+        onInstall = vm::install,
         onRefresh = {
             vm.refresh()
             activity.refresh()
@@ -220,9 +217,9 @@ fun AppsScreen(
     onBrowseStore: () -> Unit,
     onUpgrade: (appId: String) -> Unit,
     onDetails: (appId: String) -> Unit,
-    recentActivity: List<ActivityOut>,
-    onSeeAllActivity: () -> Unit,
-    onActivityRow: (ActivityOut) -> Unit,
+    latestActivity: ActivityOut?,
+    onOpenActivity: () -> Unit,
+    onInstall: (appId: String) -> Unit,
 ) {
     val data = state as? ScreenState.Data
     // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
@@ -250,9 +247,9 @@ fun AppsScreen(
                     onBrowseStore = onBrowseStore,
                     onUpgrade = onUpgrade,
                     onDetails = onDetails,
-                    recentActivity = recentActivity,
-                    onSeeAllActivity = onSeeAllActivity,
-                    onActivityRow = onActivityRow,
+                    latestActivity = latestActivity,
+                    onOpenActivity = onOpenActivity,
+                    onInstall = onInstall,
                 )
             }
             // Spec §3: the floating "+", level with the large title, opens the Store. Outside
@@ -263,7 +260,7 @@ fun AppsScreen(
                 onClick = onBrowseStore,
                 modifier = Modifier.align(
                     Alignment.TopEnd,
-                ).padding(top = padding.calculateTopPadding(), end = Spacing.md),
+                ).padding(top = padding.calculateTopPadding(), end = PlusEndInset),
             )
         }
     }
@@ -276,6 +273,11 @@ fun AppsScreen(
 }
 
 private val TileMinWidth = 148.dp
+private val PlusCircleSize = 44.dp
+private val PlusTouchSize = 48.dp
+
+/** Puts the 44 dp circle's visible edge on the tiles' screenMargin, not its 48 dp touch box's. */
+private val PlusEndInset = Spacing.screenMargin - (PlusTouchSize - PlusCircleSize) / 2
 private val TileMinHeight = 148.dp
 private const val ADD_MORE_KEY = "add-more"
 
@@ -299,9 +301,9 @@ private fun AppsData(
     onBrowseStore: () -> Unit,
     onUpgrade: (appId: String) -> Unit,
     onDetails: (appId: String) -> Unit,
-    recentActivity: List<ActivityOut>,
-    onSeeAllActivity: () -> Unit,
-    onActivityRow: (ActivityOut) -> Unit,
+    latestActivity: ActivityOut?,
+    onOpenActivity: () -> Unit,
+    onInstall: (appId: String) -> Unit,
 ) {
     // Every installed app, locked ones included -- this tab owns Uninstall, and an app
     // that disappears from it the day a subscription lapses is an app nothing can remove.
@@ -344,21 +346,19 @@ private fun AppsData(
                 // The Add more tile rides as the last cell; null marks it.
                 val cells: List<StoreAppOut?> = installed + null
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                    item(key = "title") { LargeTitle(stringResource(R.string.apps_title)) }
-                    if (recentActivity.isNotEmpty()) {
-                        item(key = "activity") {
-                            Box(Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm)) {
-                                RecentActivityCard(
-                                    recentActivity,
-                                    bundled,
-                                    content.apps,
-                                    onRow = onActivityRow,
-                                    onSeeAll = onSeeAllActivity,
-                                )
-                            }
+                    item(key = "row-title") { LargeTitle(stringResource(R.string.apps_title)) }
+                    latestActivity?.let { latest ->
+                        item(key = "row-activity") {
+                            RecentActivityRow(
+                                latest,
+                                bundled,
+                                content.apps,
+                                onOpenActivity,
+                                Modifier.padding(bottom = Spacing.md),
+                            )
                         }
                     }
-                    items(cells.chunked(columns), key = { row -> row.first()?.id ?: ADD_MORE_KEY }) { row ->
+                    items(cells.chunked(columns), key = { row -> "row-${row.first()?.id ?: ADD_MORE_KEY}" }) { row ->
                         Row(
                             Modifier
                                 .padding(horizontal = Spacing.screenMargin)
@@ -402,34 +402,68 @@ private fun AppsData(
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
+                    // Spec section 3: apps not yet installed, with install capsules; hidden when none.
+                    val suggested = content.apps.filter { !it.installed && it.id in bundled }
+                    if (suggested.isNotEmpty()) {
+                        item(key = "suggested") { StoreSectionTitle(stringResource(R.string.apps_suggested)) }
+                        itemsIndexed(suggested, key = { _, app -> "suggested-${app.id}" }) { index, app ->
+                            StoreAppRow(
+                                app = app,
+                                bundled = bundled,
+                                index = index,
+                                count = suggested.size,
+                                busy = app.id in content.pending,
+                                onOpenDetails = { onDetails(app.id) },
+                                onAction = { onInstall(app.id) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** The strip shows the latest few; the rest is one tap away on the Activity screen. */
-private const val RECENT_ACTIVITY_ROWS = 3
+private val ActivityTileSize = 32.dp
 
-/** Same border and container as [InstalledAppCard], so the strip reads as one of the tab's own cards. */
+/**
+ * The Recent activity inset row above the tiles (spec section 3): the newest event -- its card's
+ * title, or what was done when it left no card -- and a chevron. The whole row is one button, and it
+ * opens Activity; each event's own target is a tap away there.
+ */
 @Composable
-private fun RecentActivityCard(
-    rows: List<ActivityOut>,
+private fun RecentActivityRow(
+    latest: ActivityOut,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
-    onRow: (ActivityOut) -> Unit,
-    onSeeAll: () -> Unit,
+    onOpenActivity: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    RaisedCard(Modifier.fillMaxWidth()) {
-        Text(
-            stringResource(R.string.apps_recent_activity),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(Spacing.base).semantics { heading() },
-        )
-        rows.forEach { row -> ActivityRow(row, bundled, apps, onClick = { onRow(row) }) }
-        TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.apps_see_all_activity))
+    val c = SuperinTheme.colors
+    Row(
+        modifier
+            .insetGroupItem(0, 1)
+            .clickable(role = Role.Button, onClick = onOpenActivity)
+            .padding(horizontal = Spacing.base, vertical = Spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppTile(latest.appId, bundled, apps, ActivityTileSize)
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.apps_recent_activity),
+                style = MaterialTheme.typography.labelMedium,
+                color = c.label2,
+            )
+            Text(
+                latest.card?.title ?: doneStepText(latest.tool, bundled, apps),
+                style = MaterialTheme.typography.titleMedium,
+                color = c.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        Icon(painterResource(SdkR.drawable.superin_ic_chevron_right), contentDescription = null, tint = c.label2)
     }
 }
 
@@ -703,15 +737,16 @@ private val PREVIEW_INSTALLED_APPS = listOf(
     ),
     StoreAppOut(id = "wallet", name = "Wallet", icon = "👛", premium = false, installed = true, entitled = true),
     StoreAppOut(id = "notes", name = "Notes", icon = "", premium = true, installed = true, entitled = false),
+    StoreAppOut(id = "habits", name = "Habits", icon = "", premium = false, installed = false),
 )
 
 @Preview(name = "Apps, light", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun AppsScreenPreviewLight() = AppsScreenPreview(darkTheme = false, recentActivity = PREVIEW_ACTIVITY)
+private fun AppsScreenPreviewLight() = AppsScreenPreview(darkTheme = false, latestActivity = PREVIEW_ACTIVITY.first())
 
 @Preview(name = "Apps, dark", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun AppsScreenPreviewDark() = AppsScreenPreview(darkTheme = true, recentActivity = PREVIEW_ACTIVITY)
+private fun AppsScreenPreviewDark() = AppsScreenPreview(darkTheme = true, latestActivity = PREVIEW_ACTIVITY.first())
 
 /** A failed uninstall over the grid it failed on -- the state `mutate`'s error arm produces. */
 @Preview(name = "Apps, error over content", showBackground = true, widthDp = 360, heightDp = 640)
@@ -749,7 +784,7 @@ private fun AppsScreenPreview(
     darkTheme: Boolean,
     apps: List<StoreAppOut> = PREVIEW_INSTALLED_APPS,
     error: UserMessage? = null,
-    recentActivity: List<ActivityOut> = emptyList(),
+    latestActivity: ActivityOut? = null,
 ) {
     SuperinTheme(darkTheme = darkTheme) {
         AppsScreen(
@@ -766,9 +801,9 @@ private fun AppsScreenPreview(
             onBrowseStore = {},
             onUpgrade = {},
             onDetails = {},
-            recentActivity = recentActivity,
-            onSeeAllActivity = {},
-            onActivityRow = {},
+            latestActivity = latestActivity,
+            onOpenActivity = {},
+            onInstall = {},
         )
     }
 }

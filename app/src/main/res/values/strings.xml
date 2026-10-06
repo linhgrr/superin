@@ -11,7 +11,7 @@
     <string name="action_uninstall">Remove</string>
     <string name="apps_title">My apps</string>
     <string name="apps_recent_activity">Recent activity</string>
-    <string name="apps_see_all_activity">See all activity</string>
+    <string name="apps_suggested">Suggested</string>
     <string name="apps_status_active">Active</string>
     <string name="apps_status_notifications_off">Notifications off</string>
     <string name="apps_status_premium_ended">Premium ended</string>

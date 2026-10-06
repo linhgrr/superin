@@ -384,10 +384,10 @@ class ShellNavigationTest {
         compose.onNode(hasSetTextAction()).assertIsFocused()
     }
 
-    /** My apps, then the strip's real button -- never a direct `navigate("activity")`. */
+    /** My apps, then the Recent activity row -- never a direct `navigate("activity")`. */
     private fun openActivityFromMyApps() {
         tap(R.string.tab_apps)
-        tap(R.string.apps_see_all_activity)
+        tap(R.string.apps_recent_activity)
         compose.onNodeWithText(string(R.string.activity_title)).assertIsDisplayed()
     }
 
