@@ -2,6 +2,7 @@ package com.superin.apps.shopping
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -125,7 +126,7 @@ internal fun ShoppingItemEditor(
             Column(Modifier.fillMaxWidth()) {
                 // Wrapping, not scrolling, as ExpenseEditorSheet's categories: ten never hide off-screen.
                 FlowRow(
-                    ScreenEdge.fillMaxWidth(),
+                    ScreenEdge.fillMaxWidth().selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -135,6 +136,7 @@ internal fun ShoppingItemEditor(
                             selected = draft.aisle == aisle,
                             onClick = { onDraft(draft.copy(aisle = aisle)) },
                             label = stringResource(aisle.label),
+                            singleChoice = true,
                             leadingIcon = {
                                 Icon(
                                     painterResource(aisle.icon),

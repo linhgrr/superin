@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shopping_title">Shopping</string>
+    <string name="shopping_title">Mua sắm</string>
     <!-- Cửa hàng -->
     <string name="shopping_store_description">Nhắn những gì cần mua. Mọi thứ vào một danh sách, xếp theo quầy hàng.</string>
     <string name="shopping_ability_add">Thêm nhiều món cần mua trong một tin nhắn</string>
@@ -36,6 +36,7 @@
     <string name="shopping_empty_body">Gõ món cần mua ở ô bên dưới, hoặc nhắn cho Superin.</string>
     <string name="shopping_bought">Đã mua · %d</string>
     <string name="shopping_clear">Dọn</string>
+    <string name="shopping_cd_clear">Dọn các món đã mua</string>
     <string name="shopping_delete">Xoá</string>
     <string name="shopping_deleted">Đã xoá món</string>
     <string name="shopping_undo">Hoàn tác</string>

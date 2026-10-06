@@ -386,11 +386,8 @@ private fun RemindersItemRow(
             IconButton(onClick = onDelete) {
                 Icon(
                     painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
-                    // One resource for every row, not the item's own text: the
-                    // platform's icon-only delete buttons in Notes/Todo carry the
-                    // row's title in theirs, but this plugin's brief pins the plain
-                    // "Delete reminder" string instead.
-                    contentDescription = stringResource(R.string.reminders_delete),
+                    // The reminder's own text, as Todo's and Notes' deletes: a row of identical "Delete"s says nothing.
+                    contentDescription = stringResource(R.string.reminders_cd_delete, item.text),
                 )
             }
         }

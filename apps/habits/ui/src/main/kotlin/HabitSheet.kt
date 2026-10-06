@@ -101,11 +101,8 @@ internal fun HabitSheet(
             )
             // Stats that failed to load leave only the error: the block shrinks away, its gap with it.
             // The gaps sit inside each animated block (not spacedBy) so none hops when a block leaves.
-            AnimatedVisibility(
-                detail.stats != null || detail.error == null,
-                enter = Motion.rowEnter,
-                exit = Motion.rowExit,
-            ) {
+            val statsShown = detail.stats != null || detail.error == null
+            AnimatedVisibility(statsShown, enter = Motion.rowEnter, exit = Motion.rowExit) {
                 // The stats land after the sheet opens: the spinner cross-fades into them. The content is
                 // keyed on whether they have arrived, so a refetch after a check-in updates in place.
                 AnimatedContent(
@@ -121,7 +118,9 @@ internal fun HabitSheet(
                     // The outgoing child stays composed while it fades: only the one matching the current
                     // state keeps its semantics, so TalkBack never reads the spinner and the stats together.
                     Column(
-                        Modifier.semanticsOnlyWhen((stats != null) == (detail.stats != null)),
+                        // Spoken only while it is the current state *and* the block is staying: a block
+                        // shrinking away after a failed load must not keep announcing its spinner.
+                        Modifier.semanticsOnlyWhen(statsShown && (stats != null) == (detail.stats != null)),
                         verticalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
                         if (stats != null) {

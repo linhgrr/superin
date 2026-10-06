@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="habits_title">Habits</string>
+    <string name="habits_title">Thói quen</string>
     <!-- Cửa hàng -->
     <string name="habits_store_description">Điểm danh bằng tin nhắn, giữ vững mọi chuỗi ngày.</string>
     <string name="habits_ability_check_in">Điểm danh thói quen bằng tin nhắn</string>

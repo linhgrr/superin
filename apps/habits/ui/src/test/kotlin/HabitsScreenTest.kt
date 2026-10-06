@@ -372,6 +372,33 @@ class HabitsScreenTest {
     }
 
     @Test
+    fun `stats that fail mid-load take the spinner away, and it is not spoken while it leaves`() {
+        setScreen(listOf(habit("h1", "Read", streak = 3)), detail = HabitDetail("h1"))
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread {
+            shown = ScreenState.Data(
+                HabitsContent(
+                    listOf(habit("h1", "Read", streak = 3)),
+                    TODAY,
+                    HabitDetail("h1", error = UserMessage(R.string.habits_not_found)),
+                ),
+            )
+        }
+        // Frame by frame until the sheet's own window shows the failure; the block's exit has only begun.
+        compose.mainClock.advanceTimeUntil {
+            compose.onAllNodesWithText(string(R.string.habits_not_found)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The block is still shrinking away on screen, but its spinner no longer announces a load.
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.habits_not_found)).assertIsDisplayed()
+    }
+
+    @Test
     fun `a dot keeps a 48 dp touch target at 360 dp`() {
         compose.setContent {
             SuperinTheme {

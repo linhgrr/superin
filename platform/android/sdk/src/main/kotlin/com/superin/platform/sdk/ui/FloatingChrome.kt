@@ -304,7 +304,12 @@ private data class ShrinkThenWrap(val min: TextUnit, val max: TextUnit) : TextAu
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         var size = max
         while (size > min) {
-            if (performLayout(constraints, text, size).lineCount == 1) return size
+            // Its own width, not just one line: the platform's line breaker keeps a label a fraction of a
+            // pixel wider than its segment on one line, so one line alone does not mean it fits.
+            val layout = performLayout(constraints, text, size)
+            if (layout.lineCount == 1 && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= constraints.maxWidth) {
+                return size
+            }
             size = (size.value - SHRINK_STEP_SP).sp
         }
         // ponytail: past two lines at [min] the Text clips; grow maxLines if a real label ever needs it.

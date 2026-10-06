@@ -4,7 +4,11 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.width
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -75,12 +80,39 @@ class EntryEditorSheetTest {
         assertMoodsFitOneRow()
     }
 
+    @Test
+    @Config(qualifiers = "vi-w360dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the five moods still fit one row at 360 dp in Vietnamese with text at 200 percent`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertMoodsFitOneRow()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w360dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the five moods still fit one row at 360 dp in English with text at 200 percent`() {
+        RuntimeEnvironment.setFontScale(2f)
+        assertMoodsFitOneRow()
+    }
+
+    @Test
+    fun `the mood is a radio group`() {
+        show({ EntryDraft.blank(day) })
+
+        compose.onNodeWithText(string(R.string.journal_mood_bad))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+    }
+
     private fun assertMoodsFitOneRow() {
         show({ EntryDraft.blank(day) })
 
         val segments = Mood.entries.map { compose.onNodeWithText(string(it.label)).getUnclippedBoundsInRoot() }
+        // Centres, not tops: each label auto-sizes on its own, so at 200 % their line heights, and the
+        // segments' touch boxes with them, differ by a dp or two while the row stays one row.
+        val centre = { it: DpRect -> (it.top + it.bottom).value / 2 }
         segments.forEach {
-            assertEquals("one row", segments.first().top.value, it.top.value, 1f)
+            assertEquals("one row", centre(segments.first()), centre(it), 1f)
             assertEquals("equal widths", segments.first().width.value, it.width.value, 1f)
         }
         Mood.entries.forEach { mood ->

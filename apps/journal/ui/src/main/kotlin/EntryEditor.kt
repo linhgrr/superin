@@ -152,6 +152,7 @@ internal fun EntryEditorSheet(
                 selectedIndex = draft.mood.ordinal,
                 onSelect = { onDraft(draft.copy(mood = Mood.entries[it])) },
                 modifier = ScreenEdge,
+                role = Role.RadioButton,
             )
 
             // No spacedBy here: the row below brings its own gap, so the gap opens and closes

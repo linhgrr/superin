@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -92,8 +93,7 @@ class ShoppingScreenTest {
 
     private fun plural(id: Int, count: Int) = resources.getQuantityString(id, count, count)
 
-    /** A section header as drawn: uppercase. */
-    private fun header(id: Int, vararg args: Any) = string(id, *args).uppercase(Locale.US)
+    private fun header(id: Int, vararg args: Any) = string(id, *args)
 
     private fun checkbox(name: String) = compose.onNode(hasContentDescription(name) and isToggleable())
 
@@ -284,5 +284,30 @@ class ShoppingScreenTest {
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
         assertEquals((root.bottom - 100.dp - Spacing.sm).value, field.bottom.value, 1f)
+    }
+
+    @Test
+    fun `an aisle header is a heading spoken as written, not spelled out in capitals`() {
+        setScreen()
+
+        compose.onNode(hasText(string(R.string.shopping_aisle_produce)) and isHeading()).assertExists()
+        compose.onNodeWithText(string(R.string.shopping_aisle_produce).uppercase(Locale.US)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Clear says what it clears`() {
+        setScreen()
+
+        compose.onNodeWithContentDescription(string(R.string.shopping_cd_clear)).assert(hasClickAction())
+    }
+
+    @Test
+    fun `the add field cannot add before the list has loaded`() {
+        setScreen()
+        compose.runOnUiThread { shown = ScreenState.Loading }
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction()).performTextInput("Milk")
+        compose.onNodeWithContentDescription(string(R.string.shopping_add)).assertIsNotEnabled()
     }
 }

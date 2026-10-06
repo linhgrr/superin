@@ -25,10 +25,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
@@ -298,8 +301,16 @@ private fun ShoppingList(
         }
         if (bought.isNotEmpty()) {
             item(key = BOUGHT_KEY) {
+                val clearDescription = stringResource(R.string.shopping_cd_clear)
                 ListHeader(stringResource(R.string.shopping_bought, bought.size), rowMotion()) {
-                    TextButton(onClick = onClear) { Text(stringResource(R.string.shopping_clear)) }
+                    TextButton(
+                        onClick = onClear,
+                        modifier = Modifier.semantics {
+                            contentDescription = clearDescription
+                        },
+                    ) {
+                        Text(stringResource(R.string.shopping_clear))
+                    }
                 }
             }
             itemsIndexed(bought, key = { _, row -> row.id }) { index, row ->
@@ -343,7 +354,11 @@ private fun ListHeader(
         }
         Text(
             text.uppercase(locale),
-            modifier = Modifier.weight(1f).semantics { heading() },
+            // Shown in capitals, spoken as written: a screen reader can spell an all-caps word out.
+            modifier = Modifier.weight(1f).clearAndSetSemantics {
+                heading()
+                this.text = AnnotatedString(text)
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

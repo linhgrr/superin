@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -343,6 +344,7 @@ private fun NotesTagRow(
         Row(
             Modifier
                 .fillMaxWidth()
+                .selectableGroup()
                 // Padded inside the scroll, so a chip scrolls out to the screen's edge, not to the margin.
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.screenMargin)
@@ -354,6 +356,7 @@ private fun NotesTagRow(
                 selected = selected == null,
                 onClick = { onSelectTag(null) },
                 label = stringResource(R.string.notes_filter_all),
+                singleChoice = true,
             )
             shown.forEach { tag ->
                 CapsuleChip(
@@ -362,6 +365,7 @@ private fun NotesTagRow(
                     // second control to undo itself.
                     onClick = { onSelectTag(tag.takeIf { it != selected }) },
                     label = tag,
+                    singleChoice = true,
                 )
             }
         }

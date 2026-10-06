@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="journal_title">Journal</string>
+    <string name="journal_title">Nhật ký</string>
     <string name="journal_store_description">Viết về ngày của bạn trong một tin nhắn và xem tâm trạng thay đổi suốt tháng.</string>
     <string name="journal_ability_write">Lưu một trang nhật ký từ một tin nhắn, đúng lời bạn viết</string>
     <string name="journal_ability_trend">Xem xu hướng tâm trạng theo từng tháng</string>

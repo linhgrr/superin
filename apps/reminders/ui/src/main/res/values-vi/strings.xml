@@ -17,7 +17,7 @@
     <string name="reminders_next">Tiếp theo: %1$s</string>
     <string name="reminders_add">Thêm lời nhắc</string>
     <string name="reminders_edit">Sửa lời nhắc</string>
-    <string name="reminders_delete">Xoá lời nhắc</string>
+    <string name="reminders_cd_delete">Xoá %1$s</string>
     <string name="reminders_save">Lưu</string>
     <string name="reminders_cancel">Huỷ</string>
     <string name="reminders_field_text">Nhắc tôi…</string>
