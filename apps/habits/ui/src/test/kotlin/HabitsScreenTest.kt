@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -368,6 +369,35 @@ class HabitsScreenTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNode(hasText("9") and hasText(string(R.string.habits_stat_total))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a dot keeps a 48 dp touch target at 360 dp`() {
+        compose.setContent {
+            SuperinTheme {
+                // 360 dp less the group's margins and the row's padding: seven columns of about 42 dp. The
+                // toggleable's own touch bounds already reach 48 dp, so no extra modifier is needed; this pins it.
+                Box(Modifier.width(296.dp)) {
+                    HabitBody("Read", streak = 1, week = List(7) { it == 6 }, anchor = TODAY, onToggle = { _, _ -> })
+                }
+            }
+        }
+
+        val touch = dot(TODAY).fetchSemanticsNode().touchBoundsInRoot
+        val min = with(compose.density) { 48.dp.toPx() }
+        assertTrue("touch width ${touch.width} px, needs $min", touch.width >= min - 1f)
+        assertTrue("touch height ${touch.height} px, needs $min", touch.height >= min - 1f)
+    }
+
+    @Test
+    fun `stats that failed to load leave the error alone in the sheet, with no spinner`() {
+        setScreen(
+            listOf(habit("h1", "Read")),
+            detail = HabitDetail("h1", error = UserMessage(R.string.habits_not_found)),
+        )
+
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.habits_not_found)).assertIsDisplayed()
     }
 
     @Test

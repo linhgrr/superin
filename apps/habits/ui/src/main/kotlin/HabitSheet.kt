@@ -2,6 +2,8 @@ package com.superin.apps.habits
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -26,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.SectionHeader
@@ -95,30 +98,36 @@ internal fun HabitSheet(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            // The stats land after the sheet opens: the spinner cross-fades into them. The content is
-            // keyed on whether they have arrived, so a refetch after a check-in updates in place.
-            AnimatedContent(
-                detail.stats,
-                transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
-                contentKey = { it != null },
-                label = "stats",
-            ) { stats ->
-                // The outgoing child stays composed while it fades: only the one matching the current
-                // state keeps its semantics, so TalkBack never reads the spinner and the stats together.
-                Column(
-                    Modifier.semanticsOnlyWhen((stats != null) == (detail.stats != null)),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    if (stats != null) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            StatTile(stats.streak, R.string.habits_stat_streak, Modifier.weight(1f))
-                            StatTile(stats.bestStreak, R.string.habits_stat_best, Modifier.weight(1f))
-                            StatTile(stats.total, R.string.habits_stat_total, Modifier.weight(1f))
+            // Stats that failed to load leave only the error: an empty child here would add a gap above it.
+            if (detail.stats != null || detail.error == null) {
+                // The stats land after the sheet opens: the spinner cross-fades into them. The content is
+                // keyed on whether they have arrived, so a refetch after a check-in updates in place.
+                AnimatedContent(
+                    detail.stats,
+                    transitionSpec = {
+                        fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                            SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                    },
+                    contentKey = { it != null },
+                    label = "stats",
+                ) { stats ->
+                    // The outgoing child stays composed while it fades: only the one matching the current
+                    // state keeps its semantics, so TalkBack never reads the spinner and the stats together.
+                    Column(
+                        Modifier.semanticsOnlyWhen((stats != null) == (detail.stats != null)),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    ) {
+                        if (stats != null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                StatTile(stats.streak, R.string.habits_stat_streak, Modifier.weight(1f))
+                                StatTile(stats.bestStreak, R.string.habits_stat_best, Modifier.weight(1f))
+                                StatTile(stats.total, R.string.habits_stat_total, Modifier.weight(1f))
+                            }
+                            SectionHeader(stringResource(R.string.habits_last_12_weeks))
+                            CheckInGrid(stats.days, today)
+                        } else {
+                            SuperinLoading()
                         }
-                        SectionHeader(stringResource(R.string.habits_last_12_weeks))
-                        CheckInGrid(stats.days, today)
-                    } else if (detail.error == null) {
-                        SuperinLoading()
                     }
                 }
             }

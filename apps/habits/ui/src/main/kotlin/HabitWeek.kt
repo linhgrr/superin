@@ -113,8 +113,9 @@ private fun DayDot(
         },
         "dotFill",
     )
-    // The unchecked anchor is a ring, so "today, not yet" reads apart from any other day.
-    val ring = animatedColor(if (isAnchor && !checked) c.tint else Color.Transparent, "dotRing")
+    // The unchecked anchor is a ring, so "today, not yet" reads apart from any other day. Off is the
+    // tint at zero alpha, not Transparent (transparent black): the fade would pass through a darker blue.
+    val ring = animatedColor(c.tint.copy(alpha = if (isAnchor && !checked) 1f else 0f), "dotRing")
     val mark = if (isAnchor) MaterialTheme.colorScheme.onPrimary else c.tint
     // A screen dot is a checkbox; a card dot only states whether its day is checked in.
     val role = if (onToggle != null) {
