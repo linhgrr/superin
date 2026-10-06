@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,13 +73,16 @@ fun IllustratedState(
     }
 }
 
-/** A small group label in a list; announced as a heading. */
+/** A group's label above an inset group (spec §4): uppercase footnote in label2; announced as a heading. */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+    val locale = LocalConfiguration.current.locales[0]
     Text(
-        text,
-        modifier.padding(top = Spacing.base, bottom = Spacing.sm).semantics { heading() },
-        style = MaterialTheme.typography.labelLarge,
+        text.uppercase(locale),
+        modifier
+            .padding(start = Spacing.screenMargin + Spacing.base, top = Spacing.lg, bottom = Spacing.sm)
+            .semantics { heading() },
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

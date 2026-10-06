@@ -140,8 +140,11 @@ class ExpensesScreenTest {
 
     private fun string(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
-    private fun top(text: String, substring: Boolean = false): Dp =
-        compose.onAllNodesWithText(text, substring = substring).onFirst().getUnclippedBoundsInRoot().top
+    private fun top(text: String, substring: Boolean = false): Dp = compose.onAllNodesWithText(
+        text,
+        substring = substring,
+        ignoreCase = true,
+    ).onFirst().getUnclippedBoundsInRoot().top
 
     private fun saveButton() = compose.onNodeWithText(string(R.string.expenses_save)).performScrollTo()
 

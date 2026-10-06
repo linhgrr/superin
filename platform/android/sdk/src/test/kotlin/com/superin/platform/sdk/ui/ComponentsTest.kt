@@ -103,7 +103,10 @@ class ComponentsTest {
     @Test
     fun `a section header is announced as a heading`() {
         compose.setContent { SuperinTheme { SectionHeader("Today") } }
-        compose.onNodeWithText("Today").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText(
+            "Today",
+            ignoreCase = true,
+        ).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
 
     @Test

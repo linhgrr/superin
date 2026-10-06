@@ -261,11 +261,11 @@ class StoreScreenTest {
 
         installButtons()[0].performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithText(string(R.string.store_detail_abilities)).assertCountEquals(0)
+        compose.onAllNodesWithText(string(R.string.store_detail_abilities), ignoreCase = true).assertCountEquals(0)
 
         compose.onNodeWithText("Notes").performClick() // the card, not a button on it
         compose.waitForIdle()
-        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.store_detail_abilities), ignoreCase = true).assertIsDisplayed()
     }
 
     @Test
@@ -283,7 +283,7 @@ class StoreScreenTest {
         compose.waitForIdle()
 
         assertEquals(listOf(string(R.string.apps_action_details) to true), prompts)
-        compose.onAllNodesWithText(string(R.string.store_detail_abilities)).assertCountEquals(0)
+        compose.onAllNodesWithText(string(R.string.store_detail_abilities), ignoreCase = true).assertCountEquals(0)
     }
 
     @Test

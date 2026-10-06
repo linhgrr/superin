@@ -538,7 +538,7 @@ class AppsScreenTest {
         compose.onNodeWithText(string(R.string.apps_action_details)).performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText(string(R.string.store_detail_abilities)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.store_detail_abilities), ignoreCase = true).assertIsDisplayed()
     }
 
     /**
@@ -773,7 +773,7 @@ class AppsScreenTest {
         openOptions("Todo")
         compose.onNodeWithText(string(R.string.apps_action_details)).performClick()
         compose.waitForIdle()
-        val abilities = hasText(string(R.string.store_detail_abilities))
+        val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
 
         // Scoped to the sheet by its sibling header, like the dialog's confirm button above.

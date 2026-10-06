@@ -490,7 +490,7 @@ class ShellNavigationTest {
         tap(R.string.tab_store)
         compose.onNodeWithText(string(R.string.test_app_notes)).performScrollTo().performClick()
         compose.waitForIdle()
-        val abilities = hasText(string(R.string.store_detail_abilities))
+        val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
 
         compose.onNode(hasText(string(R.string.action_install)) and hasAnySibling(abilities)).performClick()
