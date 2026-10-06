@@ -30,6 +30,12 @@ private const val LIST_BODY_NOT_INSTALLED =
 private const val LIST_BODY_INSTALLED =
     """[{"id":"todo","name":"todo","icon":"x","premium":false,"installed":true,"entitled":true}]"""
 
+/** Notes installed, Journal not, both premium; Todo free. Notes' `entitled` is a placeholder. */
+private fun premiumCatalogue(notesEntitled: Boolean) =
+    """[{"id":"notes","name":"notes","icon":"x","premium":true,"installed":true,"entitled":$notesEntitled},
+       {"id":"journal","name":"journal","icon":"x","premium":true,"installed":false,"entitled":false},
+       {"id":"todo","name":"todo","icon":"x","premium":false,"installed":true,"entitled":true}]"""
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -947,5 +953,109 @@ class StoreViewModelTest {
         val state = vm.state.value as ScreenState.Data
         assertEquals(emptySet<String>(), state.value.pending)
         assertEquals(listOf(true, true, true), state.value.apps.map { it.installed })
+    }
+
+    // -- Premium follows the plan (v0.3.0 bug 2) --------------------------------------------
+    //
+    // Prod 2026-10-06: a 403 reloaded the catalogue mid-renewal (Notes `entitled=false`), the
+    // server was premium again seconds later, and nothing reloaded it -- Profile said Premium
+    // while My apps said "Premium ended" until each tile was tapped. The plan is the one source.
+
+    private fun premiumStore(notesEntitled: Boolean) = storeViewModel(
+        platformHttp(dispatcher) { respond(premiumCatalogue(notesEntitled), HttpStatusCode.OK, JSON_HEADERS) },
+    )
+
+    private fun ScreenState<StoreContent>.entitledById() =
+        (this as ScreenState.Data).value.apps.associate { it.id to it.entitled }
+
+    @Test
+    fun `an active plan unlocks an installed premium app the catalogue still reports locked`() = runTest(dispatcher) {
+        val vm = premiumStore(notesEntitled = false)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.premiumChanged(true)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Journal stays locked: not installed is not entitled, whatever the plan.
+        assertEquals(mapOf("notes" to true, "journal" to false, "todo" to true), vm.state.value.entitledById())
+        assertEquals(setOf("notes", "todo"), vm.entitledAppIds.value)
+    }
+
+    @Test
+    fun `a lapsed plan locks an installed premium app the catalogue reported entitled`() = runTest(dispatcher) {
+        val vm = premiumStore(notesEntitled = true)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.premiumChanged(false)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(mapOf("notes" to false, "journal" to false, "todo" to true), vm.state.value.entitledById())
+        assertEquals(setOf("todo"), vm.entitledAppIds.value)
+    }
+
+    @Test
+    fun `a catalogue that loads after the plan is known still follows the plan`() = runTest(dispatcher) {
+        // The order in the incident: the plan said premium, then a reload answered locked.
+        val vm = premiumStore(notesEntitled = false)
+        vm.premiumChanged(true)
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(true, vm.state.value.entitledById()["notes"])
+    }
+
+    @Test
+    fun `an unknown plan leaves the catalogue's own answer`() = runTest(dispatcher) {
+        // From a lapsed plan to an unknown one: reading null as "locked" would stay red here.
+        val vm = premiumStore(notesEntitled = true)
+        vm.refresh()
+        vm.premiumChanged(false)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.premiumChanged(null)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(true, vm.state.value.entitledById()["notes"])
+    }
+
+    @Test
+    fun `a catalogue load asks for the plan to be re-read`() = runTest(dispatcher) {
+        val vm = premiumStore(notesEntitled = true)
+        var asks = 0
+        backgroundScope.launch { vm.planStale.collect { asks++ } }
+        dispatcher.scheduler.runCurrent()
+
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(1, asks)
+    }
+
+    @Test
+    fun `an install asks for the plan to be re-read`() = runTest(dispatcher) {
+        // The tile tap that used to unlock a stale tile: the server just answered 204.
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(premiumCatalogue(notesEntitled = false), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        var asks = 0
+        backgroundScope.launch { vm.planStale.collect { asks++ } }
+        dispatcher.scheduler.runCurrent()
+
+        vm.install("journal")
+        dispatcher.scheduler.advanceUntilIdle()
+        dispatcher.scheduler.runCurrent()
+
+        assertEquals(1, asks)
     }
 }
