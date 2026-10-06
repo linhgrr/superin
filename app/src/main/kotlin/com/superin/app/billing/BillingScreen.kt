@@ -307,10 +307,11 @@ private fun BillingActive(premiumUntil: String?, onManage: () -> Unit) {
 }
 
 /**
- * "Active until <date>" for [premiumUntil], or null when there is no date to show -- none
+ * "Active until <date, time>" for [premiumUntil], or null when there is no date to show -- none
  * sent, or one that does not parse: the plan still renders, and a bad stamp must not crash
- * the screen. MEDIUM date in the app's locale (LocalConfiguration, so an in-app language
- * switch recomposes it) and the device's zone.
+ * the screen. MEDIUM date and SHORT time in the app's locale (LocalConfiguration, so an
+ * in-app language switch recomposes it) and the device's zone. The time is what tells a
+ * subscription ending later today from one with a day left.
  */
 @Composable
 internal fun activeUntilText(premiumUntil: String?): String? {
@@ -322,7 +323,8 @@ internal fun activeUntilText(premiumUntil: String?): String? {
         }
     }?.atZoneSameInstant(ZoneId.systemDefault()) ?: return null
     val locale = LocalConfiguration.current.locales[0]
-    val text = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
+    val text = date.format(format)
     return stringResource(R.string.billing_active_until, text)
 }
 

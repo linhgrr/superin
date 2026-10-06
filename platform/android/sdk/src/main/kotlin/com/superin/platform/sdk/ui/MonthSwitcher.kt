@@ -1,6 +1,7 @@
 package com.superin.platform.sdk.ui
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -44,9 +45,11 @@ fun MonthSwitcher(
 ) {
     // The composition's locale, as apps/reminders/ui/src/main/kotlin/RemindersScreen.kt:124-128 reads it.
     val locale = LocalConfiguration.current.locales[0]
-    // LLLL: the standalone month name, which is what a heading wants ("tháng 10", not "tháng mười của").
+    // The locale's own month-and-year skeleton: "October 2026", "Tháng 10 năm 2026" -- a fixed
+    // "LLLL yyyy" read "Tháng 10 2026" in Vietnamese.
     val label = remember(month, locale) {
-        DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month).replaceFirstChar { it.titlecase(locale) }
+        val pattern = DateFormat.getBestDateTimePattern(locale, "yMMMM")
+        DateTimeFormatter.ofPattern(pattern, locale).format(month).replaceFirstChar { it.titlecase(locale) }
     }
     Box(modifier.fillMaxWidth().heightIn(min = TOUCH_TARGET), contentAlignment = Alignment.Center) {
         Row(

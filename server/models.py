@@ -145,6 +145,13 @@ class DeletedId(Document):
         ]
 
 
+# How long premium outlives a passed premium_until. Google renews at the expiry instant and the
+# renewal's RTDN lands seconds later (prod, 2026-10-06: a Journal delete ~5 s after the old
+# expiry got premium_required), so a strict compare locks a paying user out at every renewal.
+# A lapse Play reported clears premium_until instead, so it gets no grace.
+PREMIUM_GRACE = timedelta(hours=1)
+
+
 class Entitlement(Document):
     user_id: str
     # Google's expiryTime, stored verbatim (UTC). Premium is derived from it, never
@@ -159,7 +166,7 @@ class Entitlement(Document):
         # `as_utc`: Mongo strips the tz on read, same trap `server/auth/refresh.py`
         # guards against for RefreshToken.expires_at — a naive value straight out of
         # a fresh find_one() compared to an aware `now` would raise, not just misfire.
-        return self.premium_until is not None and as_utc(self.premium_until) > now
+        return self.premium_until is not None and as_utc(self.premium_until) + PREMIUM_GRACE > now
 
     class Settings:
         name = "entitlements"

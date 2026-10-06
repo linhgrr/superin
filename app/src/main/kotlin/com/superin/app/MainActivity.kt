@@ -77,6 +77,8 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.superin.platform.sdk.R as SdkR
 
@@ -188,6 +190,9 @@ class MainActivity : AppCompatActivity() {
                     BillingViewModel(
                         billing = graph.billingClient,
                         api = graph.billingApi,
+                        // A catalogue load, an install, a plugin's 403: each a fresher server
+                        // answer than the plan read the tiles follow, so the plan is re-read.
+                        planStale = storeViewModel.planStale,
                         // The catalogue unlocks, and Chat's exhausted-quota row -- it described
                         // the plan just replaced -- clears.
                         onEntitlementChanged = {
@@ -211,6 +216,19 @@ class MainActivity : AppCompatActivity() {
                         // email are cleared here too, not at the sign-out button.
                         identityStore.clear()
                     }
+                }
+                // One source for "may this premium app open": the plan billing last read,
+                // the same value Profile shows. Every My apps tile and chat card follows it
+                // the moment it moves -- foreground, chat turn, purchase -- rather than
+                // waiting for a catalogue reload that only a verify used to trigger. Beside
+                // the two ViewModels, not in Shell: it must hold across Shell leaving the
+                // composition at sign-out. Here rather than in either ViewModel: each would
+                // need the other at construction (the reverse rides `planStale` above).
+                LaunchedEffect(billingViewModel, storeViewModel) {
+                    billingViewModel.uiState
+                        .map { it.entitlement?.premiumActive }
+                        .distinctUntilChanged()
+                        .collect(storeViewModel::premiumChanged)
                 }
                 // R6-2: the first-apps offer follows a sign-in seen in this process, not a cold start with a session.
                 var lastSignedIn by rememberSaveable { mutableStateOf<Boolean?>(null) }

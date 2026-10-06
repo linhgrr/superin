@@ -74,7 +74,7 @@ async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
     """
     from server.entitlements import entitled_apps
 
-    return await entitled_apps(request.app.state.registry, ctx.user_id)
+    return await entitled_apps(request.app.state, ctx.user_id)
 
 
 async def require_model(request: Request) -> None:

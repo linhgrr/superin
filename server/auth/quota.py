@@ -14,9 +14,9 @@ _BUCKET = "ai_chat"
 _MONTH_SECONDS = 30 * 24 * 3600
 
 
-async def consume_ai_quota(user_id: str, settings) -> int:
-    ent = await resolve_entitlement(user_id)
-    limit = monthly_quota(ent.premium_active(utc_now()), settings)
+async def consume_ai_quota(user_id: str, state) -> int:
+    ent = await resolve_entitlement(user_id, state)
+    limit = monthly_quota(ent.premium_active(utc_now()), state.settings)
     return await ratelimit.consume(user_id, _BUCKET, limit, _MONTH_SECONDS)
 
 

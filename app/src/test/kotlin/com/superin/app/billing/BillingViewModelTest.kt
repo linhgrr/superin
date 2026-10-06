@@ -204,6 +204,27 @@ class BillingViewModelTest {
     }
 
     @Test
+    fun `the Store asking the server re-reads the plan`() = runTest(dispatcher) {
+        // A plan read inside a renewal gap said free. Every My apps tile follows the plan, so
+        // a pull, a tapped tile or a plugin's 403 -- each a fresher server answer -- has to
+        // re-read it, or the stale answer overrides them all until the next foreground.
+        var reads = 0
+        val http = platformHttp(dispatcher) {
+            if (it.url.encodedPath == ENTITLEMENT_PATH) reads++
+            respond(ENTITLEMENT_BODY, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val planStale = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val vm = BillingViewModel(FakeBillingClient(), BillingApi(http), planStale) {}
+        dispatcher.scheduler.advanceUntilIdle()
+
+        planStale.tryEmit(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, reads)
+        assertEquals(true, vm.uiState.value.entitlement?.premiumActive)
+    }
+
+    @Test
     fun `sign out cancels verification owned by the previous account`() = runTest(dispatcher) {
         val release = CompletableDeferred<Unit>()
         var entitlementChanges = 0

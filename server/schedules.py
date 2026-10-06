@@ -163,7 +163,7 @@ async def _undeliverable(app, user_id: str, app_id: str) -> str | None:
     # ponytail: entitled_apps recomputes install ∩ entitlement for the whole account on
     # every job, so a full page of due schedules costs N+1 lookups. Memoize per user_id
     # for the page in fire_due if that ever measurably matters.
-    if app_id not in {entitled.manifest.id for entitled in await entitled_apps(app.state.registry, user_id)}:
+    if app_id not in {entitled.manifest.id for entitled in await entitled_apps(app.state, user_id)}:
         return "not_installed"
     if not await proactive_enabled(user_id, app_id):
         return "disabled"
