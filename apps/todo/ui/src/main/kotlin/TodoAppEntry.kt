@@ -1,9 +1,6 @@
 package com.superin.apps.todo
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
@@ -14,7 +11,6 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
-import com.superin.platform.sdk.ui.LocalChromeInsets
 
 /** Todo's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val TODO_ACCENT = AppAccent.Green
@@ -75,13 +71,9 @@ class TodoAppEntry : AppEntry {
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `taskId` is Todo's own key, set by the todo.add tool's card
         // (apps/todo/service/tools.py). The platform never reads it.
-        // F4 interim, deleted by Task 3 when Todo draws the plugin frame: keeps this pre-frame body
-        // below the shell's Back and Ask circles and its bottom content above the floating bar.
-        Box(Modifier.windowInsetsPadding(LocalChromeInsets.current)) {
-            TodoRoute(
-                viewModel { TodoViewModel(TodoApi(platform.http)) },
-                highlightedTaskId = params["taskId"],
-            )
-        }
+        TodoRoute(
+            viewModel { TodoViewModel(TodoApi(platform.http)) },
+            highlightedTaskId = params["taskId"],
+        )
     }
 }

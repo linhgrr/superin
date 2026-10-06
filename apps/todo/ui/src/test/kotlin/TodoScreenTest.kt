@@ -2,20 +2,38 @@ package com.superin.apps.todo
 
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import com.superin.apps.todo.generated.TodoTaskOut
+import com.superin.platform.sdk.ui.LocalChromeInsets
+import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -115,7 +133,7 @@ class TodoScreenTest {
         render(vm)
         // Blank input alone would already disable the button -- type something first so the
         // assertion below isolates the loading gate, not the isNotBlank() one.
-        compose.onNodeWithText(string(R.string.todo_input_placeholder)).performTextInput("Mua sua")
+        compose.onNode(hasSetTextAction()).performTextInput("Mua sua")
 
         compose.onNodeWithContentDescription(string(R.string.todo_cd_add)).assertIsNotEnabled()
 
@@ -336,5 +354,61 @@ class TodoScreenTest {
         )
 
         compose.onNodeWithText(app.getString(R.string.todo_due_at, formatted)).assertIsDisplayed()
+    }
+
+    /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
+    private val shellChrome = WindowInsets(bottom = 100.dp)
+
+    /** The Screen from a state literal, under [chrome]: the frame tests need no ViewModel. */
+    private fun renderTasks(count: Int, chrome: WindowInsets = WindowInsets(0, 0, 0, 0)) {
+        val tasks =
+            List(count) { TodoTaskOut(id = "t$it", title = "Task $it", done = false, dueAt = null, createdAt = "now") }
+        compose.setContent {
+            CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                SuperinTheme {
+                    TodoScreen(
+                        state = ScreenState.Data(TodoContent(tasks, hasMore = false)),
+                        highlightedTaskId = null,
+                        onRefresh = {},
+                        onAdd = { _, _ -> },
+                        onToggle = {},
+                        onSetDueAt = { _, _ -> },
+                        onDelete = {},
+                        onLoadMore = {},
+                        onErrorShown = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the large title is the list's first item`() {
+        renderTasks(3)
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.todo_title)) and isHeading())
+    }
+
+    @Test
+    fun `the last task scrolls clear of the tab bar and the accessory`() {
+        renderTasks(30, shellChrome)
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        // The deadline line is the bottom of a task's row, and the last one composed is Task 29's.
+        val last = compose.onAllNodesWithText(string(R.string.todo_set_deadline)).onLast().getUnclippedBoundsInRoot()
+        assertTrue("last task ends at ${last.bottom}, accessory starts at ${field.top}", last.bottom <= field.top)
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
+        renderTasks(3, shellChrome)
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - 100.dp - Spacing.sm).value, field.bottom.value, 1f)
     }
 }

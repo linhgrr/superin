@@ -2,48 +2,45 @@ package com.superin.apps.todo
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,22 +59,36 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.todo.generated.TodoTaskOut
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.AccessoryField
+import com.superin.platform.sdk.ui.CapsuleSegmentedControl
+import com.superin.platform.sdk.ui.FloatingCircleButton
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.theme.rowMotion
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -155,89 +166,79 @@ fun TodoScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     val data = state as? ScreenState.Data
-    var input by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf(TextFieldValue("")) }
     // Saveable: a rotation must not silently drop the user back to "Tất cả".
     // TodoFilter is an enum, so the default Saver handles it.
     var filter by rememberSaveable { mutableStateOf(TodoFilter.ALL) }
     var deadlineTask by remember { mutableStateOf<TodoTaskOut?>(null) }
+    // Not before the first load has landed: add() applies its result through the ViewModel's
+    // update(), which is deliberately a no-op while the state is still Loading, so a submit that
+    // beat the first load would create a task the list then never shows.
+    val canAdd = input.text.isNotBlank() && state is ScreenState.Data
 
-    // Same treatment as the chat composer: the bottom-anchored TodoComposer is the
-    // last child, so the root lifts over the keyboard. foundation-layout only --
-    // the plugin stays isolation-clean.
-    Box(Modifier.fillMaxSize().imePadding()) {
-        Column(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.screenMargin),
-            ) {
-                ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                    PullToRefreshBox(
-                        isRefreshing = state.isRefreshing,
-                        onRefresh = onRefresh,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    ) {
-                        // A Column inside the box, not the if/else directly: BoxScope and
-                        // ColumnScope both carry @LayoutScopeMarker, so the outer Column's
-                        // receiver is hidden here -- and both branches below need it, the
-                        // empty state for its weight and TodoListSection for being declared
-                        // on ColumnScope.
-                        Column(Modifier.fillMaxSize()) {
-                            if (content.tasks.isEmpty()) {
-                                // PullToRefreshBox delivers its gesture through nested scroll
-                                // alone -- no pointer input of its own -- so a non-scrollable
-                                // child here would leave the pull with nothing to dispatch to.
-                                // Centred inside the scrollable Column, as the shell's empty states
-                                // are: IllustratedState is Top-arranged, so weight alone parks it at the top.
-                                Column(
-                                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    IllustratedState(
-                                        MascotPose.Rest,
-                                        title = stringResource(R.string.todo_empty),
-                                        body = stringResource(R.string.todo_empty_body),
-                                    )
-                                }
-                            } else {
-                                TodoListSection(
-                                    tasks = content.tasks,
-                                    filter = filter,
-                                    onFilterChange = { filter = it },
-                                    highlightedTaskId = highlightedTaskId,
-                                    hasMore = content.hasMore,
-                                    onLoadMore = onLoadMore,
-                                    onToggle = onToggle,
-                                    onEditDeadline = { deadlineTask = it },
-                                    onClearDeadline = { onSetDueAt(it, null) },
-                                    onDelete = onDelete,
-                                    listModifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    fun add() {
+        // Clear the draft only once add()'s local update has actually run, so a failed add leaves the
+        // typed text in place instead of silently discarding it alongside the error message.
+        if (canAdd) onAdd(input.text.trim()) { input = TextFieldValue("") }
+    }
 
-            TodoComposer(
-                input = input,
-                canAdd = state is ScreenState.Data,
-                onInputChange = { input = it },
-                onAdd = {
-                    // Clear the draft only once add()'s local update has actually run, so a
-                    // failed add leaves the typed text in place instead of silently discarding
-                    // it alongside the error message.
-                    onAdd(input.trim()) { input = "" }
+    // No root IME padding: the accessory rides the keyboard by the union rule, and both together would
+    // float the field a tab bar's height above it (spec §2).
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = {
+            AccessoryField(
+                value = input,
+                onValueChange = { input = it },
+                placeholder = stringResource(R.string.todo_input_placeholder),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                // The approved mock's "+" circle (option A) is the add control; there is no send.
+                // It dims until there is a task to add, easing as FloatingCircleButton does.
+                leading = {
+                    FloatingCircleButton(
+                        com.superin.platform.sdk.R.drawable.superin_ic_add,
+                        contentDescription = stringResource(R.string.todo_cd_add),
+                        onClick = ::add,
+                        enabled = canAdd,
+                    )
                 },
             )
+        },
+    ) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                TodoList(
+                    content = content,
+                    filter = filter,
+                    onFilterChange = { filter = it },
+                    highlightedTaskId = highlightedTaskId,
+                    padding = padding,
+                    onLoadMore = onLoadMore,
+                    onToggle = onToggle,
+                    onEditDeadline = { deadlineTask = it },
+                    onClearDeadline = { onSetDueAt(it, null) },
+                    onDelete = onDelete,
+                )
+            }
         }
-        SuperinMessageSnackbar(
-            data?.error,
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        // Above the composer, so the snackbar never covers the input.
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = ComposerClearance))
     }
+    SuperinMessageSnackbar(
+        data?.error,
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     deadlineTask?.let { task ->
         DeadlinePickerDialog(
@@ -251,21 +252,35 @@ fun TodoScreen(
     }
 }
 
-/** Progress card, chips and the paged task list -- everything shown once at least one task is loaded. */
+/** The rows above the first task: the large title, the progress card and the filter. */
+private const val TASKS_FIRST_ITEM = 3
+
+private val CheckRingSize = 24.dp
+private val CheckGlyphSize = 16.dp
+private val CheckRingStroke = 2.dp
+
+/** Where a task's text starts: the row's 16 dp inset, the ring, the gap. The separator and the deadline line up on it. */
+private val TextIndent = Spacing.base + CheckRingSize + Spacing.md
+
+/**
+ * Everything the loaded list shows, as one LazyColumn under the floating chrome: the large title,
+ * then the empty state, or the progress card, the filter and the tasks in one inset group. One
+ * list, so the title scrolls away with the rows (spec §2) and every row moves with [rowMotion].
+ */
 @Composable
-private fun ColumnScope.TodoListSection(
-    tasks: List<TodoTaskOut>,
+private fun TodoList(
+    content: TodoContent,
     filter: TodoFilter,
     onFilterChange: (TodoFilter) -> Unit,
     highlightedTaskId: String?,
-    hasMore: Boolean,
+    padding: PaddingValues,
     onLoadMore: () -> Unit,
     onToggle: (TodoTaskOut) -> Unit,
     onEditDeadline: (TodoTaskOut) -> Unit,
     onClearDeadline: (TodoTaskOut) -> Unit,
     onDelete: (TodoTaskOut) -> Unit,
-    listModifier: Modifier = Modifier,
 ) {
+    val tasks = content.tasks
     val doneCount = tasks.count { it.done }
     val visible = visibleTasks(tasks, filter)
     val listState = rememberLazyListState()
@@ -276,55 +291,72 @@ private fun ColumnScope.TodoListSection(
     // move is legible rather than looking like the row simply rendered at the top.
     //
     // Resolved against the *visible* list rather than `tasks`, because that is what the
-    // LazyColumn indexes. A chip that filters the highlighted task out therefore neither
-    // tints nor scrolls to it, which is the same answer as "not in the loaded page" and
-    // the right one: the filter is the user's own more recent choice.
+    // rows index. A filter that hides the highlighted task therefore neither tints nor
+    // scrolls to it, which is the same answer as "not in the loaded page" and the right
+    // one: the filter is the user's own more recent choice.
     val highlightedIndex = visible.indexOfFirst { it.id == highlightedTaskId }
     LaunchedEffect(highlightedTaskId, highlightedIndex) {
-        if (highlightedIndex >= 0) listState.animateScrollToItem(highlightedIndex)
+        if (highlightedIndex >= 0) listState.animateScrollToItem(highlightedIndex + TASKS_FIRST_ITEM)
     }
-
-    TodoProgressCard(doneCount = doneCount, total = tasks.size)
-    Spacer(Modifier.size(Spacing.base))
-    TodoFilterChips(
-        filter = filter,
-        total = tasks.size,
-        openCount = tasks.size - doneCount,
-        doneCount = doneCount,
-        onFilterChange = onFilterChange,
-    )
-    Spacer(Modifier.size(Spacing.sm))
-    LazyColumn(
-        modifier = listModifier,
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        items(visible, key = { it.id }) { task ->
-            TodoTaskRow(
-                task,
-                highlighted = task.id == highlightedTaskId,
-                onToggle = { onToggle(task) },
-                onEditDeadline = { onEditDeadline(task) },
-                onClearDeadline = { onClearDeadline(task) },
-                onDelete = { onDelete(task) },
-            )
-        }
-        if (hasMore) {
-            item { SuperinLoadMoreRow(onLoadMore) }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.todo_title)) }
+        if (tasks.isEmpty()) {
+            item(key = "empty") {
+                // An item, not a sibling of the list: the pull reaches it through the list's nested
+                // scroll, and the empty state and the first task fade into each other. Centred in the
+                // viewport, as the shell's empty states are -- IllustratedState itself is Top-arranged.
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.todo_empty),
+                        body = stringResource(R.string.todo_empty_body),
+                    )
+                }
+            }
+        } else {
+            item(key = "progress") {
+                TodoProgressCard(doneCount, tasks.size, rowMotion().padding(horizontal = Spacing.screenMargin))
+            }
+            item(key = "filter") {
+                // Counts stay (spec §4): on a task list they are information, not noise.
+                CapsuleSegmentedControl(
+                    options = listOf(
+                        stringResource(R.string.todo_filter_all, tasks.size),
+                        stringResource(R.string.todo_filter_open, tasks.size - doneCount),
+                        stringResource(R.string.todo_filter_done, doneCount),
+                    ),
+                    selectedIndex = filter.ordinal,
+                    onSelect = { onFilterChange(TodoFilter.entries[it]) },
+                    modifier = rowMotion().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
+                )
+            }
+            itemsIndexed(visible, key = { _, task -> task.id }) { index, task ->
+                TodoTaskRow(
+                    task,
+                    highlighted = task.id == highlightedTaskId,
+                    index = index,
+                    count = visible.size,
+                    onToggle = { onToggle(task) },
+                    onEditDeadline = { onEditDeadline(task) },
+                    onClearDeadline = { onClearDeadline(task) },
+                    onDelete = { onDelete(task) },
+                    modifier = rowMotion(),
+                )
+            }
+            if (content.hasMore) {
+                item(key = "more") { SuperinLoadMoreRow(onLoadMore, rowMotion()) }
+            }
         }
     }
 }
 
-private val ProgressRingSize = 56.dp
-private val ComposerFieldMinHeight = 56.dp
-private val AddButtonSize = 44.dp
-private val ComposerClearance = ComposerFieldMinHeight + Spacing.screenMargin * 2
-
 @Composable
-private fun TodoProgressCard(doneCount: Int, total: Int) {
+private fun TodoProgressCard(doneCount: Int, total: Int, modifier: Modifier = Modifier) {
     // Guarded even though the caller never shows this card for an empty list:
     // a fraction is cheap to make safe and this is the one place it is computed.
     val fraction = if (total > 0) doneCount / total.toFloat() else 0f
+    // A check-off moves the bar rather than snapping it.
+    val shown by animateFloatAsState(fraction, Motion.medium(), label = "progress")
     // Resolved in composition, not inside the semantics lambda: that lambda runs outside
     // composition, so a Context read there survives a locale change and would go on
     // announcing the old language. This string is the card's whole accessibility label,
@@ -335,106 +367,92 @@ private fun TodoProgressCard(doneCount: Int, total: Int) {
     val progressDescription = pluralStringResource(R.plurals.todo_progress_cd, total, doneCount, total)
 
     RaisedCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { contentDescription = progressDescription },
     ) {
-        Column(Modifier.padding(Spacing.lg)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.todo_progress, doneCount, total),
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                CircularProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.size(ProgressRingSize).clearAndSetSemantics {},
-                )
-            }
-            Spacer(Modifier.size(Spacing.md))
+        // The approved mock (option A): "2 / 5 done" over a bar. The 56 dp ring is gone.
+        Column(Modifier.padding(Spacing.base)) {
+            Text(stringResource(R.string.todo_progress, doneCount, total), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.size(Spacing.sm))
             LinearProgressIndicator(
-                progress = { fraction },
+                progress = { shown },
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
             )
         }
     }
 }
 
-@Composable
-private fun TodoFilterChips(
-    filter: TodoFilter,
-    total: Int,
-    openCount: Int,
-    doneCount: Int,
-    onFilterChange: (TodoFilter) -> Unit,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        FilterChip(
-            selected = filter == TodoFilter.ALL,
-            onClick = { onFilterChange(TodoFilter.ALL) },
-            label = { Text(stringResource(R.string.todo_filter_all, total)) },
-            modifier = Modifier.minimumInteractiveComponentSize(),
-        )
-        FilterChip(
-            selected = filter == TodoFilter.OPEN,
-            onClick = { onFilterChange(TodoFilter.OPEN) },
-            label = { Text(stringResource(R.string.todo_filter_open, openCount)) },
-            modifier = Modifier.minimumInteractiveComponentSize(),
-        )
-        FilterChip(
-            selected = filter == TodoFilter.DONE,
-            onClick = { onFilterChange(TodoFilter.DONE) },
-            label = { Text(stringResource(R.string.todo_filter_done, doneCount)) },
-            modifier = Modifier.minimumInteractiveComponentSize(),
-        )
-    }
-}
-
+/** One task: a row of its inset group, its ring, title and delete, then its deadline line. */
 @Composable
 private fun TodoTaskRow(
     task: TodoTaskOut,
     highlighted: Boolean,
+    index: Int,
+    count: Int,
     onToggle: () -> Unit,
     onEditDeadline: () -> Unit,
     onClearDeadline: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    RaisedCard(
-        // The card already owns this row's background, so the highlight is its
-        // container colour rather than a Modifier.background underneath it --
-        // two backgrounds would leave the tint clipped to the card's corners.
-        containerColor = if (highlighted) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-    ) {
-        Column {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle() })
-                    .padding(Spacing.base),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The row above is what toggles (and what TalkBack announces as the
-                // checkbox), so the checkbox itself takes no click of its own.
-                Checkbox(checked = task.done, onCheckedChange = null)
-                Text(
-                    task.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                    modifier = Modifier.weight(1f).padding(start = Spacing.sm),
+    val c = SuperinTheme.colors
+    // The task a chat card was about, tinted under the group's clip so the tint keeps the row's corners.
+    val tint = animatedColor(if (highlighted) c.tintSoft else Color.Transparent, "highlight")
+    Column(modifier.insetGroupItem(index, count).background(tint)) {
+        if (index > 0) InsetSeparator(startIndent = TextIndent)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .toggleable(value = task.done, role = Role.Checkbox, onValueChange = { onToggle() })
+                .padding(start = Spacing.base, top = Spacing.xs, bottom = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The row is what toggles (and what TalkBack announces as the checkbox), so the
+            // ring itself takes no click of its own.
+            CheckRing(task.done)
+            Text(
+                task.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = animatedColor(if (task.done) c.label2 else c.label, "taskTitle"),
+                textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                modifier = Modifier.weight(1f).padding(start = Spacing.md),
+            )
+            IconButton(onClick = onDelete) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
+                    contentDescription = stringResource(R.string.todo_cd_delete, task.title),
                 )
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_delete),
-                        contentDescription = stringResource(R.string.todo_cd_delete, task.title),
-                    )
-                }
             }
-            TodoDeadlineRow(task, onEditDeadline, onClearDeadline)
+        }
+        TodoDeadlineRow(task, onEditDeadline, onClearDeadline)
+    }
+}
+
+/**
+ * The tint check ring (spec §4 Todo): an `outline` ring that fills with tint and shows its check
+ * when the task is done. Decorative: the row is the checkbox.
+ */
+@Composable
+private fun CheckRing(checked: Boolean) {
+    val c = SuperinTheme.colors
+    val fill = animatedColor(if (checked) c.tint else Color.Transparent, "ringFill")
+    val ring = animatedColor(if (checked) c.tint else c.outline, "ring")
+    Box(
+        Modifier.size(CheckRingSize).background(fill, CircleShape).border(CheckRingStroke, ring, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(
+            visible = checked,
+            enter = fadeIn(Motion.fast()) + scaleIn(Motion.fast()),
+            exit = fadeOut(Motion.fast()) + scaleOut(Motion.fast()),
+        ) {
+            Icon(
+                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(CheckGlyphSize),
+            )
         }
     }
 }
@@ -449,7 +467,7 @@ private fun TodoDeadlineRow(task: TodoTaskOut, onEdit: () -> Unit, onClear: () -
     val label = dueMillis?.let { formattedDeadline(it) } ?: stringResource(R.string.todo_set_deadline)
 
     Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.base, bottom = Spacing.sm),
+        Modifier.fillMaxWidth().padding(start = TextIndent - Spacing.md, end = Spacing.base, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextButton(
@@ -554,55 +572,6 @@ private fun DeadlinePickerDialog(task: TodoTaskOut, onDismiss: () -> Unit, onSav
     }
 }
 
-/**
- * @param canAdd false until the first load has landed: add() applies its result through the
- *   ViewModel's update(), which is deliberately a no-op while the state is still Loading, so
- *   a submit that beat the first load would create a task the list then never shows.
- */
-@Composable
-private fun TodoComposer(input: String, canAdd: Boolean, onInputChange: (String) -> Unit, onAdd: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(Spacing.screenMargin),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Surface(
-            modifier = Modifier.weight(1f).heightIn(min = ComposerFieldMinHeight),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = MaterialTheme.shapes.extraLarge,
-        ) {
-            TextField(
-                value = input,
-                onValueChange = onInputChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.todo_input_placeholder)) },
-                singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-            )
-        }
-        FilledIconButton(
-            onClick = onAdd,
-            enabled = input.isNotBlank() && canAdd,
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
-            // 44dp is the design's visual size, not the touch target -- see the
-            // same treatment on the chat composer's send button.
-            modifier = Modifier.size(AddButtonSize).minimumInteractiveComponentSize(),
-        ) {
-            Icon(
-                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_send),
-                contentDescription = stringResource(R.string.todo_cd_add),
-            )
-        }
-    }
-}
-
 private val PREVIEW_TASKS = listOf(
     TodoTaskOut(
         id = "1",
@@ -649,9 +618,9 @@ private fun TodoScreenPreviewFailing() = TodoScreenPreview(
 private fun TodoScreenPreviewEmpty() = TodoScreenPreview(darkTheme = false, tasks = emptyList())
 
 /**
- * The whole screen rather than [TodoListSection] alone, which is what this replaced: the
+ * The whole screen rather than the list alone, which is what this replaced: the
  * Screen is a pure function now, so previewing it costs the same and also covers the
- * composer, the empty branch and the inline error -- three things a section preview cannot
+ * accessory, the empty branch and the inline error -- three things a section preview cannot
  * reach. The section previews carried one thing this keeps: a non-null `highlightedTaskId`,
  * so the tint a chat card produces stays visible without a device.
  */
