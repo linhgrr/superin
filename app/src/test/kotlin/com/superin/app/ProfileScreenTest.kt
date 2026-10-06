@@ -169,39 +169,60 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun `the plan pill reads Free with no plan and Premium for a subscriber`() {
+    fun `the plan reads Free with no plan, once -- the pill left the identity row`() {
         show(entitlement = null)
-        // The pill beside the name and the plan card's own line.
-        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
+
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(1)
+        // Exact, not substring: "Upgrade to Premium" is on this screen by design.
         compose.onNodeWithText(string(R.string.store_badge_premium)).assertDoesNotExist()
     }
 
     @Test
-    fun `the plan pill reads Premium when the plan is active`() {
+    fun `the plan reads Premium when the plan is active`() {
         show(entitlement = plan(premium = true, until = "2026-10-25T12:00:00+00:00"))
 
-        compose.onNodeWithText(string(R.string.store_badge_premium)).assertExists()
+        compose.onNodeWithText(string(R.string.store_badge_premium), substring = true).assertExists()
         compose.onNodeWithText(string(R.string.profile_plan_free)).assertDoesNotExist()
     }
 
     @Test
-    fun `the delete row sits under the Privacy header and opens the dialog`() {
+    fun `the red group follows Privacy -- sign out, then delete account, which opens the dialog`() {
         showScreen()
 
-        val header = compose.onNodeWithText(
-            string(R.string.profile_section_privacy),
-            ignoreCase = true,
-        ).getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithText(string(R.string.profile_section_privacy), ignoreCase = true)
+            .getUnclippedBoundsInRoot()
         val terms = compose.onNodeWithText(string(R.string.settings_terms)).getUnclippedBoundsInRoot()
+        val signOut = compose.onNodeWithText(string(R.string.settings_sign_out)).getUnclippedBoundsInRoot()
         val delete = compose.onNodeWithText(string(R.string.settings_delete_account))
             .assert(hasClickAction())
             .getUnclippedBoundsInRoot()
-        val signOut = compose.onNodeWithText(string(R.string.settings_sign_out)).getUnclippedBoundsInRoot()
-        assertTrue(header.top < terms.top && terms.top < delete.top && delete.top < signOut.top)
+        assertTrue(header.top < terms.top && terms.top < signOut.top && signOut.top < delete.top)
 
         compose.onNodeWithText(string(R.string.settings_delete_account)).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.settings_delete_account_confirm)).assertExists()
+    }
+
+    @Test
+    fun `Profile opens on its large title`() {
+        showScreen()
+
+        compose.onNode(hasText(string(R.string.profile_title)) and isHeading()).assertExists()
+    }
+
+    @Test
+    fun `appearance and language show their value at the trailing end of their own row`() {
+        showScreen(selectedLanguage = "vi", appearance = Appearance.Dark)
+
+        for ((name, value) in listOf(
+            R.string.settings_appearance to R.string.settings_appearance_dark,
+            R.string.settings_language to R.string.settings_language_vi,
+        )) {
+            val n = compose.onNodeWithText(string(name), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val v = compose.onNodeWithText(string(value), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals("one row", n.top.value, v.top.value, 1f)
+            assertTrue("value trails", v.left > n.right)
+        }
     }
 
     @Test
@@ -326,7 +347,7 @@ class ProfileScreenTest {
         // The most common post-read state: asked, answered, not Premium.
         show(entitlement = plan(used = 11, limit = 100))
 
-        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(1)
         compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
         compose.onNodeWithText(string(R.string.profile_messages_reset, *resetArgs(RESET))).assertExists()
         compose.onNode(progressBar).assertExists()
@@ -359,7 +380,7 @@ class ProfileScreenTest {
         // BillingUiState.entitlement. With no numbers there is nothing to put in the lines.
         show(entitlement = null)
 
-        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(1)
         compose.onNode(progressBar).assertDoesNotExist()
         compose.onNode(resetLine).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
@@ -372,7 +393,7 @@ class ProfileScreenTest {
 
         compose.onNode(resetLine).assertDoesNotExist()
         // ...and nothing else: the plan, its usage and the action all still render.
-        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(2)
+        compose.onAllNodesWithText(string(R.string.profile_plan_free)).assertCountEquals(1)
         compose.onNodeWithText(string(R.string.profile_messages_used, "11", "100")).assertExists()
         compose.onNode(progressBar).assertExists()
         compose.onNodeWithText(string(R.string.profile_upgrade)).assertExists()
@@ -394,7 +415,7 @@ class ProfileScreenTest {
         // read "Làm mới lúc lúc 7:00 4 tháng 10".
         show(entitlement = plan(used = 11, limit = 100))
 
-        // The line's own Text, unmerged: the card merges its lines into one node.
+        // The line's own Text, unmerged: the plan group merges its lines into one node.
         val line = compose.onNode(resetLine, useUnmergedTree = true)
             .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         assertEquals(line, 1, Regex("lúc").findAll(line).count())

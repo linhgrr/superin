@@ -607,14 +607,12 @@ internal fun Shell(
                     )
                 }
                 composable("profile") {
-                    Box(Modifier.fillMaxSize().clearOfTabBar()) {
-                        ProfileRoute(
-                            vm = profileViewModel,
-                            onSignOut = { shellScope.launch { graph.authService.logout() } },
-                            entitlement = billingState.entitlement,
-                            onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
-                        )
-                    }
+                    ProfileRoute(
+                        vm = profileViewModel,
+                        onSignOut = { shellScope.launch { graph.authService.logout() } },
+                        entitlement = billingState.entitlement,
+                        onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
+                    )
                 }
                 // A pushed detail over My apps (spec §1, §4): Back circle, large title, under the bar.
                 composable("activity") {

@@ -5,6 +5,7 @@ import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,18 +24,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +47,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -64,14 +60,18 @@ import com.superin.app.billing.activeUntilText
 import com.superin.app.billing.countText
 import com.superin.app.billing.messagesResetMillis
 import com.superin.platform.sdk.generated.EntitlementOut
-import com.superin.platform.sdk.ui.RaisedCard
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SettingsRow
-import com.superin.platform.sdk.ui.StatusPill
-import com.superin.platform.sdk.ui.StatusTone
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.theme.AnimatedRow
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 
 /**
  * `tag` is empty for "follow the system language" — an empty LocaleListCompat
@@ -187,7 +187,6 @@ fun ProfileRoute(
  * @param versionName a parameter so a preview or a test can pin what the footer reads.
  * Account deletion arrives as state and callbacks, so this screen starts no integration work.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     state: ProfileUiState,
@@ -216,128 +215,86 @@ fun ProfileScreen(
     }
 
     val snackbar = remember { SnackbarHostState() }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            TopAppBar(title = { Text(stringResource(R.string.profile_title)) })
+    val red = MaterialTheme.colorScheme.error
+    // Drawn under the floating chrome (spec §2, §4 Profile): the scaffold's padding sits inside the
+    // scroll, so the column runs under the tab bar and its last line still scrolls clear of it.
+    SuperinScaffold(snackbarHostState = snackbar) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(padding)
+                .padding(bottom = Spacing.xl),
+        ) {
+            LargeTitle(stringResource(R.string.profile_title))
+            IdentityGroup(state.displayName, state.email)
 
-            Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.screenMargin)
-                    // Inside the scroll, so it is the content's end margin: the column no
-                    // longer ends in a text button carrying its own content padding.
-                    .padding(bottom = Spacing.xl),
-            ) {
-                RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base)) {
-                    Row(
-                        // Merged, so TalkBack reads the plan pill with the account, not as a bare "Free".
-                        Modifier.padding(Spacing.base).semantics(mergeDescendants = true) {},
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val name = state.displayName?.takeIf { it.isNotBlank() }
-                        val email = state.email?.takeIf { it.isNotBlank() }
-                        if (name != null || email != null) {
-                            // Decorative next to the visible name below, so cleared from
-                            // semantics -- the initials would otherwise be read out before it.
-                            Box(
-                                Modifier
-                                    .size(48.dp)
-                                    .clearAndSetSemantics {}
-                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    initialsOf(name, email),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                            Column(Modifier.weight(1f).padding(start = Spacing.base)) {
-                                Text(name ?: email!!, style = MaterialTheme.typography.titleMedium)
-                                // Only when it adds something the name line does not already say.
-                                if (email != null && email != name) {
-                                    Text(
-                                        email,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        } else {
-                            Icon(
-                                painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                stringResource(R.string.profile_signed_in),
-                                Modifier.weight(1f).padding(start = Spacing.base),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                        if (entitlement?.premiumActive == true) {
-                            StatusPill(stringResource(R.string.store_badge_premium), StatusTone.Positive)
-                        } else {
-                            StatusPill(stringResource(R.string.profile_plan_free), StatusTone.Neutral)
-                        }
-                    }
-                }
+            // Directly under identity, because the plan is what people open this tab for. Its own
+            // entry point rather than a Store-only one: a user who never opens the Store still has to
+            // be able to find it. A subscriber sees Manage instead of an offer to buy it again.
+            SectionHeader(stringResource(R.string.profile_plan_title))
+            PlanGroup(entitlement, onUpgrade, onManageSubscription)
 
-                // Directly under identity, because the plan is what people open this tab for. Its
-                // own entry point rather than a Store-tab-only affordance: a user who never opens
-                // the Store still has to be able to find this. A subscriber sees their plan
-                // instead of an offer to buy it again.
-                PlanCard(entitlement, onUpgrade, onManageSubscription, Modifier.padding(top = Spacing.base))
-
-                SectionHeader(stringResource(R.string.profile_section_settings), Modifier.padding(top = Spacing.sm))
-
+            SectionHeader(stringResource(R.string.profile_section_settings))
+            InsetGroup {
                 SettingsRow(
                     headline = stringResource(R.string.settings_appearance),
-                    supporting = stringResource(appearance.labelRes),
                     onClick = { choosingAppearance = true },
+                    value = stringResource(appearance.labelRes),
+                    chevron = true,
                 )
-
-                // One row naming the setting, not three radios under a generic header: "System
-                // default" alone never said *what* follows the system.
+                InsetSeparator()
+                // One row naming the setting and its value, not three radios under a generic header.
                 SettingsRow(
                     headline = stringResource(R.string.settings_language),
-                    supporting = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
                     onClick = { choosingLanguage = true },
+                    value = LANGUAGES.find { it.tag == selectedLanguage }?.let { stringResource(it.labelRes) },
+                    chevron = true,
                 )
-
-                AnimatedVisibility(visible = !notificationsEnabled) {
-                    NotificationsOffCard(onOpenNotificationSettings)
+                // Reminders and Todo pushes silently never arrive while notifications are off, so the
+                // way back is a row of its own, its headline in red: the group's last row, easing in.
+                AnimatedVisibility(!notificationsEnabled, enter = Motion.rowEnter, exit = Motion.rowExit) {
+                    Column {
+                        InsetSeparator()
+                        SettingsRow(
+                            headline = stringResource(R.string.settings_notifications_off),
+                            onClick = onOpenNotificationSettings,
+                            supporting = stringResource(R.string.settings_notifications_off_body),
+                            headlineColor = red,
+                            chevron = true,
+                        )
+                    }
                 }
+            }
 
-                SectionHeader(stringResource(R.string.profile_section_privacy))
-                SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy)
-                SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms)
-                // A row like the two above, in the error colour: the one irreversible line among
-                // them, and a dialog still has to confirm it.
+            SectionHeader(stringResource(R.string.profile_section_privacy))
+            InsetGroup {
+                SettingsRow(stringResource(R.string.settings_privacy), onClick = onOpenPrivacy, chevron = true)
+                InsetSeparator()
+                SettingsRow(stringResource(R.string.settings_terms), onClick = onOpenTerms, chevron = true)
+            }
+
+            // The red group (spec §4): sign out, then the one irreversible line, which a dialog confirms.
+            InsetGroup(Modifier.padding(top = Spacing.xl)) {
+                SettingsRow(stringResource(R.string.settings_sign_out), onClick = onSignOut, headlineColor = red)
+                InsetSeparator()
                 SettingsRow(
-                    headline = stringResource(R.string.settings_delete_account),
+                    stringResource(R.string.settings_delete_account),
                     onClick = { confirming = true },
-                    headlineColor = MaterialTheme.colorScheme.error,
-                )
-
-                OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl)) {
-                    Text(stringResource(R.string.settings_sign_out))
-                }
-
-                Text(
-                    stringResource(R.string.profile_version, versionName),
-                    Modifier.fillMaxWidth().padding(top = Spacing.base),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    headlineColor = red,
                 )
             }
+
+            Text(
+                stringResource(R.string.profile_version, versionName),
+                Modifier.fillMaxWidth().padding(top = Spacing.base),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
-        SuperinMessageSnackbar(state.deleteError, snackbar, onShown = onClearDeleteError)
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    SuperinMessageSnackbar(state.deleteError, snackbar, onShown = onClearDeleteError)
 
     // `|| state.deleting` and not `confirming` alone: the request outlives this composition
     // (it belongs to [ProfileViewModel]) and it is the ViewModel's flag that says so, so
@@ -432,33 +389,54 @@ private fun LanguageDialog(selected: String, onSelect: (tag: String) -> Unit, on
     )
 }
 
-/**
- * Reminders and Todo pushes silently never arrive while notifications are off, so this is
- * the one settings line in a card. The neutral raised card the other Profile cards use, with
- * only the headline in error: tertiary was green here and read as "all fine", and an error
- * container would be a second danger beside the Delete account row. [RaisedCard]'s onClick
- * does not carry the button role on its own, so it is set here.
- */
+/** The account: initials on tint-soft, the name and the email -- one stop for TalkBack. */
 @Composable
-private fun NotificationsOffCard(onClick: () -> Unit) {
-    RaisedCard(
-        Modifier.fillMaxWidth().padding(vertical = Spacing.sm).semantics { role = Role.Button },
-        onClick = onClick,
-    ) {
-        Column(Modifier.padding(Spacing.base)) {
-            Text(
-                stringResource(R.string.settings_notifications_off),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Text(
-                stringResource(R.string.settings_notifications_off_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+private fun IdentityGroup(displayName: String?, email: String?) {
+    val c = SuperinTheme.colors
+    val name = displayName?.takeIf { it.isNotBlank() }
+    val mail = email?.takeIf { it.isNotBlank() }
+    InsetGroup {
+        Row(
+            Modifier.fillMaxWidth().padding(Spacing.base).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (name != null || mail != null) {
+                // Decorative next to the visible name, so cleared: the initials would be read before it.
+                Box(
+                    Modifier.size(AvatarSize).clearAndSetSemantics {}.background(c.tintSoft, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(initialsOf(name, mail), style = MaterialTheme.typography.titleMedium, color = c.tint)
+                }
+                Column(Modifier.weight(1f).padding(start = Spacing.md)) {
+                    Text(name ?: mail.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    // Only when it adds something the name line does not already say.
+                    if (mail != null && mail != name) {
+                        Text(
+                            mail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_account_circle),
+                    contentDescription = null,
+                    modifier = Modifier.size(AvatarSize),
+                    tint = c.tint,
+                )
+                Text(
+                    stringResource(R.string.profile_signed_in),
+                    Modifier.weight(1f).padding(start = Spacing.md),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
         }
     }
 }
+
+private val AvatarSize = 48.dp
 
 /**
  * The confirmation step. A distinct label and the error colour are the whole of it: this
@@ -508,51 +486,35 @@ private fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDism
 }
 
 /**
- * The plan, its message allowance, and the one action that goes with the plan -- stacked,
- * with the action under the text and never beside it: beside it, "Active until …" had a
- * third of the row and wrapped to four lines on a Pixel 4 (F-B3). Manage is the button Play
- * policy requires a subscriber be able to find; everyone else gets the upgrade.
+ * "Your plan" (spec §4): the plan and, once it is known, the allowance with its bar and reset line --
+ * one stop for TalkBack -- then the one action that goes with the plan, in tint. Manage is the row
+ * Play policy requires a subscriber can find; everyone else gets the upgrade. The two cross-fade
+ * when the plan arrives, and only the current one is spoken.
  *
- * The text reads as one stop to TalkBack, the button as its own.
- *
- * @param entitlement null (not asked yet, or the ask failed) renders as free and without the
- *   usage lines: with no numbers there is nothing to show.
+ * @param entitlement null (not asked yet, or the ask failed) renders as free and without the usage.
  */
 @Composable
-private fun PlanCard(
-    entitlement: EntitlementOut?,
-    onUpgrade: () -> Unit,
-    onManage: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun PlanGroup(entitlement: EntitlementOut?, onUpgrade: () -> Unit, onManage: () -> Unit) {
     val premium = entitlement?.takeIf { it.premiumActive }
-    RaisedCard(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Spacing.base)) {
-            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Text(stringResource(R.string.profile_plan_title), style = MaterialTheme.typography.titleSmall)
-                val planRes = if (premium != null) R.string.store_badge_premium else R.string.profile_plan_free
-                val plan = stringResource(planRes)
-                val until = premium?.let { activeUntilText(it.premiumUntil) }
-                Text(
-                    if (until != null) stringResource(R.string.profile_plan_detail, plan, until) else plan,
-                    Modifier.padding(top = Spacing.xs),
+    InsetGroup {
+        Column(Modifier.fillMaxWidth().padding(Spacing.base).semantics(mergeDescendants = true) {}) {
+            val plan = stringResource(if (premium != null) R.string.store_badge_premium else R.string.profile_plan_free)
+            val until = premium?.let { activeUntilText(it.premiumUntil) }
+            Text(
+                if (until != null) stringResource(R.string.profile_plan_detail, plan, until) else plan,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            AnimatedRow(entitlement) { AllowanceLines(it) }
+        }
+        InsetSeparator()
+        Crossfade(premium != null, animationSpec = Motion.fast(), label = "planAction") { subscriber ->
+            Box(Modifier.semanticsOnlyWhen(subscriber == (premium != null))) {
+                SettingsRow(
+                    stringResource(if (subscriber) R.string.billing_manage else R.string.profile_upgrade),
+                    onClick = if (subscriber) onManage else onUpgrade,
+                    headlineColor = MaterialTheme.colorScheme.primary,
+                    chevron = true,
                 )
-                AnimatedVisibility(visible = entitlement != null) {
-                    if (entitlement != null) AllowanceLines(entitlement)
-                }
-            }
-            if (premium != null) {
-                TextButton(onClick = onManage, modifier = Modifier.padding(top = Spacing.sm)) {
-                    Text(stringResource(R.string.billing_manage))
-                }
-            } else {
-                TextButton(onClick = onUpgrade, modifier = Modifier.padding(top = Spacing.sm)) {
-                    Icon(
-                        painterResource(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome),
-                        contentDescription = null,
-                    )
-                    Text(stringResource(R.string.profile_upgrade), Modifier.padding(start = Spacing.sm))
-                }
             }
         }
     }
@@ -574,6 +536,7 @@ private fun AllowanceLines(entitlement: EntitlementOut) {
         )
         val fraction by animateFloatAsState(
             (used.toFloat() / limit.coerceAtLeast(1)).coerceIn(0f, 1f),
+            animationSpec = Motion.medium(),
             label = "allowanceUsed",
         )
         LinearProgressIndicator(
@@ -582,7 +545,7 @@ private fun AllowanceLines(entitlement: EntitlementOut) {
             // The default track is secondaryContainer, teal here: "0 / 100" would read as a full bar.
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
-        // Absolute, in the device's zone: this card is read at leisure, not against a clock.
+        // Absolute, in the device's zone: this group is read at leisure, not against a clock.
         // Time and date apart, each in its slot of the string: vi's combined format opens with
         // "lúc" of its own, which read "Làm mới lúc lúc 7:00 …" (F-Q1).
         entitlement.messagesResetMillis()?.let { at ->
