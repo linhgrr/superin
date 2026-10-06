@@ -273,6 +273,8 @@ fun AppsScreen(
 }
 
 private val TileMinWidth = 148.dp
+
+// Mirrors the SDK FloatingCircle: CircleSize 44 dp in a TouchHeight 48 dp box (FloatingChrome.kt).
 private val PlusCircleSize = 44.dp
 private val PlusTouchSize = 48.dp
 
@@ -346,9 +348,9 @@ private fun AppsData(
                 // The Add more tile rides as the last cell; null marks it.
                 val cells: List<StoreAppOut?> = installed + null
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                    item(key = "row-title") { LargeTitle(stringResource(R.string.apps_title)) }
+                    item(key = "title") { LargeTitle(stringResource(R.string.apps_title)) }
                     latestActivity?.let { latest ->
-                        item(key = "row-activity") {
+                        item(key = "activity") {
                             RecentActivityRow(
                                 latest,
                                 bundled,
