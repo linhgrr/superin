@@ -549,24 +549,24 @@ class ChatScreenTest {
     }
 
     @Test
-    fun `a status change crossfades the pill's words and keeps it the one live region`() {
+    fun `through the pill's crossfade its one live region speaks one status, the new one`() {
         val asked = listOf(ChatMessage("hi", fromUser = true, id = "u1"))
         val state = mutableStateOf(ChatUiState(messages = asked))
         renderScreen(state, mutableStateOf(null))
         val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-        val ready = string(SdkR.string.superin_agent_name)
         val thinking = string(R.string.chat_thinking)
+        fun spoken() = compose.onNode(live).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+            ?.map { it.text }
 
-        // Mid-fade both words are in the pill, and still in its one live node -- never two.
+        // The old words still fade on screen, but a merged "Superin Thinking…" would be read twice:
+        // from the first frame on the new state to the end of the fade the node says only the new status.
         compose.mainClock.autoAdvance = false
         state.value = ChatUiState(messages = asked, streaming = true)
-        fadeHalfway()
-        compose.onNode(live).assert(hasText(ready)).assert(hasText(thinking))
-
-        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        compose.onNode(live).assert(hasText(thinking))
-        compose.onNodeWithText(ready).assertDoesNotExist()
+        repeat(FADE_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(listOf(thinking), spoken())
+        }
     }
 
     @Test

@@ -123,6 +123,34 @@ class ScaffoldAccessoryTest {
         rule.onNodeWithText("Saved").assertExists()
     }
 
+    @Test
+    fun `a blank field shows its empty trailing, and words swap in the trailing`() {
+        var value by mutableStateOf(TextFieldValue(""))
+        rule.setContent {
+            SuperinTheme {
+                AccessoryField(
+                    value,
+                    { value = it },
+                    placeholder = "Message",
+                    fieldModifier = Modifier.testTag("field"),
+                    trailing = { FloatingCircleButton(R.drawable.superin_ic_send, "Send", onClick = {}) },
+                    emptyTrailing = { FloatingCircleButton(R.drawable.superin_ic_mic, "Dictate", onClick = {}) },
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("Dictate").assertExists()
+        rule.onNodeWithContentDescription("Send").assertDoesNotExist()
+
+        rule.onNodeWithTag("field").performTextInput("milk")
+        rule.onNodeWithContentDescription("Send").assertExists()
+        rule.onNodeWithContentDescription("Dictate").assertDoesNotExist()
+
+        // Blank, not only empty: spaces alone are nothing to send.
+        value = TextFieldValue("  ")
+        rule.onNodeWithContentDescription("Dictate").assertExists()
+        rule.onNodeWithContentDescription("Send").assertDoesNotExist()
+    }
+
     private fun centreY(node: SemanticsNodeInteraction) = node.getBoundsInRoot().let { (it.top + it.bottom) / 2 }
 
     @Composable

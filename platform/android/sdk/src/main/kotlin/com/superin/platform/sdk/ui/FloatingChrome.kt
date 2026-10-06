@@ -3,6 +3,8 @@ package com.superin.platform.sdk.ui
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.LargeCorner
@@ -491,7 +494,8 @@ fun AccessoryField(
                     targetState = emptyTrailing != null && value.text.isBlank(),
                     transitionSpec = {
                         (fadeIn(Motion.fast()) + scaleIn(Motion.fast(), SWAP_SCALE)) togetherWith
-                            (fadeOut(Motion.fast()) + scaleOut(Motion.fast(), SWAP_SCALE))
+                            (fadeOut(Motion.fast()) + scaleOut(Motion.fast(), SWAP_SCALE)) using
+                            SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
                     },
                     contentAlignment = Alignment.Center,
                     label = "trailing",
@@ -603,6 +607,7 @@ private fun ScaffoldPreview() {
     }
 }
 
+/** Blank, so the [AccessoryField] shows its emptyTrailing mic; with words, its send. */
 @Preview(name = "Accessory field, empty", widthDp = 360, showBackground = true)
 @Composable
 private fun AccessoryFieldEmpty() = AccessoryFieldPreview("")
@@ -621,6 +626,7 @@ private fun AccessoryFieldPreview(text: String) {
                 placeholder = "Message",
                 leading = { FloatingCircleButton(R.drawable.superin_ic_add, "Add", onClick = {}) },
                 trailing = { FloatingCircleButton(R.drawable.superin_ic_send, "Send", onClick = {}) },
+                emptyTrailing = { FloatingCircleButton(R.drawable.superin_ic_mic, "Dictate", onClick = {}) },
             )
         }
     }

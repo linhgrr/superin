@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -32,7 +31,6 @@ import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
 import com.superin.platform.sdk.ui.SuperinSheet
 import com.superin.platform.sdk.ui.insetGroupItem
-import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -149,8 +147,6 @@ private fun ChatHistoryList(
 }
 
 private const val LOAD_MORE_KEY = "load_more"
-
-private fun LazyItemScope.rowMotion(): Modifier = Modifier.animateItem(Motion.fast(), Motion.medium(), Motion.fast())
 
 private fun HistoryBucket.label() = when (this) {
     HistoryBucket.Today -> R.string.chat_history_today

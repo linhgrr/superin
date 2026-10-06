@@ -3,6 +3,7 @@ package com.superin.app.chat
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -11,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -33,10 +35,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.app.FloatingCircleEdgeInset
 import com.superin.app.R
@@ -58,7 +63,7 @@ import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
-import com.superin.platform.sdk.ui.theme.animated
+import com.superin.platform.sdk.ui.theme.animatedEnabled
 import com.superin.platform.sdk.R as SdkR
 
 private val HeaderAvatarSize = 52.dp
@@ -161,7 +166,7 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
                 transitionSpec = {
                     (fadeIn(Motion.fast()) + slideInVertically(Motion.fast()) { rise }) togetherWith
                         (fadeOut(Motion.fast()) + slideOutVertically(Motion.fast()) { -rise }) using
-                        SizeTransform { _, _ -> Motion.medium() }
+                        SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
                 },
                 contentAlignment = Alignment.CenterStart,
                 label = "pillStatus",
@@ -172,6 +177,9 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
                     color = c.label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    // The outgoing words only fade on screen: in the merged live node they would make it
+                    // "Superin Thinking…", and TalkBack would read the status twice.
+                    modifier = if (status == text) Modifier else Modifier.clearAndSetSemantics {},
                 )
             }
             Icon(
@@ -183,6 +191,18 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
         }
     }
 }
+
+/**
+ * A list row that fades and places in with the app's motion: the transcript's and the history
+ * sheet's. With [exits] false a removed row goes at once instead of fading -- the transcript's
+ * pending turn, which fading out lingered as a ghost under the reply. ponytail: fade + placement
+ * only; the spec's 8 dp rise is skipped.
+ */
+internal fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateItem(
+    fadeInSpec = Motion.fast(),
+    placementSpec = Motion.medium(IntOffset.VisibilityThreshold),
+    fadeOutSpec = if (exits) Motion.fast() else null,
+)
 
 /**
  * An opaque card under a status line that floats in the accessory over the transcript: text never
@@ -413,7 +433,7 @@ internal fun ChatComposer(
                     onClick = dictate,
                     enabled = !streaming,
                     colors = IconButtonDefaults.iconButtonColors(contentColor = SuperinTheme.colors.label2)
-                        .animated(!streaming),
+                        .animatedEnabled(!streaming),
                 ) {
                     Icon(
                         painterResource(SdkR.drawable.superin_ic_mic),
@@ -429,7 +449,7 @@ internal fun ChatComposer(
                 enabled = canSend,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                ).animated(canSend),
+                ).animatedEnabled(canSend),
             ) {
                 Icon(
                     painterResource(SdkR.drawable.superin_ic_send),

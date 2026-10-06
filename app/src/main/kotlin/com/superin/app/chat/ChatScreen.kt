@@ -1,9 +1,10 @@
 package com.superin.app.chat
 
-import android.animation.ValueAnimator
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,7 +12,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.app.R
 import com.superin.app.billing.countText
@@ -389,7 +390,10 @@ fun ChatScreen(
                 AnimatedContent(
                     targetState = visible,
                     contentKey = { it.isEmpty() },
-                    transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
+                    transitionSpec = {
+                        fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                            SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+                    },
                     label = "transcript",
                 ) { shown ->
                     if (shown.isEmpty()) {
@@ -407,7 +411,6 @@ fun ChatScreen(
                             contentPadding = padding,
                         )
                     } else {
-                        val animateItems = ValueAnimator.areAnimatorsEnabled()
                         val newest = shown.last()
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -428,7 +431,7 @@ fun ChatScreen(
                                 val retry = retryText[message.displayKey]?.let {
                                     { sendPrompt(it, state.streaming, onSend) }
                                 }
-                                Box(rowMotion(animateItems)) {
+                                Box(rowMotion(exits = false)) {
                                     ChatBubble(
                                         message,
                                         entitledAppIds,
@@ -447,7 +450,7 @@ fun ChatScreen(
                             }
                             if (pendingTurn) {
                                 item(key = "pending") {
-                                    Box(rowMotion(animateItems)) {
+                                    Box(rowMotion(exits = false)) {
                                         PendingTurn()
                                     }
                                 }
@@ -483,14 +486,6 @@ fun ChatScreen(
         )
     }
 }
-
-/**
- * A transcript row fades and places in with the app's motion. ponytail: fade + placement only;
- * the spec's 8 dp rise is skipped. Removals are instant: a fading-out pending turn lingered as a
- * ghost under the reply.
- */
-private fun LazyItemScope.rowMotion(animate: Boolean): Modifier =
-    if (animate) Modifier.animateItem(Motion.fast(), Motion.medium(), fadeOutSpec = null) else Modifier
 
 /** A prompt that sends as it is, unless a turn is already streaming. */
 private fun sendPrompt(text: String, streaming: Boolean, onSend: (String) -> Unit) {

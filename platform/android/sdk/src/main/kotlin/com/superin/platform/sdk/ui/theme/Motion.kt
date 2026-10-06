@@ -22,9 +22,16 @@ object Motion {
     /** Colour, alpha and content swaps: a 200 ms ease. */
     fun <T> fast(): FiniteAnimationSpec<T> = tween(FAST_MS, easing = FastOutSlowInEasing)
 
-    /** Movement and size: a spring with no bounce, so an interrupted move carries its speed. */
-    fun <T> medium(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    /**
+     * Movement and size: a spring with no bounce, so an interrupted move carries its speed. Pass
+     * the type's threshold for pixel values (`IntOffset.VisibilityThreshold`,
+     * `IntSize.VisibilityThreshold`), or the spring keeps settling a sub-pixel tail.
+     */
+    fun <T> medium(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = visibilityThreshold,
+    )
 }
 
 /** [color] eased with [Motion.fast], for a colour that follows a state (enabled, selected). */
@@ -37,15 +44,15 @@ fun animatedColor(color: Color, label: String = "color"): Color =
  * slots hold the one animated colour, so the button's own enabled switch changes nothing.
  */
 @Composable
-fun ButtonColors.animated(enabled: Boolean): ButtonColors {
+fun ButtonColors.animatedEnabled(enabled: Boolean): ButtonColors {
     val container = animatedColor(if (enabled) containerColor else disabledContainerColor, "container")
     val content = animatedColor(if (enabled) contentColor else disabledContentColor, "content")
     return copy(container, content, container, content)
 }
 
-/** [ButtonColors.animated] for icon buttons. */
+/** [ButtonColors.animatedEnabled] for icon buttons. */
 @Composable
-fun IconButtonColors.animated(enabled: Boolean): IconButtonColors {
+fun IconButtonColors.animatedEnabled(enabled: Boolean): IconButtonColors {
     val container = animatedColor(if (enabled) containerColor else disabledContainerColor, "container")
     val content = animatedColor(if (enabled) contentColor else disabledContentColor, "content")
     return copy(container, content, container, content)

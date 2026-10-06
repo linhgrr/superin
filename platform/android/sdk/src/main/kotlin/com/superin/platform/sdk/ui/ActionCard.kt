@@ -31,7 +31,7 @@ import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
-import com.superin.platform.sdk.ui.theme.animated
+import com.superin.platform.sdk.ui.theme.animatedEnabled
 
 /**
  * A result card in chat (spec §3): which app, what happened, the thing itself, and at most two
@@ -160,16 +160,17 @@ fun CardAction(
     destructive: Boolean = false,
 ) {
     val c = SuperinTheme.colors
+    val colors = if (destructive) {
+        ButtonDefaults.filledTonalButtonColors(containerColor = c.redSoft, contentColor = c.red)
+    } else {
+        ButtonDefaults.filledTonalButtonColors()
+    }
     FilledTonalButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         shape = PillShape,
-        colors = if (destructive) {
-            ButtonDefaults.filledTonalButtonColors(containerColor = c.redSoft, contentColor = c.red)
-        } else {
-            ButtonDefaults.filledTonalButtonColors()
-        }.animated(enabled),
+        colors = colors.animatedEnabled(enabled),
     ) { Text(label) }
 }
 
