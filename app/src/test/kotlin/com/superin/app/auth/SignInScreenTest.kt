@@ -69,14 +69,14 @@ class SignInScreenTest {
     fun `a sign-in failure says why, and the in-flight button speaks one state`() {
         var state by mutableStateOf<SignInUiState>(SignInUiState.Error(UserMessage(R.string.sign_in_no_google_account)))
         compose.setContent { SuperinTheme { SignInScreen(state = state, onSignIn = {}) } }
-        compose.onNodeWithText(
-            string(R.string.sign_in_error, string(R.string.sign_in_no_google_account)),
-        ).assertIsDisplayed()
+        val error = string(R.string.sign_in_error, string(R.string.sign_in_no_google_account))
+        compose.onNodeWithText(error).assertIsDisplayed()
 
         compose.runOnUiThread { state = SignInUiState.Loading }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.sign_in_google_button)).assertDoesNotExist()
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText(error).assertDoesNotExist()
     }
 
     private fun string(@StringRes id: Int, vararg args: Any): String =

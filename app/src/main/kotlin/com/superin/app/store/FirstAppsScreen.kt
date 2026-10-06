@@ -193,28 +193,30 @@ private fun FirstAppRow(
     onToggle: (String) -> Unit,
 ) {
     val enabled = selectable(app)
+    // A locked row dims its tile and text, but not the Premium pill that says why it is locked.
+    val dim = if (enabled) Modifier else Modifier.alpha(DISABLED_ALPHA)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = RowMinHeight)
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle(app.id) })
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .padding(horizontal = Spacing.base, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppTile(appIconOf(app.id, bundled, app.icon), accentOf(app.id, bundled), TileSize)
+        AppTile(appIconOf(app.id, bundled, app.icon), accentOf(app.id, bundled), TileSize, dim)
         Column(Modifier.weight(1f)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(appNameOf(app.id, bundled, app.name), style = MaterialTheme.typography.titleMedium)
+                Text(appNameOf(app.id, bundled, app.name), dim, style = MaterialTheme.typography.titleMedium)
                 if (app.premium) PremiumPill()
             }
             bundled[app.id]?.let {
                 Text(
                     stringResource(it.descriptionRes),
+                    dim,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

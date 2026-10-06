@@ -221,7 +221,7 @@ private fun GoogleSignInButton(loading: Boolean, onSignIn: () -> Unit) {
                         Image(
                             painterResource(R.drawable.ic_google_g),
                             contentDescription = null,
-                            modifier = Modifier.size(SpinnerSize),
+                            modifier = Modifier.size(GoogleLogoSize),
                         )
                         Text(
                             stringResource(R.string.sign_in_google_button),
@@ -238,6 +238,7 @@ private val GoogleButtonHeight = 52.dp
 
 /** Spec §4's 1 px stroke, as 1 dp: `Dp.Hairline` is one physical pixel, too faint on a dense screen. */
 private val GoogleStroke = 1.dp
+private val GoogleLogoSize = 20.dp
 private val SpinnerSize = 20.dp
 private val SpinnerStroke = 2.dp
 
