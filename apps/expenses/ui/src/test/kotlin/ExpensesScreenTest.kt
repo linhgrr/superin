@@ -63,6 +63,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import com.superin.platform.sdk.R as SdkR
 
 private val TODAY = LocalDate.of(2026, 10, 5)
@@ -457,5 +458,32 @@ class ExpensesScreenTest {
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         val accessory = compose.onNodeWithText(string(R.string.expenses_add)).getUnclippedBoundsInRoot()
         assertEquals((root.bottom - 100.dp - Spacing.sm).value, accessory.bottom.value, 1f)
+    }
+
+    @Test
+    fun `a currency switch cross-fades the total but exposes one total at a time`() {
+        val pho = expense("e4", "50000", "Phở", currency = "VND")
+        // A month's VND total no row repeats; its one category bar does, hence onFirst below.
+        val vnd = total("VND", "75000", CategoryTotal.Category.food to "75000")
+        val both = listOf(pho) + USD_ITEMS
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(items = both, totals = listOf(USD, vnd))),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state) }
+        compose.onNodeWithText("$616.50").assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread {
+            state =
+                ScreenState.Data(content(items = both, totals = listOf(USD, vnd), selected = "VND"))
+        }
+        // One frame composes the new total; reading the tree lays it out; the next starts the fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("$616.50").assertExists()
+        compose.mainClock.advanceTimeByFrame()
+
+        // Mid-fade the old total is still drawn but no longer spoken.
+        compose.onAllNodesWithText(formatMoney("75000", "VND", Locale.US)).onFirst().assertExists()
+        compose.onNodeWithText("$616.50").assertDoesNotExist()
     }
 }

@@ -1,7 +1,16 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.expenses.generated.CategoryTotal
@@ -55,6 +65,7 @@ import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.rowMotion
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.MathContext
@@ -319,9 +330,13 @@ private fun ExpensesList(
                 // A day is never an ObjectId or one of the keys above, so it cannot collide.
                 item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
                 itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
-                    ExpenseRow(row, locale, {
-                        onOpen(row)
-                    }, rowMotion().insetGroupItem(i, rows.size), separator = i > 0)
+                    ExpenseRow(
+                        expense = row,
+                        locale = locale,
+                        onOpen = { onOpen(row) },
+                        modifier = rowMotion().insetGroupItem(i, rows.size),
+                        separator = i > 0,
+                    )
                 }
             }
         }
@@ -343,10 +358,11 @@ private fun MonthSummary(
     onSelectCurrency: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        if (content.currencies.size >= 2) {
+    // No spacedBy: a hidden piece must leave no gap, so each piece carries its own spacing.
+    Column(modifier) {
+        AnimatedVisibility(content.currencies.size >= 2, enter = SummaryEnter, exit = SummaryExit) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 content.currencies.forEach { code ->
@@ -355,39 +371,67 @@ private fun MonthSummary(
             }
         }
         val total = content.selectedTotal ?: return@Column
-        // The spec's 34 Bold total (§4): the Large Title tier. A currency switch cross-fades it.
-        Crossfade(formatMoney(total.total, total.currency, locale), animationSpec = Motion.fast(), label = "total") {
-            Text(it, style = MaterialTheme.typography.displaySmall)
+        val current = formatMoney(total.total, total.currency, locale)
+        // The spec's 34 Bold total (§4): the Large Title tier. A currency switch cross-fades it; the
+        // outgoing figure only fades on screen, so one total is spoken.
+        Crossfade(current, animationSpec = Motion.fast(), label = "total") { shown ->
+            Text(shown, Modifier.semanticsOnlyWhen(shown == current), style = MaterialTheme.typography.displaySmall)
         }
-        content.previousTotal?.let { ComparisonLine(total, it, content.month.minusMonths(1), locale) }
-        if (total.byCategory.isNotEmpty()) CategoryCard(total, locale)
+        val comparison = content.previousTotal?.let { comparisonText(total, it, content.month.minusMonths(1), locale) }
+        // The line fades between texts and in and out as the previous month gives it a direction.
+        AnimatedContent(
+            comparison,
+            transitionSpec = {
+                fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                    SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+            },
+            label = "comparison",
+        ) { shown ->
+            if (shown != null) {
+                Text(
+                    shown,
+                    Modifier.padding(top = Spacing.sm).semanticsOnlyWhen(shown == comparison),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AnimatedVisibility(total.byCategory.isNotEmpty(), enter = SummaryEnter, exit = SummaryExit) {
+            CategoryCard(total, locale)
+        }
     }
 }
 
-/** "↑ $96.20 vs September": hidden by the caller when the previous month has nothing in this currency. */
+private val SummaryEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
+private val SummaryExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
+
+/**
+ * "↑ $96.20 vs September", or null when there is nothing to say: an unchanged month has no
+ * direction to point, and "↑ $0.00" would read as a rise.
+ */
 @Composable
-private fun ComparisonLine(current: CurrencyTotal, previous: CurrencyTotal, previousMonth: YearMonth, locale: Locale) {
+private fun comparisonText(
+    current: CurrencyTotal,
+    previous: CurrencyTotal,
+    previousMonth: YearMonth,
+    locale: Locale,
+): String? {
     val difference = BigDecimal(current.total) - BigDecimal(previous.total)
-    // An unchanged month has no direction to point; "↑ $0.00" would read as a rise.
-    if (difference.signum() == 0) return
+    if (difference.signum() == 0) return null
     // LLLL: the standalone month name, which reads right mid-sentence in both languages.
     val monthName = DateTimeFormatter.ofPattern("LLLL", locale).format(previousMonth)
-    Text(
-        stringResource(
-            if (difference.signum() < 0) R.string.expenses_vs_previous_down else R.string.expenses_vs_previous_up,
-            formatMoney(difference.abs().toPlainString(), current.currency, locale),
-            monthName,
-        ),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    return stringResource(
+        if (difference.signum() < 0) R.string.expenses_vs_previous_down else R.string.expenses_vs_previous_up,
+        formatMoney(difference.abs().toPlainString(), current.currency, locale),
+        monthName,
     )
 }
 
 /** One row per category with spending, largest first as the server sorts them, each with an amount / max bar. */
 @Composable
 private fun CategoryCard(total: CurrencyTotal, locale: Locale) {
-    val max = total.byCategory.maxOf { BigDecimal(it.total) }
-    RaisedCard(Modifier.fillMaxWidth().padding(vertical = Spacing.sm)) {
+    val max = total.byCategory.maxOfOrNull { BigDecimal(it.total) } ?: BigDecimal.ZERO
+    RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base, bottom = Spacing.sm)) {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Text(stringResource(R.string.expenses_by_category), style = MaterialTheme.typography.titleSmall)
             total.byCategory.forEach { CategoryBar(it, max, total.currency, locale) }

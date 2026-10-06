@@ -3,10 +3,12 @@ package com.superin.platform.sdk.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -85,9 +87,10 @@ class MonthSwitcherTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("October 2026").assertExists()
         compose.mainClock.advanceTimeByFrame()
-        // Mid-fade, both months are on screen.
-        compose.onNodeWithText("October 2026").assertExists()
+        // Mid-fade the outgoing label is still drawn but no longer spoken: one month, one heading.
         compose.onNodeWithText("November 2026").assertExists()
+        compose.onNodeWithText("October 2026").assertDoesNotExist()
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
 
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()

@@ -34,7 +34,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
@@ -62,6 +61,7 @@ import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedEnabled
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import com.superin.platform.sdk.R as SdkR
 
 private val HeaderAvatarSize = 52.dp
@@ -177,7 +177,7 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     // The outgoing words only fade on screen: in the merged live node they would make it
                     // "Superin Thinking…", and TalkBack would read the status twice.
-                    modifier = if (status == text) Modifier else Modifier.clearAndSetSemantics {},
+                    modifier = Modifier.semanticsOnlyWhen(status == text),
                 )
             }
             Icon(

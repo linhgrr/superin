@@ -13,6 +13,7 @@ import androidx.compose.material3.IconButtonColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 
 /**
@@ -73,3 +74,11 @@ fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateI
     placementSpec = Motion.medium(IntOffset.VisibilityThreshold),
     fadeOutSpec = if (exits) Motion.fast() else null,
 )
+
+/**
+ * For the child inside any AnimatedContent or Crossfade whose content is read aloud: the outgoing
+ * value stays composed while it fades, so without this TalkBack reads old and new together. Pass
+ * whether this child is the current value; only that one keeps its semantics. Add properties that
+ * must not outlive the swap (a heading) to the current child only: they would survive this.
+ */
+fun Modifier.semanticsOnlyWhen(current: Boolean): Modifier = if (current) this else clearAndSetSemantics {}

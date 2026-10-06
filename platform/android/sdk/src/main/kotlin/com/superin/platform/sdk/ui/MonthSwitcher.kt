@@ -32,6 +32,7 @@ import com.superin.platform.sdk.R
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -74,10 +75,14 @@ fun MonthSwitcher(
                 transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
                 label = "month",
             ) { shown ->
+                // The outgoing label only fades on screen: one month spoken, and only it is the heading.
+                val current = shown == label
                 Text(
                     shown,
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.fillMaxWidth().semantics { heading() },
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (current) Modifier.semantics { heading() } else Modifier)
+                        .semanticsOnlyWhen(current),
                     textAlign = TextAlign.Center,
                 )
             }
