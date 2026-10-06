@@ -213,7 +213,12 @@ fun RemindersScreen(
         // ScreenContent draws Loading and Error itself and runs the slot below for Data alone, so
         // this screen cannot render its list -- or its "nothing here yet" line -- while the first
         // request is still in flight. `modifier` reaches only those two; Data pads by contentPadding.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.reminders_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,

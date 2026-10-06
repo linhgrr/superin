@@ -210,7 +210,12 @@ fun TodoScreen(
     ) { padding ->
         // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
         // so the two paddings never stack.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.todo_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,

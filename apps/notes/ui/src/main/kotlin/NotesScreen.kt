@@ -183,7 +183,12 @@ fun NotesScreen(
         // this screen cannot render its list -- or its "nothing here yet" line, or a search box over
         // a list that does not exist yet -- while the first request is still in flight. `modifier`
         // reaches only those two; Data lays out its own list with contentPadding.
-        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+        ScreenContent(
+            state,
+            onRetry = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            title = stringResource(R.string.notes_title),
+        ) { content, _ ->
             SuperinRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = onRefresh,

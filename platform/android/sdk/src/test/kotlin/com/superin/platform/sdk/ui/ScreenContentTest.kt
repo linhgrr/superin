@@ -1,21 +1,40 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class ScreenContentTest {
@@ -108,5 +127,92 @@ class ScreenContentTest {
         compose.waitForIdle()
 
         assertEquals(network, seen)
+    }
+
+    @Test
+    fun `a titled screen shows its large title while the first load is in flight`() {
+        // Carry 1: the title popped in with the data on every plugin.
+        compose.setContent {
+            SuperinTheme { ScreenContent<String>(ScreenState.Loading, onRetry = {}, title = "Todo") { _, _ -> } }
+        }
+
+        compose.onNode(hasText("Todo") and isHeading()).assertIsDisplayed()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+    }
+
+    @Test
+    fun `a titled first-load failure keeps the title over the retry`() {
+        compose.setContent {
+            SuperinTheme { ScreenContent<String>(ScreenState.Error(network), onRetry = {}, title = "Todo") { _, _ -> } }
+        }
+
+        compose.onNode(hasText("Todo") and isHeading()).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.superin_action_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real drawing, so a fading skeleton shows in the pixels
+    fun `the first load cross-fades into the content, and mid-fade only the content is spoken`() {
+        var state: ScreenState<String> by mutableStateOf(ScreenState.Loading)
+        compose.setContent {
+            SuperinTheme(darkTheme = false) {
+                Box(Modifier.size(360.dp, 400.dp).background(Color.Black).testTag("frame")) {
+                    ScreenContent(state, onRetry = {}) { value, _ -> Text(value) }
+                }
+            }
+        }
+        // Well below the content's one line, inside the skeleton's third row: black once it has gone.
+        fun skeletonDrawn(): Boolean {
+            val pixels = compose.onNodeWithTag("frame").captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, with(compose.density) { 200.dp.roundToPx() }] != Color.Black
+        }
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { state = ScreenState.Data("Buy milk") }
+        // Hand the write to the recomposer first (as FloatingChromeTest does); without it the change
+        // sits unapplied through both frames. With the clock held, the fade has not moved yet.
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        // The skeleton is still fading on screen, but it is no longer announced.
+        compose.onNodeWithText("Buy milk").assertExists()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+        // A hard cut passes everything above; only the pixels tell a fade from a swap.
+        assertTrue("two frames in, the skeleton is still fading out", skeletonDrawn())
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Buy milk").assertIsDisplayed()
+        assertFalse("the skeleton is gone once the fade ends", skeletonDrawn())
+    }
+
+    @Test
+    fun `a new payload updates the content in place, with no second copy fading out`() {
+        // Keyed on the state's kind: Data -> Data must not cross-fade a list into itself.
+        var state: ScreenState<String> by mutableStateOf(ScreenState.Data("Buy milk"))
+        var live = 0
+        compose.setContent {
+            SuperinTheme {
+                ScreenContent(state, onRetry = {}) { value, _ ->
+                    DisposableEffect(Unit) {
+                        live++
+                        onDispose { live-- }
+                    }
+                    Text(value)
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { state = ScreenState.Data("Buy bread") }
+        // Hand the write to the recomposer first (as FloatingChromeTest does); without it the change
+        // sits unapplied through both frames. With the clock held, the fade has not moved yet.
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+
+        assertEquals(1, live)
+        compose.onNodeWithText("Buy bread").assertExists()
     }
 }
