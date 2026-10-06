@@ -149,7 +149,8 @@ internal fun CapsuleTabBar(
  * F2–F4 only, spec §2's interim rule: a destination not yet drawn for the floating bar keeps its
  * bottom content (composer, FAB, snackbar) above it. It is padding that consumes the insets, so a
  * screen's own `imePadding()` still lands the composer on the keyboard rather than a bar's height
- * above it. Each phase deletes it from the routes it migrates; F4 deletes the function.
+ * above it. Each phase deletes it from the routes it migrates (Store and My apps in F2, Chat
+ * in F3); F4 deletes the function.
  */
 @Composable
 internal fun Modifier.clearOfTabBar(): Modifier =

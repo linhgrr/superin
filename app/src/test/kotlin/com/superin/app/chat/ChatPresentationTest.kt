@@ -44,9 +44,8 @@ class ChatPresentationTest {
         assertEquals(PartOfDay.Evening, partOfDay(0))
     }
 
-    @Test fun `idle reads ready with the app count, or without one while it is unknown`() {
-        assertEquals(ChatStatus.Ready(2), chatStatus(ChatUiState(), installedCount = 2))
-        assertEquals(ChatStatus.Ready(null), chatStatus(ChatUiState(), installedCount = null))
+    @Test fun `idle reads ready, with no count`() {
+        assertEquals(ChatStatus.Ready, chatStatus(ChatUiState()))
     }
 
     @Test fun `streaming with nothing running reads thinking`() {
@@ -57,7 +56,7 @@ class ChatPresentationTest {
             ),
             streaming = true,
         )
-        assertEquals(ChatStatus.Thinking, chatStatus(state, 1))
+        assertEquals(ChatStatus.Thinking, chatStatus(state))
     }
 
     @Test fun `a running step names its tool`() {
@@ -72,7 +71,7 @@ class ChatPresentationTest {
             ),
             streaming = true,
         )
-        assertEquals(ChatStatus.Using("reminders.add"), chatStatus(state, 2))
+        assertEquals(ChatStatus.Using("reminders.add"), chatStatus(state))
     }
 
     @Test fun `a tool belongs to the longest app id it is prefixed by, in either spelling`() {

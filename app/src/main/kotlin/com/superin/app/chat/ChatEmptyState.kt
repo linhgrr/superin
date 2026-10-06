@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -69,6 +70,7 @@ internal fun ChatEmptyState(
     onPrompt: (text: String, sendNow: Boolean) -> Unit,
     onInstall: (appId: String) -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
 ) {
     val part = remember { partOfDay(LocalTime.now().hour) }
     val greeting = if (givenName.isNullOrBlank()) {
@@ -97,7 +99,7 @@ internal fun ChatEmptyState(
     // height is unbounded, so only the Box can centre content that is shorter than the screen.
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(Spacing.screenMargin),
+            Modifier.verticalScroll(rememberScrollState()).padding(contentPadding).padding(Spacing.screenMargin),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // null is "the catalogue has not answered", not "no apps": only a real empty list

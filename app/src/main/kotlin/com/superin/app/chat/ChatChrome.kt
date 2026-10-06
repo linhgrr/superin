@@ -1,16 +1,17 @@
 package com.superin.app.chat
 
 import android.text.format.DateUtils
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
@@ -21,13 +22,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.superin.app.FloatingCircleEdgeInset
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
@@ -41,64 +44,126 @@ import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.frosted
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.R as SdkR
 
+private val HeaderAvatarSize = 52.dp
+private val PillHeight = 32.dp
+private val PillChevronSize = 14.dp
+
+/** A floating control's touch box (M3's minimum interactive size): the circles' and the pill's row. */
+private val ControlTouchSize = 48.dp
+
+/** How far Chat's floating controls reach below the shell's top chrome: the avatar, then the pill's touch row. */
+internal val ChatControlsHeight = HeaderAvatarSize + ControlTouchSize
+
+/** The centre column's side inset: past a circle's touch box, plus a gap, so a long status never runs under it. */
+private val CentreInset = FloatingCircleEdgeInset + ControlTouchSize + Spacing.sm
+
 /**
- * Superin's identity strip: its avatar, its name, a live [status] line, and the two actions
- * that switch or discard the conversation.
- *
- * Both actions are disabled while [streaming]: switching or discarding a conversation
- * mid-turn would strand the in-flight stream, and the turn ends on its own within seconds.
- *
- * The status line is a polite live region: it is how a screen reader hears that Superin
- * started or finished working, and Polite queues behind a reply being read.
+ * Chat's top (spec §3): no app bar. History on the left, New chat on the right -- both disabled
+ * while [streaming], since switching or discarding a conversation mid-turn would strand the stream
+ * -- and between them the 3D avatar, bobbing while Superin works, over the "Superin ›" pill.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatTopBar(
+internal fun ChatTopControls(
     status: ChatStatus,
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     streaming: Boolean,
+    appsKnown: Boolean,
     onHistory: () -> Unit,
     onNewConversation: () -> Unit,
+    onOpenApps: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    TopAppBar(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AgentAvatar(thinking = streaming, size = 32.dp, contentDescription = null)
-                Column(Modifier.padding(start = Spacing.sm)) {
-                    Text(stringResource(SdkR.string.superin_agent_name), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        statusText(status, bundled, apps),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
-        },
-        actions = {
-            TopBarAction(
-                icon = com.superin.platform.sdk.R.drawable.superin_ic_history,
-                // The sheet's own title doubles as this button's description: they name
-                // the same thing, and two strings for one noun drift.
-                description = R.string.chat_history_title,
-                enabled = !streaming,
-                onClick = onHistory,
+    Box(modifier.fillMaxWidth()) {
+        FloatingCircleButton(
+            SdkR.drawable.superin_ic_history,
+            // The sheet's own title doubles as this button's description: two strings for one noun drift.
+            contentDescription = stringResource(R.string.chat_history_title),
+            onClick = onHistory,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = FloatingCircleEdgeInset),
+            enabled = !streaming,
+        )
+        FloatingCircleButton(
+            SdkR.drawable.superin_ic_add_comment,
+            contentDescription = stringResource(R.string.cd_new_conversation),
+            onClick = onNewConversation,
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = FloatingCircleEdgeInset),
+            enabled = !streaming,
+        )
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(horizontal = CentreInset),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AgentAvatar(
+                thinking = streaming,
+                size = HeaderAvatarSize,
+                // The pill below says "Superin"; the avatar saying it too would be read twice.
+                contentDescription = null,
+                modifier = Modifier.background(SuperinTheme.colors.tintSoft, CircleShape),
             )
-            TopBarAction(
-                icon = com.superin.platform.sdk.R.drawable.superin_ic_add_comment,
-                description = R.string.cd_new_conversation,
-                enabled = !streaming,
-                onClick = onNewConversation,
-            )
-        },
-    )
+            // Disabled, not dimmed, while the catalogue is unanswered (the "+"'s rule): it still reads the status.
+            SuperinPill(statusText(status, bundled, apps), enabled = appsKnown, onClick = onOpenApps)
+        }
+    }
 }
+
+/**
+ * "Superin ›" (spec decision 4): opens the Apps sheet, and is the polite live region that tells a
+ * screen reader Superin started or finished working -- Polite queues behind a reply being read.
+ */
+@Composable
+private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = SuperinTheme.colors
+    Box(
+        Modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .clip(PillShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.cd_open_apps),
+                onClick = onClick,
+            )
+            .minimumInteractiveComponentSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(PillHeight).frosted(PillShape).padding(horizontal = Spacing.base),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            // Shrinks before the chevron does: a long "Đang dùng …" ellipsizes, the "›" stays.
+            Text(
+                text,
+                style = MaterialTheme.typography.titleSmall,
+                color = c.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                painterResource(SdkR.drawable.superin_ic_chevron_right),
+                contentDescription = null,
+                tint = c.label2,
+                modifier = Modifier.size(PillChevronSize),
+            )
+        }
+    }
+}
+
+/**
+ * An opaque card under a status line that floats in the accessory over the transcript: text never
+ * sits on translucent chrome (spec §4 Snackbars).
+ */
+@Composable
+internal fun Modifier.chatNotice(): Modifier =
+    background(SuperinTheme.colors.card, MaterialTheme.shapes.large).padding(horizontal = Spacing.base)
 
 /** The plugin's own [AppEntry.titleRes] when bundled, else the app's catalogue name, else null when nothing claims [appId]. */
 @Composable
@@ -108,8 +173,7 @@ internal fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<
 @Composable
 internal fun statusText(status: ChatStatus, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String =
     when (status) {
-        is ChatStatus.Ready -> status.apps?.let { pluralStringResource(R.plurals.chat_status_ready, it, it) }
-            ?: stringResource(R.string.chat_status_ready_plain)
+        ChatStatus.Ready -> stringResource(SdkR.string.superin_agent_name)
         ChatStatus.Thinking -> stringResource(R.string.chat_thinking)
         is ChatStatus.Using -> usingText(status.tool, bundled, apps)
     }
@@ -124,25 +188,6 @@ internal fun usingText(tool: String, bundled: Map<String, AppEntry>, apps: List<
 /** [appLabel] for an app known to be bundled, so there is always a name. */
 @Composable
 internal fun entryLabel(entry: AppEntry): String = stringResource(entry.titleRes)
-
-/**
- * A 40dp top-bar icon button inside a 48dp touch target.
- *
- * The tint is set through [IconButtonDefaults] rather than on the [Icon]: an explicit
- * `tint` overrides the disabled content colour too, so a disabled action would still
- * be drawn as if it were live.
- */
-@Composable
-private fun TopBarAction(@DrawableRes icon: Int, @StringRes description: Int, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-        modifier = Modifier.size(40.dp).minimumInteractiveComponentSize(),
-    ) {
-        Icon(painterResource(icon), contentDescription = stringResource(description))
-    }
-}
 
 /**
  * "Hôm nay, 14:32" for a moment, in the in-app locale.
@@ -199,7 +244,7 @@ internal data class QuotaLine(val text: String, val out: Boolean)
 @Composable
 internal fun QuotaRow(line: QuotaLine, premium: Boolean, onUpgrade: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+        Modifier.fillMaxWidth().padding(bottom = Spacing.sm).chatNotice(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -232,10 +277,9 @@ internal fun QuotaCard(
     onUpgrade: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
+        color = SuperinTheme.colors.card,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.padding(Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             MascotArt(MascotPose.Oops, Modifier.size(56.dp))

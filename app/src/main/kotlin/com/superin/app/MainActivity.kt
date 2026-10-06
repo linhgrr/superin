@@ -534,7 +534,8 @@ internal fun Shell(
             ) {
                 composable("chat") {
                     // Spec 1: a centred 720 dp column on wide screens; a no-op on a phone.
-                    Box(Modifier.fillMaxSize().clearOfTabBar(), contentAlignment = Alignment.TopCenter) {
+                    // Chat draws under the floating bar (F3): its scaffold pads by LocalChromeInsets.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = ChatMaxWidth)) {
                             ChatRoute(
                                 chatViewModel,

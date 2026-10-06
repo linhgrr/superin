@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.activity.ActivityViewModel
 import com.superin.app.auth.UserIdentityStore
 import com.superin.app.billing.BillingViewModel
+import com.superin.app.chat.CHAT_SCREEN_TAG
 import com.superin.app.chat.ChatApi
 import com.superin.app.chat.ChatViewModel
 import com.superin.app.store.NotificationsViewModel
@@ -466,12 +467,14 @@ class ShellNavigationTest {
     }
 
     @Test
-    fun `the floating bar never covers the Chat composer`() {
-        // Spec §2's interim rule: Chat is not migrated until F3, so the shell keeps it clear of the bar.
+    fun `Chat draws under the floating bar and keeps its composer above it`() {
+        // F3 migrated Chat (spec §2): no interim padding, so its frame runs to the window's bottom.
         start()
 
+        val chat = compose.onNodeWithTag(CHAT_SCREEN_TAG).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals(root.bottom.value, chat.bottom.value, 0.5f)
         val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
-
         assertTrue("composer ends at ${field.bottom}, bar starts at ${barTop()}", field.bottom <= barTop())
     }
 
