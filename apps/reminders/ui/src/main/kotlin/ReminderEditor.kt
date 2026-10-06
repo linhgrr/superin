@@ -1,6 +1,12 @@
 package com.superin.apps.reminders
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,18 +22,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -46,9 +47,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.CapsuleChip
+import com.superin.platform.sdk.ui.CapsuleSegmentedControl
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.insetFieldColors
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -71,6 +79,13 @@ private const val MIN_INTERVAL = 1
 private const val MAX_INTERVAL = 99
 private const val MIN_MONTH_DAY = 1
 private const val MAX_MONTH_DAY = 31
+
+/** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
+private val ScreenEdge = Modifier.padding(horizontal = Spacing.screenMargin)
+
+/** A row that comes and goes (an error, a row the repeat kind brings in) eases in and out. */
+private val RowEnter = fadeIn(Motion.fast()) + expandVertically(Motion.medium(IntSize.VisibilityThreshold))
+private val RowExit = fadeOut(Motion.fast()) + shrinkVertically(Motion.medium(IntSize.VisibilityThreshold))
 
 /**
  * The reminder editor: one sheet for creating and for editing, in the shape
@@ -117,16 +132,17 @@ fun ReminderEditor(
     // An implicit dismissal (scrim tap, swipe down, system back) of an edited draft asks
     // first; SuperinEditorSheet owns how. Cancel does not: that button is the user saying so.
     SuperinEditorSheet(dirty = draft != initial, onDismiss = onDismiss) {
+        // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                // Kept: the sheet is its own window, outside the accessory's union rule (spec §2).
                 .imePadding()
-                .padding(horizontal = Spacing.screenMargin)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(ScreenEdge, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) }
                 Text(
                     stringResource(if (isNew) R.string.reminders_add else R.string.reminders_edit),
@@ -141,68 +157,86 @@ fun ReminderEditor(
                 ) { Text(stringResource(R.string.reminders_save)) }
             }
 
-            error?.let { SuperinInlineError(it) }
+            AnimatedVisibility(error != null, enter = RowEnter, exit = RowExit) {
+                error?.let { SuperinInlineError(it, ScreenEdge) }
+            }
             // EMPTY_TEXT is hidden: a pristine, just-opened form has blank text by
             // construction, and greeting the user with "Write 1-200 characters" before
             // they have touched anything reads as a rejection of nothing. Save stays
             // disabled either way -- `enabled` above uses the full `problem`, not this
             // filtered one. TEXT_TOO_LONG still shows: that one only appears once the
             // user has actually typed past the limit.
-            problem?.takeIf { it != DraftProblem.EMPTY_TEXT }?.let { SuperinInlineError(UserMessage(errorRes(it))) }
+            val shownProblem = problem?.takeIf { it != DraftProblem.EMPTY_TEXT }
+            AnimatedVisibility(shownProblem != null, enter = RowEnter, exit = RowExit) {
+                shownProblem?.let { SuperinInlineError(UserMessage(errorRes(it)), ScreenEdge) }
+            }
 
-            OutlinedTextField(
-                value = draft.text,
-                onValueChange = { draft = draft.copy(text = it) },
-                label = { Text(stringResource(R.string.reminders_field_text)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            RepeatKindRow(selected = draft.kind, onSelect = { draft = draft.copy(kind = it) })
-
-            if (draft.kind != RepeatKind.ONCE) {
-                IntervalStepper(
-                    kind = draft.kind,
-                    interval = draft.interval,
-                    onChange = { draft = draft.copy(interval = it) },
+            // Fields inside an inset group with no outline (spec §4 editor sheets).
+            InsetGroup {
+                TextField(
+                    value = draft.text,
+                    onValueChange = { draft = draft.copy(text = it) },
+                    label = { Text(stringResource(R.string.reminders_field_text)) },
+                    singleLine = true,
+                    colors = insetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            if (draft.kind == RepeatKind.WEEK) {
-                WeekdayRow(
-                    selected = draft.weekdays,
-                    locale = locale,
-                    onToggle = { day -> draft = draft.copy(weekdays = draft.weekdays.toggled(day)) },
-                )
+            // The repeat rule in one column, so its rows share the margin and the gaps. Each row a
+            // kind brings in eases in and out with it rather than jumping (the motion rule).
+            Column(ScreenEdge, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                RepeatKindRow(selected = draft.kind, onSelect = { draft = draft.copy(kind = it) })
+                AnimatedVisibility(draft.kind != RepeatKind.ONCE, enter = RowEnter, exit = RowExit) {
+                    IntervalStepper(
+                        kind = draft.kind,
+                        interval = draft.interval,
+                        onChange = { draft = draft.copy(interval = it) },
+                    )
+                }
+                AnimatedVisibility(draft.kind == RepeatKind.WEEK, enter = RowEnter, exit = RowExit) {
+                    WeekdayRow(
+                        selected = draft.weekdays,
+                        locale = locale,
+                        onToggle = { day -> draft = draft.copy(weekdays = draft.weekdays.toggled(day)) },
+                    )
+                }
+                AnimatedVisibility(draft.kind == RepeatKind.MONTH, enter = RowEnter, exit = RowExit) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Text(
+                            stringResource(R.string.reminders_field_month_day),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        StepperRow(
+                            label = draft.monthDay.toString(),
+                            canDecrease = draft.monthDay > MIN_MONTH_DAY,
+                            canIncrease = draft.monthDay < MAX_MONTH_DAY,
+                            onDecrease = { draft = draft.copy(monthDay = draft.monthDay - 1) },
+                            onIncrease = { draft = draft.copy(monthDay = draft.monthDay + 1) },
+                        )
+                    }
+                }
             }
 
-            if (draft.kind == RepeatKind.MONTH) {
-                Text(stringResource(R.string.reminders_field_month_day), style = MaterialTheme.typography.labelLarge)
-                StepperRow(
-                    label = draft.monthDay.toString(),
-                    canDecrease = draft.monthDay > MIN_MONTH_DAY,
-                    canIncrease = draft.monthDay < MAX_MONTH_DAY,
-                    onDecrease = { draft = draft.copy(monthDay = draft.monthDay - 1) },
-                    onIncrease = { draft = draft.copy(monthDay = draft.monthDay + 1) },
+            InsetGroup {
+                EditorFieldRow(
+                    label = stringResource(
+                        if (draft.kind == RepeatKind.ONCE) {
+                            R.string.reminders_field_date
+                        } else {
+                            R.string.reminders_field_start
+                        },
+                    ),
+                    value = formattedDate(draft.date, locale),
+                    onClick = { showDatePicker = true },
+                )
+                InsetSeparator()
+                EditorFieldRow(
+                    label = stringResource(R.string.reminders_field_time),
+                    value = formattedTime(draft.time, locale),
+                    onClick = { showTimePicker = true },
                 )
             }
-
-            EditorFieldRow(
-                label = stringResource(
-                    if (draft.kind == RepeatKind.ONCE) {
-                        R.string.reminders_field_date
-                    } else {
-                        R.string.reminders_field_start
-                    },
-                ),
-                value = formattedDate(draft.date, locale),
-                onClick = { showDatePicker = true },
-            )
-            EditorFieldRow(
-                label = stringResource(R.string.reminders_field_time),
-                value = formattedTime(draft.time, locale),
-                onClick = { showTimePicker = true },
-            )
         }
     }
 
@@ -270,29 +304,28 @@ private fun formattedTime(time: LocalTime, locale: Locale): String =
 
 private fun Set<Int>.toggled(value: Int): Set<Int> = if (value in this) this - value else this + value
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Once / Daily / Weekly / Monthly as one capsule segmented control (spec §4): its thumb slides to
+ * the choice. Four equal segments fit a 360 dp phone in VI too, "Một lần" being the longest.
+ */
 @Composable
-private fun RepeatKindRow(selected: RepeatKind, onSelect: (RepeatKind) -> Unit) {
-    val kinds = RepeatKind.entries
-    val labels = mapOf(
-        RepeatKind.ONCE to stringResource(R.string.reminders_repeat_once),
-        RepeatKind.DAY to stringResource(R.string.reminders_repeat_day),
-        RepeatKind.WEEK to stringResource(R.string.reminders_repeat_week),
-        RepeatKind.MONTH to stringResource(R.string.reminders_repeat_month),
-    )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        kinds.forEachIndexed { index, kind ->
-            SegmentedButton(
-                selected = selected == kind,
-                onClick = { onSelect(kind) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = kinds.size),
-                // No checkmark: on a phone it takes ~26dp of a ~66dp slot, enough to wrap a
-                // label, and the selected container colour already marks the choice.
-                icon = {},
-                label = { Text(labels.getValue(kind), maxLines = 1) },
-            )
-        }
+private fun RepeatKindRow(selected: RepeatKind, onSelect: (RepeatKind) -> Unit, modifier: Modifier = Modifier) {
+    val labels = RepeatKind.entries.map { kind ->
+        stringResource(
+            when (kind) {
+                RepeatKind.ONCE -> R.string.reminders_repeat_once
+                RepeatKind.DAY -> R.string.reminders_repeat_day
+                RepeatKind.WEEK -> R.string.reminders_repeat_week
+                RepeatKind.MONTH -> R.string.reminders_repeat_month
+            },
+        )
     }
+    CapsuleSegmentedControl(
+        options = labels,
+        selectedIndex = selected.ordinal,
+        onSelect = { onSelect(RepeatKind.entries[it]) },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -353,18 +386,14 @@ private fun WeekdayRow(selected: Set<Int>, locale: Locale, onToggle: (Int) -> Un
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        // Kept, so two wrapped rows of capsules never touch, whatever the chip's touch box does.
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         // 0 = Monday .. 6 = Sunday, the server's own numbering (see ReminderDraft's KDoc);
         // DayOfWeek.of(1) is Monday, so the same +1 offset ReminderSummary.kt uses.
         for (day in 0..6) {
             val label = DayOfWeek.of(day + 1).getDisplayName(TextStyle.SHORT, locale)
-            FilterChip(
-                selected = day in selected,
-                onClick = { onToggle(day) },
-                label = { Text(label) },
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            )
+            CapsuleChip(selected = day in selected, onClick = { onToggle(day) }, label = label)
         }
     }
 }
@@ -376,7 +405,8 @@ private fun EditorFieldRow(label: String, value: String, onClick: () -> Unit) {
             .fillMaxWidth()
             // Role.Button: this row is not one by shape, but it opens a picker like one.
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = Spacing.sm),
+            // A row of an inset group: the group's 16 dp inset, and 48 dp tall with bodyLarge.
+            .padding(horizontal = Spacing.base, vertical = Spacing.md),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

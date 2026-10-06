@@ -2,10 +2,15 @@ package com.superin.apps.reminders
 
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -13,8 +18,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +35,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
+import java.util.Locale
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -198,5 +206,37 @@ class ReminderEditorTest {
 
         compose.onNodeWithText("Take pills").assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_repeat_week)).assertIsSelected()
+    }
+
+    @Test
+    fun `the repeat kinds are one capsule segmented control with the draft's kind selected`() {
+        val draft = newDraft()
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+        val segments = compose.onAllNodes(tab).assertCountEquals(RepeatKind.entries.size)
+        // The segments run in RepeatKind order, so the draft's own kind names the one selected.
+        segments[draft.kind.ordinal].assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w360dp-h640dp")
+    fun `wrapped weekday chips keep a visible gap between their rows at 360 dp`() {
+        // The chips' own bounds, not their touch boxes: two wrapped rows of capsules never touch.
+        val weekly = newDraft().copy(kind = RepeatKind.WEEK)
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = weekly, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+        val chips = (1..7).map { DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+            .map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        val rows = chips.groupBy { it.top }.toSortedMap().values.toList()
+
+        assertTrue("seven chips wrap at 360 dp", rows.size >= 2)
+        rows.zipWithNext { above, below ->
+            val gap = below.first().top - above.maxOf { it.bottom }
+            assertTrue("rows $gap apart", gap >= Spacing.xs)
+        }
     }
 }
