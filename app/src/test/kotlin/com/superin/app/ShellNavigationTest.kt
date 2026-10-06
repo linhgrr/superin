@@ -16,11 +16,11 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -635,7 +635,7 @@ class ShellNavigationTest {
         val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
 
-        compose.onNode(hasText(string(R.string.action_install)) and hasAnySibling(abilities)).performClick()
+        compose.onNode(hasText(string(R.string.action_install)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
 
         // The install ran, so the missing banner is the rule and not an install that never happened.

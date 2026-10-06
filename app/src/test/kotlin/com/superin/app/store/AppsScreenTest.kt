@@ -19,12 +19,14 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -776,8 +778,8 @@ class AppsScreenTest {
         val abilities = hasText(string(R.string.store_detail_abilities), ignoreCase = true)
         compose.onNode(abilities).assertIsDisplayed()
 
-        // Scoped to the sheet by its sibling header, like the dialog's confirm button above.
-        compose.onNode(hasText(string(R.string.action_open)) and hasAnySibling(abilities)).performClick()
+        // Scoped to the sheet's window.
+        compose.onNode(hasText(string(R.string.action_open)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
 
         assertEquals(listOf("todo"), opened)

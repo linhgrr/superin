@@ -16,16 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,9 +44,14 @@ import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.StoreAppOut
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.SectionHeader
+import com.superin.platform.sdk.ui.SettingsRow
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.SuperinSheet
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.launch
@@ -95,7 +97,7 @@ internal fun AppDetailSheet(
         }
         Unit
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    SuperinSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         AppDetailContent(
             app, entry, busy, notificationsEnabled,
             osNotificationsAllowed = osNotificationsAllowed,
@@ -111,6 +113,12 @@ internal fun AppDetailSheet(
         )
     }
 }
+
+private val HeroTileSize = 72.dp
+private val CheckIconSize = 20.dp
+
+/** Where an ability's text starts inside its card, so the separator under it starts there too. */
+private val CheckRowTextIndent = Spacing.base + CheckIconSize + Spacing.md
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -129,102 +137,133 @@ private fun AppDetailContent(
     onPopped: () -> Unit = {},
 ) {
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Spacing.base)) {
+    val c = SuperinTheme.colors
+    // Full width: InsetGroup brings its own margin, and SectionHeader lines up with its rows' text.
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        // Spec §3: a 72 dp squircle, the name in Title 2, and the capsule action.
         Row(
+            Modifier.padding(horizontal = Spacing.screenMargin),
             horizontalArrangement = Arrangement.spacedBy(Spacing.base),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             PoppingAppTile(
                 appIconOf(app.id, mapOf(app.id to entry), app.icon),
                 entry.accent,
-                72.dp,
+                HeroTileSize,
                 popKey,
                 onPopped = onPopped,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    verticalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stringResource(entry.titleRes),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = c.label,
+                    )
                     if (app.premium) PremiumPill()
                 }
                 Text(
                     stringResource(entry.descriptionRes),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.label2,
                 )
+                // This sheet only opens for an app the build bundles, so the rule never returns null here.
+                storeAction(app, bundled = true)?.let {
+                    StoreActionButton(it, busy, onAction, Modifier.padding(top = Spacing.xs))
+                }
             }
-        }
-
-        // This sheet only opens for an app the build bundles, so the rule never returns null here.
-        storeAction(app, bundled = true)?.let {
-            StoreActionButton(it, busy, onAction, Modifier.fillMaxWidth().padding(top = Spacing.base).height(48.dp))
         }
 
         // Inline, not a snackbar: this sheet is its own window, so the screen's snackbar would draw
         // under its scrim. No Retry: the button above is still there.
-        error?.let { SuperinInlineError(it) }
+        error?.let { SuperinInlineError(it, Modifier.padding(horizontal = Spacing.screenMargin)) }
 
         SectionHeader(stringResource(R.string.store_detail_abilities))
-        entry.abilities.forEach { ability ->
-            Row(Modifier.padding(bottom = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Icon(
-                    painterResource(SdkR.drawable.superin_ic_check_circle),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(stringResource(ability), style = MaterialTheme.typography.bodyMedium)
+        InsetGroup {
+            entry.abilities.forEachIndexed { i, ability ->
+                if (i > 0) InsetSeparator(startIndent = CheckRowTextIndent)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(
+                        min = 48.dp,
+                    ).padding(horizontal = Spacing.base, vertical = Spacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(SdkR.drawable.superin_ic_check),
+                        contentDescription = null,
+                        modifier = Modifier.size(CheckIconSize),
+                        tint = c.tint,
+                    )
+                    Text(stringResource(ability), style = MaterialTheme.typography.bodyLarge, color = c.label)
+                }
             }
         }
 
         SectionHeader(stringResource(R.string.store_detail_prompts))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            entry.prompts.forEach { prompt ->
-                val text = stringResource(prompt.textRes)
-                SuggestionChip(
-                    onClick = { onPrompt(text, prompt.sendNow) },
-                    label = { Text(stringResource(R.string.store_prompt_quoted, text)) },
-                )
+        InsetGroup {
+            // Tinted capsules: FilledTonalButton is the tint-soft capsule through the role mapping (spec §2).
+            FlowRow(
+                Modifier.padding(Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                entry.prompts.forEach { prompt ->
+                    val text = stringResource(prompt.textRes)
+                    FilledTonalButton(onClick = { onPrompt(text, prompt.sendNow) }, shape = PillShape) {
+                        Text(stringResource(R.string.store_prompt_quoted, text))
+                    }
+                }
             }
         }
 
         SectionHeader(stringResource(R.string.store_detail_data))
-        entry.dataUse.forEach { line ->
-            Text(
-                stringResource(line),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = Spacing.xs),
-            )
+        InsetGroup {
+            entry.dataUse.forEachIndexed { i, line ->
+                if (i > 0) InsetSeparator()
+                Text(
+                    stringResource(line),
+                    Modifier.padding(horizontal = Spacing.base, vertical = Spacing.md),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.label2,
+                )
+            }
         }
 
         if (app.installed) {
             if (notificationsEnabled != null) {
                 // Effective state: a pref of on still reads off while the OS notification
-                // permission is denied, matching the My apps pill. Turning it on from there
+                // permission is denied, matching the My apps status. Turning it on from there
                 // routes through onToggleNotifications, which asks for that permission.
                 val on = notificationsEnabled && osNotificationsAllowed
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(on, role = Role.Switch, onValueChange = onToggleNotifications),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.apps_proactive_notifications),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Switch(checked = on, onCheckedChange = null)
+                InsetGroup(Modifier.padding(top = Spacing.xl)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(on, role = Role.Switch, onValueChange = onToggleNotifications)
+                            .padding(horizontal = Spacing.base),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.apps_proactive_notifications),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = c.label,
+                        )
+                        Switch(checked = on, onCheckedChange = null)
+                    }
                 }
             }
-            TextButton(
-                onClick = { confirmUninstall = true },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(stringResource(R.string.action_uninstall)) }
+            InsetGroup(Modifier.padding(top = Spacing.xl)) {
+                SettingsRow(stringResource(R.string.action_uninstall), onClick = {
+                    confirmUninstall = true
+                }, headlineColor = c.red)
+            }
         }
         Spacer(Modifier.navigationBarsPadding().height(Spacing.xl))
     }
