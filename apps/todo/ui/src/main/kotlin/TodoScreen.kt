@@ -49,7 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -398,7 +397,7 @@ private fun TodoTaskRow(
 ) {
     val c = SuperinTheme.colors
     // The task a chat card was about, tinted under the group's clip so the tint keeps the row's corners.
-    val tint = animatedColor(if (highlighted) c.tintSoft else Color.Transparent, "highlight")
+    val tint = animatedColor(if (highlighted) c.tintSoft else c.tintSoft.copy(alpha = 0f), "highlight")
     Column(modifier.insetGroupItem(index, count).background(tint)) {
         if (index > 0) InsetSeparator(startIndent = TextIndent)
         Row(
@@ -436,7 +435,7 @@ private fun TodoTaskRow(
 @Composable
 private fun CheckRing(checked: Boolean) {
     val c = SuperinTheme.colors
-    val fill = animatedColor(if (checked) c.tint else Color.Transparent, "ringFill")
+    val fill = animatedColor(if (checked) c.tint else c.tint.copy(alpha = 0f), "ringFill")
     val ring = animatedColor(if (checked) c.tint else c.outline, "ring")
     Box(
         Modifier.size(CheckRingSize).background(fill, CircleShape).border(CheckRingStroke, ring, CircleShape),

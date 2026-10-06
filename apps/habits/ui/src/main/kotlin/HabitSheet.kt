@@ -2,6 +2,7 @@ package com.superin.apps.habits
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
@@ -35,6 +36,7 @@ import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoading
 import com.superin.platform.sdk.ui.SuperinSheet
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -89,7 +91,6 @@ internal fun HabitSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.screenMargin)
                 .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Text(
                 habit.name,
@@ -98,12 +99,18 @@ internal fun HabitSheet(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            // Stats that failed to load leave only the error: an empty child here would add a gap above it.
-            if (detail.stats != null || detail.error == null) {
+            // Stats that failed to load leave only the error: the block shrinks away, its gap with it.
+            // The gaps sit inside each animated block (not spacedBy) so none hops when a block leaves.
+            AnimatedVisibility(
+                detail.stats != null || detail.error == null,
+                enter = Motion.rowEnter,
+                exit = Motion.rowExit,
+            ) {
                 // The stats land after the sheet opens: the spinner cross-fades into them. The content is
                 // keyed on whether they have arrived, so a refetch after a check-in updates in place.
                 AnimatedContent(
                     detail.stats,
+                    Modifier.padding(top = Spacing.md),
                     transitionSpec = {
                         fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
                             SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
@@ -131,8 +138,8 @@ internal fun HabitSheet(
                     }
                 }
             }
-            (detail.error ?: error)?.let { SuperinInlineError(it) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedRow(detail.error ?: error, topGap = Spacing.md) { SuperinInlineError(it) }
+            Row(Modifier.fillMaxWidth().padding(top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = { confirmDelete = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

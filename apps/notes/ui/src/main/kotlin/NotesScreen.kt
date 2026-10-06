@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,6 +41,7 @@ import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedColor
@@ -334,9 +334,9 @@ private fun NotesTagRow(
     onSelectTag: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (tags.isNotEmpty()) {
+    AnimatedRow(tags.takeIf { it.isNotEmpty() }, modifier) { shown ->
         Row(
-            modifier
+            Modifier
                 .fillMaxWidth()
                 // Padded inside the scroll, so a chip scrolls out to the screen's edge, not to the margin.
                 .horizontalScroll(rememberScrollState())
@@ -348,7 +348,7 @@ private fun NotesTagRow(
                 onClick = { onSelectTag(null) },
                 label = stringResource(R.string.notes_filter_all),
             )
-            tags.forEach { tag ->
+            shown.forEach { tag ->
                 CapsuleChip(
                     selected = selected == tag,
                     // Tapping the selected chip clears the filter, so the row needs no
@@ -451,7 +451,7 @@ private fun NoteCard(
 ) {
     val c = SuperinTheme.colors
     // The note a chat card was about, tinted under the group's clip so the tint keeps the row's corners.
-    val tint = animatedColor(if (highlighted) c.tintSoft else Color.Transparent, "highlight")
+    val tint = animatedColor(if (highlighted) c.tintSoft else c.tintSoft.copy(alpha = 0f), "highlight")
     Column(modifier.insetGroupItem(index, count).background(tint)) {
         if (index > 0) InsetSeparator()
         Column(

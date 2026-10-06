@@ -1,11 +1,17 @@
 package com.superin.platform.sdk.ui.theme
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +39,19 @@ class MotionTest {
 
         compose.onNodeWithText("now").assertExists()
         compose.onNodeWithText("gone").assertDoesNotExist()
+    }
+
+    @Test
+    fun `semanticsOnlyWhen clears only the semantics set after it, so it goes first in the chain`() {
+        compose.setContent {
+            Box(Modifier.testTag("before").semantics { heading() }.semanticsOnlyWhen(false))
+            Box(Modifier.testTag("after").semanticsOnlyWhen(false).semantics { heading() })
+        }
+
+        // Set before the clear: the heading survives it.
+        compose.onNodeWithTag("before").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        // Set after the clear: the heading never reaches the node.
+        compose.onNodeWithTag("after").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
     }
 
     @Test

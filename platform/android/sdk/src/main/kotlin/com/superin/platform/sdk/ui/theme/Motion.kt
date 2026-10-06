@@ -104,6 +104,7 @@ fun LazyItemScope.rowMotion(exits: Boolean = true): Modifier = Modifier.animateI
  * value stays composed while it fades, so without this TalkBack reads old and new together. Pass
  * whether this child is the current value; only that one keeps its semantics. Add properties that
  * must not outlive the swap (a heading) to the current child only: they would survive this.
+ * Put it first in the modifier chain: semantics set before it survive the clear.
  */
 fun Modifier.semanticsOnlyWhen(current: Boolean): Modifier = if (current) this else clearAndSetSemantics {}
 
