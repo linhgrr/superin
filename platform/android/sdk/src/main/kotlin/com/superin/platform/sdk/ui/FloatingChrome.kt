@@ -90,6 +90,9 @@ private val TrackHeight = 34.dp
 private val SegmentInset = 2.dp
 private const val FADE_STRENGTH = 0.985f
 
+/** The top fade holds solid behind tall chrome (Chat's avatar + pill) and dissolves over this last stretch. */
+private val FadeRamp = 32.dp
+
 /**
  * The floating chrome's surface (spec §1/§2): near-opaque frosted fill, a 1 px hairline, and in
  * light only a barely-there shadow. No blur: the same on every API level.
@@ -333,10 +336,17 @@ fun SuperinScaffold(
         Box(Modifier.fillMaxSize()) {
             content(padding)
             val fade = c.groupedBackground
+            val top = padding.calculateTopPadding()
+            // Solid down to the last FadeRamp, then to clear: a 32 dp band (Store) is one plain ramp.
+            val hold = if (top > FadeRamp) 1f - FadeRamp / top else 0f
             Box(
-                Modifier.fillMaxWidth().height(padding.calculateTopPadding())
+                Modifier.fillMaxWidth().height(top)
                     .background(
-                        Brush.verticalGradient(listOf(fade.copy(alpha = FADE_STRENGTH), fade.copy(alpha = 0f))),
+                        Brush.verticalGradient(
+                            0f to fade.copy(alpha = FADE_STRENGTH),
+                            hold to fade.copy(alpha = FADE_STRENGTH),
+                            1f to fade.copy(alpha = 0f),
+                        ),
                     ),
             )
             Box(
