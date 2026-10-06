@@ -1278,7 +1278,7 @@ class ChatScreenTest {
 
     @Test
     fun `a history day header lines up with its rows' titles`() {
-        // Carry 6: the sheet padded its column and SectionHeader padded again, 16 dp apart.
+        // The sheet used to pad its column and SectionHeader padded again, so the header sat 16 dp in.
         openHistory(ChatViewModel(oneRowApi()))
 
         val header = compose.onNodeWithText(string(R.string.chat_history_today)).getUnclippedBoundsInRoot()

@@ -56,6 +56,10 @@ internal fun ChatHistorySheet(
     onLoadMore: () -> Unit,
 ) {
     var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
+    // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
+    // already slides shut), a chosen row (slid shut above), and the ViewModel dropping
+    // `history` once a conversation load starts.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // A chosen row slides the sheet shut first, then loads (the apps sheet's closeThen). The
@@ -65,10 +69,6 @@ internal fun ChatHistorySheet(
     val onChoose: (String) -> Unit = { id ->
         scope.launch { sheetState.hide() }.invokeOnCompletion { if (it == null) onSelect(id) }
     }
-    // Fully expanded, never half: the list scrolls inside the sheet, and a half-open one hides
-    // its own rows from the first frame. Its only closes are the swipe / scrim (which M3
-    // already slides shut), a chosen row (slid shut above), and the ViewModel dropping
-    // `history` once a conversation load starts.
     // The kit's full-width frame (spec §2): SectionHeader and insetGroupItem pad themselves, so the
     // sheet pads nothing and only the free-standing lines take a margin of their own.
     SuperinSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -124,7 +124,7 @@ private fun ChatHistoryList(
     // open across midnight keeps yesterday's grouping until reopened.
     val now = remember { System.currentTimeMillis() }
     val groups = remember(content.items) { groupHistory(content.items, now, ZoneId.systemDefault()) }
-    LazyColumn(Modifier.fillMaxWidth()) {
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.base)) {
         groups.forEach { (bucket, rows) ->
             item(key = bucket) { SectionHeader(stringResource(bucket.label())) }
             itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
