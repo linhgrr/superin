@@ -94,7 +94,7 @@ over each surface they are used on.
 | elevatedCard | `#FFFFFF` | `#2A2A2F` | a card inside a sheet: `SuperinSheet` provides `colors.copy(card = elevatedCard)`, so a dark card never vanishes into a dark sheet |
 | dialog | `#FFFFFF` | `#2C2C30` | `surfaceContainerHigh` (dialogs, menus); `surfaceContainerHighest` one step further |
 | label | `#0A0A0F` | `#FFFFFF` | `onBackground`, `onSurface` |
-| label2 | `#6D6D72` | `#9C9CA4` | `onSurfaceVariant`; secondary text **on card and background only** |
+| label2 | `#636368` | `#9C9CA4` | `onSurfaceVariant`; secondary text **on card and background only** |
 | outline | `#949498` | `#6F6F75` | `outline`; unchecked rings, field borders (≥ 3:1 non-text) |
 | hairline | `rgba(0,0,0,.08)` | `rgba(255,255,255,.12)` | `outlineVariant`; 0.5 dp chrome edge, separators |
 | tint | `#3150F5` | `#8C9BFF` | `primary`; sent bubble light `#3150F5`, dark `#3D5AFE` |
@@ -118,7 +118,7 @@ keeps the `lightColorScheme()`/`darkColorScheme()` default. The test enumerates 
 | `tertiaryContainer` / `onTertiaryContainer` | = `tintSoft` / tint | nothing new |
 | `errorContainer` / `onErrorContainer` | = `redSoft` / red | `StatusPill` Attention |
 | `onError` | white | |
-| `surfaceVariant` | = `surfaceContainerHighest` | `SuperinSkeleton`, `onSurfaceVariant` pair |
+| `surfaceVariant` | = `surfaceContainerHighest` | `SuperinSkeleton` fill only. The old `onSurfaceVariant/surfaceVariant` test pair is dropped: no text sits on it |
 | `surfaceBright`, `surfaceDim` | = card / = groupedBackground | `SuperinSkeleton` shimmer |
 | `surfaceContainerHighest` | `#E3E3E9` / `#3A3A3F` | M3 `TextField` container, `Switch` track |
 | `inverseSurface` / `inverseOnSurface` / `inversePrimary` | `#1C1C1F` / `#F4F5FA` / `#8C9BFF` (light), `#F4F5FA` / `#1C1C1F` / `#3150F5` (dark) | snackbar capsule |
@@ -131,7 +131,8 @@ track, a selected `FilterChip` and the interim F1 `NavigationBarItem` indicator
 translucent.
 
 Values differ from the mock CSS in three places. The mock values fail WCAG AA:
-- the mock's label2 (alpha .62) measures 3.6:1;
+- the mock's label2 (alpha .62) measures 3.6:1. `#636368` is chosen because it also
+  clears 5.0:1 as a placeholder on `frosted` over black; `#6D6D72` would give only 4.33:1;
 - the mock's label3 (alpha .34) measures 1.9:1, so it is no longer used for text, and a
   placeholder uses label2;
 - the mock's light red `#E5352B` measures 4.3:1 on a card.
@@ -163,8 +164,7 @@ used for icon backgrounds and are never a text colour.
 - every pair in the table that is actually used;
 - tint on `grayFill` and on `tintSoft`; label and white on `segmentThumb`; label2 on
   `sheetSurface` and `elevatedCard`;
-- **nothing inside `receivedBubble` uses `onSurfaceVariant`**: light label2 on it is
-  4.26:1, which fails, so `ChatMarkdown` quote, code and secondary text use `label`;
+- label2 on `receivedBubble` (4.9:1) and on `frosted` composited over black (5.0:1);
 - red on card, background and `redSoft`;
 - white on the sent bubble, and label on `receivedBubble`;
 - nav labels and tint on `frosted.copy(alpha = FrostedAlphaFloor)`, composited over a worst
