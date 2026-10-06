@@ -27,8 +27,6 @@ SYMBOL_URL = "https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsro
 # their outlined twins as superin_ic_<name>_filled.
 FILLED = ["chat", "storefront", "apps", "account_circle"]
 
-WEIGHTS = {"Regular": "regular", "Medium": "medium", "SemiBold": "semibold"}
-
 ICONS = [
     "chat",
     "storefront",
