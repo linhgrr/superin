@@ -5,8 +5,6 @@ import android.os.Bundle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -78,14 +76,6 @@ import com.superin.platform.sdk.ui.appNameOf
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import com.superin.platform.sdk.R as SdkR
-
-private data class Tab(
-    val route: String,
-    @StringRes val label: Int,
-    @DrawableRes val icon: Int,
-    @DrawableRes val selectedIcon: Int,
-)
 
 internal val SignedInMaxWidth = 840.dp
 internal val SignedOutMaxWidth = 600.dp
@@ -114,26 +104,9 @@ internal fun CenteredColumn(maxWidth: Dp, modifier: Modifier = Modifier, content
  */
 private const val INSTALL_APP_ID_ARG = "installAppId"
 
-@Composable
-private fun TabIcon(tab: Tab, selected: Boolean) {
-    Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null)
-}
-
 // Pushed details that belong to a tab, keyed by route: the tab stays lit on them, and on a
 // plugin opened from them (the entry under that plugin is the detail, not the tab).
 private val DETAIL_TABS = mapOf("activity" to "apps")
-
-private val TABS = listOf(
-    Tab("chat", R.string.tab_chat, SdkR.drawable.superin_ic_chat, SdkR.drawable.superin_ic_chat_filled),
-    Tab("store", R.string.tab_store, SdkR.drawable.superin_ic_storefront, SdkR.drawable.superin_ic_storefront_filled),
-    Tab("apps", R.string.tab_apps, SdkR.drawable.superin_ic_apps, SdkR.drawable.superin_ic_apps_filled),
-    Tab(
-        "profile",
-        R.string.tab_profile,
-        SdkR.drawable.superin_ic_account_circle,
-        SdkR.drawable.superin_ic_account_circle_filled,
-    ),
-)
 
 class MainActivity : AppCompatActivity() {
     private val deepLinkRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -523,7 +496,12 @@ internal fun Shell(
                         NavigationBarItem(
                             selected = selected,
                             onClick = { navController.openTab(tab.route) },
-                            icon = { TabIcon(tab, selected) },
+                            icon = {
+                                Icon(
+                                    painterResource(if (selected) tab.selectedIcon else tab.icon),
+                                    contentDescription = null,
+                                )
+                            },
                             label = { Text(stringResource(tab.label)) },
                         )
                     }
@@ -544,7 +522,12 @@ internal fun Shell(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navController.openTab(tab.route) },
-                            icon = { TabIcon(tab, selected) },
+                            icon = {
+                                Icon(
+                                    painterResource(if (selected) tab.selectedIcon else tab.icon),
+                                    contentDescription = null,
+                                )
+                            },
                             label = { Text(stringResource(tab.label)) },
                         )
                     }
