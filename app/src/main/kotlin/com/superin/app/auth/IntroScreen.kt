@@ -3,10 +3,9 @@ package com.superin.app.auth
 import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +48,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,8 +66,11 @@ import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
+import com.superin.platform.sdk.ui.theme.Motion
+import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -140,7 +142,7 @@ fun IntroScreen(
                     else -> SignInContent(state, onSignIn, Modifier.fillMaxSize())
                 }
             }
-            AnimatedVisibility(pager.settledPage < LAST_PAGE) {
+            AnimatedVisibility(pager.settledPage < LAST_PAGE, enter = Motion.rowEnter, exit = Motion.rowExit) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -169,7 +171,7 @@ private fun IntroPage(art: @Composable () -> Unit, title: String, body: String) 
         art()
         Text(
             title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
@@ -183,23 +185,35 @@ private fun IntroPage(art: @Composable () -> Unit, title: String, body: String) 
     }
 }
 
-/** One node for a screen reader -- "Page 2 of 4" -- not four unlabelled circles. */
+/**
+ * One node for a screen reader -- "Page 2 of 4" -- not four unlabelled shapes. The current page is a
+ * tint capsule that widens and eases in; the others are `outline` dots, 3:1 on the background (WCAG
+ * 1.4.11 for a graphic that conveys state; carry 16).
+ */
 @Composable
 private fun PageDots(current: Int) {
+    val c = SuperinTheme.colors
     val description = stringResource(R.string.intro_page, current + 1, INTRO_PAGES)
     Row(
         Modifier.clearAndSetSemantics { contentDescription = description },
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(INTRO_PAGES) { i ->
-            val color by animateColorAsState(
-                if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                label = "introDot",
+            val on = i == current
+            val width by animateDpAsState(
+                if (on) DotActiveWidth else DotSize,
+                Motion.medium(Dp.VisibilityThreshold),
+                label = "introDotWidth",
             )
-            Box(Modifier.size(8.dp).background(color, CircleShape))
+            val color = animatedColor(if (on) c.tint else c.outline, "introDot")
+            Box(Modifier.size(width, DotSize).background(color, PillShape))
         }
     }
 }
+
+private val DotSize = 8.dp
+private val DotActiveWidth = 20.dp
 
 /**
  * Page 2 art: the user ask types itself, the agent thinks, and the card it answers with lands.
@@ -247,7 +261,7 @@ internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modi
                 Text(prompt.take(typed), Modifier.semantics { hideFromAccessibility() })
             }
         }
-        AnimatedVisibility(thinking) {
+        AnimatedVisibility(thinking, enter = Motion.rowEnter, exit = Motion.rowExit) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -256,7 +270,10 @@ internal fun IntroDemo(playing: Boolean, entries: List<AppEntry>, modifier: Modi
                 ThinkingDots()
             }
         }
-        AnimatedVisibility(cardShown, enter = slideInVertically { it / 3 } + fadeIn()) {
+        AnimatedVisibility(
+            cardShown,
+            enter = fadeIn(Motion.fast()) + slideInVertically(Motion.medium(IntOffset.VisibilityThreshold)) { it / 3 },
+        ) {
             ActionCard(
                 icon = appIconOf("reminders", bundled, null),
                 accent = accentOf("reminders", bundled),
@@ -291,7 +308,7 @@ internal fun IntroAppsArt(entries: List<AppEntry>, playing: Boolean, modifier: M
                 p.snapTo(0f)
                 launch {
                     delay(TILE_STAGGER_MS * i)
-                    p.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                    p.animateTo(1f, Motion.medium())
                 }
             } else if (!enabled || played) {
                 p.snapTo(1f)

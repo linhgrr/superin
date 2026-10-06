@@ -1,26 +1,29 @@
 package com.superin.app.store
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -47,14 +52,20 @@ import com.superin.app.push.rememberNotificationPermissionAsk
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AppTile
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.appNameOf
+import com.superin.platform.sdk.ui.insetGroupItem
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedEnabled
+import com.superin.platform.sdk.ui.theme.rowMotion
 
 private val STARTER_APPS = setOf("todo", "reminders")
 
@@ -110,6 +121,12 @@ fun FirstAppsGate(vm: StoreViewModel, bundled: Map<String, AppEntry>, onDone: ()
     )
 }
 
+/**
+ * The first pick (spec §4 first-apps): the offer as one inset group of check rows under a Title 1
+ * headline, with Start over Skip, both full width, as the scaffold's accessory -- where every other
+ * screen's bottom action sits. Signed out there is no shell, so the chrome insets are zero and the
+ * accessory sits on the system-bar padding.
+ */
 @Composable
 fun FirstAppsScreen(
     apps: List<StoreAppOut>,
@@ -120,38 +137,33 @@ fun FirstAppsScreen(
     onSkip: () -> Unit,
 ) {
     CenteredColumn(SignedOutMaxWidth, Modifier.systemBarsPadding()) {
-        Scaffold(
-            contentWindowInsets = WindowInsets(0),
-            bottomBar = {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.screenMargin, vertical = Spacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onSkip) { Text(stringResource(R.string.first_apps_skip)) }
-                    Button(onClick = onStart, enabled = selected.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.first_apps_start))
+        SuperinScaffold(
+            accessory = {
+                Column(Modifier.fillMaxWidth()) {
+                    val canStart = selected.isNotEmpty()
+                    Button(
+                        onClick = onStart,
+                        enabled = canStart,
+                        colors = ButtonDefaults.buttonColors().animatedEnabled(canStart),
+                        modifier = Modifier.fillMaxWidth().height(ButtonHeight),
+                    ) { Text(stringResource(R.string.first_apps_start)) }
+                    TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.first_apps_skip))
                     }
                 }
             },
         ) { padding ->
-            LazyColumn(
-                Modifier.padding(padding),
-                contentPadding = PaddingValues(horizontal = Spacing.screenMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                item {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                item(key = "header") {
                     Column(
-                        Modifier.fillMaxWidth().padding(vertical = Spacing.base),
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin, vertical = Spacing.base),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
-                        MascotArt(MascotPose.Present, Modifier.size(96.dp))
+                        MascotArt(MascotPose.Present, Modifier.size(HeroSize))
                         Text(
                             stringResource(R.string.first_apps_title),
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.headlineLarge,
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(
@@ -161,14 +173,18 @@ fun FirstAppsScreen(
                         )
                     }
                 }
-                items(apps, key = { it.id }) { app ->
-                    FirstAppRow(app, bundled, app.id in selected, onToggle)
+                itemsIndexed(apps, key = { _, app -> app.id }) { index, app ->
+                    Column(rowMotion().insetGroupItem(index, apps.size)) {
+                        if (index > 0) InsetSeparator(startIndent = RowTextIndent)
+                        FirstAppRow(app, bundled, app.id in selected, onToggle)
+                    }
                 }
             }
         }
     }
 }
 
+/** One app: tile, name and description, and a tint check that eases in when the row is ticked. */
 @Composable
 private fun FirstAppRow(
     app: StoreAppOut,
@@ -180,12 +196,14 @@ private fun FirstAppRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle(app.id) }),
+            .heightIn(min = RowMinHeight)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle(app.id) })
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .padding(horizontal = Spacing.base, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppTile(appIconOf(app.id, bundled, app.icon), accentOf(app.id, bundled), 48.dp)
+        AppTile(appIconOf(app.id, bundled, app.icon), accentOf(app.id, bundled), TileSize)
         Column(Modifier.weight(1f)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -204,9 +222,35 @@ private fun FirstAppRow(
                 )
             }
         }
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        // A fixed box, so the row does not reflow as the check comes and goes.
+        Box(Modifier.size(CheckSize), contentAlignment = Alignment.Center) {
+            // Qualified: inside the Row, the RowScope overload would win and cannot take this Box scope.
+            androidx.compose.animation.AnimatedVisibility(
+                checked,
+                enter = fadeIn(Motion.fast()) + scaleIn(Motion.fast()),
+                exit = fadeOut(Motion.fast()) + scaleOut(Motion.fast()),
+            ) {
+                Icon(
+                    painterResource(com.superin.platform.sdk.R.drawable.superin_ic_check),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
+
+private val ButtonHeight = 48.dp
+private val HeroSize = 96.dp
+private val TileSize = 48.dp
+private val CheckSize = 24.dp
+private val RowMinHeight = 72.dp
+
+/** M3's disabled content alpha: a premium app the user cannot pick reads as unavailable. */
+private const val DISABLED_ALPHA = 0.38f
+
+/** Where a row's text starts (padding, tile, gap), so separators line up with it. */
+private val RowTextIndent = Spacing.base + TileSize + Spacing.md
 
 private val PREVIEW_OFFER = listOf(
     StoreAppOut(id = "todo", name = "Todo", icon = "", premium = false, installed = false),

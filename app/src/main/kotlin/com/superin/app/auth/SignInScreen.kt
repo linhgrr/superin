@@ -2,7 +2,6 @@ package com.superin.app.auth
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -30,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -42,10 +43,16 @@ import com.superin.app.R
 import com.superin.app.legalUrl
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.InsetGroup
+import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.MascotArt
 import com.superin.platform.sdk.ui.MascotPose
+import com.superin.platform.sdk.ui.theme.AnimatedRow
+import com.superin.platform.sdk.ui.theme.Motion
+import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 
 @Composable
 fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
@@ -57,58 +64,46 @@ fun SignInScreen(state: SignInUiState, onSignIn: () -> Unit) {
 internal fun SignInContent(state: SignInUiState, onSignIn: () -> Unit, modifier: Modifier = Modifier) {
     // Brand + value + action centred as one group: the button rides a fixed gap
     // under the value props rather than being pinned to the bottom edge, so it
-    // sits higher with balanced space above and below.
+    // sits higher with balanced space above and below. Vertical padding only: the
+    // inset group spans the width and insets itself, as the kit assumes.
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(Spacing.screenMargin),
+        modifier.verticalScroll(rememberScrollState()).padding(vertical = Spacing.screenMargin),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BrandMark()
         Text(
             stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = Spacing.base),
+            modifier = Modifier.padding(horizontal = Spacing.screenMargin).padding(top = Spacing.base)
+                .semantics { heading() },
         )
         Text(
             stringResource(R.string.sign_in_tagline),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = Spacing.xs),
+            modifier = Modifier.padding(horizontal = Spacing.screenMargin).padding(top = Spacing.xs),
         )
-        Column(
-            Modifier.fillMaxWidth().padding(top = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            // Two rows, not the mockup's three: the third ("Reminders at the right
-            // time") wanted a bell, and the SDK ships no bell/clock/notification icon.
-            // The spec's own fallback -- two rows over a new asset -- applies.
-            FeatureRow(
-                icon = com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome,
-                label = R.string.sign_in_feature_answers,
-            )
-            FeatureRow(
-                icon = com.superin.platform.sdk.R.drawable.superin_ic_extension,
-                label = R.string.sign_in_feature_apps,
-            )
+        // The value props as one inset group (spec §4 Sign-in). Two rows, not the mockup's three: the
+        // third ("Reminders at the right time") wanted a bell, which the SDK does not ship.
+        InsetGroup(Modifier.padding(top = Spacing.xl)) {
+            FeatureRow(com.superin.platform.sdk.R.drawable.superin_ic_auto_awesome, R.string.sign_in_feature_answers)
+            InsetSeparator(startIndent = FeatureTextIndent)
+            FeatureRow(com.superin.platform.sdk.R.drawable.superin_ic_extension, R.string.sign_in_feature_apps)
         }
 
         // Action, a moderate gap below the value props.
-        Column(Modifier.fillMaxWidth().padding(top = Spacing.xxl)) {
-            AnimatedVisibility(visible = state is SignInUiState.Error) {
-                // Read on the smart-cast binding, not a cast: `AnimatedVisibility` keeps a
-                // just-cleared error mounted through its exit animation, so re-check inside.
-                val error = state as? SignInUiState.Error
-                if (error != null) {
-                    Text(
-                        stringResource(R.string.sign_in_error, error.message.resolve()),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.md),
-                    )
-                }
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenMargin).padding(top = Spacing.xxl)) {
+            AnimatedRow((state as? SignInUiState.Error)?.message) { message ->
+                Text(
+                    stringResource(R.string.sign_in_error, message.resolve()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.md),
+                )
             }
             GoogleSignInButton(loading = state is SignInUiState.Loading, onSignIn = onSignIn)
             ConsentLine(Modifier.fillMaxWidth().padding(top = Spacing.md))
@@ -160,84 +155,91 @@ private fun BrandMark() {
     MascotArt(MascotPose.Idle, Modifier.size(112.dp))
 }
 
-/** An icon in a soft primary-tinted square + a label -- one value-prop line. */
+/** An icon on a tint-soft square, then a label -- one value-prop row of the group. */
 @Composable
 private fun FeatureRow(@DrawableRes icon: Int, @StringRes label: Int) {
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().padding(Spacing.base),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Box(
-            Modifier
-                .size(36.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), MaterialTheme.shapes.medium),
+            Modifier.size(FeatureIconBox).background(SuperinTheme.colors.tintSoft, MaterialTheme.shapes.medium),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painterResource(icon),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(FeatureIconSize),
             )
         }
         Text(
             stringResource(label),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
 
+private val FeatureIconBox = 36.dp
+private val FeatureIconSize = 20.dp
+private val FeatureTextIndent = Spacing.base + FeatureIconBox + Spacing.md
+
 /**
- * The Google-branded sign-in button: full width, an outlined surface tile carrying the
- * 4-colour "G" and its label. Disabled while [loading] guards the credential sheet against
- * a second tap; the content crossfades to a spinner rather than snapping.
+ * Google's sign-in button (spec §4): a capsule on the card colour with a 1 px `outline` stroke --
+ * white in light, as Google's light neutral button; Google's dark neutral in dark -- carrying the
+ * 4-colour "G" and its label. Disabled while [loading] guards the credential sheet against a second
+ * tap; the label cross-fades to a spinner, and only the one on screen is spoken.
  */
 @Composable
 private fun GoogleSignInButton(loading: Boolean, onSignIn: () -> Unit) {
-    val surface = MaterialTheme.colorScheme.surfaceContainerLowest
-    val onSurface = MaterialTheme.colorScheme.onSurface
+    val c = SuperinTheme.colors
     Button(
         onClick = onSignIn,
         enabled = !loading,
-        shape = MaterialTheme.shapes.large,
+        shape = PillShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = surface,
-            contentColor = onSurface,
-            // Hold the tile steady while disabled -- the spinner, not a grey-out, signals work.
-            disabledContainerColor = surface,
-            disabledContentColor = onSurface,
+            containerColor = c.card,
+            contentColor = c.label,
+            // Held steady while disabled -- the spinner, not a grey-out, signals work.
+            disabledContainerColor = c.card,
+            disabledContentColor = c.label,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().height(52.dp),
+        border = BorderStroke(GoogleStroke, c.outline),
+        modifier = Modifier.fillMaxWidth().height(GoogleButtonHeight),
     ) {
-        Crossfade(targetState = loading, label = "signInButton") { inFlight ->
-            if (inFlight) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = onSurface,
-                )
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    Image(
-                        painterResource(R.drawable.ic_google_g),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        stringResource(R.string.sign_in_google_button),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+        Crossfade(loading, animationSpec = Motion.fast(), label = "signInButton") { inFlight ->
+            Box(Modifier.semanticsOnlyWhen(inFlight == loading), contentAlignment = Alignment.Center) {
+                if (inFlight) {
+                    CircularProgressIndicator(Modifier.size(SpinnerSize), strokeWidth = SpinnerStroke, color = c.label)
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        Image(
+                            painterResource(R.drawable.ic_google_g),
+                            contentDescription = null,
+                            modifier = Modifier.size(SpinnerSize),
+                        )
+                        Text(
+                            stringResource(R.string.sign_in_google_button),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private val GoogleButtonHeight = 52.dp
+
+/** Spec §4's 1 px stroke, as 1 dp: `Dp.Hairline` is one physical pixel, too faint on a dense screen. */
+private val GoogleStroke = 1.dp
+private val SpinnerSize = 20.dp
+private val SpinnerStroke = 2.dp
 
 @Preview(name = "Sign in, light", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
