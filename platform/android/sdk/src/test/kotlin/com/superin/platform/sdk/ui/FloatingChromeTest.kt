@@ -308,4 +308,37 @@ class FloatingChromeTest {
         assertEquals(1, results.single().lineCount)
         assertFalse(results.single().isLineEllipsized(0))
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text measurement, so lines break where they would
+    fun `every label in one control shares one font size, and none overflows its segment`() {
+        // Fix round 1: shrinking each label on its own left a long label smaller than its neighbours.
+        val labels = listOf("Day", "Weekdays")
+        rule.setContent {
+            SuperinTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                    CapsuleSegmentedControl(labels, selectedIndex = 0, onSelect = {}, modifier = Modifier.width(240.dp))
+                }
+            }
+        }
+        val layouts = labels.associateWith { label ->
+            val results = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            results.single()
+        }
+        // The layout's input style is the unsized one, so the size shows in the line it set: one font,
+        // one size, one height and baseline.
+        val first = layouts.getValue(labels.first())
+        layouts.forEach { (label, layout) ->
+            assertEquals("$label's height", first.size.height.toFloat(), layout.size.height.toFloat(), 0.01f)
+            assertEquals("$label's baseline", first.firstBaseline, layout.firstBaseline, 0.01f)
+            assertEquals("$label wrapped", 1, layout.lineCount)
+            assertTrue(
+                "$label is wider than its segment",
+                layout.multiParagraph.intrinsics.maxIntrinsicWidth <= layout.layoutInput.constraints.maxWidth,
+            )
+        }
+    }
 }

@@ -68,6 +68,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -90,8 +92,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
@@ -217,8 +222,9 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier) {
  * iOS's segmented control: a gray capsule track, the selected segment a raised thumb that slides
  * between segments. Each segment is a Tab in one selectable group, or a RadioButton when [role] says
  * the control is a form choice (Reminders' repeat, Journal's mood), 48 dp tall for touch; the 34 dp
- * visual is drawn inside. A label never ellipsizes: it shrinks toward labelSmall on one line, then
- * wraps to two, and the track and thumb grow with it.
+ * visual is drawn inside. A label never ellipsizes: the labels shrink together toward labelSmall,
+ * one size for the whole control, until every one fits on one line; past that they wrap to two, and
+ * the track and thumb grow with them.
  */
 @Composable
 fun CapsuleSegmentedControl(
@@ -229,6 +235,13 @@ fun CapsuleSegmentedControl(
     role: Role = Role.Tab,
 ) {
     val c = SuperinTheme.colors
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val minSize = MaterialTheme.typography.labelSmall.fontSize
+    val measurer = rememberTextMeasurer()
+    // One instance for every segment, so each finds the same size (carry 6).
+    val autoSize = remember(options, minSize, labelStyle, measurer) {
+        ShrinkThenWrap(minSize, labelStyle.fontSize, options.map(::AnnotatedString), labelStyle, measurer)
+    }
     // The 34 dp track is drawn behind, centred in the 48 dp row, so each segment's own
     // selectable box can span the full touch height. One thumb under the row, not one per
     // segment, so it can slide.
@@ -266,11 +279,10 @@ fun CapsuleSegmentedControl(
                     .border(Dp.Hairline, c.hairline, PillShape),
             )
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        EqualSegments(options.size) {
             options.forEachIndexed { index, label ->
                 Box(
                     Modifier
-                        .weight(1f)
                         .heightIn(min = FloatingTouchHeight)
                         .selectable(selected = index == selectedIndex, role = role, onClick = { onSelect(index) })
                         // Inside the touch box: a wrapped label stays within the thumb.
@@ -279,15 +291,11 @@ fun CapsuleSegmentedControl(
                 ) {
                     Text(
                         label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = labelStyle,
                         color = c.label,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        // At large text a long label shrinks toward labelSmall, then wraps (carry 6).
-                        autoSize = ShrinkThenWrap(
-                            MaterialTheme.typography.labelSmall.fontSize,
-                            MaterialTheme.typography.labelLarge.fontSize,
-                        ),
+                        autoSize = autoSize,
                     )
                 }
             }
@@ -296,24 +304,64 @@ fun CapsuleSegmentedControl(
 }
 
 /**
- * Carry 6's order for a segment label: the largest size from [max] down to [min] that fits on one
- * line, else [min] wrapped to the Text's maxLines. StepBased with two lines would wrap first, at
- * full size, so a label that only needed a smaller size would grow the control at rest.
+ * The segments side by side, each exactly as wide as the thumb (a weighted Row hands its leftover
+ * pixels to some segments), so every label sizes itself against one width.
  */
-private data class ShrinkThenWrap(val min: TextUnit, val max: TextUnit) : TextAutoSize {
-    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        var size = max
-        while (size > min) {
-            // Its own width, not just one line: the platform's line breaker keeps a label a fraction of a
-            // pixel wider than its segment on one line, so one line alone does not mean it fits.
-            val layout = performLayout(constraints, text, size)
-            if (layout.lineCount == 1 && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= constraints.maxWidth) {
-                return size
+@Composable
+private fun EqualSegments(count: Int, content: @Composable () -> Unit) {
+    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        // The thumb's own rounding (fillMaxWidth(1 / count)), so each segment sits under it.
+        val width = (constraints.maxWidth * (1f / count)).roundToInt()
+        val segments = measurables.map { it.measure(constraints.copy(minWidth = width, maxWidth = width)) }
+        val height = segments.maxOf { it.height }
+        layout(constraints.maxWidth, height) {
+            segments.forEachIndexed { index, segment ->
+                segment.placeRelative(
+                    index * width,
+                    (height - segment.height) / 2,
+                )
             }
-            size = (size.value - SHRINK_STEP_SP).sp
         }
+    }
+}
+
+/**
+ * Carry 6's order, one size for a whole control: the largest size from [max] down to [min] at which
+ * every one of [labels] fits on one line, else [min] wrapped to the Text's maxLines. One size, so no
+ * label renders smaller than its neighbours and the segments keep one height. StepBased with two
+ * lines would wrap first, at full size, so a label that only needed a smaller size would grow the
+ * control at rest.
+ *
+ * The labels are measured with [measurer] in [style]: the scope's own performLayout lays out only
+ * its node's text, whatever text it is given. Every segment is as wide as the next ([EqualSegments])
+ * and shares this instance, so the first to measure finds the size and the rest reuse it.
+ */
+private data class ShrinkThenWrap(
+    val min: TextUnit,
+    val max: TextUnit,
+    val labels: List<AnnotatedString>,
+    val style: TextStyle,
+    val measurer: TextMeasurer,
+) : TextAutoSize {
+    // The last width's answer. Declared in the body, so it stays out of equals: a cache, not identity.
+    private var memo: Pair<Int, TextUnit>? = null
+
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val width = constraints.maxWidth
+        memo?.let { (memoWidth, size) -> if (memoWidth == width) return size }
+        var size = max
+        while (size > min && !labels.all { fits(it, size, width) }) size = (size.value - SHRINK_STEP_SP).sp
         // ponytail: past two lines at [min] the Text clips; grow maxLines if a real label ever needs it.
-        return min
+        val fitted = if (size > min) size else min
+        memo = width to fitted
+        return fitted
+    }
+
+    // Its own width, not just one line: the platform's line breaker keeps a label a fraction of a
+    // pixel wider than its segment on one line, so one line alone does not mean it fits.
+    private fun fits(label: AnnotatedString, size: TextUnit, width: Int): Boolean {
+        val layout = measurer.measure(label, style.copy(fontSize = size), constraints = Constraints(maxWidth = width))
+        return layout.lineCount == 1 && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= width
     }
 }
 

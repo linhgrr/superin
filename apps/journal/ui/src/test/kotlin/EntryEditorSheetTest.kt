@@ -16,7 +16,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.width
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
@@ -108,11 +107,8 @@ class EntryEditorSheetTest {
         show({ EntryDraft.blank(day) })
 
         val segments = Mood.entries.map { compose.onNodeWithText(string(it.label)).getUnclippedBoundsInRoot() }
-        // Centres, not tops: each label auto-sizes on its own, so at 200 % their line heights, and the
-        // segments' touch boxes with them, differ by a dp or two while the row stays one row.
-        val centre = { it: DpRect -> (it.top + it.bottom).value / 2 }
         segments.forEach {
-            assertEquals("one row", centre(segments.first()), centre(it), 1f)
+            assertEquals("one row", segments.first().top.value, it.top.value, 1f)
             assertEquals("equal widths", segments.first().width.value, it.width.value, 1f)
         }
         Mood.entries.forEach { mood ->
