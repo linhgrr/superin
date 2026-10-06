@@ -33,7 +33,7 @@
     <string name="shopping_add_hint">Add items…</string>
     <string name="shopping_add">Add</string>
     <string name="shopping_empty_title">Nothing to buy</string>
-    <string name="shopping_empty_body">Type what you need above, or tell Superin.</string>
+    <string name="shopping_empty_body">Type what you need below, or tell Superin.</string>
     <string name="shopping_bought">Bought · %d</string>
     <string name="shopping_clear">Clear</string>
     <string name="shopping_delete">Delete</string>

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -73,5 +74,19 @@ class ShoppingRouteTest {
 
         compose.onNode(hasSetTextAction() and hasText("3 l")).assertIsDisplayed()
         assertEquals(1, reads)
+    }
+
+    @Test
+    fun `the add field keeps its draft when the Activity is recreated`() {
+        val http = platformHttp(dispatcher) { respond("""{"items":[$MILK]}""", HttpStatusCode.OK, JSON_HEADERS) }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { SuperinTheme { ShoppingRoute(ShoppingViewModel(ShoppingApi(http))) } }
+        settle()
+        compose.onNode(hasSetTextAction()).performTextInput("eggs, bread")
+
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+
+        compose.onNode(hasSetTextAction() and hasText("eggs, bread")).assertIsDisplayed()
     }
 }

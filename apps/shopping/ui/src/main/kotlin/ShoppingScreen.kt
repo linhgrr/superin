@@ -5,13 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +31,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -42,20 +40,34 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.superin.apps.shopping.generated.ShoppingItemOut
 import com.superin.apps.shopping.generated.ShoppingItemPatch
+import com.superin.platform.sdk.ui.AccessoryField
+import com.superin.platform.sdk.ui.FloatingCircleButton
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetSeparator
+import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
+import com.superin.platform.sdk.ui.SuperinRefreshBox
+import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
-import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.theme.rowMotion
 import kotlinx.coroutines.launch
 import com.superin.platform.sdk.R as SdkR
 
 /** A section header's glyph. */
 private val HeaderIconSize = 18.dp
+
+/** M3's Checkbox touch target, which leads every row. */
+private val CheckboxTouchSize = 48.dp
+
+/** Where a row's name starts, past the checkbox and the row's gap. The separator lines up on it. */
+private val TextIndent = CheckboxTouchSize + Spacing.xs
 
 /** The Bought header's LazyColumn key: never an aisle code, never an ObjectId. */
 private const val BOUGHT_KEY = "bought"
@@ -142,42 +154,32 @@ fun ShoppingScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screenMargin)) {
-            ScreenContent(state, onRetry = onRefresh, modifier = Modifier.weight(1f)) { content, _ ->
-                AddField(onAdd)
-                PullToRefreshBox(
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                    if (content.items.isEmpty()) {
-                        // Scrollable, so the pull has something to dispatch to.
-                        Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            IllustratedState(
-                                MascotPose.Rest,
-                                title = stringResource(R.string.shopping_empty_title),
-                                body = stringResource(R.string.shopping_empty_body),
-                            )
-                        }
-                    } else {
-                        ShoppingList(content, onToggle, ::openEditor, ::delete, onClear = { confirmClear = true })
-                    }
-                }
+    // No imePadding: the accessory rides the keyboard by the union rule, and both together would
+    // float the field a tab bar's height above it (spec §2).
+    SuperinScaffold(
+        snackbarHostState = snackbar,
+        accessory = { ShoppingAddField(onAdd, canSubmit = data != null) },
+    ) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
+        ScreenContent(state, onRetry = onRefresh, modifier = Modifier.fillMaxSize().padding(padding)) { content, _ ->
+            SuperinRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                topInset = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                ShoppingList(content, padding, onToggle, ::openEditor, ::delete, onClear = { confirmClear = true })
             }
         }
-        // One host for Undo and errors.
-        SuperinMessageSnackbar(
-            data?.error.takeUnless { target != null && saveAttempted },
-            snackbar,
-            onShown = onErrorShown,
-            onRetry = onRefresh.takeIf { data?.reloadFailed == true },
-        )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    // One host for Undo and errors: the scaffold's, above the accessory.
+    SuperinMessageSnackbar(
+        data?.error.takeUnless { target != null && saveAttempted },
+        snackbar,
+        onShown = onErrorShown,
+        onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
 
     val id = target
     val open = draft
@@ -215,69 +217,99 @@ fun ShoppingScreen(
     }
 }
 
-/** The "Add items…" pill: one item per comma or line, into aisle Other; cleared once the add lands. */
+/**
+ * The "Add items…" accessory: one item per comma or line, into aisle Other; cleared once the add
+ * lands, kept on a failure. Not before the first load has landed ([canSubmit]): an add applies its
+ * result through the ViewModel's update, a no-op while the list is still Loading.
+ */
 @Composable
-private fun AddField(onAdd: (String, () -> Unit) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val canAdd = splitItems(text).isNotEmpty()
+private fun ShoppingAddField(onAdd: (String, () -> Unit) -> Unit, canSubmit: Boolean) {
+    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    val canAdd = canSubmit && splitItems(text.text).isNotEmpty()
     fun submit() {
-        if (canAdd) onAdd(text) { text = "" }
+        if (canAdd) onAdd(text.text) { text = TextFieldValue("") }
     }
-    OutlinedTextField(
+    AccessoryField(
         value = text,
         onValueChange = { text = it },
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
-        placeholder = { Text(stringResource(R.string.shopping_add_hint)) },
-        leadingIcon = { Icon(painterResource(SdkR.drawable.superin_ic_add), contentDescription = null) },
-        trailingIcon = {
-            IconButton(onClick = ::submit, enabled = canAdd) {
-                Icon(
-                    painterResource(SdkR.drawable.superin_ic_send),
-                    contentDescription = stringResource(R.string.shopping_add),
-                )
-            }
-        },
+        placeholder = stringResource(R.string.shopping_add_hint),
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { submit() }),
-        maxLines = 4,
-        shape = PillShape,
+        // The "+" circle is the add control, as Todo's (the approved mock, option A); there is no send.
+        leading = {
+            FloatingCircleButton(
+                SdkR.drawable.superin_ic_add,
+                contentDescription = stringResource(R.string.shopping_add),
+                onClick = ::submit,
+                enabled = canAdd,
+            )
+        },
     )
 }
 
+/**
+ * Everything the loaded list shows, as one LazyColumn under the floating chrome: the large title,
+ * then the empty state, or each aisle's header over its rows as one inset group, then "Bought · N"
+ * with Clear over the bought rows. One list, so the title scrolls away with the rows (spec §2) and
+ * every row moves with [rowMotion] -- a ticked item fades out of its aisle and into Bought.
+ */
 @Composable
 private fun ShoppingList(
     content: ShoppingContent,
+    padding: PaddingValues,
     onToggle: (String, Boolean) -> Unit,
     onOpen: (ShoppingItemOut) -> Unit,
     onDelete: (ShoppingItemOut) -> Unit,
     onClear: () -> Unit,
 ) {
     val bought = content.bought
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        item(key = "title") { LargeTitle(stringResource(R.string.shopping_title)) }
+        if (content.items.isEmpty()) {
+            item(key = "empty") {
+                // An item, not a sibling of the list: the pull reaches it through the list's nested
+                // scroll, and the empty state and the first item fade into each other. Centred in the
+                // viewport -- IllustratedState itself is Top-arranged.
+                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.shopping_empty_title),
+                        body = stringResource(R.string.shopping_empty_body),
+                    )
+                }
+            }
+        }
         content.toBuy.forEach { (aisle, rows) ->
             // An aisle's code is never an ObjectId, so it cannot collide with a row's key.
-            item(key = aisle.wire) { ListHeader(stringResource(aisle.label), Modifier.animateItem(), aisle.icon) }
-            items(rows, key = { it.id }) { row ->
-                ItemRow(row, { onToggle(row.id, it) }, { onOpen(row) }, { onDelete(row) }, Modifier.animateItem())
+            item(key = aisle.wire) { ListHeader(stringResource(aisle.label), rowMotion(), aisle.icon) }
+            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                ItemRow(row, index, rows.size, {
+                    onToggle(row.id, it)
+                }, { onOpen(row) }, { onDelete(row) }, rowMotion())
             }
         }
         if (bought.isNotEmpty()) {
             item(key = BOUGHT_KEY) {
-                ListHeader(stringResource(R.string.shopping_bought, bought.size), Modifier.animateItem()) {
+                ListHeader(stringResource(R.string.shopping_bought, bought.size), rowMotion()) {
                     TextButton(onClick = onClear) { Text(stringResource(R.string.shopping_clear)) }
                 }
             }
-            items(bought, key = { it.id }) { row ->
-                ItemRow(row, { onToggle(row.id, it) }, { onOpen(row) }, { onDelete(row) }, Modifier.animateItem())
+            itemsIndexed(bought, key = { _, row -> row.id }) { index, row ->
+                ItemRow(row, index, bought.size, {
+                    onToggle(row.id, it)
+                }, { onOpen(row) }, { onDelete(row) }, rowMotion())
             }
         }
     }
 }
 
-/** An aisle's or Bought's header: glyph and uppercase label, as the mock's "DAIRY & EGGS". */
+/**
+ * An aisle's or Bought's header over its inset group: glyph and uppercase label at SectionHeader's
+ * metrics, as the mock's "DAIRY & EGGS". Not SectionHeader itself, which has no glyph and no action slot.
+ */
 @Composable
 private fun ListHeader(
     text: String,
@@ -287,7 +319,12 @@ private fun ListHeader(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     Row(
-        modifier.fillMaxWidth().padding(top = Spacing.base),
+        modifier.fillMaxWidth().padding(
+            start = Spacing.screenMargin + Spacing.base,
+            end = Spacing.screenMargin,
+            top = Spacing.lg,
+            bottom = Spacing.sm,
+        ),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -302,16 +339,19 @@ private fun ListHeader(
         Text(
             text.uppercase(locale),
             modifier = Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         action?.invoke()
     }
 }
 
+/** One item: a row of its group, its checkbox, name and quantity; a swipe left deletes it. */
 @Composable
 private fun ItemRow(
     item: ShoppingItemOut,
+    index: Int,
+    count: Int,
     onToggle: (Boolean) -> Unit,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
@@ -332,52 +372,59 @@ private fun ItemRow(
             scope.launch { swipe.reset() }
         }
     }
-    SwipeToDismissBox(
-        state = swipe,
-        backgroundContent = { DeleteBackground() },
-        modifier = modifier,
-        enableDismissFromStartToEnd = false,
-        onDismiss = onDismiss,
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable(role = Role.Button, onClick = onOpen)
-                // TalkBack has no swipe: Delete is also a custom action on the row.
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(deleteLabel) {
-                            onDelete()
-                            true
-                        },
+    // The group clips the swipe's red to its corners; the separator stays put while the row slides.
+    Column(modifier.insetGroupItem(index, count)) {
+        if (index > 0) InsetSeparator(startIndent = TextIndent)
+        SwipeToDismissBox(
+            state = swipe,
+            backgroundContent = { DeleteBackground() },
+            enableDismissFromStartToEnd = false,
+            onDismiss = onDismiss,
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    // Opaque, so the delete red shows only where the row has slid away from it.
+                    .background(SuperinTheme.colors.card)
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    // TalkBack has no swipe: Delete is also a custom action on the row.
+                    .semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(deleteLabel) {
+                                onDelete()
+                                true
+                            },
+                        )
+                    }
+                    .padding(end = Spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Its own target, labelled by the name: the row's tap opens the editor.
+                Checkbox(
+                    checked = item.checked,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.semantics { contentDescription = item.name },
+                )
+                Text(
+                    item.name,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = animatedColor(
+                        if (item.checked) SuperinTheme.colors.label2 else SuperinTheme.colors.label,
+                        "itemName",
+                    ),
+                    textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                item.quantity?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SuperinTheme.colors.label2,
                     )
                 }
-                .padding(end = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Its own target, labelled by the name: the row's tap opens the editor.
-            Checkbox(
-                checked = item.checked,
-                onCheckedChange = onToggle,
-                modifier = Modifier.semantics { contentDescription = item.name },
-            )
-            Text(
-                item.name,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.run { if (item.checked) onSurfaceVariant else onSurface },
-                textDecoration = if (item.checked) TextDecoration.LineThrough else null,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            item.quantity?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

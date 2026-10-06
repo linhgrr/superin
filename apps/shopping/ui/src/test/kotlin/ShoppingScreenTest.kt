@@ -1,31 +1,45 @@
 package com.superin.apps.shopping
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import com.superin.apps.shopping.generated.ShoppingItemOut
 import com.superin.apps.shopping.generated.ShoppingItemPatch
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
+import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,31 +103,35 @@ class ShoppingScreenTest {
         succeed: Boolean = true,
         // What DELETE answered, from the row the screen asked to delete.
         deleted: (ShoppingItemOut) -> ShoppingItemOut = { it },
+        // The shell's chrome under the screen: zero, or a navigation bar plus the floating tab bar.
+        chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
     ) {
         shown = ScreenState.Data(ShoppingContent(items))
         compose.setContent {
-            SuperinTheme {
-                ShoppingScreen(
-                    state = shown,
-                    onRefresh = {},
-                    onAdd = { text, done ->
-                        calls += "add $text"
-                        if (succeed) done()
-                    },
-                    onToggle = { id, on -> calls += "toggle $id $on" },
-                    onUpdate = { id, patch, done ->
-                        calls += "update $id"
-                        updated = patch
-                        if (succeed) done()
-                    },
-                    onDelete = { row, done ->
-                        calls += "delete ${row.id}"
-                        done(deleted(row))
-                    },
-                    onRestore = { restored = it },
-                    onClearChecked = { calls += "clear" },
-                    onErrorShown = {},
-                )
+            CompositionLocalProvider(LocalChromeInsets provides chrome) {
+                SuperinTheme {
+                    ShoppingScreen(
+                        state = shown,
+                        onRefresh = {},
+                        onAdd = { text, done ->
+                            calls += "add $text"
+                            if (succeed) done()
+                        },
+                        onToggle = { id, on -> calls += "toggle $id $on" },
+                        onUpdate = { id, patch, done ->
+                            calls += "update $id"
+                            updated = patch
+                            if (succeed) done()
+                        },
+                        onDelete = { row, done ->
+                            calls += "delete ${row.id}"
+                            done(deleted(row))
+                        },
+                        onRestore = { restored = it },
+                        onClearChecked = { calls += "clear" },
+                        onErrorShown = {},
+                    )
+                }
             }
         }
     }
@@ -226,10 +244,45 @@ class ShoppingScreenTest {
     }
 
     @Test
-    fun `an empty list shows the empty state under the add field`() {
+    fun `an empty list shows the empty state, and the add field stays`() {
         setScreen(items = emptyList())
 
         compose.onNodeWithText(string(R.string.shopping_empty_title)).assertIsDisplayed()
         compose.onNode(hasSetTextAction()).assertIsDisplayed()
+    }
+
+    /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
+    private val shellChrome = WindowInsets(bottom = 100.dp)
+
+    /** Enough rows in one aisle to scroll past the 1000 dp window. */
+    private val longList = List(30) { item("n$it", "Item $it", ShoppingItemOut.Aisle.produce) }
+
+    @Test
+    fun `the large title is the list's first item`() {
+        setScreen()
+
+        compose.onNode(hasScrollToIndexAction()).onChildren().onFirst()
+            .assert(hasText(string(R.string.shopping_title)) and isHeading())
+    }
+
+    @Test
+    fun `the last row scrolls clear of the tab bar and the accessory`() {
+        setScreen(items = longList, chrome = shellChrome)
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        val last = compose.onNodeWithText("Item 29").getUnclippedBoundsInRoot()
+        assertTrue("last row ends at ${last.bottom}, accessory starts at ${field.top}", last.bottom <= field.top)
+    }
+
+    @Test
+    fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
+        // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
+        setScreen(chrome = shellChrome)
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        assertEquals((root.bottom - 100.dp - Spacing.sm).value, field.bottom.value, 1f)
     }
 }
