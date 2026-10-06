@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.superin.app.DetailChrome
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.UserMessage
@@ -70,7 +69,7 @@ fun ActivityRoute(
 }
 
 /**
- * Activity in the flat-frosted frame (spec §4): under the shell's Back circle ([DetailChrome]), a
+ * Activity in the flat-frosted frame (spec §4): under the shell's Back circle ([com.superin.app.DetailChrome]), a
  * large title, then each day's header over that day's rows as one inset group.
  */
 @Composable
@@ -89,6 +88,8 @@ fun ActivityScreen(
     val data = state as? ScreenState.Data
     val title = stringResource(R.string.activity_title)
     SuperinScaffold(snackbarHostState = snackbar) { padding ->
+        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
+        // so the two paddings never stack.
         ScreenContent(
             state,
             onRetry = onRefresh,
