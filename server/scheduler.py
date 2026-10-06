@@ -24,7 +24,7 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
     model = app.state.model
     # Gate before partition: no model or kill-switch off → every event is templated.
     compose_available = model is not None and settings.notify_compose_enabled
-    entitled = {loaded.manifest.id for loaded in await entitled_apps(app.state.registry, user_id)}
+    entitled = {loaded.manifest.id for loaded in await entitled_apps(app.state, user_id)}
     ctx = AppContext(user_id=user_id)
     composed: list[tuple[str, TriggerEvent]] = []
 
@@ -122,7 +122,7 @@ async def _compose_and_send(app, user_id: str, ctx, events: list[tuple[str, Trig
         ]
         if not claimed:
             return  # all lost to an overlapping scan (quota unit spent; rare, accepted)
-        apps = await entitled_apps(app.state.registry, user_id)
+        apps = await entitled_apps(app.state, user_id)
         locale, timezone = await _user_locale_tz(user_id)
         # Ponytail: this remains serial per user until notification volume justifies
         # bounded parallel composition with a semaphore.

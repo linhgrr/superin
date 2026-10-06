@@ -19,6 +19,7 @@ proven false through the real app / real atomic counter — not a mock:
 import asyncio
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 
 import jwt
 from beanie import PydanticObjectId
@@ -130,7 +131,7 @@ async def test_chat_reapplies_live_entitlement_to_installed_premium_tools(clean_
 async def test_parallel_quota_cannot_exceed_limit(core_db):
     s = Settings(quota_free_monthly=5, jwt_secret="s")
     results = await asyncio.gather(
-        *[consume_ai_quota("u-race", s) for _ in range(20)],
+        *[consume_ai_quota("u-race", SimpleNamespace(settings=s, play_verifier=None)) for _ in range(20)],
         return_exceptions=True,
     )
     ok = [r for r in results if isinstance(r, int)]

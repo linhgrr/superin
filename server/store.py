@@ -45,7 +45,7 @@ async def catalog(request: Request, ctx: AppContext = Depends(get_app_context)) 
     installed = {ua.app_id for ua in await UserApp.find(UserApp.user_id == ctx.user_id).to_list()}
     premium_active = True
     if any(app.manifest.premium and app.manifest.id in installed for app in registry.apps.values()):
-        premium_active = (await resolve_entitlement(ctx.user_id)).premium_active(utc_now())
+        premium_active = (await resolve_entitlement(ctx.user_id, request.app.state)).premium_active(utc_now())
     return [
         StoreAppOut(
             id=a.manifest.id,
@@ -65,7 +65,7 @@ async def install(app_id: str, request: Request, ctx: AppContext = Depends(get_a
     if app_id not in _registry(request).apps:
         raise AppError("unknown_app", status_code=404)
     manifest = _registry(request).apps[app_id].manifest
-    await require_app_entitlement(manifest, ctx.user_id)
+    await require_app_entitlement(manifest, ctx.user_id, request.app.state)
     # Install is idempotent: the unique (user_id, app_id) index is what makes a
     # double tap or a retried request a no-op rather than a second row.
     with suppress(DuplicateKeyError):

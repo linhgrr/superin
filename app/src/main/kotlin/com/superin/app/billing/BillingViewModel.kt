@@ -11,12 +11,14 @@ import com.superin.platform.sdk.toUserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,10 +53,13 @@ data class BillingUiState(
  *   entitlement can refresh. A callback rather than a dependency on that ViewModel directly
  *   -- this class has no business reaching into another VM, and the Route wires the two
  *   together (see the no-VM-to-VM rule this task's brief calls out).
+ * @param planStale `StoreViewModel.planStale`: the Store just asked the server something the
+ *   plan decides, so the plan is re-read to match. A Flow for the same no-VM-to-VM reason.
  */
 class BillingViewModel(
     private val billing: BillingClient,
     private val api: BillingApi,
+    planStale: Flow<Unit> = emptyFlow(),
     private val onEntitlementChanged: () -> Unit,
 ) : ViewModel() {
 
@@ -122,6 +127,9 @@ class BillingViewModel(
         viewModelScope.launch {
             billing.outcomes.collect { outcome -> handleOutcome(outcome) }
         }
+        // viewModelScope, like StoreViewModel's rejection collector: it outlives a rotation and
+        // a sign-out, and refreshEntitlement itself refuses a signed-out account.
+        viewModelScope.launch { planStale.collect { refreshEntitlement() } }
     }
 
     /** The paywall's entry and its retry: asks Play again if the last answer was empty. */

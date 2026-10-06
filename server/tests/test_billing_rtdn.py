@@ -220,7 +220,7 @@ async def test_rtdn_known_token_expired_on_reverify_lapses_entitlement_and_acks(
         ent = await Entitlement.find_one(Entitlement.user_id == user_id)
         assert ent is not None
         assert not ent.premium_active(_utcnow())
-        assert as_utc(ent.premium_until) <= _utcnow()
+        assert ent.premium_until is None
 
 
 async def test_rtdn_revoked_token_with_a_future_expiry_lapses_entitlement(monkeypatch):

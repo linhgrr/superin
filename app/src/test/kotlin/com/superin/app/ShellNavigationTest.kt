@@ -242,6 +242,7 @@ class ShellNavigationTest {
     private val billingViewModel = BillingViewModel(
         billing = graph.billingClient,
         api = graph.billingApi,
+        planStale = storeViewModel.planStale,
         onEntitlementChanged = { storeViewModel.refresh() },
     )
     private val profileViewModel = ProfileViewModel(deleteAccountRequest = {})

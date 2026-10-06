@@ -17,7 +17,7 @@ write whenever the re-verified subscription is no longer valid, and never
 regresses an existing `premium_until` itself. So when a KNOWN token (one
 already bound to an Entitlement -- resolution path (a) below) re-verifies as
 no-longer-grantable (402: expired, revoked, superseded), this handler lapses
-that Entitlement itself -- sets `premium_until` to now -- rather than
+that Entitlement itself -- clears `premium_until` (`billing.lapse`) -- rather than
 leaving its stale FUTURE `premium_until` in place until the original period
 end. An UNKNOWN token that fails re-verification has nothing bound to lapse;
 it was already a no-owner no-op before reaching `apply_purchase` at all.
@@ -44,12 +44,12 @@ from fastapi import APIRouter, Depends, Request
 from starlette.concurrency import run_in_threadpool
 
 from server.account_state import ensure_account_exists
-from server.billing import PlayVerifier, apply_purchase
+from server.billing import PlayVerifier, apply_purchase, lapse
 from server.billing_routes import get_play_verifier
 from server.config import Settings
 from server.errors import AppError
 from server.logging_config import get_logger
-from server.models import Entitlement, User, _utcnow
+from server.models import Entitlement, User
 
 logger = get_logger(__name__)
 
@@ -139,14 +139,6 @@ async def _resolve_owner(purchase_token: str, verifier: PlayVerifier) -> tuple[s
     return None, None
 
 
-async def _lapse(entitlement: Entitlement) -> None:
-    """End a known Entitlement's access now, rather than leaving its stale
-    FUTURE `premium_until` from before a revoke/expiry/refund untouched --
-    `apply_purchase` is grant-only and never regresses it itself."""
-    now = _utcnow()
-    await entitlement.set({Entitlement.premium_until: now, Entitlement.updated_at: now})
-
-
 @router.post("/rtdn", include_in_schema=False)
 async def rtdn_webhook(
     request: Request,
@@ -211,6 +203,6 @@ async def rtdn_webhook(
             # revoked, superseded): apply_purchase never wrote and never
             # regresses premium_until itself, so lapse it here instead of
             # leaving a stale FUTURE premium_until in place.
-            await _lapse(known_entitlement)
+            await lapse(known_entitlement)
         return {"status": "ignored"}  # terminal -- nothing a retry fixes
     return {"status": "ok"}

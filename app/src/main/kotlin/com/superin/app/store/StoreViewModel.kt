@@ -125,7 +125,8 @@ class StoreViewModel(
      * The platform's entitlement-rejection signal -- `PlatformHttp.entitlementRejected`,
      * which fires when the backend refuses a call with `app_not_installed` or
      * `premium_required`. Reloading the catalogue then is what heals an uninstall this
-     * device has not seen, one done on another device, and a lapsed premium subscription.
+     * device has not seen and one done on another device; a lapsed premium subscription
+     * heals through the plan re-read that reload asks for (see [planStale]).
      *
      * A `Flow<Unit>` rather than the `PlatformHttp` it comes from: this ViewModel needs the
      * one fact, and taking the client would let it make any call the client can.
@@ -154,14 +155,31 @@ class StoreViewModel(
      * single-threaded dispatcher. Here every outcome writes the pair in one
      * [MutableStateFlow.update], so there is nothing left to tear.
      */
-    private data class Snapshot(val screen: ScreenState<StoreContent>, val pending: Set<String>) {
+    private data class Snapshot(
+        val screen: ScreenState<StoreContent>,
+        val pending: Set<String>,
+        /**
+         * The plan as billing last read it (`EntitlementOut.premiumActive`), null while not
+         * known. The one source of an installed premium row's `entitled`: the catalogue's own
+         * copy is only as fresh as its last load, and nothing reloads it when the plan moves.
+         */
+        val premium: Boolean? = null,
+    ) {
         /**
          * What the screen reads: the payload carrying the in-flight set, so a row and its
-         * spinner come out of one value. `StoreContent.pending` is empty everywhere else
+         * spinner come out of one value, and every installed premium row unlocked or locked
+         * by [premium] when it is known. `StoreContent.pending` is empty everywhere else
          * in here -- this is the only place it is ever filled in.
          */
-        fun published(): ScreenState<StoreContent> =
-            if (screen is ScreenState.Data) screen.copy(value = screen.value.copy(pending = pending)) else screen
+        fun published(): ScreenState<StoreContent> {
+            if (screen !is ScreenState.Data) return screen
+            val apps = if (premium == null) {
+                screen.value.apps
+            } else {
+                screen.value.apps.map { if (it.premium && it.installed) it.copy(entitled = premium) else it }
+            }
+            return screen.copy(value = screen.value.copy(apps = apps, pending = pending))
+        }
     }
 
     private val store = MutableStateFlow(Snapshot(ScreenState.Loading, emptySet()))
@@ -190,15 +208,16 @@ class StoreViewModel(
      * rewrite. Null propagates deliberately -- see [entitledApps] for why "not known
      * yet" and "nothing installed" must not collapse into the same value.
      *
-     * Mapped off the same holder as [state], so it re-runs when only `pending` moved --
-     * `stateIn` conflates the equal result, so nothing downstream ever sees it.
+     * Mapped off [Snapshot.published], the very value [state] shows, so a chat card and a My
+     * apps tile never disagree about what is entitled. It re-runs when only `pending` moved
+     * -- `stateIn` conflates the equal result, so nothing downstream ever sees it.
      *
      * `Eagerly`: the upstream is an in-memory StateFlow, so there is no subscription to
      * release and nothing to pay for keeping it hot.
      */
     val entitledAppIds: StateFlow<Set<String>?> = store
         .map { snapshot ->
-            entitledApps(snapshot.screen)?.mapTo(mutableSetOf()) { it.id }
+            entitledApps(snapshot.published())?.mapTo(mutableSetOf()) { it.id }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -221,6 +240,17 @@ class StoreViewModel(
     private val _installed =
         MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val installed: SharedFlow<String> = _installed.asSharedFlow()
+
+    /**
+     * Fires whenever this ViewModel asks the server something the plan decides -- a catalogue
+     * load, an install -- so billing re-reads the plan [premiumChanged] applies. Without it a
+     * plan read inside a renewal gap would override every fresher answer the Store got (a
+     * pull, a tapped tile, a plugin's 403) until the next foreground. Drop-oldest with
+     * `tryEmit`, as [installed]: one pending re-read answers any number of asks.
+     */
+    private val _planStale =
+        MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val planStale: SharedFlow<Unit> = _planStale.asSharedFlow()
 
     /**
      * Parents this ViewModel's *work* -- a refresh, an install -- so [signOut] can cancel
@@ -288,6 +318,7 @@ class StoreViewModel(
         // spinner through `pending`, and two indicators for one action is noise.
         store.update { it.copy(screen = it.screen.refreshing()) }
         refreshJob = work.launch { loadCatalog() }
+        _planStale.tryEmit(Unit)
     }
 
     /**
@@ -326,6 +357,15 @@ class StoreViewModel(
         // signs out and asks to load in the same turn see the signed-out account's
         // catalogue and skip the load.
         if (store.value.screen !is ScreenState.Data) refresh()
+    }
+
+    /**
+     * The plan billing reads, pushed in by the Shell on every change: every installed premium
+     * row follows it at once (see [Snapshot.premium]). Null -- signed out, not read yet --
+     * falls back to what the catalogue said.
+     */
+    fun premiumChanged(active: Boolean?) {
+        store.update { it.copy(premium = active) }
     }
 
     fun install(appId: String) = mutate(appId, installed = true) { api.install(appId) }
@@ -368,7 +408,10 @@ class StoreViewModel(
                 // again rather than drop it: [refresh] cancels the stale load, and the pull
                 // was a request for current data, which this is.
                 if (refreshJob?.isActive == true) refresh()
-                if (installed) _installed.tryEmit(appId)
+                if (installed) {
+                    _installed.tryEmit(appId)
+                    _planStale.tryEmit(Unit)
+                }
             } catch (e: CancellationException) {
                 // Rethrown before the Exception arm below: CancellationException IS an
                 // Exception and Kotlin takes the first matching clause.

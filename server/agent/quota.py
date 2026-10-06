@@ -42,7 +42,7 @@ async def chat_quota(
     ctx: AppContext = Depends(get_app_context),
 ) -> AppContext:
     try:
-        await consume_ai_quota(ctx.user_id, request.app.state.settings)
+        await consume_ai_quota(ctx.user_id, request.app.state)
     except AppError as exc:
         if exc.code != "rate_limited":
             raise

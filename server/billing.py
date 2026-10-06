@@ -20,10 +20,9 @@ from starlette.concurrency import run_in_threadpool
 
 from server.account_state import ensure_account_active
 from server.config import Settings
-from server.entitlements import Entitlement
 from server.errors import AppError
 from server.logging_config import get_logger
-from server.models import User, _utcnow
+from server.models import Entitlement, User, _utcnow
 
 logger = get_logger(__name__)
 
@@ -295,3 +294,19 @@ async def apply_purchase(
     if not sub.acknowledged:
         await verifier.acknowledge(sub.product_id, purchase_token)
     return Entitlement.model_validate(raw)
+
+
+async def lapse(entitlement: Entitlement) -> None:
+    """End a bound Entitlement's access because Play re-verified it as over (expired,
+    revoked, refunded, superseded) -- `apply_purchase` is grant-only and never regresses
+    `premium_until` itself. Cleared rather than set to now: no PREMIUM_GRACE applies to
+    an answer Play already gave, and `resolve_entitlement` never asks Play about it again.
+    The token stays bound, so a later RTDN for it still finds its owner.
+
+    Only while the row still holds the token and `premium_until` that were judged: a renewal
+    stored meanwhile (an RTDN, the client's /verify) is newer than Play's 402 and must survive."""
+    await Entitlement.find_one(
+        Entitlement.id == entitlement.id,
+        Entitlement.purchase_token == entitlement.purchase_token,
+        Entitlement.premium_until == entitlement.premium_until,
+    ).update({"$set": {"premium_until": None, "updated_at": _utcnow()}})
