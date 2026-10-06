@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.superin.app.FloatingCircleEdgeInset
+import com.superin.app.FloatingCircleTouch
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
@@ -54,14 +55,11 @@ private val HeaderAvatarSize = 52.dp
 private val PillHeight = 32.dp
 private val PillChevronSize = 14.dp
 
-/** A floating control's touch box (M3's minimum interactive size): the circles' and the pill's row. */
-private val ControlTouchSize = 48.dp
-
 /** How far Chat's floating controls reach below the shell's top chrome: the avatar, then the pill's touch row. */
-internal val ChatControlsHeight = HeaderAvatarSize + ControlTouchSize
+internal val ChatControlsHeight = HeaderAvatarSize + FloatingCircleTouch
 
 /** The centre column's side inset: past a circle's touch box, plus a gap, so a long status never runs under it. */
-private val CentreInset = FloatingCircleEdgeInset + ControlTouchSize + Spacing.sm
+private val CentreInset = FloatingCircleEdgeInset + FloatingCircleTouch + Spacing.sm
 
 /**
  * Chat's top (spec §3): no app bar. History on the left, New chat on the right -- both disabled
@@ -121,8 +119,10 @@ internal fun ChatTopControls(
 private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
     val c = SuperinTheme.colors
     Box(
+        // M3's order: the 48 dp row first, so the ripple and focus ring stay on the 32 dp pill and
+        // the touch target reaches the row by touch-bounds expansion.
         Modifier
-            .semantics { liveRegion = LiveRegionMode.Polite }
+            .minimumInteractiveComponentSize()
             .clip(PillShape)
             .clickable(
                 enabled = enabled,
@@ -130,7 +130,7 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
                 onClickLabel = stringResource(R.string.cd_open_apps),
                 onClick = onClick,
             )
-            .minimumInteractiveComponentSize(),
+            .semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -159,7 +159,8 @@ private fun SuperinPill(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 /**
  * An opaque card under a status line that floats in the accessory over the transcript: text never
- * sits on translucent chrome (spec §4 Snackbars).
+ * sits on translucent chrome (spec §4 Snackbars). Horizontal only: SuperinInlineError pads its own
+ * row vertically, so the caller adds the vertical gap where its content has none (QuotaRow).
  */
 @Composable
 internal fun Modifier.chatNotice(): Modifier =
@@ -244,7 +245,7 @@ internal data class QuotaLine(val text: String, val out: Boolean)
 @Composable
 internal fun QuotaRow(line: QuotaLine, premium: Boolean, onUpgrade: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(bottom = Spacing.sm).chatNotice(),
+        Modifier.fillMaxWidth().padding(bottom = Spacing.sm).chatNotice().padding(vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

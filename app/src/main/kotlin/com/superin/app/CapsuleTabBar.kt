@@ -75,7 +75,9 @@ internal val TabBarMaxWidth = 420.dp
 
 // Mirrors the SDK FloatingCircle: a 44 dp circle in a 48 dp touch box (FloatingChrome.kt).
 private val FloatingCircleSize = 44.dp
-private val FloatingCircleTouch = 48.dp
+
+/** A floating control's touch box (M3's minimum interactive size): the circles', and Chat's pill row. */
+internal val FloatingCircleTouch = 48.dp
 
 /**
  * Where a floating circle's 48 dp box goes so that its visible 44 dp edge, not the box, sits on

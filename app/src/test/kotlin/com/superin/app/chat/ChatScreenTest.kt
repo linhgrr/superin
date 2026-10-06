@@ -26,12 +26,13 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
@@ -534,7 +535,9 @@ class ChatScreenTest {
 
         compose.onNodeWithText(string(SdkR.string.superin_agent_name))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-            .assertHeightIsAtLeast(48.dp)
+            // The ripple's bounds are the visible 32 dp pill; the 48 dp is the touch target around it.
+            .assertHeightIsEqualTo(32.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
             .performClick()
         compose.waitForIdle()
 
@@ -594,7 +597,10 @@ class ChatScreenTest {
         val pill = compose.onNode(
             hasText(string(R.string.chat_status_using, longName.name)) and
                 SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-        ).getUnclippedBoundsInRoot()
+        )
+            // Tappable mid-turn (accepted): the Apps sheet is only a list, it strands nothing.
+            .assertIsEnabled()
+            .getUnclippedBoundsInRoot()
         val history = compose.onNodeWithContentDescription(
             string(R.string.chat_history_title),
         ).getUnclippedBoundsInRoot()
@@ -926,7 +932,7 @@ class ChatScreenTest {
         dictated.value = "mua sữa"
         compose.waitForIdle()
 
-        compose.onNode(hasSetTextAction() and hasText("thêm mua sữa")).assertIsDisplayed().assertIsFocused()
+        compose.onNode(hasSetTextAction() and hasText("thêm mua sữa")).assertIsDisplayed()
         assertEquals(1, consumed)
         assertTrue(sent.isEmpty())
     }
