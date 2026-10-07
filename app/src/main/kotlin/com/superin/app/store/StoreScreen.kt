@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -181,8 +183,10 @@ fun StoreScreen(
         searching = false
         query = ""
     }
-    // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
-    SuperinScaffold { padding ->
+    val listState = rememberLazyListState()
+    // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets. Scrolled
+    // rows fade out under the search circle rather than slide under it.
+    SuperinScaffold(scrolled = data != null && listState.canScrollBackward) { padding ->
         Box(Modifier.fillMaxSize()) {
             // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
             // so the two paddings never stack.
@@ -200,6 +204,7 @@ fun StoreScreen(
                     refreshing = state.isRefreshing,
                     bundled = bundled,
                     padding = padding,
+                    listState = listState,
                     search = query.takeIf { searching },
                     onQueryChange = { query = it },
                     focusPending = focusPending,
@@ -250,6 +255,7 @@ private fun StoreData(
     refreshing: Boolean,
     bundled: Map<String, AppEntry>,
     padding: PaddingValues,
+    listState: LazyListState,
     search: String?,
     onQueryChange: (String) -> Unit,
     focusPending: Boolean,
@@ -285,6 +291,7 @@ private fun StoreData(
         // padding is consumed first, so imePadding adds only what the keyboard covers beyond it.
         LazyColumn(
             Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(),
+            state = listState,
             contentPadding = padding,
         ) {
             item(key = "title") { LargeTitle(stringResource(R.string.store_title)) }
