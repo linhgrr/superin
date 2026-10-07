@@ -94,6 +94,15 @@ async def test_merge_normalizes_caps_and_upserts(core_db):
     assert "r" * 501 not in prompt
 
 
+def test_merge_never_keeps_a_fact_about_the_users_language():
+    # A recalled "User communicates in Vietnamese." outvoted the reply-language rule for
+    # every English message that user sent (tools/evals/language_drift.py). The merge is
+    # where such a fact is born and the only place an existing one is dropped.
+    prompt = memory_module._merge_prompt(["User communicates in Vietnamese."], "Spent $14 on lunch", "Logged.")
+    assert "Never record which language the user writes in" in prompt
+    assert "drop any such fact" in prompt
+
+
 @pytest.mark.parametrize("proposed", [[], ["new one", "new two", "new three", "new four"]])
 async def test_anti_wipe_keeps_established_profile_and_warns(core_db, monkeypatch, proposed):
     original = ["one", "two", "three", "four"]

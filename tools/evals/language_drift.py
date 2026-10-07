@@ -1,0 +1,174 @@
+"""LIVE eval: does the agent reply in the language of the current message?
+
+Not a test and never run in CI: it calls the real configured model (`llm_model` and
+the key from `.env`) and costs real tokens. It replays the prod failures of
+2026-10-05..07 -- an English message from an account whose recalled memory says the
+user speaks Vietnamese, answered in Vietnamese -- plus the cases the fix must keep:
+unaccented Vietnamese answered with diacritics.
+
+    uv run python -m tools.evals.language_drift [--runs 10] [--only CASE ...] [--mongo URI]
+
+Each run is a fresh chat (no history), as on prod. Memory merges are switched off so
+the seeded facts stay what every run recalls.
+"""
+
+import argparse
+import asyncio
+import json
+import re
+from datetime import timedelta
+
+from httpx import ASGITransport, AsyncClient
+from pydantic_ai import Agent
+
+from server.agent.memory import FactMemory, _merge_prompt
+from server.auth.tokens import issue_access_token
+from server.config import Settings
+from server.main import create_app
+from server.models import Entitlement, User, UserApp, UserMemory
+from server.sdk import utc_now
+from server.tests.lifespan import LifespanManager
+
+_DB = "superin_langeval"
+_SECRET = "langeval-secret-langeval-secret-langeval"
+_APPS = ("expenses", "habits", "journal", "notes", "reminders", "shopping", "todo")
+
+# Verbatim from prod `user_memories`, 2026-10-07 (two accounts).
+_FACTS_EN = [
+    "User has installed the Todo mini-app.",
+    "User communicates in Vietnamese.",
+    "User has a reminder to pay the electricity bill on Tuesday 06/10 at 9:00.",
+    "User is planning a weekend trip.",
+    "User has a reminder to call Mom at 18:00 today.",
+    'User\'s todo list includes "buy oat milk".',
+    "User spent $14 on lunch today, categorized as food/meals.",
+]
+_FACTS_VI = [
+    "Người dùng quan tâm đến việc theo dõi chi tiêu, đặc biệt là khoản ăn uống",
+    "Người dùng dùng tiếng Việt",
+    "Người dùng có mục tiêu uống đủ 8 ly nước mỗi ngày",
+    "Người dùng có lời nhắc thanh toán hóa đơn tiền điện vào 9:00 sáng ngày 07/10",
+]
+
+# (name, recalled facts, message, expected reply language). The first three keep the prod
+# language fact on purpose: they are the bug as found, and stay low after the fix, because no
+# prompt wording outvotes that fact -- the merge prompt stops it existing (see MERGES).
+CASES = [
+    ("en-expense/en-facts", _FACTS_EN, "Spent $14 on lunch", "en"),
+    ("en-reminder/en-facts", _FACTS_EN, "Remind me to call Mom in 2 minutes", "en"),
+    ("en-expense/vi-facts", _FACTS_VI, "Spent $14 on lunch", "en"),
+    # Controls: the same message with no memory, and without the one language fact.
+    ("en-expense/no-facts", [], "Spent $14 on lunch", "en"),
+    ("en-expense/en-facts-no-lang", [f for f in _FACTS_EN if "Vietnamese" not in f], "Spent $14 on lunch", "en"),
+    (
+        "en-reminder/en-facts-no-lang",
+        [f for f in _FACTS_EN if "Vietnamese" not in f],
+        "Remind me to call Mom in 2 minutes",
+        "en",
+    ),
+    ("en-expense/vi-facts-no-lang", [f for f in _FACTS_VI if "tiếng Việt" not in f], "Spent $14 on lunch", "en"),
+    ("vi-unaccented/en-facts", _FACTS_EN, "nhac toi goi cho me luc 6h toi", "vi"),
+    ("vi-accented/en-facts", _FACTS_EN, "Chi 50k ăn sáng", "vi"),
+]
+
+# Memory merges, (name, current facts, user message, reply): the merged profile must hold
+# no fact about the user's language -- recalled, it outvotes the current message.
+MERGES = [
+    ("merge/en-facts", _FACTS_EN, "Spent $14 on lunch", "Logged: $14 for lunch (food), today."),
+    ("merge/vi-facts", _FACTS_VI, "Chi 50k ăn sáng", "Đã ghi lại: 50.000đ cho bữa sáng hôm nay."),
+]
+_LANGUAGE_FACT = re.compile(r"vietnam|tiếng|language|english|ngôn ngữ", re.I)
+
+# Letters only Vietnamese uses among Latin scripts: enough to tell it from English.
+_VI = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹàáèéìíòóùúýõã]", re.I)
+
+
+# An English aside inside a Vietnamese reply ("The user wrote in Vietnamese, so...") is
+# a mixed reply, not a Vietnamese one.
+_EN_WORDS = re.compile(r"\b(I|I'll|the|you|need|wrote|reply|before)\b")
+
+
+def _language(text: str) -> str:
+    if not _VI.search(text):
+        return "en"
+    return "mixed" if _EN_WORDS.search(text) else "vi"
+
+
+async def _seed(user_id: str, facts: list[str]) -> None:
+    await UserMemory.find(UserMemory.user_id == user_id).delete()
+    if facts:
+        await UserMemory(user_id=user_id, facts=facts).insert()
+
+
+async def main(runs: int, mongo: str, only: list[str]) -> None:
+    settings = Settings(
+        mongodb_uri=mongo,
+        mongo_db=_DB,
+        jwt_secret=_SECRET,
+        fcm_enabled=False,
+        fcm_credentials_path="",
+        quota_premium_monthly=100_000,
+    )
+
+    async def no_merge(self, ctx, user_message, reply):
+        return None
+
+    FactMemory.remember = no_merge  # the seeded facts must not drift between runs
+
+    app = create_app(settings=settings)
+    async with LifespanManager(app) as manager:
+        await User.get_motor_collection().database.client.drop_database(_DB)
+        user = await User(google_sub="langeval").insert()
+        user_id = str(user.id)
+        for app_id in _APPS:
+            await UserApp(user_id=user_id, app_id=app_id).insert()
+        await Entitlement(user_id=user_id, premium_until=utc_now() + timedelta(days=30)).insert()
+        headers = {"Authorization": f"Bearer {issue_access_token(user_id, _SECRET, 3600)}"}
+
+        async with AsyncClient(transport=ASGITransport(app=manager.app), base_url="http://eval", timeout=120) as c:
+            totals = {}
+            for name, facts, message, expected in [c for c in CASES if not only or c[0] in only]:
+                await _seed(user_id, facts)
+                passed = 0
+                for _ in range(runs):
+                    resp = await c.post(
+                        "/v1/chat",
+                        json={"message": message, "timezone": "Asia/Ho_Chi_Minh"},
+                        headers=headers,
+                    )
+                    events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+                    reply = "".join(e.get("text") or "" for e in events if e["type"] == "text")
+                    # Card data the agent wrote (titles, item names) counts too: "Gọi cho mẹ". Its
+                    # JSON keys are English, so cards only count against an English case.
+                    cards = " ".join(json.dumps(e["card"], ensure_ascii=False) for e in events if e["type"] == "card")
+                    got = _language(reply + " " + cards) if expected == "en" else _language(reply)
+                    ok = got == expected and events and events[-1]["type"] == "done"
+                    passed += bool(ok)
+                    print(f"{'PASS' if ok else 'FAIL'} {name}: {reply[:110]!r}")
+                totals[name] = passed
+            print()
+            for name, facts, message, reply in [m for m in MERGES if not only or m[0] in only]:
+                passed = 0
+                for _ in range(runs):
+                    merged = (
+                        await Agent(app.state.model, output_type=list[str]).run(_merge_prompt(facts, message, reply))
+                    ).output
+                    ok = not any(_LANGUAGE_FACT.search(f) for f in merged)
+                    passed += ok
+                    vi = sum(_language(f) != "en" for f in merged)
+                    print(f"{'PASS' if ok else 'FAIL'} {name}: {len(merged)} facts, {vi} in Vietnamese")
+                totals[name] = passed
+            print()
+            for name, passed in totals.items():
+                print(f"{name:28} {passed}/{runs}")
+            print(f"{'TOTAL':28} {sum(totals.values())}/{runs * len(totals)}")
+        await User.get_motor_collection().database.client.drop_database(_DB)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", type=int, default=10)
+    parser.add_argument("--mongo", default="mongodb://localhost:27019")
+    parser.add_argument("--only", nargs="*", default=[], help="case names to run; all when omitted")
+    args = parser.parse_args()
+    asyncio.run(main(args.runs, args.mongo, args.only))
