@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -428,6 +429,9 @@ fun insetFieldColors(): TextFieldColors = TextFieldDefaults.colors(
  */
 val LocalChromeInsets = staticCompositionLocalOf { WindowInsets(0, 0, 0, 0) }
 
+/** [SuperinScaffold]'s top fade, so a test can measure what it covers. */
+const val SCROLL_EDGE_TAG = "superin_scroll_edge"
+
 /**
  * A screen on the grouped background under floating chrome (spec §2). The [accessory] is the
  * inner Scaffold's bottomBar, so content padding includes it and the snackbar lands above it;
@@ -436,12 +440,18 @@ val LocalChromeInsets = staticCompositionLocalOf { WindowInsets(0, 0, 0, 0) }
  *
  * A migrated screen drops its own root `imePadding()`: the accessory already handles the IME,
  * and both would float it a tab bar's height above the keyboard.
+ *
+ * @param scrolled true once the content has scrolled off its top. A tab root whose floating
+ *   control shares the large title's row passes it, so content scrolling under that control
+ *   dissolves instead of competing with it: the top fade grows by the control row
+ *   ([FloatingTouchHeight]), easing there and back. At rest it is the plain top-padding band.
  */
 @Composable
 fun SuperinScaffold(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState? = null,
     accessory: (@Composable () -> Unit)? = null,
+    scrolled: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val c = SuperinTheme.colors
@@ -469,11 +479,16 @@ fun SuperinScaffold(
         Box(Modifier.fillMaxSize()) {
             content(padding)
             val fade = c.groupedBackground
-            val top = padding.calculateTopPadding()
+            val underControl by animateDpAsState(
+                if (scrolled) FloatingTouchHeight else 0.dp,
+                Motion.medium(Dp.VisibilityThreshold),
+                label = "topFade",
+            )
+            val top = padding.calculateTopPadding() + underControl
             // Solid down to the last FadeRamp, then to clear: a 32 dp band (Store) is one plain ramp.
             val hold = if (top > FadeRamp) 1f - FadeRamp / top else 0f
             Box(
-                Modifier.fillMaxWidth().height(top)
+                Modifier.fillMaxWidth().height(top).testTag(SCROLL_EDGE_TAG)
                     .background(
                         Brush.verticalGradient(
                             0f to fade.copy(alpha = FADE_STRENGTH),

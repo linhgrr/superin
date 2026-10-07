@@ -17,6 +17,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -168,6 +169,9 @@ private fun chatErrorMessage(code: String?): UserMessage = when (code) {
     // it to history then failed. The user must be told the reply is NOT in
     // their history, not left to assume it saved.
     "turn_persist_failed" -> UserMessage(R.string.chat_error_not_saved)
+    // run_turn's _replay (server/agent/loop.py): this message's turn never stored an answer -- the
+    // server went down mid-turn. Its tools may have run, so the user is told to look, not to resend.
+    "turn_lost" -> UserMessage(R.string.chat_error_lost)
     // `internal_error` is deliberately absent: run_turn's setup failure has nothing
     // more useful to tell the user than the fallback already says, and an arm
     // identical to `else` is dead code. The decision is recorded where it can be
@@ -215,6 +219,8 @@ data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     val streaming: Boolean = false,
     val error: UserMessage? = null,
+    /** [error] lost a turn's answer rather than refusing it: [ChatViewModel.retry] can fetch it. */
+    val retryable: Boolean = false,
     /** Separate from [error]: an exhausted plan is a paywall, not a failure. */
     val quotaExhausted: Boolean = false,
     /**
@@ -245,6 +251,28 @@ data class ChatUiState(
     val dismissedSuggestions: Set<String> = emptySet(),
 )
 
+/**
+ * One user message's turn: its text, the key the server knows it by (the same on every retry, so
+ * the server never runs it twice), the conversation it was sent into, and the reply bubble the
+ * current attempt draws into. The conversation is the turn's own, not the screen's: a re-attach a
+ * second after another conversation loaded must not carry the message into that one.
+ */
+private class Turn(
+    val text: String,
+    val key: String,
+    val conversationId: String?,
+) {
+    /**
+     * The reply bubble's [ChatMessage.displayKey], not its index: `loadOlderMessages` prepends a
+     * whole page to the same list, so every index after it shifts, and the next event of a turn
+     * in flight would rewrite somebody else's message. Null until the first event draws it.
+     */
+    var replyKey: String? = null
+}
+
+/** How long a dropped stream waits before asking again: long enough for a network blip to pass. */
+private const val REATTACH_DELAY_MS = 1_000L
+
 class ChatViewModel(
     private val api: ChatApi,
     // Injected so a test can pin the message stamp; production always passes the real clock.
@@ -255,6 +283,9 @@ class ChatViewModel(
 
     private var conversationId: String? = null
     private var conversationGeneration = 0
+
+    /** The turn whose answer was lost, for [retry]; null once retried or left. */
+    private var failedTurn: Turn? = null
 
     fun send(text: String) {
         // One turn at a time: a second stream would interleave its deltas
@@ -272,75 +303,55 @@ class ChatViewModel(
                 messages = it.messages + ChatMessage(text.trim(), fromUser = true, at = now()),
                 streaming = true,
                 error = null,
+                retryable = false,
                 quotaExhausted = false,
                 quotaResetsAt = null,
             )
         }
+        failedTurn = null
+        runTurn(Turn(text.trim(), key = UUID.randomUUID().toString(), conversationId))
+    }
 
+    /**
+     * Sends the failed turn again under its own key. The server answers with the turn it already
+     * ran, or runs it now if the message never reached it -- never twice. The user's bubble stays;
+     * the failed reply goes, since the answer brings all of it again.
+     */
+    fun retry() {
+        val turn = failedTurn ?: return
+        if (_state.value.streaming) return
+        failedTurn = null
+        _state.update {
+            it.copy(
+                messages = it.messages.filterNot { m -> m.displayKey == turn.replyKey },
+                streaming = true,
+                error = null,
+                retryable = false,
+            )
+        }
+        runTurn(Turn(turn.text, turn.key, turn.conversationId))
+    }
+
+    private fun runTurn(turn: Turn) {
         viewModelScope.launch {
-            // The reply is appended as one message whose text grows, so the
-            // UI shows a single bubble filling in rather than one per token.
-            // ponytail: every text/card event rebuilds the whole message list via
-            // map, so a long conversation costs O(n^2) over the session.
-            // Left as-is: the backend emits one full model response per `text`
-            // event, not per token (see `_stream` in server/agent/loop.py), so a
-            // turn does a handful of rebuilds, not hundreds -- not worth an
-            // id-keyed map (or holding the streaming reply outside the list)
-            // unless a real conversation length makes it show up.
-            // The bubble's own [ChatMessage.displayKey], not its index. `loadOlderMessages`
-            // prepends a whole page to the same list, so every index after it shifts --
-            // and the next `text` event of a turn already in flight would then rewrite
-            // somebody else's message. An identity the list cannot renumber is the fix;
-            // it also survives any other prepend the transcript grows later.
-            var replyKey: String? = null
             // Activity can load another conversation while this turn streams. A turn that
             // outlived its conversation must write nothing into the one now on screen; the
             // `finally` below is deliberately not gated, so `streaming` still clears when it ends.
             val generation = conversationGeneration
             try {
-                api.send(text.trim(), conversationId).collect { event ->
-                    if (conversationGeneration != generation) return@collect
-                    // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
-                    // any event whose type this build's enum doesn't decode, so an unknown
-                    // type never reaches here. A regenerated ChatEvent.Type with a new value
-                    // should fail this build, not silently drop the case.
-                    when (event.type) {
-                        ChatEvent.Type.text -> {
-                            val key = ensureReplyBubble(replyKey).also { replyKey = it }
-                            // Blank line between chunks, not bare concatenation --
-                            // see joinReplyChunk for why the backend makes that the
-                            // right join.
-                            updateReply(key) { m ->
-                                m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
-                            }
-                        }
-                        ChatEvent.Type.card -> {
-                            val card = event.card ?: return@collect
-                            updateReply(ensureReplyBubble(replyKey).also { replyKey = it }) { m ->
-                                m.copy(cards = m.cards + card)
-                            }
-                        }
-                        ChatEvent.Type.app_suggestion -> event.appId?.let { id ->
-                            updateReply(ensureReplyBubble(replyKey).also { replyKey = it }) { m ->
-                                if (id in m.suggestedApps) m else m.copy(suggestedApps = m.suggestedApps + id)
-                            }
-                        }
-                        ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
-                        ChatEvent.Type.error ->
-                            _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
-                        ChatEvent.Type.tool_started -> {
-                            val tool = event.tool ?: return@collect
-                            val key = ensureReplyBubble(replyKey).also { replyKey = it }
-                            updateReply(key) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
-                        }
-                        ChatEvent.Type.tool_finished -> {
-                            val tool = event.tool ?: return@collect
-                            val key = replyKey ?: return@collect
-                            updateReply(key) { m ->
-                                m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false))
-                            }
-                        }
-                    }
+                try {
+                    stream(turn, generation)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A refusal is the server's answer, not a lost one.
+                    if (e is ApiException || conversationGeneration != generation) throw e
+                    // The stream dropped, and the server carries on with the turn
+                    // (server/agent/api.py): the same key again brings its answer, never a second
+                    // run. Once, quietly; a second failure is the user's to retry.
+                    dropReply(turn)
+                    delay(REATTACH_DELAY_MS)
+                    stream(turn, generation)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -363,10 +374,13 @@ class ChatViewModel(
                     }
                     _state.update { it.copy(quotaExhausted = true, quotaResetsAt = resetsAt) }
                 } else {
-                    _state.update { it.copy(error = e.toUserMessage()) }
+                    // Only a lost answer is worth the same key again: a refusal would refuse again.
+                    val lost = e !is ApiException
+                    if (lost) failedTurn = turn
+                    _state.update { it.copy(error = e.toUserMessage(), retryable = lost) }
                 }
             } finally {
-                val unresolvedIn = replyKey
+                val unresolvedIn = turn.replyKey
                 _state.update { current ->
                     current.copy(
                         streaming = false,
@@ -381,6 +395,66 @@ class ChatViewModel(
                 }
             }
         }
+    }
+
+    /** One attempt at [turn]'s stream, written into its reply bubble. */
+    private suspend fun stream(turn: Turn, generation: Int) {
+        // The reply is appended as one message whose text grows, so the
+        // UI shows a single bubble filling in rather than one per token.
+        // ponytail: every text/card event rebuilds the whole message list via
+        // map, so a long conversation costs O(n^2) over the session.
+        // Left as-is: the backend emits one full model response per `text`
+        // event, not per token (see `_stream` in server/agent/loop.py), so a
+        // turn does a handful of rebuilds, not hundreds -- not worth an
+        // id-keyed map (or holding the streaming reply outside the list)
+        // unless a real conversation length makes it show up.
+        api.send(turn.text, turn.conversationId, turn.key).collect { event ->
+            if (conversationGeneration != generation) return@collect
+            // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
+            // any event whose type this build's enum doesn't decode, so an unknown
+            // type never reaches here. A regenerated ChatEvent.Type with a new value
+            // should fail this build, not silently drop the case.
+            when (event.type) {
+                ChatEvent.Type.text -> {
+                    // Blank line between chunks, not bare concatenation --
+                    // see joinReplyChunk for why the backend makes that the
+                    // right join.
+                    updateReply(replyBubble(turn)) { m ->
+                        m.copy(text = joinReplyChunk(m.text, event.text.orEmpty()))
+                    }
+                }
+                ChatEvent.Type.card -> {
+                    val card = event.card ?: return@collect
+                    updateReply(replyBubble(turn)) { m -> m.copy(cards = m.cards + card) }
+                }
+                ChatEvent.Type.app_suggestion -> event.appId?.let { id ->
+                    updateReply(replyBubble(turn)) { m ->
+                        if (id in m.suggestedApps) m else m.copy(suggestedApps = m.suggestedApps + id)
+                    }
+                }
+                ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
+                ChatEvent.Type.error ->
+                    _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
+                ChatEvent.Type.tool_started -> {
+                    val tool = event.tool ?: return@collect
+                    updateReply(replyBubble(turn)) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
+                }
+                ChatEvent.Type.tool_finished -> {
+                    val tool = event.tool ?: return@collect
+                    val key = turn.replyKey ?: return@collect
+                    updateReply(key) { m ->
+                        m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Takes a lost attempt's half-drawn reply away; the next attempt draws all of it again. */
+    private fun dropReply(turn: Turn) {
+        val key = turn.replyKey ?: return
+        turn.replyKey = null
+        _state.update { it.copy(messages = it.messages.filterNot { m -> m.displayKey == key }) }
     }
 
     /**
@@ -502,10 +576,12 @@ class ChatViewModel(
                 val loaded = page.items.map { it.toChatMessage() }
                 if (conversationGeneration != generation) return@launch
                 conversationId = id
+                failedTurn = null
                 _state.update {
                     it.copy(
                         messages = loaded,
                         error = null,
+                        retryable = false,
                         history = null,
                         messageCursor = page.nextCursor,
                         loadingOlderMessages = false,
@@ -566,10 +642,12 @@ class ChatViewModel(
         if (conversationId == null && _state.value.messages.isEmpty()) return
         conversationGeneration++
         conversationId = null
+        failedTurn = null
         _state.update {
             it.copy(
                 messages = emptyList(),
                 error = null,
+                retryable = false,
                 messageCursor = null,
                 loadingOlderMessages = false,
                 dismissedSuggestions = emptySet(),
@@ -593,7 +671,7 @@ class ChatViewModel(
      * plan's limit is not conversation state and does outlive the visit it was found in.
      */
     fun clearError() {
-        _state.update { it.copy(error = null) }
+        _state.update { it.copy(error = null, retryable = false) }
     }
 
     /** Asks the Chat screen to focus its composer once ("Ask Superin" from a plugin screen). */
@@ -653,6 +731,7 @@ class ChatViewModel(
         viewModelScope.coroutineContext.cancelChildren()
         conversationGeneration++
         conversationId = null
+        failedTurn = null
         _state.value = ChatUiState()
     }
 
@@ -687,17 +766,14 @@ class ChatViewModel(
     }
 
     /**
-     * [ChatMessage.displayKey] of the bubble this turn's reply grows in, appending it on
-     * first use.
-     *
-     * Returns the key rather than mutating a field: the caller's `replyKey` is a local in
-     * the collector, and `text`, `card` and `tool_started` all need the same append-once
-     * behaviour. Null means "not created yet".
+     * [ChatMessage.displayKey] of the bubble [turn]'s reply grows in, appending it on first use:
+     * `text`, `card` and `tool_started` all need the same append-once behaviour.
      */
-    private fun ensureReplyBubble(replyKey: String?): String {
-        if (replyKey != null) return replyKey
+    private fun replyBubble(turn: Turn): String {
+        turn.replyKey?.let { return it }
         val bubble = ChatMessage("", fromUser = false, at = now())
         _state.update { it.copy(messages = it.messages + bubble) }
+        turn.replyKey = bubble.displayKey
         return bubble.displayKey
     }
 

@@ -39,5 +39,9 @@ async def db_lifespan(app: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        # Turns first: a finishing turn still hands its memory merge to drain_memory_tasks.
+        from server.agent.api import drain_chat_turns
+
+        await drain_chat_turns()
         await drain_memory_tasks()
         client.close()

@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
 from server.agent.api import chat
-from server.agent.models import AgentAction, Message
+from server.agent.models import AgentAction, Conversation, Message
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
@@ -298,96 +298,195 @@ async def test_conftest_llm_model_can_never_resolve_a_real_provider():
         infer_model(make_settings().llm_model)
 
 
-async def test_a_client_disconnect_stops_the_model_promptly(clean_db):
-    # sse-starlette signals a disconnect by CANCELLING the task driving the
-    # response, not
-    # by closing the generator. Whether that reaches loop.py's `_stream`
-    # cleanup depends on exactly where the task is suspended when the cancel
-    # lands: inside `body_iterator.__anext__()` is safe (the generator frames
-    # are on that task's own call stack); inside sse-starlette's own `await
-    # send(...)` for an already-buffered event is NOT (both `stream()` and
-    # `run_turn`'s generator are parked at their `yield`s, off the stack, and
-    # nothing runs their `finally`). Round 1's version of this test
-    # disconnected only from the always-safe window and asserted the instant
-    # the ASGI app call returned -- before the *detached* producer task
-    # inside `_stream` (a plain `asyncio.create_task`, deliberately outliving
-    # the app task so a slow tool doesn't hang the response) had any chance
-    # to leak, so it could not fail either way.
-    #
-    # This version calls `chat(...)` directly and drives the returned
-    # EventSourceResponse itself, so the disconnect can be forced
-    # DETERMINISTICALLY: `send()` parks on an `asyncio.Event` that is never
-    # set, guaranteeing whatever cancellation eventually arrives lands
-    # *inside* `send()` -- the unsafe, off-stack window -- rather than racing
-    # for it. The call count is only read after a real wall-clock window,
-    # since the producer is detached.
-    #
-    # The bypass is a deliberate trade, not a limitation of the full app: a
-    # full-app version of this test IS possible (the reviewer ran one, 0
-    # leaked rounds at this commit against 22 at the previous one) but it is
-    # a race, hitting the unsafe window only by timing. This one is the
-    # stronger guard. Its blind spot is what the bypass costs: no routing, no
-    # DI, `_model_ok` passed explicitly, so it can never catch a
-    # `require_model` regression -- that is covered by
-    # test_no_model_configured_refuses_before_any_quota_is_burned instead.
-    calls = {"n": 0}
+def _tool_then_text(calls: dict, gate: asyncio.Event | None = None):
+    """Round 1 calls demo.echo, round 2 answers: one write per turn, counted in `calls`."""
 
     async def respond(messages, info):
         calls["n"] += 1
-        return ModelResponse(parts=[ToolCallPart(wire_name("demo.echo"), {"text": "x"})])
+        if gate is not None:
+            await gate.wait()
+        if any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+            return ModelResponse(parts=[TextPart("Logged")])
+        return ModelResponse(parts=[ToolCallPart(wire_name("demo.echo"), {"text": "lunch"})])
 
-    app = _app(agent_max_rounds=50)
-    app.state.model = FunctionModel(respond)
+    return FunctionModel(respond)
+
+
+async def _wait_for(predicate, timeout: float = 5.0) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not await predicate():
+        assert asyncio.get_running_loop().time() < deadline, "timed out"
+        await asyncio.sleep(0.05)
+
+
+async def test_a_client_disconnect_does_not_stop_the_turn(clean_db):
+    # The reported bug: the phone lost the stream after the server had already logged an
+    # expense, the turn died with the connection, and the retry logged it again. A turn whose
+    # client has gone must finish and store its reply, so that retry has something to replay.
+    #
+    # Drives `chat(...)` directly so the disconnect is deterministic: `send()` queues an
+    # http.disconnect at the first body chunk and parks, so sse-starlette's cancellation lands
+    # inside `send()` -- the window where the old wiring leaked or killed the turn.
+    calls = {"n": 0}
+    app = _app()
+    app.state.model = _tool_then_text(calls)
 
     async with LifespanManager(app):
         await UserApp(user_id="d1", app_id="demo").insert()
-
         response = await chat(
-            body=ChatRequest(message="hi"),
+            body=ChatRequest(message="Spent $14 on lunch", client_message_id="k-1"),
             request=SimpleNamespace(app=app),
             _model_ok=None,
             ctx=AppContext(user_id="d1"),
         )
-
         recv_queue: asyncio.Queue = asyncio.Queue()
-        disconnected = {"sent": False}
-        # Never set. Parking send() on this deterministically reproduces
-        # "cancellation lands in send()" instead of racing for it: once
-        # send() suspends here, `stream()`/`events`/`_stream()` have already
-        # returned control up to sse-starlette and are parked at their own
-        # `yield`s -- off this task's call stack -- so whatever cancellation
-        # eventually arrives is guaranteed to land right here, not inside one
-        # of those generators' `__anext__()`.
         stay_parked = asyncio.Event()
 
         async def receive():
             return await recv_queue.get()
 
         async def send(message):
-            if not disconnected["sent"] and message["type"] == "http.response.body" and message.get("body"):
-                disconnected["sent"] = True
-                # Exactly what a real ASGI server delivers on a genuine TCP
-                # disconnect (see EventSourceResponse._listen_for_disconnect).
+            if message["type"] == "http.response.body" and message.get("body"):
                 await recv_queue.put({"type": "http.disconnect"})
-                # Suspending here (rather than returning) gives the event
-                # loop room to run _listen_for_disconnect's task, which
-                # processes the queued disconnect and cancels the whole
-                # task group -- landing that cancellation right here.
                 await stay_parked.wait()
 
-        task = asyncio.create_task(response({"type": "http"}, receive, send))
-        try:
-            await asyncio.wait_for(task, timeout=5)
-            calls_at_disconnect = calls["n"]
-            # The producer is detached from the ASGI app task on purpose
-            # (see docstring); give a leaking one real wall-clock time to
-            # keep going before reading the final count.
-            await asyncio.sleep(1.0)
-        finally:
-            if not task.done():
-                task.cancel()
+        await asyncio.wait_for(response({"type": "http"}, receive, send), timeout=5)
 
-    assert calls["n"] <= calls_at_disconnect + 1
+        async def replied():
+            return await Message.find_one(Message.user_id == "d1", Message.role == "assistant") is not None
+
+        await _wait_for(replied)
+        reply = await Message.find_one(Message.user_id == "d1", Message.role == "assistant")
+        assert reply.content == "Logged"
+        assert [r.tool for r in reply.tool_calls] == ["demo.echo"]
+        assert await AgentAction.find(AgentAction.user_id == "d1").count() == 1
+        assert calls["n"] == 2
+
+
+async def test_a_retry_with_the_same_key_replays_the_turn_without_running_it_again(clean_db):
+    calls = {"n": 0}
+    # One message a month: the replay must not cost a second.
+    app = _app(quota_free_monthly=1)
+    app.state.model = _tool_then_text(calls)
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+        body = {"message": "Spent $14 on lunch", "client_message_id": "k-1"}
+        first = await c.post("/v1/chat", json=body, headers=headers)
+        rounds = calls["n"]
+        retry = await c.post("/v1/chat", json=body, headers=headers)
+        actions = await AgentAction.find(AgentAction.user_id == "d1").count()
+        messages = await Message.find(Message.user_id == "d1").count()
+
+    assert retry.status_code == 200
+    live, replayed = sse_events(first.text), sse_events(retry.text)
+    assert calls["n"] == rounds, "the retry reached the model"
+    assert actions == 1
+    # The same reply, cards and steps, and the same stored message and conversation.
+    assert [e for e in replayed if e["type"] == "text"] == [e for e in live if e["type"] == "text"]
+    assert [e for e in replayed if e["type"] == "card"] == [e for e in live if e["type"] == "card"]
+    steps = [(e["type"], e.get("tool"), e.get("ok")) for e in live if e["type"].startswith("tool_")]
+    assert [(e["type"], e.get("tool"), e.get("ok")) for e in replayed if e["type"].startswith("tool_")] == steps
+    assert replayed[-1] == live[-1]
+    assert replayed[-1]["type"] == "done"
+    assert messages == 2
+
+
+async def test_a_different_key_is_a_new_turn(clean_db):
+    calls = {"n": 0}
+    app = _app()
+    app.state.model = _tool_then_text(calls)
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+        for key in ("k-1", "k-2"):
+            resp = await c.post(
+                "/v1/chat", json={"message": "Spent $14 on lunch", "client_message_id": key}, headers=headers
+            )
+            assert sse_events(resp.text)[-1]["type"] == "done"
+        actions = await AgentAction.find(AgentAction.user_id == "d1").count()
+    assert calls["n"] == 4
+    assert actions == 2
+
+
+async def test_a_retry_while_the_turn_still_runs_waits_for_it_instead_of_running_it_twice(clean_db):
+    # Sent together, so both requests can miss each other's message: one turn runs, the other
+    # (here or through the unique index) waits for it and replays it.
+    calls = {"n": 0}
+    gate = asyncio.Event()
+    app = _app()
+    app.state.model = _tool_then_text(calls, gate)
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+        body = {"message": "Spent $14 on lunch", "client_message_id": "k-1"}
+        both = asyncio.gather(*(c.post("/v1/chat", json=body, headers=headers) for _ in range(2)))
+
+        async def started():
+            return calls["n"] >= 1
+
+        await _wait_for(started)
+        gate.set()
+        first, second = await both
+        actions = await AgentAction.find(AgentAction.user_id == "d1").count()
+        conversations = await Conversation.find(Conversation.user_id == "d1").count()
+
+    assert sse_events(first.text)[-1] == sse_events(second.text)[-1]
+    assert sse_events(first.text)[-1]["type"] == "done"
+    assert calls["n"] == 2
+    assert actions == 1
+    # The request that lost the race leaves no empty conversation behind.
+    assert conversations == 1
+
+
+async def test_a_turn_that_failed_replays_its_failure_not_a_success(clean_db):
+    # The model gave up after the tool ran: the turn stored its record and its error. A retry
+    # must end the way the turn did, or the user reads a broken turn as a finished one.
+    calls = {"n": 0}
+
+    async def respond(messages, info):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("provider down")
+        return ModelResponse(parts=[ToolCallPart(wire_name("demo.echo"), {"text": "lunch"})])
+
+    app = _app()
+    app.state.model = FunctionModel(respond)
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+        body = {"message": "Spent $14 on lunch", "client_message_id": "k-1"}
+        first = await c.post("/v1/chat", json=body, headers=headers)
+        retry = await c.post("/v1/chat", json=body, headers=headers)
+
+    assert sse_events(first.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+    assert sse_events(retry.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+    assert calls["n"] == 2
+
+
+async def test_a_message_whose_turn_never_answered_is_lost_at_once_on_retry(clean_db):
+    # The process died mid-turn, so no reply was ever stored. Past the longest a turn can run,
+    # a retry says so straight away instead of waiting for an answer that cannot come.
+    app = _app()
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        conversation = await Conversation(user_id="d1").insert()
+        await Message(
+            user_id="d1",
+            conversation_id=str(conversation.id),
+            role="user",
+            content="Spent $14 on lunch",
+            client_message_id="k-1",
+            created_at=datetime.now(UTC) - timedelta(minutes=10),
+        ).insert()
+        started = asyncio.get_running_loop().time()
+        resp = await c.post(
+            "/v1/chat", json={"message": "Spent $14 on lunch", "client_message_id": "k-1"}, headers=headers
+        )
+        elapsed = asyncio.get_running_loop().time() - started
+
+    assert sse_events(resp.text)[-1] == {"type": "error", "error_code": "turn_lost"}
+    assert elapsed < 5
 
 
 # --- What the assistant is told it can do -----------------------------------

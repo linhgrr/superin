@@ -49,6 +49,7 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
 import com.superin.platform.sdk.generated.TokenPair
+import com.superin.platform.sdk.ui.SCROLL_EDGE_TAG
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import io.ktor.client.engine.mock.respond
@@ -131,7 +132,7 @@ private class LabelledEntry(id: String) : AppEntry by TestAppEntry(id) {
  * @param beforeReply suspends the reply, so a test can look at a turn still in flight.
  */
 private class OneReplyChatApi(private val history: ChatApi, private val beforeReply: suspend () -> Unit) : ChatApi {
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
         beforeReply()
         emit(ChatEvent(type = ChatEvent.Type.text, text = "da them"))
         emit(ChatEvent(type = ChatEvent.Type.done))
@@ -324,6 +325,48 @@ class ShellNavigationTest {
 
         val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
         assertTrue("last row ends at ${last.bottom}, bar starts at ${barTop()}", last.bottom <= barTop())
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h360dp")
+    fun `My apps draws under the bar and its last row scrolls clear of it`() {
+        // The store shoot's report: the last tile ended under the tab bar. Same contract as the
+        // Store's above, through the same scaffold.
+        start()
+        tap(R.string.tab_apps)
+        val list = compose.onNode(hasScrollAction())
+        assertTrue("My apps stops above the bar", list.getUnclippedBoundsInRoot().bottom > barTop())
+
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val last = list.onChildren().onLast().getUnclippedBoundsInRoot()
+        assertTrue("last row ends at ${last.bottom}, bar starts at ${barTop()}", last.bottom <= barTop())
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h360dp")
+    fun `once My apps scrolls, its plus circle sits inside the scroll edge, not over bare tiles`() {
+        // The store shoot's report: scrolled tiles slid under the "+" unfaded, and a tile's own
+        // "..." sat under it. At rest the edge stops above the circle so the large title beside it
+        // reads; scrolled, it covers the circle's whole row.
+        start()
+        tap(R.string.tab_apps)
+        val plus = compose.onNodeWithContentDescription(string(R.string.apps_action_browse_store))
+            .getUnclippedBoundsInRoot()
+        fun edgeBottom() = compose.onNodeWithTag(SCROLL_EDGE_TAG).getUnclippedBoundsInRoot().bottom
+        assertTrue(
+            "at rest the edge ends at ${edgeBottom()}, the circle starts at ${plus.top}",
+            edgeBottom() <= plus.top,
+        )
+
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
+        compose.waitForIdle()
+
+        assertTrue(
+            "scrolled, the edge ends at ${edgeBottom()}, the circle at ${plus.bottom}",
+            edgeBottom() >= plus.bottom,
+        )
     }
 
     @Test

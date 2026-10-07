@@ -74,7 +74,7 @@ private class FakeChatApi(
 
     private var page = 0
 
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
         calls++
         lastConversationId = conversationId
         fail?.let { throw it }
@@ -114,6 +114,35 @@ private fun message(id: String, role: String, content: String, createdAt: String
 private fun text(t: String) = ChatEvent(type = ChatEvent.Type.text, text = t)
 private fun done(id: String, conv: String) =
     ChatEvent(type = ChatEvent.Type.done, messageId = id, conversationId = conv)
+
+/** One attempt at a turn: these events, then [fail] if given. */
+private class Attempt(val events: List<ChatEvent>, val fail: Throwable? = null)
+
+/** Answers the Nth send() with the Nth [Attempt], recording each send's key and conversation. */
+private class AttemptsChatApi(vararg attempts: Attempt) : ChatApi {
+    private val attempts = attempts.toList()
+    val keys = mutableListOf<String?>()
+    val conversationIds = mutableListOf<String?>()
+
+    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
+        val attempt = attempts[keys.size]
+        keys += clientMessageId
+        conversationIds += conversationId
+        attempt.events.forEach { emit(it) }
+        attempt.fail?.let { throw it }
+    }
+
+    override suspend fun conversations(cursor: String?, limit: Int?) =
+        throw NotImplementedError("not exercised by these tests")
+
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?) =
+        throw NotImplementedError("not exercised by these tests")
+
+    override suspend fun deleteConversation(conversationId: String) = Unit
+}
+
+private fun toolStarted(tool: String) = ChatEvent(type = ChatEvent.Type.tool_started, tool = tool)
+private fun toolFinished(tool: String) = ChatEvent(type = ChatEvent.Type.tool_finished, tool = tool, ok = true)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
@@ -520,11 +549,12 @@ class ChatViewModelTest {
     fun `quotaExhausted resets once a later turn succeeds`() = runTest(dispatcher) {
         var calls = 0
         val api = object : ChatApi {
-            override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
-                calls++
-                if (calls == 1) throw ApiException(ApiError("quota_exceeded"), 429)
-                emit(done("m", "c"))
-            }
+            override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> =
+                flow {
+                    calls++
+                    if (calls == 1) throw ApiException(ApiError("quota_exceeded"), 429)
+                    emit(done("m", "c"))
+                }
 
             override suspend fun conversations(cursor: String?, limit: Int?) =
                 throw NotImplementedError("not exercised by ChatViewModel")
@@ -1166,6 +1196,146 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(ChatUiState(), vm.state.value)
+    }
+
+    // --- One message, one turn: the key a retry carries -----------------------------------
+    //
+    // The reported bug: the stream dropped after the server had already logged an expense, the
+    // user sent the message again, and it was logged twice. Every attempt at one message must
+    // carry that message's key, so the server can answer a repeat with the turn it already ran.
+
+    @Test
+    fun `a dropped stream asks again once under the same key and shows the answer`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(
+            Attempt(listOf(toolStarted("expenses.add")), fail = java.io.IOException("reset")),
+            Attempt(listOf(toolStarted("expenses.add"), toolFinished("expenses.add"), text("Logged"), done("m", "c"))),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.send("Spent \$14 on lunch")
+        advanceUntilIdle()
+
+        assertEquals(2, api.keys.size)
+        assertNotNull(api.keys[0])
+        assertEquals(api.keys[0], api.keys[1])
+        val state = vm.state.value
+        assertNull(state.error)
+        assertFalse(state.retryable)
+        // The first attempt's half-drawn reply is gone, not left beside the answer.
+        assertEquals(listOf(true, false), state.messages.map { it.fromUser })
+        assertEquals("Logged", state.messages.last().text)
+        assertEquals(listOf(ToolStep("expenses.add", ok = true)), state.messages.last().steps)
+    }
+
+    @Test
+    fun `when asking again fails too, retry sends the same key and keeps one user bubble`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(
+            Attempt(emptyList(), fail = ChatStreamTruncatedException()),
+            Attempt(listOf(toolStarted("expenses.add")), fail = ChatStreamTruncatedException()),
+            Attempt(listOf(text("Logged"), done("m", "c"))),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.send("Spent \$14 on lunch")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.retryable)
+        assertEquals(com.superin.platform.sdk.R.string.superin_error_network, vm.state.value.error?.res)
+
+        vm.retry()
+        advanceUntilIdle()
+
+        assertEquals(3, api.keys.size)
+        assertEquals(1, api.keys.toSet().size)
+        val state = vm.state.value
+        assertNull(state.error)
+        assertFalse(state.retryable)
+        assertEquals(listOf(true, false), state.messages.map { it.fromUser })
+        assertEquals("Logged", state.messages.last().text)
+    }
+
+    @Test
+    fun `a refusal is not asked again and offers no retry`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(Attempt(emptyList(), fail = ApiException(ApiError("internal_error"), 500)))
+        val vm = ChatViewModel(api)
+
+        vm.send("x")
+        advanceUntilIdle()
+        vm.retry()
+        advanceUntilIdle()
+
+        assertEquals(1, api.keys.size)
+        assertNotNull(vm.state.value.error)
+        assertFalse(vm.state.value.retryable)
+    }
+
+    @Test
+    fun `a lost turn says so and offers no retry`() = runTest(dispatcher) {
+        // The server went down mid-turn: its tools may have run, so the same key cannot be
+        // sent again into a run, and a fresh one could repeat them. The user is told to look.
+        val api = AttemptsChatApi(Attempt(listOf(ChatEvent(type = ChatEvent.Type.error, errorCode = "turn_lost"))))
+        val vm = ChatViewModel(api)
+
+        vm.send("x")
+        advanceUntilIdle()
+        vm.retry()
+        advanceUntilIdle()
+
+        assertEquals(R.string.chat_error_lost, vm.state.value.error?.res)
+        assertFalse(vm.state.value.retryable)
+        assertEquals(1, api.keys.size)
+    }
+
+    @Test
+    fun `asking again goes to the turn's own conversation, not the one loaded meanwhile`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(
+            Attempt(listOf(done("m1", "a"))),
+            Attempt(emptyList(), fail = java.io.IOException("reset")),
+            Attempt(listOf(done("m2", "a"))),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("one")
+        advanceUntilIdle()
+
+        vm.send("two")
+        // The first attempt fails; the re-attach waits out its delay. The user starts a new
+        // conversation inside that second.
+        dispatcher.scheduler.runCurrent()
+        vm.newConversation()
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, "a", "a"), api.conversationIds)
+    }
+
+    @Test
+    fun `a new message gets a key of its own`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(Attempt(listOf(done("m1", "c"))), Attempt(listOf(done("m2", "c"))))
+        val vm = ChatViewModel(api)
+
+        vm.send("one")
+        advanceUntilIdle()
+        vm.send("two")
+        advanceUntilIdle()
+
+        assertEquals(2, api.keys.toSet().size)
+    }
+
+    @Test
+    fun `a new conversation forgets the failed turn`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(
+            Attempt(emptyList(), fail = ChatStreamTruncatedException()),
+            Attempt(emptyList(), fail = ChatStreamTruncatedException()),
+        )
+        val vm = ChatViewModel(api)
+        vm.send("x")
+        advanceUntilIdle()
+
+        vm.newConversation()
+        vm.retry()
+        advanceUntilIdle()
+
+        assertEquals(2, api.keys.size)
+        assertFalse(vm.state.value.retryable)
+        assertFalse(vm.state.value.streaming)
     }
 }
 

@@ -30,6 +30,7 @@ request body into a nested `{"body": {...}}` shape.
 
 from fastapi import Depends, Request
 
+from server.agent.models import Message
 from server.agent.protocol import ChatRequest
 from server.auth.quota import consume_ai_quota
 from server.errors import AppError
@@ -41,6 +42,11 @@ async def chat_quota(
     body: ChatRequest,
     ctx: AppContext = Depends(get_app_context),
 ) -> AppContext:
+    # A retry of a message the server already has replays that turn (loop._replay): it was paid
+    # for once, and a dropped connection must not charge the user twice.
+    key = body.client_message_id
+    if key and await ctx.repo(Message).find_one(Message.client_message_id == key) is not None:
+        return ctx
     try:
         await consume_ai_quota(ctx.user_id, request.app.state)
     except AppError as exc:

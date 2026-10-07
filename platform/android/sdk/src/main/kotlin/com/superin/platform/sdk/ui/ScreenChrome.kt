@@ -1,5 +1,11 @@
 package com.superin.platform.sdk.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.expandIn
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,9 +35,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import com.superin.platform.sdk.R
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.resolve
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 
 @Composable
@@ -70,12 +78,15 @@ fun SuperinErrorRetry(message: UserMessage, onRetry: () -> Unit, modifier: Modif
  * is reading is still there, so silence would read as the action having worked.
  * Polite rather than Assertive: whatever is being read matters more than this row.
  *
- * Never offers a retry: a failed action leaves its own control on screen, and a failed
- * reload is a snackbar ([SuperinMessageSnackbar]) whose action is the single-pointer
- * equivalent of pull-to-refresh.
+ * @param onRetry a trailing "Try again", for the one failure nothing else on screen can redo
+ *   (a chat turn whose answer was lost). Null for everything else: a failed action leaves its
+ *   own control on screen, and a failed reload is a snackbar ([SuperinMessageSnackbar]) whose
+ *   action is the single-pointer equivalent of pull-to-refresh. The button eases in and out as
+ *   it turns non-null and back, and stays its own node: a clickable merges its own descendants,
+ *   so the row's merge stops at it and the live region reads the message, not the button.
  */
 @Composable
-fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier) {
+fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     Row(
         modifier
             .fillMaxWidth()
@@ -90,6 +101,13 @@ fun SuperinInlineError(message: UserMessage, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(Spacing.sm))
         Text(message.resolve(), color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+        AnimatedVisibility(
+            visible = onRetry != null,
+            enter = fadeIn(Motion.fast()) + expandIn(Motion.medium(IntSize.VisibilityThreshold), Alignment.CenterEnd),
+            exit = fadeOut(Motion.fast()) + shrinkOut(Motion.medium(IntSize.VisibilityThreshold), Alignment.CenterEnd),
+        ) {
+            TextButton(onClick = { onRetry?.invoke() }) { Text(stringResource(R.string.superin_action_retry)) }
+        }
     }
 }
 

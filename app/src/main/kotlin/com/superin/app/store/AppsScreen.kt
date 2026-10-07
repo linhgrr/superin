@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -224,8 +226,12 @@ fun AppsScreen(
     val data = state as? ScreenState.Data
     // The open detail sheet shows the error inline, so the screen's snackbar would only run out unseen.
     val message = data?.error.takeIf { !sheetOpen }
-    // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets.
-    SuperinScaffold { padding ->
+    val listState = rememberLazyListState()
+    // Drawn under the floating chrome (spec §2): the scaffold's padding is LocalChromeInsets. Scrolled
+    // tiles fade out under the "+" rather than slide under it. Only while the list is the one on screen:
+    // the state keeps its last value once the empty state replaces the list.
+    val scrolled = data?.value?.installed()?.isNotEmpty() == true && listState.canScrollBackward
+    SuperinScaffold(scrolled = scrolled) { padding ->
         Box(Modifier.fillMaxSize()) {
             // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding,
             // so the two paddings never stack.
@@ -245,6 +251,7 @@ fun AppsScreen(
                     notificationPrefs = notificationPrefs,
                     osNotificationsAllowed = osNotificationsAllowed,
                     padding = padding,
+                    listState = listState,
                     onRefresh = onRefresh,
                     onUninstall = onUninstall,
                     onToggleNotifications = onToggleNotifications,
@@ -294,6 +301,7 @@ private fun AppsData(
     notificationPrefs: Map<String, Boolean>,
     osNotificationsAllowed: Boolean,
     padding: PaddingValues,
+    listState: LazyListState,
     onRefresh: () -> Unit,
     onUninstall: (appId: String) -> Unit,
     onToggleNotifications: (appId: String, enabled: Boolean) -> Unit,
@@ -331,7 +339,7 @@ private fun AppsData(
                 val columns = tileColumns(maxWidth)
                 // The Add more tile rides as the last cell; null marks it.
                 val cells: List<StoreAppOut?> = installed + null
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = padding) {
                     item(key = "title") { LargeTitle(stringResource(R.string.apps_title)) }
                     latestActivity?.let { latest ->
                         item(key = "activity") {

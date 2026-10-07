@@ -133,7 +133,7 @@ private class ScriptedChatApi(
     val deleted = mutableListOf<String>()
     val loaded = mutableListOf<String>()
 
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
         script.forEach { emit(it) }
         hang?.await()
     }
