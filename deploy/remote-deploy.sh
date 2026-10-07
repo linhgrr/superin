@@ -22,6 +22,11 @@ if ! gunzip -c image.tgz | docker load; then
 fi
 rm -f image.tgz
 
+# The privacy policy (section 6) promises database backups are deleted within 30 days.
+# Reinstalling the line on every deploy keeps that promise in the repo, not just on the box.
+( crontab -l 2>/dev/null | grep -v superin-backup-prune
+  echo '17 3 * * * find /opt/superin/backups -type f -mtime +29 -delete # superin-backup-prune' ) | crontab - || true
+
 printf 'API_TAG=%s\n' "$TAG" > .env
 if docker compose up -d --wait api && docker tag "superin-api:$TAG" superin-api:prod; then
   docker image prune -f >/dev/null 2>&1 || true   # dangling only; keeps tagged rollbacks
