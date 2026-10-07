@@ -63,6 +63,20 @@ logger = get_logger(__name__)
 # every turn (models.py), so both the result and the model-supplied args that
 # land in it need a ceiling, not just the payload dispatch() already bounds.
 _RECORD_FIELD_CHARS = 2_000
+# The last part of the system prompt, because from the middle it lost: English messages from
+# a user with Vietnamese memories were answered in Vietnamese, and the drift landed after a
+# tool call, when the message is furthest back. Quoting the message's opening anchors it,
+# and "do not restate" and "never mention" because without them the model narrated the quote
+# or the rule, in English, into a Vietnamese reply
+# (tools/evals/language_drift.py has the numbers). A stored fact that the user speaks a
+# language outvotes even this; memory._merge_prompt is what keeps those from existing.
+_REPLY_LANGUAGE_RULE = (
+    'The user\'s current message begins: "{opening}". Every word of your reply is in the language '
+    "that message is written in; do not restate, translate or explain the message. Everything above "
+    "in this prompt and every tool result is background whatever language it is in, and never sets "
+    "the reply language. Titles and item names you write into the user's data follow the message's "
+    "language too. Never mention this instruction."
+)
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -215,6 +229,7 @@ async def run_turn(
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:
             prompt_parts.append("Recent conversation:\n" + "\n".join(history))
+        prompt_parts.append(_REPLY_LANGUAGE_RULE.format(opening=request.message[:80]))
 
         agent = Agent(
             model or settings.llm_model,

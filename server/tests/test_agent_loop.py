@@ -575,6 +575,39 @@ async def test_the_model_is_told_to_answer_in_the_user_s_language(agent_db):
     assert "diacritics" in prompt
 
 
+async def test_the_reply_language_is_set_last_from_the_current_message(agent_db):
+    # Prod, 2026-10-07: English messages answered in Vietnamese, because the recalled
+    # memory and history that follow a mid-prompt rule are what the model weighs last.
+    # So the rule closes the prompt and quotes the message it is about, capped.
+    seen: dict[str, str] = {}
+
+    class _Memory(NoopMemory):
+        async def recall(self, ctx, message):
+            return ["Người dùng thích uống trà"]
+
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    await Message(user_id=CTX.user_id, conversation_id=str(conversation.id), role="user", content="chào bạn").insert()
+    message = "Spent $14 on lunch " + "x" * 200
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message=message, conversation_id=str(conversation.id)),
+            [],
+            Settings(),
+            _Memory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+
+    last = seen["prompt"].split("\n\n")[-1]
+    assert last.startswith("The user's current message begins")
+    assert f'"{message[:80]}"' in last
+    assert message[:81] not in seen["prompt"]
+    assert seen["prompt"].index("What you know about this user") < seen["prompt"].index(last)
+    assert seen["prompt"].index("Recent conversation") < seen["prompt"].index(last)
+
+
 async def test_a_long_conversation_cannot_grow_the_prompt_without_bound(agent_db):
     """The cost control, asserted in characters rather than in messages.
 
