@@ -134,6 +134,7 @@ fun ChatRoute(
         onComposerFocused = vm::composerFocusHandled,
         onPrefillConsumed = vm::consumePrefill,
         onDismissSuggestion = vm::dismissSuggestion,
+        onRetry = vm::retry,
         onDictate = dictate,
         dictated = dictated,
         onDictationConsumed = { dictated = null },
@@ -179,6 +180,8 @@ fun ChatScreen(
     /** The composer took the [ChatUiState.prefill] handed over; the hand-over is spent. */
     onPrefillConsumed: () -> Unit,
     onDismissSuggestion: (appId: String) -> Unit,
+    /** Fetches the answer a [ChatUiState.retryable] error lost; offered on the error row only then. */
+    onRetry: () -> Unit = {},
     /** Starts the system recognizer; null when the device has none, which hides the mic. */
     onDictate: (() -> Unit)? = null,
     /** Words the recognizer heard, appended to the draft once; [onDictationConsumed] spends them. */
@@ -363,7 +366,11 @@ fun ChatScreen(
                         // and `send` clears `error` before it can be set again, so a run of failures
                         // announces once per turn, not per frame.
                         AnimatedRow(state.error) { message ->
-                            SuperinInlineError(message, Modifier.padding(bottom = Spacing.sm).chatNotice())
+                            SuperinInlineError(
+                                message,
+                                Modifier.padding(bottom = Spacing.sm).chatNotice(),
+                                onRetry = onRetry.takeIf { state.retryable },
+                            )
                         }
                         ChatComposer(
                             focusRequester = composerFocus,
@@ -634,6 +641,24 @@ private fun ChatErrorPreview() = ChatScreenPreview(
     ),
 )
 
+/** A turn whose answer was lost on the way: the error row offers "Try again". */
+@Preview(name = "Chat, lost turn", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(
+    name = "Chat, lost turn, dark",
+    showBackground = true,
+    widthDp = 360,
+    heightDp = 640,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ChatRetryablePreview() = ChatScreenPreview(
+    ChatUiState(
+        messages = PREVIEW_MESSAGES.take(1),
+        error = UserMessage(com.superin.platform.sdk.R.string.superin_error_network),
+        retryable = true,
+    ),
+)
+
 /** The paywall card with two installed apps one tap away. */
 @Preview(name = "Chat, quota exhausted with apps", showBackground = true, widthDp = 360, heightDp = 640)
 @Preview(
@@ -732,6 +757,7 @@ private fun ChatScreenPreview(
                 onComposerFocused = {},
                 onPrefillConsumed = {},
                 onDismissSuggestion = {},
+                onRetry = {},
                 onDictate = onDictate,
             )
         }

@@ -12,12 +12,11 @@ error; the client must synthesize a local failure rather than treat the
 turn as complete. Clients must ignore event `type`s they do not know.
 """
 
-from contextlib import aclosing
+import asyncio
 from dataclasses import replace
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sse_starlette.sse import EventSourceResponse
-from starlette.background import BackgroundTask
 
 from server.agent.loop import run_turn
 from server.agent.memory import FactMemory, NoopMemory
@@ -36,11 +35,32 @@ from server.agent.protocol import (
 from server.agent.quota import chat_quota
 from server.errors import AppError
 from server.loader import LoadedApp
+from server.logging_config import get_logger
 from server.models import UserApp
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, encode_cursor, older_than
 from server.sdk import AppContext, get_app_context
 
 router = APIRouter(prefix="/v1")
+logger = get_logger(__name__)
+
+# The turns still running. The event loop holds a task only weakly, and a turn whose client has
+# gone is referenced by nothing else.
+_turns: set[asyncio.Task[None]] = set()
+
+
+async def drain_chat_turns(timeout_seconds: float = 5.0) -> None:
+    """Give running turns a bounded chance to finish before Mongo closes (a deploy's restart).
+
+    A turn cut off here never stores its reply, and its message then answers every retry with
+    `turn_lost`. Five seconds of the container's ten-second stop grace: most turns end inside it.
+    """
+    tasks = set(_turns)
+    if not tasks:
+        return
+    try:
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout_seconds)
+    except TimeoutError:
+        logger.warning("chat_shutdown_drain_timed_out", pending_count=len(_turns))
 
 
 class ConversationPage(Page[ConversationOut]):
@@ -135,8 +155,6 @@ async def chat(
         FactMemory(model=model, settings=settings) if settings.memory_enabled and model is not None else NoopMemory()
     )
 
-    # Held outside `stream()` so the `background` task below can close this
-    # same generator object.
     events = run_turn(
         replace(ctx, timezone=body.timezone),
         body,
@@ -148,39 +166,32 @@ async def chat(
         model=model,
     )
 
-    # `aclosing` here is harmless but NOT what makes closing happen on
-    # disconnect -- it measures as a strict no-op, because sse-starlette
-    # signals a client disconnect by
-    # CANCELLING the task driving this response, not by closing `stream()`.
-    # Whenever that cancellation lands in sse-starlette's own `await
-    # send(...)` (reached anytime an event is already buffered -- the common
-    # case) rather than inside `stream().__anext__()`, both `stream()` and
-    # `events` are parked at their `yield`s, off that task's call stack, and
-    # this `async with` never runs its `__aexit__`. Measured: 21-22 leaked
-    # model rounds with only this guard in place.
+    # The turn runs in a task of its own, not in the response's. A client that stops listening --
+    # a dropped mobile connection is routine -- must not stop a turn whose tools may already have
+    # changed the user's data: it finishes and stores its reply, so the client's retry of the same
+    # message replays it (loop._replay) instead of running its tools a second time. sse-starlette
+    # cancels the response on a disconnect, which now cancels only a read of this queue.
+    # The cost: an abandoned turn spends its remaining model rounds, at most agent_max_rounds.
+    queue: asyncio.Queue[ChatEvent | None] = asyncio.Queue()
+
+    async def drive() -> None:
+        try:
+            async for event in events:
+                await queue.put(event)
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(drive())
+    _turns.add(task)
+    task.add_done_callback(_turns.discard)
+
     async def stream():
-        async with aclosing(events) as evs:
-            async for event in evs:
-                yield {"data": event.to_sse_data()}
+        while (event := await queue.get()) is not None:
+            yield {"data": event.to_sse_data()}
 
-    # This is what actually closes `events` on disconnect: `background` runs
-    # only after EventSourceResponse's whole task group has exited (cancelled
-    # tasks included), so by the time it runs nothing is inside `__anext__`
-    # anymore and this `aclose()` is race-free -- it is what reaches
-    # `_stream`'s `finally` in loop.py and cancels the abandoned producer.
-    # Measured: 0 further rounds, closed within one event loop tick of the
-    # disconnect.
-    #
-    # Must be this `async def` wrapper, NOT `BackgroundTask(events.aclose)`:
-    # starlette's `is_async_callable()` returns False for a bound
-    # async-generator `.aclose` method, so THAT form runs it in a threadpool
-    # and drops the returned coroutine unawaited -- a silent no-op (measured:
-    # 21 leaked rounds again, with every test still green). The broken form
-    # reads more naturally than this one; do not "simplify" back to it.
-    async def _close_events() -> None:
-        await events.aclose()
-
-    return EventSourceResponse(stream(), background=BackgroundTask(_close_events))
+    # A ping every 5 s, inside OkHttp's 10 s read timeout: at sse-starlette's default 15 s, a model
+    # round slower than 10 s read as a dead connection to the client while the turn went on here.
+    return EventSourceResponse(stream(), ping=5)
 
 
 @router.get("/conversations", response_model=ConversationPage)

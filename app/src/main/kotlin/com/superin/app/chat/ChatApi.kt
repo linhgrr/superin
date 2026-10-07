@@ -45,8 +45,11 @@ interface ChatApi {
      * ApiException by PlatformHttp's response validator rather than arriving as an
      * event. A stream that ends without `done` or `error` throws
      * [ChatStreamTruncatedException].
+     *
+     * [clientMessageId] names the message, the same on every retry of it: the server runs a
+     * message's turn once, and answers a retry by replaying it.
      */
-    fun send(message: String, conversationId: String?): Flow<ChatEvent>
+    fun send(message: String, conversationId: String?, clientMessageId: String? = null): Flow<ChatEvent>
 
     suspend fun conversations(cursor: String? = null, limit: Int? = null): ConversationPage
 
@@ -81,48 +84,50 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
     // Do not expect the tests to defend this: MockEngine answers on whatever context the
     // test drives it with, so the suite stays green either way. It has to be checked by
     // reading Ktor, which is worth doing whenever Ktor moves.
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = channelFlow {
-        // The loop deliberately reads on past a terminal event instead of breaking. The
-        // contract only obliges the client to notice EOF *without* one, and breaking
-        // early would race `execute`'s unconditional `rawContent.cancel()` against OkHttp
-        // returning the connection to its pool -- forfeiting connection reuse on every turn
-        // to guard against a backend misbehaviour that does not exist (`server/agent/api.py`
-        // sends nothing after `done`/`error`).
-        var sawTerminalEvent = false
-        client.preparePost("/v1/chat") {
-            accept(ContentType.Text.EventStream)
-            setBody(
-                ChatRequest(
-                    message = message,
-                    conversationId = conversationId,
-                    timezone = ZoneId.systemDefault().id,
-                ),
-            )
-        }.execute { response ->
-            // Named `body`, not `channel`: `send` below is ProducerScope's, and having a
-            // local called `channel` next to it invites a misreading.
-            val body = response.bodyAsChannel()
-            while (true) {
-                val line = body.readLine(LineEnding.Lenient) ?: break
-                if (!line.startsWith("data:")) continue
-                val data = line.removePrefix("data:").trim()
-                // An event this app version does not understand is skipped, not
-                // fatal: the backend may learn new event types before this build is
-                // updated. ignoreUnknownKeys on PlatformJson covers new *fields*;
-                // this covers a new `type` (an unrecognized enum value fails
-                // decoding entirely, so the whole event -- not just the field --
-                // is dropped).
-                val event = runCatching {
-                    http.json.decodeFromString<ChatEvent>(data)
-                }.getOrNull() ?: continue
-                if (event.type == ChatEvent.Type.done || event.type == ChatEvent.Type.error) {
-                    sawTerminalEvent = true
+    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> =
+        channelFlow {
+            // The loop deliberately reads on past a terminal event instead of breaking. The
+            // contract only obliges the client to notice EOF *without* one, and breaking
+            // early would race `execute`'s unconditional `rawContent.cancel()` against OkHttp
+            // returning the connection to its pool -- forfeiting connection reuse on every turn
+            // to guard against a backend misbehaviour that does not exist (`server/agent/api.py`
+            // sends nothing after `done`/`error`).
+            var sawTerminalEvent = false
+            client.preparePost("/v1/chat") {
+                accept(ContentType.Text.EventStream)
+                setBody(
+                    ChatRequest(
+                        message = message,
+                        conversationId = conversationId,
+                        timezone = ZoneId.systemDefault().id,
+                        clientMessageId = clientMessageId,
+                    ),
+                )
+            }.execute { response ->
+                // Named `body`, not `channel`: `send` below is ProducerScope's, and having a
+                // local called `channel` next to it invites a misreading.
+                val body = response.bodyAsChannel()
+                while (true) {
+                    val line = body.readLine(LineEnding.Lenient) ?: break
+                    if (!line.startsWith("data:")) continue
+                    val data = line.removePrefix("data:").trim()
+                    // An event this app version does not understand is skipped, not
+                    // fatal: the backend may learn new event types before this build is
+                    // updated. ignoreUnknownKeys on PlatformJson covers new *fields*;
+                    // this covers a new `type` (an unrecognized enum value fails
+                    // decoding entirely, so the whole event -- not just the field --
+                    // is dropped).
+                    val event = runCatching {
+                        http.json.decodeFromString<ChatEvent>(data)
+                    }.getOrNull() ?: continue
+                    if (event.type == ChatEvent.Type.done || event.type == ChatEvent.Type.error) {
+                        sawTerminalEvent = true
+                    }
+                    send(event)
                 }
-                send(event)
             }
+            if (!sawTerminalEvent) throw ChatStreamTruncatedException()
         }
-        if (!sawTerminalEvent) throw ChatStreamTruncatedException()
-    }
 
     override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage =
         client.get("/v1/conversations") {

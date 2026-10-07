@@ -104,12 +104,25 @@ class Message(Document):
     # Apps the agent proposed installing in this turn (spec §2.7, §8.2): reopening a
     # conversation shows the suggestion card again.
     suggested_apps: list[str] = Field(default_factory=list)
+    # A user message's id as the client minted it, the same on every retry of that message: what
+    # makes a retry replay the turn instead of running its tools again. Null from older clients.
+    client_message_id: str | None = None
+    # An assistant message's user message (its id), so a retry finds the reply to replay.
+    reply_to: str | None = None
+    # How an assistant message's turn ended, when it ended in a stream error: a replay ends the same way.
+    error_code: str | None = None
     created_at: UtcMillis = Field(default_factory=utc_now)
 
     class Settings:
         name = "messages"
         indexes = [
             IndexModel([("user_id", 1), ("conversation_id", 1), ("created_at", 1), ("_id", 1)]),
+            # Partial rather than sparse: a null is stored, and a sparse unique index counts nulls.
+            IndexModel(
+                [("user_id", 1), ("client_message_id", 1)],
+                unique=True,
+                partialFilterExpression={"client_message_id": {"$type": "string"}},
+            ),
         ]
 
 

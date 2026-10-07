@@ -69,6 +69,22 @@ class ChatApiTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun `a chat request carries the message's key`() = runTest {
+        val sent = mutableListOf<String>()
+        val api = chatApi(
+            body = """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+            onRequest = { request ->
+                val body = (request.body as TextContent).text
+                sent += Json.parseToJsonElement(body).jsonObject.getValue("client_message_id").jsonPrimitive.content
+            },
+        )
+
+        api.send("hi", null, "k-1").toList()
+
+        assertEquals(listOf("k-1"), sent)
+    }
+
+    @Test
     fun `each chat request carries the current system timezone`() = runTest {
         val originalTimezone = TimeZone.getDefault()
         val sentTimezones = mutableListOf<String>()

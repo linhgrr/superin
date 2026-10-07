@@ -131,7 +131,7 @@ private class LabelledEntry(id: String) : AppEntry by TestAppEntry(id) {
  * @param beforeReply suspends the reply, so a test can look at a turn still in flight.
  */
 private class OneReplyChatApi(private val history: ChatApi, private val beforeReply: suspend () -> Unit) : ChatApi {
-    override fun send(message: String, conversationId: String?): Flow<ChatEvent> = flow {
+    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
         beforeReply()
         emit(ChatEvent(type = ChatEvent.Type.text, text = "da them"))
         emit(ChatEvent(type = ChatEvent.Type.done))

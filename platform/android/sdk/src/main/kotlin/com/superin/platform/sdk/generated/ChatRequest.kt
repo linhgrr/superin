@@ -27,6 +27,7 @@ import kotlinx.serialization.Contextual
  * @param message 
  * @param conversationId 
  * @param timezone 
+ * @param clientMessageId 
  */
 @Serializable
 
@@ -39,7 +40,10 @@ data class ChatRequest (
     val conversationId: kotlin.String? = null,
 
     @SerialName(value = "timezone")
-    val timezone: kotlin.String? = null
+    val timezone: kotlin.String? = null,
+
+    @SerialName(value = "client_message_id")
+    val clientMessageId: kotlin.String? = null
 
 ) {
 

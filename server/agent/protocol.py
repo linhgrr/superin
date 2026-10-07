@@ -24,6 +24,9 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4_000)
     conversation_id: str | None = None
     timezone: str | None = None
+    # Minted by the client once per message and resent on every retry of it: a retry of a turn
+    # the server already ran replays it rather than running its tools again.
+    client_message_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @field_validator("message")
     @classmethod

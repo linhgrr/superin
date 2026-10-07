@@ -30,7 +30,7 @@ import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import replace
-from datetime import UTC
+from datetime import UTC, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -45,6 +45,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
+from pymongo.errors import DuplicateKeyError
 
 from server.agent.memory import MemoryProvider
 from server.agent.models import AgentAction, ChatCard, Conversation, Message, ToolCallRecord
@@ -175,6 +176,14 @@ async def run_turn(
     # already committed. Only `Exception`, so a cancellation
     # (`CancelledError`/`GeneratorExit`) still propagates.
     try:
+        key = request.client_message_id
+        prompt = await ctx.repo(Message).find_one(Message.client_message_id == key) if key else None
+        if prompt is not None:
+            # A retry of a message the server already has: its tools ran once, and they run once.
+            async for event in _replay(ctx, prompt):
+                yield event
+            return
+
         conversation = await _resolve_conversation(ctx, request.conversation_id)
         if conversation is None:
             # An unknown conversation id is a client mistake, not a
@@ -187,7 +196,19 @@ async def run_turn(
         # about to answer isn't also replayed back as the last line of
         # "recent history" in the same prompt.
         history = await _history(ctx, conversation_id, max_chars=settings.prompt_history_chars)
-        await ctx.repo(Message).insert(conversation_id=conversation_id, role="user", content=request.message)
+        try:
+            prompt = await ctx.repo(Message).insert(
+                conversation_id=conversation_id, role="user", content=request.message, client_message_id=key
+            )
+        except DuplicateKeyError:
+            # The same message raced in on another request since the read above, and that one runs
+            # the turn. The conversation this one just opened for it would stay behind empty.
+            if request.conversation_id is None:
+                await ctx.repo(Conversation).delete(conversation_id)
+            prompt = await ctx.repo(Message).find_one(Message.client_message_id == key)
+            async for event in _replay(ctx, prompt):
+                yield event
+            return
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
         # caller's own toolset. The model can never widen it: a
@@ -306,6 +327,8 @@ async def run_turn(
             tool_calls=tool_records,
             cards=cards,
             suggested_apps=suggested,
+            reply_to=str(prompt.id),
+            error_code=error_code,
         )
         fields = {"updated_at": utc_now()}
         if conversation.title is None:
@@ -350,6 +373,44 @@ async def run_turn(
         yield ChatEvent.error(error_code)
     else:
         yield ChatEvent.done(message_id=str(assistant.id), conversation_id=conversation_id)
+
+
+# How long after its message a turn may still be running: past the slowest turn the round cap allows.
+_REPLAY_WAIT_SECONDS = 120.0
+_REPLAY_POLL_SECONDS = 0.5
+
+
+async def _replay(ctx: AppContext, prompt: Message) -> AsyncIterator[ChatEvent]:
+    """The turn that answered `prompt`, streamed again from what was stored: no model, no tools.
+
+    A retry usually arrives while that turn still runs -- the client lost the stream, the server
+    did not stop (api.py) -- so it waits for the reply to be stored first. The wait runs from the
+    message's own time, not the retry's: a turn that never stored a reply (the process died
+    mid-turn, its setup or its persistence failed) is lost, and every later retry says so at once
+    rather than waiting again. Lost is not retryable under the same key -- its tools may have run.
+    """
+    # ponytail: polls Mongo; an in-process wait on the running turn if replays ever get common.
+    deadline = prompt.created_at + timedelta(seconds=_REPLAY_WAIT_SECONDS)
+    while (reply := await ctx.repo(Message).find_one(Message.reply_to == str(prompt.id))) is None:
+        if utc_now() >= deadline:
+            yield ChatEvent.error("turn_lost")
+            return
+        await asyncio.sleep(_REPLAY_POLL_SECONDS)
+    for record in reply.tool_calls:
+        yield ChatEvent.tool_started(record.tool)
+        yield ChatEvent.tool_finished(record.tool, record.ok)
+    for card in reply.cards:
+        yield ChatEvent.card_event(card)
+    for app_id in reply.suggested_apps:
+        yield ChatEvent.app_suggestion(app_id)
+    if reply.content:
+        # Stored joined, so one chunk reads exactly as the live ones did once joined.
+        yield ChatEvent.text_delta(reply.content)
+    if reply.error_code is not None:
+        # The turn failed after doing what it did; its replay fails the same way, not as a success.
+        yield ChatEvent.error(reply.error_code)
+    else:
+        yield ChatEvent.done(message_id=str(reply.id), conversation_id=reply.conversation_id)
 
 
 _STREAM_DONE = object()  # sentinel: the producer task has nothing more to send
