@@ -11,9 +11,10 @@ async def test_legal_page_is_served_in_both_languages_without_sign_in(client, pa
 
 
 async def test_privacy_has_the_deletion_anchor_play_links_to(client):
-    # Play Console's Data safety "delete account URL" is /legal/privacy#delete-account.
+    # Play Console's Data safety links /legal/privacy#delete-account and #delete-data.
     text = (await client.get("/legal/privacy")).text
-    assert 'id="delete-account"' in text and 'id="xoa-tai-khoan"' in text
+    for anchor in ("delete-account", "xoa-tai-khoan", "delete-data", "xoa-du-lieu"):
+        assert f'id="{anchor}"' in text
 
 
 async def test_only_the_two_legal_pages_exist(client):
