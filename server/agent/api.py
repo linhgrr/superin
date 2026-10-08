@@ -16,11 +16,12 @@ import asyncio
 from dataclasses import replace
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pymongo.errors import DuplicateKeyError
 from sse_starlette.sse import EventSourceResponse
 
 from server.agent.loop import run_turn
 from server.agent.memory import FactMemory, NoopMemory
-from server.agent.models import AgentAction, Conversation, Message
+from server.agent.models import AgentAction, Conversation, Message, Report
 from server.agent.platform_tools import first_sentence, suggest_tool
 from server.agent.protocol import (
     ActivityOut,
@@ -28,6 +29,7 @@ from server.agent.protocol import (
     ChatRequest,
     ConversationOut,
     MessageOut,
+    ReportRequest,
     to_activity_out,
     to_conversation_out,
     to_message_out,
@@ -262,4 +264,26 @@ async def delete_conversation(conversation_id: str, ctx: AppContext = Depends(ge
     # ponytail: no conversation_id index on agent_actions; the user_id prefix bounds this scan.
     await ctx.repo(AgentAction).find(AgentAction.conversation_id == conversation_id).delete()
     await ctx.repo(Conversation).delete(conversation_id)
+    return Response(status_code=204)
+
+
+@router.post("/chat/messages/{message_id}/report", status_code=204)
+async def report_message(message_id: str, body: ReportRequest, ctx: AppContext = Depends(get_app_context)) -> Response:
+    """Flags an assistant reply for the owner's review. Idempotent: a second report is a no-op."""
+    message = await ctx.repo(Message).get(message_id)
+    if message is None or message.role != "assistant":
+        # Another user's message, a missing one and the user's own words: the same answer.
+        raise AppError("not_found", status_code=404)
+    try:
+        await ctx.repo(Report).insert(
+            message_id=message_id,
+            conversation_id=message.conversation_id,
+            text=message.content,
+            reason=body.reason,
+            note=(body.note or "").strip() or None,
+        )
+    except DuplicateKeyError:
+        return Response(status_code=204)
+    # The owner's review queue: grep the logs, then read the row in `reports`.
+    logger.info("ai_reply_reported", user_id=ctx.user_id, message_id=message_id, reason=body.reason)
     return Response(status_code=204)

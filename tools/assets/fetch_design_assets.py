@@ -47,6 +47,7 @@ ICONS = [
     "history",
     "add_comment",
     "content_copy",
+    "flag",
     "sync",
     "expand_more",
     "add",

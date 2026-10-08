@@ -10,7 +10,7 @@ from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
 from server.agent.api import chat
-from server.agent.models import AgentAction, Conversation, Message
+from server.agent.models import AgentAction, Conversation, Message, Report
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
@@ -684,3 +684,58 @@ async def test_deleting_a_conversation_removes_its_activity(clean_db):
         await c.delete(f"/v1/conversations/{gone}", headers=headers)
         left = [a.conversation_id for a in await AgentAction.find().to_list()]
     assert left == [kept]
+
+
+async def _reply_id(c, user_id: str) -> str:
+    resp = await c.post("/v1/chat", json={"message": "x"}, headers=auth_headers(user_id))
+    return sse_events(resp.text)[-1]["message_id"]
+
+
+async def test_reporting_a_reply_stores_it_with_the_reply_text(clean_db):
+    async for c in _client(_app()):
+        message_id = await _reply_id(c, "d1")
+        resp = await c.post(
+            f"/v1/chat/messages/{message_id}/report",
+            json={"reason": "offensive", "note": "  rude  "},
+            headers=auth_headers("d1"),
+        )
+        reports = await Report.find(Report.user_id == "d1").to_list()
+    assert resp.status_code == 204
+    assert [(r.message_id, r.text, r.reason, r.note) for r in reports] == [
+        (message_id, "Xin chào", "offensive", "rude")
+    ]
+
+
+async def test_reporting_a_reply_twice_leaves_one_report(clean_db):
+    async for c in _client(_app()):
+        message_id = await _reply_id(c, "d1")
+        for reason in ("offensive", "other"):
+            resp = await c.post(
+                f"/v1/chat/messages/{message_id}/report", json={"reason": reason}, headers=auth_headers("d1")
+            )
+            assert resp.status_code == 204
+        reports = await Report.find(Report.user_id == "d1").to_list()
+    assert [r.reason for r in reports] == ["offensive"]
+
+
+async def test_another_users_reply_cannot_be_reported(clean_db):
+    async for c in _client(_app()):
+        message_id = await _reply_id(c, "d1")
+        resp = await c.post(
+            f"/v1/chat/messages/{message_id}/report", json={"reason": "other"}, headers=auth_headers("d2")
+        )
+        left = await Report.count()
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "not_found"
+    assert left == 0
+
+
+async def test_the_users_own_message_cannot_be_reported(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        mine = await c.post("/v1/chat", json={"message": "x"}, headers=headers)
+        conversation_id = sse_events(mine.text)[-1]["conversation_id"]
+        items = (await c.get(f"/v1/conversations/{conversation_id}/messages", headers=headers)).json()["items"]
+        user_message_id = next(m["id"] for m in items if m["role"] == "user")
+        resp = await c.post(f"/v1/chat/messages/{user_message_id}/report", json={"reason": "other"}, headers=headers)
+    assert resp.status_code == 404
