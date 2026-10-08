@@ -14,10 +14,15 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 # ChatCard lives in models because Message stores it; re-exported here as the wire contract.
-from server.agent.models import AgentAction, ChatCard, Conversation, Message
+from server.agent.models import AgentAction, ChatCard, Conversation, Message, ReportReason
 from server.sdk import UtcMillis
 
 EventType = Literal["text", "tool_started", "tool_finished", "card", "app_suggestion", "done", "error"]
+
+
+class ReportRequest(BaseModel):
+    reason: ReportReason
+    note: str | None = Field(default=None, max_length=500)
 
 
 class ChatRequest(BaseModel):

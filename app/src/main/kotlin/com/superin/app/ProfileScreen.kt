@@ -578,7 +578,7 @@ private fun AllowanceLines(entitlement: EntitlementOut) {
 }
 
 @Composable
-private fun RadioChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+internal fun RadioChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

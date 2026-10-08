@@ -12,6 +12,7 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
+import com.superin.platform.sdk.generated.ReportRequest
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
@@ -249,6 +250,8 @@ data class ChatUiState(
     val prefill: String? = null,
     /** Suggestion cards the user waved off ("Not now") in this transcript. */
     val dismissedSuggestions: Set<String> = emptySet(),
+    /** A one-off snackbar: a report's outcome. Cleared once shown. */
+    val notice: UserMessage? = null,
 )
 
 /**
@@ -432,7 +435,13 @@ class ChatViewModel(
                         if (id in m.suggestedApps) m else m.copy(suggestedApps = m.suggestedApps + id)
                     }
                 }
-                ChatEvent.Type.done -> conversationId = event.conversationId ?: conversationId
+                ChatEvent.Type.done -> {
+                    conversationId = event.conversationId ?: conversationId
+                    // The stored reply's id: what a report of this bubble names, before any reload.
+                    val messageId = event.messageId
+                    val key = turn.replyKey
+                    if (messageId != null && key != null) updateReply(key) { m -> m.copy(id = messageId) }
+                }
                 ChatEvent.Type.error ->
                     _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
                 ChatEvent.Type.tool_started -> {
@@ -672,6 +681,25 @@ class ChatViewModel(
      */
     fun clearError() {
         _state.update { it.copy(error = null, retryable = false) }
+    }
+
+    /** Reports an assistant reply (Play's AI-content policy); the outcome comes back as [ChatUiState.notice]. */
+    fun report(messageId: String, reason: ReportRequest.Reason, note: String) {
+        viewModelScope.launch {
+            val notice = try {
+                api.report(messageId, reason, note.trim().ifEmpty { null })
+                UserMessage(R.string.chat_report_sent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.toUserMessage()
+            }
+            _state.update { it.copy(notice = notice) }
+        }
+    }
+
+    fun clearNotice() {
+        _state.update { it.copy(notice = null) }
     }
 
     /** Asks the Chat screen to focus its composer once ("Ask Superin" from a plugin screen). */

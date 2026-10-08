@@ -145,4 +145,27 @@ class AgentAction(Document):
         ]
 
 
-AGENT_DOCUMENTS = [Conversation, Message, AgentAction]
+ReportReason = Literal["offensive", "misleading", "other"]
+
+
+class Report(Document):
+    """A user's flag on one assistant reply (Play's AI-Generated Content policy: in-app reporting).
+
+    `text` is the reply as it was when reported: deleting the conversation must not erase the
+    evidence the owner reviews. One per user and message -- a second report is a no-op.
+    """
+
+    user_id: str
+    message_id: str
+    conversation_id: str
+    text: str
+    reason: ReportReason
+    note: str | None = None
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "reports"
+        indexes = [IndexModel([("user_id", 1), ("message_id", 1)], unique=True)]
+
+
+AGENT_DOCUMENTS = [Conversation, Message, AgentAction, Report]

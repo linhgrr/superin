@@ -2,6 +2,9 @@ package com.superin.app.chat
 
 import android.content.ClipData
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -38,6 +41,7 @@ import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.accentOf
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.colors
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -58,6 +62,7 @@ internal fun ChatBubble(
     onInstall: (appId: String) -> Unit = {},
     onDismissSuggestion: (appId: String) -> Unit = {},
     retry: (() -> Unit)? = null,
+    onReport: (messageId: String) -> Unit = {},
 ) {
     if (message.fromUser) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -68,7 +73,7 @@ internal fun ChatBubble(
     } else {
         AgentTurn(
             message, entitledAppIds, bundled, platform, apps, onOpen, thinking,
-            dismissed, pendingInstalls, onInstall, onDismissSuggestion, retry,
+            dismissed, pendingInstalls, onInstall, onDismissSuggestion, retry, onReport,
         )
     }
 }
@@ -127,6 +132,7 @@ private fun AgentTurn(
     onInstall: (appId: String) -> Unit,
     onDismissSuggestion: (appId: String) -> Unit,
     retry: (() -> Unit)?,
+    onReport: (messageId: String) -> Unit,
 ) {
     val body = message.text.trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -178,6 +184,16 @@ private fun AgentTurn(
             )
             // Only where there is prose to copy: a button that copies "" is a lie.
             if (body.isNotEmpty()) CopyReplyButton(body)
+            // Only a stored reply can be reported: a live one gets its id from the stream's `done`,
+            // so the flag fades in as the turn ends rather than popping in.
+            val id = message.id
+            AnimatedVisibility(
+                visible = body.isNotEmpty() && id != null,
+                enter = fadeIn(Motion.fast()),
+                exit = fadeOut(Motion.fast()),
+            ) {
+                if (id != null) ReportReplyButton { onReport(id) }
+            }
         }
     }
 }
@@ -207,6 +223,20 @@ private fun CopyReplyButton(text: String) {
         Icon(
             painterResource(com.superin.platform.sdk.R.drawable.superin_ic_content_copy),
             contentDescription = stringResource(R.string.cd_copy_reply),
+        )
+    }
+}
+
+/** Opens the report sheet for a reply (Play's AI-content policy); styled as [CopyReplyButton]. */
+@Composable
+private fun ReportReplyButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+    ) {
+        Icon(
+            painterResource(com.superin.platform.sdk.R.drawable.superin_ic_flag),
+            contentDescription = stringResource(R.string.cd_report_reply),
         )
     }
 }
