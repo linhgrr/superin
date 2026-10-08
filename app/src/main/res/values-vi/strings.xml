@@ -80,6 +80,14 @@
     <string name="chat_history_delete_body">Toàn bộ tin nhắn trong đó sẽ bị xoá khỏi tài khoản của bạn.</string>
     <string name="cd_send">Gửi tin nhắn</string>
     <string name="cd_copy_reply">Sao chép câu trả lời</string>
+    <string name="cd_report_reply">Báo cáo câu trả lời</string>
+    <string name="chat_report_title">Báo cáo câu trả lời này</string>
+    <string name="chat_report_reason_offensive">Xúc phạm hoặc có hại</string>
+    <string name="chat_report_reason_misleading">Sai hoặc gây hiểu lầm</string>
+    <string name="chat_report_reason_other">Lý do khác</string>
+    <string name="chat_report_note">Thêm ghi chú (không bắt buộc)</string>
+    <string name="chat_report_send">Gửi báo cáo</string>
+    <string name="chat_report_sent">Cảm ơn bạn. Chúng tôi sẽ xem xét câu trả lời này.</string>
     <string name="cd_new_conversation">Tạo hội thoại mới</string>
     <string name="settings_language_system">Theo hệ thống</string>
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>

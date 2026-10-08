@@ -11,7 +11,9 @@ import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
+import com.superin.platform.sdk.generated.ReportRequest
 import com.superin.platform.sdk.generated.ToolCallOut
+import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -62,6 +64,8 @@ private class FakeChatApi(
     private val messagePages: Map<Pair<String, String?>, MessagePage> = emptyMap(),
     // Thrown by every deleteConversation() call, after it is recorded.
     private val deleteFail: Throwable? = null,
+    // Thrown by every report() call, after it is recorded.
+    private val reportFail: Throwable? = null,
 ) : ChatApi {
     var lastConversationId: String? = null
         private set
@@ -99,6 +103,13 @@ private class FakeChatApi(
     override suspend fun deleteConversation(conversationId: String) {
         deleted += conversationId
         deleteFail?.let { throw it }
+    }
+
+    val reports = mutableListOf<Triple<String, ReportRequest.Reason, String?>>()
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) {
+        reports += Triple(messageId, reason, note)
+        reportFail?.let { throw it }
     }
 }
 
@@ -139,6 +150,8 @@ private class AttemptsChatApi(vararg attempts: Attempt) : ChatApi {
         throw NotImplementedError("not exercised by these tests")
 
     override suspend fun deleteConversation(conversationId: String) = Unit
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) = Unit
 }
 
 private fun toolStarted(tool: String) = ChatEvent(type = ChatEvent.Type.tool_started, tool = tool)
@@ -327,6 +340,43 @@ class ChatViewModelTest {
         vm.send("two")
         dispatcher.scheduler.advanceUntilIdle()
         assertEquals("conv-1", api.lastConversationId)
+    }
+
+    @Test
+    fun `done names the live reply, so it can be reported before any reload`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi(listOf(text("a"), done("m-1", "conv-1"))))
+        vm.send("one")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("m-1", vm.state.value.messages.last().id)
+    }
+
+    @Test
+    fun `a report sends a trimmed note and thanks the user`() = runTest(dispatcher) {
+        val api = FakeChatApi()
+        val vm = ChatViewModel(api)
+        vm.report("m-1", ReportRequest.Reason.offensive, "  rude  ")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(Triple("m-1", ReportRequest.Reason.offensive, "rude")), api.reports)
+        assertEquals(UserMessage(R.string.chat_report_sent), vm.state.value.notice)
+        vm.clearNotice()
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun `a blank note is sent as no note`() = runTest(dispatcher) {
+        val api = FakeChatApi()
+        ChatViewModel(api).report("m-1", ReportRequest.Reason.other, "   ")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(api.reports.single().third)
+    }
+
+    @Test
+    fun `a failed report says why instead of thanking`() = runTest(dispatcher) {
+        val failure = ApiException(ApiError("not_found"), 404)
+        val vm = ChatViewModel(FakeChatApi(reportFail = failure))
+        vm.report("m-1", ReportRequest.Reason.misleading, "")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(failure.toUserMessage(), vm.state.value.notice)
     }
 
     @Test
@@ -563,6 +613,8 @@ class ChatViewModelTest {
                 throw NotImplementedError("not exercised by ChatViewModel")
 
             override suspend fun deleteConversation(conversationId: String) = Unit
+
+            override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) = Unit
         }
         val vm = ChatViewModel(api)
         vm.send("one")

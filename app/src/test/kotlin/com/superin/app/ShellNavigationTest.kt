@@ -48,6 +48,7 @@ import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
+import com.superin.platform.sdk.generated.ReportRequest
 import com.superin.platform.sdk.generated.TokenPair
 import com.superin.platform.sdk.ui.SCROLL_EDGE_TAG
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -146,6 +147,8 @@ private class OneReplyChatApi(private val history: ChatApi, private val beforeRe
         history.messages(conversationId, cursor, limit)
 
     override suspend fun deleteConversation(conversationId: String) = Unit
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) = Unit
 }
 
 /**

@@ -43,11 +43,13 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.EntitlementOut
+import com.superin.platform.sdk.generated.ReportRequest
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.SuperinLoadMoreRow
+import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.appIconOf
 import com.superin.platform.sdk.ui.theme.AnimatedRow
@@ -135,6 +137,8 @@ fun ChatRoute(
         onPrefillConsumed = vm::consumePrefill,
         onDismissSuggestion = vm::dismissSuggestion,
         onRetry = vm::retry,
+        onReport = vm::report,
+        onNoticeShown = vm::clearNotice,
         onDictate = dictate,
         dictated = dictated,
         onDictationConsumed = { dictated = null },
@@ -180,6 +184,10 @@ fun ChatScreen(
     /** The composer took the [ChatUiState.prefill] handed over; the hand-over is spent. */
     onPrefillConsumed: () -> Unit,
     onDismissSuggestion: (appId: String) -> Unit,
+    /** Sends a report of an assistant reply; its outcome comes back as [ChatUiState.notice]. */
+    onReport: (messageId: String, reason: ReportRequest.Reason, note: String) -> Unit,
+    /** The [ChatUiState.notice] snackbar has been shown; the notice is spent. */
+    onNoticeShown: () -> Unit,
     /** Fetches the answer a [ChatUiState.retryable] error lost; offered on the error row only then. */
     onRetry: () -> Unit = {},
     /** Starts the system recognizer; null when the device has none, which hides the mic. */
@@ -190,6 +198,9 @@ fun ChatScreen(
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // The reply being reported, by its stored id; non-null shows the report sheet.
+    var reporting by rememberSaveable { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
     val composerFocus = remember { FocusRequester() }
     LaunchedEffect(state.focusComposer) {
         if (state.focusComposer) {
@@ -327,6 +338,7 @@ fun ChatScreen(
             // No imePadding: the accessory rides the keyboard by the union rule, and both together
             // would float the composer a tab bar's height above it (spec §2's IME rule).
             SuperinScaffold(
+                snackbarHostState = snackbar,
                 accessory = {
                     Column {
                         // AnimatedContent keeps the outgoing row composed through its exit, so it
@@ -452,6 +464,7 @@ fun ChatScreen(
                                         onInstall = onInstall,
                                         onDismissSuggestion = onDismissSuggestion,
                                         retry = retry,
+                                        onReport = { reporting = it },
                                     )
                                 }
                             }
@@ -492,6 +505,16 @@ fun ChatScreen(
             onDismiss = { appsSheetOpen = false },
         )
     }
+    reporting?.let { messageId ->
+        ReportReplySheet(
+            onSend = { reason, note ->
+                onReport(messageId, reason, note)
+                reporting = null
+            },
+            onDismiss = { reporting = null },
+        )
+    }
+    SuperinMessageSnackbar(state.notice, snackbar, onShown = onNoticeShown)
 }
 
 /** A prompt that sends as it is, unless a turn is already streaming. */
@@ -758,6 +781,8 @@ private fun ChatScreenPreview(
                 onPrefillConsumed = {},
                 onDismissSuggestion = {},
                 onRetry = {},
+                onReport = { _, _, _ -> },
+                onNoticeShown = {},
                 onDictate = onDictate,
             )
         }

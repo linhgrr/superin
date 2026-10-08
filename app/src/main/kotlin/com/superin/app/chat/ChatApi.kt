@@ -5,12 +5,14 @@ import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ChatRequest
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
+import com.superin.platform.sdk.generated.ReportRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.accept
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.post
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
@@ -56,6 +58,9 @@ interface ChatApi {
     suspend fun messages(conversationId: String, cursor: String? = null, limit: Int? = null): MessagePage
 
     suspend fun deleteConversation(conversationId: String)
+
+    /** Flags an assistant reply for review. Idempotent: reporting it again is not an error. */
+    suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?)
 }
 
 class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
@@ -143,5 +148,9 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
 
     override suspend fun deleteConversation(conversationId: String) {
         client.delete("/v1/conversations/$conversationId")
+    }
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) {
+        client.post("/v1/chat/messages/$messageId/report") { setBody(ReportRequest(reason, note)) }
     }
 }

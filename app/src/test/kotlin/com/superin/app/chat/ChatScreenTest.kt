@@ -74,6 +74,7 @@ import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.EntitlementOut
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.MessagePage
+import com.superin.platform.sdk.generated.ReportRequest
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -153,6 +154,8 @@ private class ScriptedChatApi(
     override suspend fun deleteConversation(conversationId: String) {
         deleted += conversationId
     }
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) = Unit
 }
 
 private val testPlatform =
@@ -382,6 +385,8 @@ class ChatScreenTest {
                     onComposerFocused = {},
                     onPrefillConsumed = {},
                     onDismissSuggestion = {},
+                    onReport = { _, _, _ -> },
+                    onNoticeShown = {},
                 )
             }
         }
@@ -391,6 +396,41 @@ class ChatScreenTest {
         compose.onNodeWithText(string(R.string.chat_suggest_installed, "Notes"), useUnmergedTree = true).assertExists()
         compose.onNodeWithText(string(R.string.chat_suggest_try_again)).performClick()
         assertEquals(listOf("take a note"), sent)
+    }
+
+    @Test
+    fun `only a stored reply offers the report button`() {
+        val state = ChatUiState(
+            messages = listOf(
+                ChatMessage("stored", fromUser = false, id = "a1"),
+                ChatMessage("still live", fromUser = false),
+            ),
+        )
+        renderScreen(state, entitlement = null)
+
+        compose.onAllNodesWithContentDescription(string(R.string.cd_copy_reply)).assertCountEquals(2)
+        compose.onAllNodesWithContentDescription(string(R.string.cd_report_reply)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `reporting a reply needs a reason, then sends it with that reply's id`() {
+        val reports = mutableListOf<Pair<String, ReportRequest.Reason>>()
+        renderScreen(
+            mutableStateOf(ChatUiState(messages = listOf(ChatMessage("stored", fromUser = false, id = "a1")))),
+            mutableStateOf(null),
+            onReport = { id, reason, _ -> reports += id to reason },
+        )
+
+        compose.onNodeWithContentDescription(string(R.string.cd_report_reply)).performClick()
+        compose.onNodeWithText(string(R.string.chat_report_title)).assertIsDisplayed()
+        val send = compose.onNodeWithText(string(R.string.chat_report_send))
+        send.assertIsNotEnabled()
+
+        compose.onNodeWithText(string(R.string.chat_report_reason_misleading)).performClick()
+        send.assertIsEnabled().performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("a1" to ReportRequest.Reason.misleading), reports)
     }
 
     @Test
@@ -461,6 +501,7 @@ class ChatScreenTest {
         dictated: State<String?> = mutableStateOf(null),
         onDictationConsumed: () -> Unit = {},
         chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
+        onReport: (String, ReportRequest.Reason, String) -> Unit = { _, _, _ -> },
     ) {
         compose.setContent {
             CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -489,6 +530,8 @@ class ChatScreenTest {
                         onComposerFocused = {},
                         onPrefillConsumed = onPrefillConsumed,
                         onDismissSuggestion = onDismissSuggestion,
+                        onReport = onReport,
+                        onNoticeShown = {},
                         onDictate = onDictate,
                         dictated = dictated.value,
                         onDictationConsumed = onDictationConsumed,
