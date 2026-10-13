@@ -63,7 +63,11 @@ interface ChatApi {
     suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?)
 }
 
-class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
+/**
+ * [is24Hour] is the device's 12/24-hour setting, read per turn: the cards draw their times with it,
+ * so the reply's clock times are asked to match.
+ */
+class ChatApiImpl(private val http: PlatformHttp, private val is24Hour: () -> Boolean) : ChatApi {
     private val client: HttpClient = http.client
 
     // Reads the SSE body by hand (a `data:` line per event, blank lines between) rather
@@ -105,6 +109,7 @@ class ChatApiImpl(private val http: PlatformHttp) : ChatApi {
                         message = message,
                         conversationId = conversationId,
                         timezone = ZoneId.systemDefault().id,
+                        clock = if (is24Hour()) ChatRequest.Clock._24h else ChatRequest.Clock._12h,
                         clientMessageId = clientMessageId,
                     ),
                 )

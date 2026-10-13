@@ -87,7 +87,7 @@ internal fun JournalChatCard(card: EntryCard, today: LocalDate, onOpen: (() -> U
             Column {
                 Text(stringResource(card.mood.heading), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    stringResource(card.mood.subline),
+                    stringResource(R.string.journal_mood_subline, stringResource(card.mood.label)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

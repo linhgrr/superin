@@ -1,6 +1,7 @@
 package com.superin.app.auth
 
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,15 +45,15 @@ class AuthViewModel(
                 _state.value = SignInUiState.Idle
             } catch (e: GetCredentialCancellationException) {
                 _state.value = SignInUiState.Idle // user dismissed the sheet; not an error
-            } catch (e: NoCredentialException) {
-                // Its own arm because the generic one below is wrong for it: nothing here
-                // is an ApiException or a SerializationException, so `toUserMessage()`
-                // falls through to the network message -- and "check your connection" is
-                // the one answer guaranteed not to help someone whose device simply has
-                // no Google account on it. Distinct from the dismissal above too:
-                // declining the sheet is a decision, having no account is a blocker with
-                // something to do about it.
-                _state.value = SignInUiState.Error(UserMessage(R.string.sign_in_no_google_account))
+            } catch (e: GetCredentialException) {
+                // Its own arm because the generic one below is wrong for it: nothing here is an
+                // ApiException or a SerializationException, so `toUserMessage()` falls through to
+                // "check your connection". CredentialManagerGoogleIdTokenProvider logs the cause.
+                val message = when {
+                    e.isNoGoogleAccount() -> R.string.sign_in_no_google_account
+                    else -> R.string.sign_in_google_failed
+                }
+                _state.value = SignInUiState.Error(UserMessage(message))
             } catch (e: CancellationException) {
                 // Rethrow so structured concurrency holds (mirrors AuthService/TodoViewModel).
                 throw e
@@ -61,4 +62,18 @@ class AuthViewModel(
             }
         }
     }
+}
+
+/**
+ * True only when the device has no Google account to offer. A NoCredentialException also carries
+ * provider failures (an OAuth client mismatch is "[28444] Developer console is not set up
+ * correctly."), and telling someone with an account to add one sends them the wrong way. So it
+ * matches the two known no-account messages and nothing else: the framework's own (Android 14+,
+ * seen on an API 37 emulator with no account) and One Tap's status 16 below Android 14. A reworded
+ * message degrades to "try again", never to the wrong advice.
+ */
+internal fun GetCredentialException.isNoGoogleAccount(): Boolean {
+    if (this !is NoCredentialException) return false
+    val message = errorMessage?.toString() ?: return false
+    return message == "No credentials available" || message.contains("16: Cannot find a matching credential")
 }

@@ -71,6 +71,15 @@ def test_an_unknown_or_unsafe_timezone_falls_back_instead_of_rejecting_the_turn(
     assert ChatRequest(message="hi", timezone=value).timezone is None
 
 
+@pytest.mark.parametrize("value", ["12h", "24h"])
+def test_a_known_clock_is_kept(value):
+    assert ChatRequest(message="hi", clock=value).clock == value
+
+
+def test_an_unknown_clock_falls_back_instead_of_rejecting_the_turn():
+    assert ChatRequest(message="hi", clock="13h").clock is None
+
+
 def test_an_empty_message_is_rejected():
     with pytest.raises(ValidationError):
         ChatRequest(message="   ")

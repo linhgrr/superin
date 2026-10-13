@@ -46,6 +46,7 @@ private fun chatApi(
     body: String,
     status: HttpStatusCode = HttpStatusCode.OK,
     headers: Headers = SSE_HEADERS,
+    is24Hour: () -> Boolean = { false },
     onRequest: (HttpRequestData) -> Unit = {},
 ): ChatApi = ChatApiImpl(
     PlatformHttp(
@@ -56,6 +57,7 @@ private fun chatApi(
             respond(body, status, headers)
         },
     ),
+    is24Hour,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -107,6 +109,26 @@ class ChatApiTest {
         } finally {
             TimeZone.setDefault(originalTimezone)
         }
+    }
+
+    @Test
+    fun `each chat request carries the device 12 or 24 hour setting at send time`() = runTest {
+        var is24Hour = false
+        val sentClocks = mutableListOf<String>()
+        val api = chatApi(
+            body = """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+            onRequest = { request ->
+                val body = (request.body as TextContent).text
+                sentClocks += Json.parseToJsonElement(body).jsonObject.getValue("clock").jsonPrimitive.content
+            },
+            is24Hour = { is24Hour },
+        )
+
+        api.send("first", null).toList()
+        is24Hour = true
+        api.send("second", null).toList()
+
+        assertEquals(listOf("12h", "24h"), sentClocks)
     }
 
     @Test

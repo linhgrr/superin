@@ -16,7 +16,7 @@
     <string name="journal_tool_update">Updated a journal entry</string>
     <string name="journal_tool_delete">Deleted a journal entry</string>
 
-    <!-- A mood: its chip label, its heading ("Great day") and its subline ("Mood · Happy"), spec §5.3. -->
+    <!-- A mood: its chip label and its heading ("Great day"), spec §5.3. -->
     <string name="journal_mood_great">Great</string>
     <string name="journal_mood_good">Good</string>
     <string name="journal_mood_okay">Okay</string>
@@ -27,11 +27,8 @@
     <string name="journal_heading_okay">Okay day</string>
     <string name="journal_heading_low">Low day</string>
     <string name="journal_heading_bad">Bad day</string>
-    <string name="journal_subline_great">Mood · Happy</string>
-    <string name="journal_subline_good">Mood · Content</string>
-    <string name="journal_subline_okay">Mood · Neutral</string>
-    <string name="journal_subline_low">Mood · Down</string>
-    <string name="journal_subline_bad">Mood · Upset</string>
+    <!-- The chat card's subline: %1$s is the mood's chip label, so both surfaces name it alike. -->
+    <string name="journal_mood_subline">Mood · %1$s</string>
 
     <!-- Screen -->
     <string name="journal_mood_trend">Mood trend</string>

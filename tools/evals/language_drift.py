@@ -133,7 +133,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                 for _ in range(runs):
                     resp = await c.post(
                         "/v1/chat",
-                        json={"message": message, "timezone": "Asia/Ho_Chi_Minh"},
+                        json={"message": message, "timezone": "Asia/Ho_Chi_Minh", "clock": "12h"},
                         headers=headers,
                     )
                     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]

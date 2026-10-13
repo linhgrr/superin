@@ -93,6 +93,7 @@
     <string name="sign_in_google_button">Đăng nhập bằng Google</string>
     <string name="sign_in_error">Đăng nhập thất bại: %1$s</string>
     <string name="sign_in_no_google_account">Máy chưa có tài khoản Google nào. Thêm một tài khoản rồi đăng nhập lại.</string>
+    <string name="sign_in_google_failed">Google gặp sự cố. Hãy thử lại.</string>
     <string name="sign_in_tagline">Cứ nói, coi như xong</string>
     <string name="sign_in_feature_answers">Hỏi đáp &amp; soạn thảo tức thì</string>
     <string name="sign_in_feature_apps">App cho Superin thêm khả năng mới</string>

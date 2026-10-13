@@ -29,6 +29,9 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4_000)
     conversation_id: str | None = None
     timezone: str | None = None
+    # The device's 12/24-hour setting, which every card in the turn is drawn with: the reply's
+    # clock times follow it too. Absent from older clients.
+    clock: Literal["12h", "24h"] | None = None
     # Minted by the client once per message and resent on every retry of it: a retry of a turn
     # the server already ran replays it rather than running its tools again.
     client_message_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -47,6 +50,12 @@ class ChatRequest(BaseModel):
         from server.sdk.datetime_utils import known_timezone_or_none
 
         return known_timezone_or_none(value)
+
+    @field_validator("clock", mode="before")
+    @classmethod
+    def _known_clock_or_none(cls, value: object) -> object:
+        # Like the timezone: a value a newer client invents must not cost the user the turn.
+        return value if value in ("12h", "24h") else None
 
 
 class ChatEvent(BaseModel):
