@@ -97,7 +97,7 @@ class JournalChatCardTest {
             "Journal",
             "Entry saved",
             "Great day",
-            "Mood · Happy",
+            "Mood · Great",
             SAID,
             "Today",
             string(SdkR.string.superin_action_open),
@@ -108,22 +108,15 @@ class JournalChatCardTest {
     }
 
     @Test
-    fun `each mood reads its own heading and subline`() {
+    fun `each mood subline names it with the same word as the editor chip`() {
         compose.setContent {
             SuperinTheme {
                 Column { Mood.entries.forEach { JournalChatCard(SAVED.copy(mood = it), TODAY, null) } }
             }
         }
-        val expected = listOf(
-            "Great day" to "Mood · Happy",
-            "Good day" to "Mood · Content",
-            "Okay day" to "Mood · Neutral",
-            "Low day" to "Mood · Down",
-            "Bad day" to "Mood · Upset",
-        )
-        for ((heading, subline) in expected) {
-            compose.onNodeWithText(heading, useUnmergedTree = true).assertExists()
-            compose.onNodeWithText(subline, useUnmergedTree = true).assertExists()
+        for (mood in Mood.entries) {
+            compose.onNodeWithText(string(mood.heading), useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Mood · ${string(mood.label)}", useUnmergedTree = true).assertExists()
         }
     }
 
@@ -180,6 +173,6 @@ class JournalChatCardTest {
         // Both show the words (the excerpt, the fallback's title); only the journal card names a mood.
         compose.onAllNodesWithText(SAID, useUnmergedTree = true).assertCountEquals(2)
         compose.onAllNodesWithText("Great day", useUnmergedTree = true).assertCountEquals(1)
-        compose.onAllNodesWithText("Mood · Happy", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Mood · Great", useUnmergedTree = true).assertCountEquals(1)
     }
 }

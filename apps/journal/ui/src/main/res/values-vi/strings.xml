@@ -23,11 +23,8 @@
     <string name="journal_heading_okay">Ngày bình thường</string>
     <string name="journal_heading_low">Ngày buồn</string>
     <string name="journal_heading_bad">Ngày tệ</string>
-    <string name="journal_subline_great">Tâm trạng · Hạnh phúc</string>
-    <string name="journal_subline_good">Tâm trạng · Hài lòng</string>
-    <string name="journal_subline_okay">Tâm trạng · Bình thản</string>
-    <string name="journal_subline_low">Tâm trạng · Trầm xuống</string>
-    <string name="journal_subline_bad">Tâm trạng · Bực bội</string>
+    <!-- The chat card's subline: %1$s is the mood's chip label, so both surfaces name it alike. -->
+    <string name="journal_mood_subline">Tâm trạng · %1$s</string>
 
     <string name="journal_mood_trend">Xu hướng tâm trạng</string>
     <!-- Tiếng Việt chỉ có một dạng số nhiều. -->
