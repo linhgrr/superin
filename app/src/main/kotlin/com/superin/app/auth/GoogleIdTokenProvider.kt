@@ -1,8 +1,10 @@
 package com.superin.app.auth
 
 import android.content.Context
+import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
@@ -37,7 +39,14 @@ class CredentialManagerGoogleIdTokenProvider(private val context: Context, priva
             .setFilterByAuthorizedAccounts(false)
             .build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-        val result = CredentialManager.create(context).getCredential(context, request)
+        val result = try {
+            CredentialManager.create(context).getCredential(context, request)
+        } catch (e: GetCredentialException) {
+            // The screen shows a short message; the provider's own reason (a status code such as
+            // [28444] for an OAuth client mismatch) is only ever here.
+            Log.w(TAG, "getCredential failed: ${e.type}: ${e.errorMessage}", e)
+            throw e
+        }
         val credential = GoogleIdTokenCredential.createFrom(result.credential.data)
         // `id` is the account email in a Google ID token credential; `displayName` is the
         // full name. Either may be absent, so both stay nullable.
@@ -49,3 +58,5 @@ class CredentialManagerGoogleIdTokenProvider(private val context: Context, priva
         )
     }
 }
+
+private const val TAG = "GoogleSignIn"
