@@ -1,6 +1,7 @@
 package com.superin.app
 
 import android.content.Context
+import android.text.format.DateFormat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.superin.app.activity.ActivityApi
 import com.superin.app.auth.AuthService
@@ -66,8 +67,8 @@ class AppGraph(
      */
     val deviceId: String,
     /**
-     * Only reason this graph needs a [Context] at all: [PlayBillingClient] hands it
-     * straight to Play's `BillingClient.newBuilder`. Not a `val` -- nothing else here
+     * Needed twice: [PlayBillingClient] hands it straight to Play's `BillingClient.newBuilder`,
+     * and [chatApi] reads the device's 12/24-hour setting from it. Not a `val` -- nothing else here
      * or downstream reads it back, so keeping it constructor-only is the same "narrow
      * on purpose" call as [platformContext].
      */
@@ -94,7 +95,7 @@ class AppGraph(
     val storeApi = StoreApi(http)
     val activityApi = ActivityApi(http)
     val notificationApi = NotificationApi(http)
-    val chatApi: ChatApi = ChatApiImpl(http)
+    val chatApi: ChatApi = ChatApiImpl(http) { DateFormat.is24HourFormat(context) }
 
     val billingApi = BillingApi(http)
 

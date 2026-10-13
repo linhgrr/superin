@@ -141,7 +141,7 @@ def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
     return {"_truncated": text[:limit]}
 
 
-def _current_time_prompt(timezone_name: str | None) -> str:
+def _current_time_prompt(timezone_name: str | None, clock: str | None = None) -> str:
     zone_name = timezone_name or "UTC"
     try:
         zone = ZoneInfo(zone_name)
@@ -157,7 +157,14 @@ def _current_time_prompt(timezone_name: str | None) -> str:
     # `%A` follows process-global LC_TIME, so a dependency calling setlocale()
     # could silently put localized, non-ASCII model-facing text in this prompt.
     weekday = _WEEKDAY_NAMES[local_now.weekday()]
-    return f"Current time: {local_now:%Y-%m-%d %H:%M} ({weekday}), timezone {zone_name} (UTC{offset})."
+    # Spelled out rather than `%I %p`: `%p` follows LC_TIME just like `%A` does.
+    if clock == "12h":
+        hour = local_now.hour % 12 or 12
+        meridiem = "AM" if local_now.hour < 12 else "PM"
+        clock_time, rule = f"{hour}:{local_now:%M} {meridiem}", " Write clock times in 12-hour format with AM/PM."
+    else:
+        clock_time, rule = f"{local_now:%H:%M}", " Write clock times in 24-hour format." if clock == "24h" else ""
+    return f"Current time: {local_now:%Y-%m-%d} {clock_time} ({weekday}), timezone {zone_name} (UTC{offset}).{rule}"
 
 
 async def run_turn(
@@ -245,7 +252,7 @@ async def run_turn(
                 "Apps the user can install (not installed yet). When the user asks for something one of "
                 f"these does, call {SUGGEST_TOOL} with its id instead of saying you cannot:\n{lines}"
             )
-        prompt_parts.append(_current_time_prompt(request.timezone))
+        prompt_parts.append(_current_time_prompt(request.timezone, request.clock))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:

@@ -27,6 +27,7 @@ import kotlinx.serialization.Contextual
  * @param message 
  * @param conversationId 
  * @param timezone 
+ * @param clock 
  * @param clientMessageId 
  */
 @Serializable
@@ -42,10 +43,23 @@ data class ChatRequest (
     @SerialName(value = "timezone")
     val timezone: kotlin.String? = null,
 
+    @SerialName(value = "clock")
+    val clock: ChatRequest.Clock? = null,
+
     @SerialName(value = "client_message_id")
     val clientMessageId: kotlin.String? = null
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: _12h,_24h
+     */
+    @Serializable
+    enum class Clock(val value: kotlin.String) {
+        @SerialName(value = "12h") _12h("12h"),
+        @SerialName(value = "24h") _24h("24h");
+    }
 
 }

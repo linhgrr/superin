@@ -472,6 +472,57 @@ async def test_a_missing_timezone_makes_the_prompt_say_utc(agent_db, monkeypatch
     assert "Current time: 2026-09-09 17:42 (Wednesday), timezone UTC (UTC+00:00)." in seen["prompt"]
 
 
+@pytest.mark.parametrize(
+    ("clock", "line"),
+    [
+        (
+            "12h",
+            "Current time: 2026-09-08 5:51 PM (Tuesday), timezone UTC (UTC+00:00). "
+            "Write clock times in 12-hour format with AM/PM.",
+        ),
+        (
+            "24h",
+            "Current time: 2026-09-08 17:51 (Tuesday), timezone UTC (UTC+00:00). Write clock times in 24-hour format.",
+        ),
+    ],
+)
+async def test_the_prompt_states_the_time_on_the_devices_clock(agent_db, monkeypatch, clock, line):
+    # The cards in the same turn follow the device's 12/24-hour setting; the reply has to match them.
+    seen: dict[str, str] = {}
+    monkeypatch.setattr("server.agent.loop.utc_now", lambda: datetime(2026, 9, 8, 17, 51, tzinfo=UTC))
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="what time is it?", clock=clock),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+
+    assert line in seen["prompt"]
+
+
+async def test_a_12h_clock_says_12_at_noon_and_midnight(agent_db, monkeypatch):
+    seen: dict[str, str] = {}
+    monkeypatch.setattr("server.agent.loop.utc_now", lambda: datetime(2026, 9, 8, 0, 5, tzinfo=UTC))
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="what time is it?", clock="12h"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+
+    assert "2026-09-08 12:05 AM" in seen["prompt"]
+
+
 async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
     """Asserted on what the model receives, not on `Settings`.
 
