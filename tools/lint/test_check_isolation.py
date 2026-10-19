@@ -734,3 +734,19 @@ def test_web_type_only_multiline_and_star_forms_are_checked(tmp_path):
         'export * from "@/shell/c";\n'
     )
     assert len(_web(tmp_path, "apps/todo/x.ts", src)) == 3
+
+
+def test_web_registry_importing_plugins_and_platform_passes(tmp_path):
+    src = (
+        'import { todoEntry } from "@/apps/todo/TodoAppEntry";\nimport type { AppEntry } from "@/platform/AppEntry";\n'
+        'import en from "@/generated/strings/en.json";\nimport { readFileSync } from "node:fs";\nimport { PLUGINS } from "./registry";\n'
+    )
+    assert _web(tmp_path, "apps/registry.test.ts", src) == []
+
+
+def test_web_registry_importing_shell_is_caught(tmp_path):
+    assert len(_web(tmp_path, "apps/registry.ts", 'import { BUNDLED } from "@/shell/bundled";\n')) == 1
+
+
+def test_web_stray_file_directly_under_apps_is_caught(tmp_path):
+    assert len(_web(tmp_path, "apps/helpers.ts", "export const x = 1;\n")) == 1

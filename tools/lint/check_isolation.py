@@ -25,8 +25,9 @@ gate, not something a future change here is expected to close):
   `@/*`, a symlink, a bundler alias. Only literal specifiers are resolved.
   A template-literal specifier (`import(`@/shell/x`)`) is not read either.
 - Web file types: only `*.ts` and `*.tsx` are scanned; `.js`, `.jsx`, `.mts`
-  and `.cts` are not. A file directly under `web/src/apps/` (a plugin
-  registry) is unchecked by design: it has to import every plugin.
+  and `.cts` are not. Files directly under `web/src/apps/` are limited to
+  `registry.ts` and `registry.test.ts` by name, and those two may import
+  `@/apps/**`, `@/platform/**`, `@/generated/**` and packages.
 - Web false positives: specifier-looking text inside a string literal
   (`"import x from '@/shell/s'"`) is read as an import.
 
@@ -435,17 +436,24 @@ def _within(target: str, prefix: str) -> bool:
     return target == prefix or target.startswith(prefix + "/")
 
 
+# The only files directly under web/src/apps/: the list of plugins this build ships, and its conformance test.
+_WEB_REGISTRY_FILES = {"registry.ts", "registry.test.ts"}
+
+
 def check_web_sources(web_src: Path) -> list[str]:
     """web/src/apps/<id>/ reaches only platform, generated and itself (plus npm
-    packages); web/src/platform/ reaches neither the shell nor a plugin. Paths are
-    compared by component, so `apps/todo` never matches `apps/todo2`."""
+    packages); the registry directly under web/src/apps/ reaches every plugin, platform
+    and generated, never the shell; web/src/platform/ reaches neither the shell nor a
+    plugin. Paths are compared by component, so `apps/todo` never matches `apps/todo2`."""
     out: list[str] = []
     for area in ("apps", "platform"):
         for src in sorted(p for ext in ("*.ts", "*.tsx") for p in (web_src / area).rglob(ext)):
             rel = src.relative_to(web_src).as_posix()
             parts = rel.split("/")
-            if area == "apps" and len(parts) < 3:
-                continue  # not inside a plugin folder
+            registry = area == "apps" and len(parts) == 2
+            if registry and parts[1] not in _WEB_REGISTRY_FILES:
+                out.append(f"{src}: file nằm thẳng trong web/src/apps — chỉ registry.ts và registry.test.ts được ở đây")
+                continue
             own = f"apps/{parts[1]}"
             for spec in _web_specifiers(src.read_text(encoding="utf-8")):
                 if spec.startswith("@/"):
@@ -454,7 +462,10 @@ def check_web_sources(web_src: Path) -> list[str]:
                     target = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
                 else:
                     continue  # bare package
-                if area == "apps":
+                if registry:
+                    if not any(_within(target, ok) for ok in ("apps", "platform", "generated")):
+                        out.append(f"{src}: registry web import '{spec}' — registry chỉ được @/apps, @/platform và @/generated")
+                elif area == "apps":
                     if not any(_within(target, ok) for ok in ("platform", "generated", own)):
                         out.append(
                             f"{src}: plugin web '{parts[1]}' import '{spec}' — "

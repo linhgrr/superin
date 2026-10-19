@@ -111,7 +111,8 @@ type Settings = {
 
 function SignedIn({ services, settings }: { services: Services; settings: Settings }) {
   const route = useRoute();
-  const screen = screenOf(route);
+  // One params object per route (PluginDestinations.kt remember(raw)): a plugin's effects keyed on it stay put.
+  const screen = useMemo(() => screenOf(route), [route]);
   const [identity] = useState(loadIdentity);
   // The tab a detail or plugin was opened from: adjusted while rendering, so the pill never lags a frame.
   const [lastTab, setLastTab] = useState<TabRoute>("chat");
@@ -127,8 +128,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   useEffect(() => clearCardControllers, []);
   // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
   useVisualViewport();
+  const Entry = screen.kind === "plugin" && Object.hasOwn(BUNDLED_BY_ID, screen.appId) ? BUNDLED_BY_ID[screen.appId] : null;
   // MainActivity's deep-link rule: a plugin this build does not bundle lands on the Store.
-  const strayPlugin = screen.kind === "plugin" && !Object.hasOwn(BUNDLED_BY_ID, screen.appId) ? screen.appId : null;
+  const strayPlugin = screen.kind === "plugin" && !Entry ? screen.appId : null;
   useEffect(() => {
     if (strayPlugin) navigate("store", { replace: true });
   }, [strayPlugin]);
@@ -155,6 +157,11 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   const onPrompt = (text: string, sendNow: boolean) => {
     navigate("chat", { replace: true });
     services.chat.requestPrompt(text, sendNow);
+  };
+  // A plugin's avatar circle: Chat, with the composer focused.
+  const askSuperin = () => {
+    navigate("chat", { replace: true });
+    services.chat.requestComposerFocus();
   };
   // "Superin can now use X" (MainActivity's install banner): the install lands as an ability, its first
   // example one tap from Chat. Skipped on Chat itself, whose own card already says it; read at fire time,
@@ -184,8 +191,8 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     navigate("chat", { replace: true });
     services.chat.loadConversation(target.id);
   };
-  const key =
-    screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${screen.appId}`;
+  // A plugin keys on its whole route, params too: a card opening another item of the same app mounts a fresh screen.
+  const key = screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}`;
   return (
     <div className="relative h-full">
       <AnimatePresence mode="wait" initial={false}>
@@ -248,7 +255,11 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 <BillingRoute entitlement={services.entitlement} />
               )}
             </DetailChrome>
-          ) : null /* Plan 3 renders bundled plugins; an unbundled one is leaving for the Store. */}
+          ) : Entry ? (
+            <DetailChrome onBack={back} onAskSuperin={askSuperin}>
+              <Entry.Content platform={platform} params={screen.params} />
+            </DetailChrome>
+          ) : null /* an unbundled plugin is leaving for the Store */}
         </motion.div>
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
