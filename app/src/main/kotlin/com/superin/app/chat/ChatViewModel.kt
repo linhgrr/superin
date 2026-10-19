@@ -485,7 +485,8 @@ class ChatViewModel(
                 // would read as though there might be.
                 ScreenState.Error(e.toUserMessage())
             }
-            _state.update { it.copy(history = loaded) }
+            // A sheet closed while the page was in flight stays closed.
+            _state.update { if (it.history == null) it else it.copy(history = loaded) }
         }
     }
 
