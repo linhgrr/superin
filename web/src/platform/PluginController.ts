@@ -1,0 +1,120 @@
+"use client";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { toUserMessage } from "./errors";
+import { errorShown, failing, type ScreenState } from "./screenState";
+import type { UserMessage } from "./userMessage";
+
+/** A framework-free state holder: `getState` is stable between writes, so `useSyncExternalStore` can read it. */
+export class Observable<T> {
+  private listeners = new Set<() => void>();
+
+  constructor(protected state: T) {}
+
+  getState = (): T => this.state;
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  /** Replaces the state and notifies every subscriber. */
+  protected set(next: T): void {
+    this.state = next;
+    this.listeners.forEach((l) => l());
+  }
+}
+
+export function useControllerState<T>(c: Observable<T>): T {
+  return useSyncExternalStore(c.subscribe, c.getState, c.getState);
+}
+
+/**
+ * A plugin screen's controller (Android's plugin ViewModel). `scope` is its viewModelScope: `dispose`
+ * aborts it and renews it, so an unmount drops every write in flight and a remount works again.
+ * `messages` maps the plugin's own error codes to its own strings; the platform never learns them.
+ */
+export abstract class PluginController<C> extends Observable<ScreenState<C>> {
+  private scope = new AbortController();
+
+  constructor(private readonly messages: Readonly<Record<string, UserMessage>> = {}) {
+    super({ kind: "loading" });
+  }
+
+  /** The current scope's signal: aborted by the next `dispose`. */
+  protected get signal(): AbortSignal {
+    return this.scope.signal;
+  }
+
+  protected update(fn: (s: ScreenState<C>) => ScreenState<C>): void {
+    this.set(fn(this.state));
+  }
+
+  /** Kotlin's launchGuarded: true when `block` finished, the scope is alive and `current()` holds; a throw
+   *  becomes failing(toUserMessage(e, messages), reload) unless aborted or no longer current. */
+  protected async guarded(
+    block: (signal: AbortSignal) => Promise<void>,
+    { reload = false, current = () => true }: { reload?: boolean; current?: () => boolean } = {},
+  ): Promise<boolean> {
+    const signal = this.scope.signal;
+    try {
+      await block(signal);
+      return !signal.aborted && current();
+    } catch (e) {
+      if (!signal.aborted && current()) this.update((s) => failing(s, toUserMessage(e, this.messages), reload));
+      return false;
+    }
+  }
+
+  abstract refresh(): void;
+
+  /** Loads unless content already stands: a return to the screen never reloads it from nothing. */
+  refreshIfUnloaded(): void {
+    if (this.state.kind !== "data") this.refresh();
+  }
+
+  errorShown(): void {
+    this.update(errorShown);
+  }
+
+  dispose(): void {
+    this.scope.abort();
+    this.scope = new AbortController();
+  }
+}
+
+/** One controller per mount (Android's destination-scoped `viewModel { }`), disposed on unmount. */
+export function usePluginController<T extends { dispose(): void }>(make: () => T): T {
+  const [c] = useState(make);
+  useEffect(() => () => c.dispose(), [c]);
+  return c;
+}
+
+/** Runs `fn` on mount and on every return to the page (Android's LifecycleResumeEffect). */
+export function useResume(fn: () => void): void {
+  const run = useEffectEvent(fn);
+  useEffect(() => {
+    run();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") run();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+}
+
+// ponytail: unbounded per-session map; an LRU if a chat session ever holds thousands of cards
+const cardControllers = new Map<string, unknown>();
+
+/** One controller per key for the page session (viewModel(key = …) on the chat entry). */
+export function cardControllerFor<T>(key: string, make: () => T): T {
+  if (!cardControllers.has(key)) cardControllers.set(key, make());
+  return cardControllers.get(key) as T;
+}
+
+export function useCardController<T>(key: string, make: () => T): T {
+  return useState(() => cardControllerFor(key, make))[0];
+}
+
+/** Forgets every card controller; the shell calls it when the signed-in session ends. */
+export function clearCardControllers(): void {
+  cardControllers.clear();
+}

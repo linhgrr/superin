@@ -1,0 +1,40 @@
+// Tests only: an Http signed in as "u" over an in-memory session, answering through a handler.
+import { createHttp, type Http } from "./http";
+import { TokenStore, type Kv } from "./session";
+
+export const memKv = (): Kv => {
+  const m = new Map<string, unknown>();
+  return { get: async (k) => m.get(k), set: async (k, v) => void m.set(k, v), del: async (k) => void m.delete(k) };
+};
+
+export const json = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+export const noContent = (): Response => new Response(null, { status: 204 });
+
+/** The server's error body. */
+export const envelope = (code: string, status = 400): Response =>
+  json(status, { error: { code, params: {}, request_id: "r" } });
+
+/** Every request is recorded in `seen` (a clone, so its body stays readable) before `handler` answers it. */
+export async function fakeHttp(
+  handler: (req: Request) => Response | Promise<Response>,
+): Promise<{ http: Http; seen: Request[] }> {
+  const store = await TokenStore.open(memKv());
+  store.save({ access_token: "a", refresh_token: "r", user_id: "u" });
+  const seen: Request[] = [];
+  const http = createHttp({
+    baseUrl: "https://api.test",
+    store,
+    fetchImpl: async (req) => {
+      seen.push(req.clone());
+      return handler(req);
+    },
+  });
+  return { http, seen };
+}
+
+/** Lets every pending fetch and parse settle. */
+export const flush = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+};

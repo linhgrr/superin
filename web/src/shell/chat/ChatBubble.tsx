@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { IconName } from "@/generated/icons";
+import type { PlatformContext } from "@/platform/AppEntry";
 import { BUNDLED_BY_ID } from "@/shell/bundled";
 import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
@@ -94,10 +95,12 @@ function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => 
  * cards, footer).
  */
 export function ChatBubble({
-  message, apps, entitledAppIds, dismissed, pendingInstalls, retry, thinking, timeOf, onCopy, onReport, onOpenCard, onInstall,
-  onDismissSuggestion,
+  message, platform, apps, entitledAppIds, dismissed, pendingInstalls, retry, thinking, timeOf, onCopy, onReport, onOpenCard,
+  onInstall, onDismissSuggestion,
 }: {
   message: ChatMessage;
+  /** Handed to every card, so a plugin's card talks through the one Http. */
+  platform: PlatformContext;
   /** The catalogue, so the trace can name an app this build does not bundle, and a suggestion can draw. */
   apps: readonly StoreAppOut[];
   /** The apps a card may open, or null while unknown (then bundled alone decides: routeForCard). */
@@ -169,7 +172,7 @@ export function ChatBubble({
           const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard ?? ChatCardView;
           return (
             <motion.div key={`card-${card.id ?? i}`} {...rowMotion} className="self-stretch">
-              <Card card={card} onOpen={route === null ? null : () => onOpenCard(route)} />
+              <Card card={card} platform={platform} onOpen={route === null ? null : () => onOpenCard(route)} />
             </motion.div>
           );
         })}

@@ -2,7 +2,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { components } from "@/generated/api";
-import type { AppEntry } from "@/platform/AppEntry";
+import type { AppEntry, PlatformContext } from "@/platform/AppEntry";
 import { accentOf, appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
 import { routeOf } from "@/platform/routes";
@@ -36,6 +36,8 @@ const BOTTOM_SLOP = 48;
 
 export type ChatScreenProps = {
   state: ChatUiState;
+  /** Handed through to the chat cards. */
+  platform: PlatformContext;
   /** The clock for "Today" and for whether a quota reset already passed. */
   now: number;
   /** The user's given name for the greeting; null shows the greeting alone. */
@@ -75,9 +77,10 @@ export type ChatScreenProps = {
 
 /** The Chat tab's integration half (ChatRoute in ChatScreen.kt): subscribes and wires callbacks. */
 export function ChatRoute({
-  controller, givenName, storeState, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade,
+  controller, platform, givenName, storeState, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade,
 }: {
   controller: ChatController;
+  platform: PlatformContext;
   givenName: string | null;
   storeState: ScreenState<StoreContent>;
   entitledAppIds: ReadonlySet<string> | null;
@@ -124,6 +127,7 @@ export function ChatRoute({
   return (
     <ChatScreen
       state={state}
+      platform={platform}
       now={now}
       givenName={givenName}
       apps={apps}
@@ -144,7 +148,7 @@ export function ChatRoute({
  * own scroll, and the quota, error and notice rows over the composer, whose "+" opens the Apps sheet.
  */
 export function ChatScreen({
-  state, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade, onSend,
+  state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade, onSend,
   onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
   onReport, onDismissSuggestion, onCopy, onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
 }: ChatScreenProps) {
@@ -394,6 +398,7 @@ export function ChatScreen({
                     <motion.div key={m.displayKey} {...rowMotion} layout="position">
                       <ChatBubble
                         message={m}
+                        platform={platform}
                         apps={apps}
                         entitledAppIds={entitledAppIds}
                         dismissed={dismissed}

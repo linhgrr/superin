@@ -1,8 +1,10 @@
 "use client";
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import type { PlatformContext } from "@/platform/AppEntry";
 import { appNameOf } from "@/platform/appIdentity";
 import { toUserMessage } from "@/platform/errors";
+import { clearCardControllers } from "@/platform/PluginController";
 import { routeOf } from "@/platform/routes";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
@@ -120,6 +122,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   const { t } = useT();
   const snackbar = useSnackbar();
   const onChatTab = litTab(screen, lastTab) === "chat";
+  const platform = useMemo<PlatformContext>(() => ({ http: services.http }), [services]);
+  // Session end unmounts this: a second account must never see the first one's card state.
+  useEffect(() => clearCardControllers, []);
   // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
   useVisualViewport();
   // MainActivity's deep-link rule: a plugin this build does not bundle lands on the Store.
@@ -225,6 +230,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
             ) : (
               <ChatRoute
                 controller={services.chat}
+                platform={platform}
                 givenName={identity?.givenName ?? null}
                 storeState={storeState}
                 entitledAppIds={services.storeApps.entitledAppIds()}

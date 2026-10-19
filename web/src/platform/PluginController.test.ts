@@ -1,0 +1,81 @@
+import { expect, test } from "vitest";
+import { ApiError } from "./errors";
+import { cardControllerFor, PluginController } from "./PluginController";
+
+type Rows = { rows: string[] };
+const msg = { plug_gone: { key: "plug_gone" } };
+
+/** The smallest PluginController: refresh loads through `load`, which the test controls. */
+class Probe extends PluginController<Rows> {
+  constructor(public load: () => Promise<string[]>) { super(msg); }
+  refresh(): void {
+    this.update((s) => (s.kind === "data" ? { ...s, refreshing: true } : s));
+    void this.guarded(async (signal) => {
+      const rows = await this.load();
+      if (signal.aborted) return;
+      this.update(() => ({ kind: "data", value: { rows } }));
+    }, { reload: true });
+  }
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test("a load that lands after dispose writes nothing", async () => {
+  const gate = Promise.withResolvers<string[]>();
+  const c = new Probe(() => gate.promise);
+  c.refresh();
+  c.dispose();
+  gate.resolve(["a"]);
+  await flush();
+  expect(c.getState()).toEqual({ kind: "loading" });
+});
+
+test("a disposed controller works again once its scope is renewed", async () => {
+  const c = new Probe(async () => ["a"]);
+  c.dispose();
+  c.refreshIfUnloaded();
+  await flush();
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["a"] } });
+});
+
+test("a failure is the screen over nothing and the content's error over data", async () => {
+  let fail = true;
+  const c = new Probe(async () => {
+    if (fail) throw new ApiError("internal_error", 500);
+    return ["a"];
+  });
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "error", message: { key: "superin_error_server_down" } });
+  fail = false;
+  c.refreshIfUnloaded();
+  await flush();
+  fail = true;
+  c.refresh();
+  await flush();
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["a"] }, reloadFailed: true, error: { key: "superin_error_server_down" } });
+  c.errorShown();
+  expect(c.getState()).toMatchObject({ kind: "data", error: undefined, reloadFailed: false });
+});
+
+test("a plugin's own code reads its own message", async () => {
+  const c = new Probe(async () => { throw new ApiError("plug_gone", 404); });
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "error", message: { key: "plug_gone" } });
+});
+
+test("refreshIfUnloaded never reloads standing data", async () => {
+  let calls = 0;
+  const c = new Probe(async () => (calls++, ["a"]));
+  c.refreshIfUnloaded();
+  await flush();
+  c.refreshIfUnloaded();
+  await flush();
+  expect(calls).toBe(1);
+});
+
+test("the same card key hands back the same controller, another key another", () => {
+  const a = cardControllerFor("todo-card:1", () => ({ n: 1 }));
+  expect(cardControllerFor("todo-card:1", () => ({ n: 2 }))).toBe(a);
+  expect(cardControllerFor("todo-card:2", () => ({ n: 3 }))).not.toBe(a);
+});
