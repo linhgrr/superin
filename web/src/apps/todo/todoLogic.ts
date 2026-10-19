@@ -1,0 +1,71 @@
+import type { components } from "@/generated/api";
+import type { Accent, AppNotification } from "@/platform/AppEntry";
+import type { UserMessage } from "@/platform/userMessage";
+import type { TodoTask } from "./todoApi";
+
+/** Todo's hue, one value for the entry, the screen and the card so they cannot drift apart. */
+export const TODO_ACCENT: Accent = "green";
+
+/** Todo's own error codes and their same-named strings; the platform never learns them. */
+export const TODO_MESSAGES: Record<string, UserMessage> = { todo_task_not_found: { key: "todo_task_not_found" } };
+
+export type TodoFilter = "all" | "open" | "done";
+
+/** The tasks a chip shows: client-side over what is loaded, since the list endpoint takes no `done` filter
+ *  and the chip counts must describe the list under them (TodoScreen.kt). */
+export function visibleTasks(tasks: readonly TodoTask[], filter: TodoFilter): TodoTask[] {
+  switch (filter) {
+    case "all": return [...tasks];
+    case "open": return tasks.filter((t) => !t.done);
+    case "done": return tasks.filter((t) => t.done);
+  }
+}
+
+export type TodoCardEvent = "added" | "completed" | "reopened";
+
+/** What todo.add / todo.update put in their card (apps/todo/service/tools.py `_card`). */
+export type TodoCard = {
+  taskId: string;
+  title: string;
+  done: boolean;
+  dueAt: number | null;
+  event: TodoCardEvent;
+  /** The platform's id for this one card; null on cards stored before it existed. */
+  cardId: string | null;
+};
+
+/** null when the card carries no task id: it is not Todo's to draw. */
+export function todoCardOf(card: components["schemas"]["ChatCard"]): TodoCard | null {
+  const params = card.params ?? {};
+  const taskId = params.taskId;
+  if (taskId === undefined) return null;
+  const event: TodoCardEvent = params.event === "completed" || params.event === "reopened" ? params.event : "added";
+  // Kotlin's toLongOrNull: an integer, else null.
+  const dueAt = params.dueAt !== undefined && /^-?\d+$/.test(params.dueAt) ? Number(params.dueAt) : null;
+  return { taskId, title: card.title, done: params.done === "true", dueAt, event, cardId: card.id ?? null };
+}
+
+/** Per card, not per task: a later card about the same task and event is a new state. A card stored
+ *  before ids existed falls back to its task and event. */
+export const todoCardKey = (c: TodoCard): string => `todo-card:${c.cardId ?? `${c.taskId}:${c.event}`}`;
+
+export function todoToolLabel(tool: string): string | null {
+  switch (tool) {
+    case "todo.add": return "todo_tool_add";
+    case "todo.list": return "todo_tool_list";
+    case "todo.update": return "todo_tool_update";
+    default: return null;
+  }
+}
+
+export function todoNotification(data: Readonly<Record<string, string>>): AppNotification | null {
+  if (data.type !== "todo_due") return null;
+  const taskId = data.todo_id;
+  if (taskId === undefined) return null;
+  return {
+    titleKey: "todo_push_due_title",
+    bodyKey: "todo_push_due_body",
+    bodyArgs: [data.title ?? ""],
+    params: { taskId },
+  };
+}
