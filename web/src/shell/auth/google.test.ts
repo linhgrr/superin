@@ -46,6 +46,16 @@ test("an ordinary route hash is not a redirect", () => {
   expect(consumeGoogleRedirect("#/chat", memStorage())).toBeNull();
 });
 
+test("corrupt saved state fails instead of throwing", () => {
+  const s = memStorage();
+  s.setItem("superin.oauth", "{not json");
+  expect(consumeGoogleRedirect(`#state=s&id_token=${token({ nonce: "n" })}`, s)).toEqual({ error: "failed" });
+});
+
+test("an app route carrying error= but no state is not a redirect", () => {
+  expect(consumeGoogleRedirect("#/x?error=y", memStorage())).toBeNull();
+});
+
 test("claims decode UTF-8 names", () => {
   expect(decodeClaims(token({ name: "Nguyễn Linh" })).name).toBe("Nguyễn Linh");
 });

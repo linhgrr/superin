@@ -38,14 +38,15 @@ export function consumeGoogleRedirect(
   storage: Storage = localStorage,
 ): { idToken: string; claims: IdClaims } | { error: "cancelled" | "failed" } | null {
   const q = new URLSearchParams(hash.replace(/^#/, ""));
-  if (!q.has("id_token") && !q.has("error")) return null;
-  const saved = storage.getItem(KEY);
-  storage.removeItem(KEY);
-  const expected = saved ? (JSON.parse(saved) as { state: string; nonce: string }) : null;
-  if (q.get("error") === "access_denied") return { error: "cancelled" };
-  const idToken = q.get("id_token");
-  if (!expected || !idToken || q.get("state") !== expected.state) return { error: "failed" };
+  // A redirect carries state plus a token or an error; an app route like #/x?error=y is not one.
+  if (!q.has("state") || (!q.has("id_token") && !q.has("error"))) return null;
   try {
+    const saved = storage.getItem(KEY);
+    storage.removeItem(KEY);
+    const expected = saved ? (JSON.parse(saved) as { state: string; nonce: string }) : null;
+    if (q.get("error") === "access_denied") return { error: "cancelled" };
+    const idToken = q.get("id_token");
+    if (!expected || !idToken || q.get("state") !== expected.state) return { error: "failed" };
     const claims = decodeClaims(idToken);
     return claims.nonce === expected.nonce ? { idToken, claims } : { error: "failed" };
   } catch {

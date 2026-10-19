@@ -58,7 +58,7 @@ export function ScreenContent<T>({
 }) {
   const t = useT();
   return (
-    <AnimatePresence mode="popLayout" initial={false}>
+    <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={state.kind}
         initial={{ opacity: 0 }}

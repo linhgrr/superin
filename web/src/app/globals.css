@@ -23,6 +23,18 @@
   --c-frosted: #1e1e22f0; --c-active-dot: #16a34a;
   color-scheme: dark;
 }
+/* Dark-system users get dark colours before JS sets data-theme. Keep this list equal to the dark block above. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --c-grouped: #000000; --c-card: #1c1c1f; --c-sheet: #1c1c1f; --c-elevated: #2a2a2f;
+    --c-label: #ffffff; --c-label2: #9c9ca4; --c-outline: #7a7a80; --c-hairline: #ffffff1f;
+    --c-tint: #98a5ff; --c-tint-soft: #7c8dff29; --c-gray-fill: #7676803d; --c-segment-thumb: #5a5a60;
+    --c-sent: #3d5afe; --c-received: #2a2a2f; --c-red: #ff7a73; --c-red-soft: #ff7a731f;
+    --c-frosted: #1e1e22f0; --c-active-dot: #16a34a;
+    color-scheme: dark;
+  }
+}
+
 
 @theme inline {
   --font-sans: "Inter", system-ui, sans-serif;
