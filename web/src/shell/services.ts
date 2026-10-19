@@ -1,11 +1,27 @@
 import { createHttp, type Http } from "@/platform/http";
 import { TokenStore, idbKv } from "@/platform/session";
+import { createActivityApi } from "./activity/activityApi";
+import { ActivityController } from "./activity/ActivityController";
 import { AuthService } from "./auth/authService";
 import { clearIdentity } from "./auth/identity";
+import { createBillingApi } from "./billing/billingApi";
+import { EntitlementController } from "./billing/EntitlementController";
 import { createChatApi } from "./chat/chatApi";
 import { ChatController } from "./chat/ChatController";
+import { NotificationsController } from "./store/NotificationsController";
+import { createNotificationApi, createStoreApi } from "./store/storeApi";
+import { StoreController } from "./store/StoreController";
 
-export type Services = { store: TokenStore; http: Http; auth: AuthService; chat: ChatController };
+export type Services = {
+  store: TokenStore;
+  http: Http;
+  auth: AuthService;
+  chat: ChatController;
+  storeApps: StoreController;
+  notifications: NotificationsController;
+  activity: ActivityController;
+  entitlement: EntitlementController;
+};
 
 /**
  * Calls `fn` each time the store goes from signed in to signed out, however the session ended:
@@ -20,20 +36,84 @@ export function onSessionEnd(store: TokenStore, fn: () => void): () => void {
   });
 }
 
+/**
+ * onSessionEnd's twin, signed out to signed in, and once straight away when the store is already signed in
+ * (MainActivity's `LaunchedEffect(signedIn)` runs on its first composition too). A refresh is not a start.
+ */
+export function onSessionStart(store: TokenStore, fn: () => void): () => void {
+  let signedIn = store.isSignedIn();
+  if (signedIn) fn();
+  return store.subscribe(() => {
+    const was = signedIn;
+    signedIn = store.isSignedIn();
+    if (!was && signedIn) fn();
+  });
+}
+
+type Parts = Omit<Services, "http" | "auth">;
+
+/**
+ * MainActivity's wiring between the shell-scoped controllers: no controller reaches into another, so
+ * every arrow between them lives here. Returns what undoes it.
+ */
+export function wireServices({ store, chat, storeApps, notifications, activity, entitlement }: Parts): () => void {
+  // One source for "may this premium app open": the plan last read. Every My apps tile and chat card
+  // follows it the moment it moves, pushed only when it changes (Kotlin's distinctUntilChanged,
+  // which also hands the first value over).
+  let premium = entitlement.getState()?.premium_active ?? null;
+  storeApps.premiumChanged(premium);
+  // The allowance Chat and Profile show is only as fresh as the last plan read, and a turn is what
+  // spends it: re-read once a turn settles, and when a refusal says it is gone. Each state is compared
+  // with the one before it, so subscribing fires nothing.
+  let lastChat = chat.getState();
+  const offs = [
+    entitlement.subscribe(() => {
+      const next = entitlement.getState()?.premium_active ?? null;
+      if (next === premium) return;
+      premium = next;
+      storeApps.premiumChanged(next);
+    }),
+    // A catalogue load or an install: a fresher server answer than the plan the tiles follow.
+    storeApps.onPlanStale(() => entitlement.refresh()),
+    chat.subscribe(() => {
+      const last = lastChat;
+      const now = (lastChat = chat.getState());
+      const settled = last.streaming && !now.streaming;
+      const refused = !last.quotaExhausted && now.quotaExhausted;
+      if (settled || refused) entitlement.refresh();
+    }),
+    // One place for every session end: logout, account deletion, or a refresh the server refused.
+    onSessionEnd(store, () => {
+      chat.signOut();
+      storeApps.signOut();
+      notifications.signOut();
+      activity.signOut();
+      entitlement.signOut();
+      // The last user's name and email go here too, not at the sign-out button.
+      clearIdentity();
+    }),
+    onSessionStart(store, () => entitlement.signIn()),
+  ];
+  return () => offs.forEach((off) => off());
+}
+
 let services: Promise<Services> | null = null;
 
 export function getServices(): Promise<Services> {
   services ??= (async () => {
     const store = await TokenStore.open(idbKv);
     const http = createHttp({ baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL!, store });
-    const chat = new ChatController(createChatApi(http));
-    // One place for every session end, as MainActivity's LaunchedEffect(signedIn) is on Android.
-    onSessionEnd(store, () => {
-      chat.signOut();
-      clearIdentity();
-    });
+    const parts: Parts = {
+      store,
+      chat: new ChatController(createChatApi(http)),
+      storeApps: new StoreController(createStoreApi(http), http.onEntitlementRejected),
+      notifications: new NotificationsController(createNotificationApi(http)),
+      activity: new ActivityController(createActivityApi(http)),
+      entitlement: new EntitlementController(createBillingApi(http)),
+    };
+    wireServices(parts);
     const auth = new AuthService(http, store, { beforeLogout: async () => {} });
-    return { store, http, auth, chat };
+    return { ...parts, http, auth };
   })();
   return services;
 }

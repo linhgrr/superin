@@ -52,7 +52,7 @@ export type HistoryBucket = "today" | "yesterday" | "previous7Days" | "older";
 const BUCKET_ORDER: HistoryBucket[] = ["today", "yesterday", "previous7Days", "older"];
 
 /** Days since the epoch of the calendar day `ms` falls on in `timeZone`. */
-function dayNumber(ms: number, timeZone: string | undefined): number {
+export function dayNumber(ms: number, timeZone: string | undefined): number {
   const ymd = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
   const [y, m, d] = ymd.split("-").map(Number);
   return Date.UTC(y, m - 1, d) / 86_400_000;
