@@ -34,7 +34,7 @@ function Skeleton() {
 }
 
 /** Shown inline over standing content; a failed reload keeps the data (SuperinInlineError). */
-function InlineError({ text }: { text: string }) {
+export function InlineError({ text }: { text: string }) {
   const t = useT();
   return (
     <div role="status" className="flex items-center gap-2 py-2 text-body-medium text-red">

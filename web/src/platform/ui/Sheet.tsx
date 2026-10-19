@@ -10,6 +10,7 @@ export function Sheet({
   onOpenChange,
   onClosed,
   title,
+  bare,
   children,
 }: {
   open: boolean;
@@ -17,6 +18,9 @@ export function Sheet({
   /** After a close the sheet itself made (scrim, swipe, SheetClose) has slid out; not after `open` turned false from outside. */
   onClosed?: () => void;
   title: string;
+  /** The content draws its own heading and margins: the title is for assistive tech only, and the
+   *  content runs edge to edge (an InsetGroup brings its own margin). */
+  bare?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -26,10 +30,10 @@ export function Sheet({
         {/* Cards inside read as elevated (SuperinSheet's card = elevatedCard): in dark the sheet is the card colour. */}
         <Drawer.Content
           aria-describedby={undefined}
-          className="[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 flex max-h-[90%] flex-col rounded-t-xl bg-sheet px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none"
+          className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 flex max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
         >
           <div className="mx-auto mb-3 h-1 w-9 shrink-0 rounded-full bg-gray-fill" />
-          <Drawer.Title className="text-title-large text-label">{title}</Drawer.Title>
+          <Drawer.Title className={bare ? "sr-only" : "text-title-large text-label"}>{title}</Drawer.Title>
           <div className="mt-3 overflow-y-auto">{children}</div>
         </Drawer.Content>
       </Drawer.Portal>

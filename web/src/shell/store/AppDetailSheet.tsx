@@ -1,0 +1,300 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import type { AppEntry, Bundled } from "@/platform/AppEntry";
+import { appIconOf } from "@/platform/appIdentity";
+import { useT } from "@/platform/i18n";
+import { useOsNotificationsAllowed } from "@/platform/notificationPermission";
+import { AppTile } from "@/platform/ui/AppTile";
+import { Icon } from "@/platform/ui/Icon";
+import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
+import { fast } from "@/platform/ui/motion";
+import { InlineError } from "@/platform/ui/ScreenContent";
+import { SectionHeader } from "@/platform/ui/SectionHeader";
+import { Sheet, SheetClose } from "@/platform/ui/Sheet";
+import { PremiumPill } from "@/platform/ui/StatusPill";
+import { Switch } from "@/platform/ui/Switch";
+import { resolve, type UserMessage } from "@/platform/userMessage";
+import { notificationSwitchOn, shownDetail } from "./detail";
+import { StoreActionButton } from "./StoreActionButton";
+import type { StoreAppOut } from "./storeApi";
+import { storeAction, type StoreAction } from "./storeLogic";
+import { UninstallConfirm } from "./UninstallConfirm";
+
+/**
+ * The detail sheet and its wiring (AppDetailSheetHost.kt), shared by the Store and My apps tabs so
+ * the two cannot drift: what Open, Install, a prompt, the notification switch and Remove do is
+ * decided here, once.
+ *
+ * @param detailsFor the app whose sheet is open, or null for none. Held by the Route.
+ * @param reloadFailed `error` is a failed reload, which the sheet never shows and a close must not clear.
+ * @param onSheetShown the app whose sheet is on screen, or null when none is: the Shell skips the
+ *   install banner for that app, as the sheet's own *Try saying* chips already do its job.
+ */
+export function AppDetailSheetHost({
+  detailsFor,
+  apps,
+  pending,
+  bundled,
+  prefs,
+  onOpenApp,
+  onInstall,
+  onUninstall,
+  onToggleNotifications,
+  onPrompt,
+  onSheetShown,
+  error,
+  reloadFailed,
+  onErrorShown,
+  onDismiss,
+}: {
+  detailsFor: string | null;
+  apps: readonly StoreAppOut[];
+  pending: ReadonlySet<string>;
+  bundled: Bundled;
+  prefs: Readonly<Record<string, boolean>>;
+  onOpenApp(appId: string): void;
+  onInstall(appId: string): void;
+  onUninstall(appId: string): void;
+  onToggleNotifications(appId: string, enabled: boolean): void;
+  onPrompt(text: string, sendNow: boolean): void;
+  onSheetShown(appId: string | null): void;
+  error: UserMessage | undefined;
+  reloadFailed: boolean;
+  onErrorShown(): void;
+  onDismiss(): void;
+}) {
+  // The user flips it in Settings, so it is re-read on every return: the same source the My apps
+  // status reads, so the sheet's switch cannot disagree with it.
+  const osAllowed = useOsNotificationsAllowed();
+  // Gone from the catalogue (or the build) while open leaves nothing to describe: no sheet.
+  const shown = shownDetail(detailsFor, apps, bundled);
+  useEffect(() => {
+    onSheetShown(shown);
+    return () => onSheetShown(null);
+  }, [shown, onSheetShown]);
+  const app = apps.find((a) => a.id === shown);
+  if (shown === null || app === undefined) return null;
+  return (
+    <AppDetailSheet
+      // Keyed: another app's sheet starts afresh, not mid-leave or mid-confirm.
+      key={shown}
+      app={app}
+      entry={bundled[shown]}
+      bundled={bundled}
+      busy={pending.has(shown)}
+      error={error}
+      notificationsEnabled={Object.hasOwn(prefs, shown) ? prefs[shown] : undefined}
+      osNotificationsAllowed={osAllowed}
+      onAction={(action) => (action === "open" ? onOpenApp(shown) : onInstall(shown))}
+      onPrompt={onPrompt}
+      onToggleNotifications={(enabled) => onToggleNotifications(shown, enabled)}
+      onUninstall={() => onUninstall(shown)}
+      // Closing clears the failure the sheet showed inline, so it does not pop up as a snackbar
+      // afterwards. A failed reload was never shown there, so it survives the close and gets the
+      // screen's snackbar with Retry. Pending: a request still out owns its outcome.
+      onDismiss={() => {
+        if (!pending.has(shown) && !reloadFailed) onErrorShown();
+        onDismiss();
+      }}
+    />
+  );
+}
+
+/** Where an ability's text starts (row padding, the check, InsetRow's gap), so its separator starts there too. */
+const CHECK = 20;
+const CHECK_TEXT_INDENT = 16 + CHECK + 8;
+
+/** Grows in and shrinks out, so the sections under it slide rather than jump. */
+const REVEAL = {
+  initial: { opacity: 0, height: 0 },
+  animate: { opacity: 1, height: "auto" },
+  exit: { opacity: 0, height: 0 },
+  transition: fast,
+  className: "overflow-hidden",
+} as const;
+
+/**
+ * What an app lets Superin do, with the one action to take (AppDetailSheet.kt). The caller supplies
+ * the effects.
+ *
+ * Open, a prompt and a confirmed Remove each leave the sheet: it slides away through its own close,
+ * and only then do `onDismiss` and the effect run. Install and Upgrade stay, so the spinner and any
+ * failure are seen where the tap was.
+ *
+ * @param notificationsEnabled this app's server pref, undefined when it has no switch.
+ * @param error a failed tap, shown inline: the screen's snackbar would draw under the sheet's scrim.
+ */
+export function AppDetailSheet({
+  app,
+  entry,
+  bundled,
+  busy,
+  notificationsEnabled,
+  osNotificationsAllowed,
+  error,
+  onAction,
+  onPrompt,
+  onToggleNotifications,
+  onUninstall,
+  onDismiss,
+}: {
+  app: StoreAppOut;
+  entry: AppEntry;
+  bundled: Bundled;
+  busy: boolean;
+  notificationsEnabled: boolean | undefined;
+  osNotificationsAllowed: boolean;
+  error?: UserMessage;
+  onAction(action: StoreAction): void;
+  onPrompt(text: string, sendNow: boolean): void;
+  onToggleNotifications(enabled: boolean): void;
+  onUninstall(): void;
+  onDismiss(): void;
+}) {
+  const translator = useT();
+  const { t } = translator;
+  const [open, setOpen] = useState(true);
+  const [confirmUninstall, setConfirmUninstall] = useState(false);
+  const close = useRef<HTMLButtonElement>(null);
+  // The effect that is taking the sheet away, run once it has slid out. Set means leaving: the sheet
+  // stays tappable while it slides, and a second tap must not send a prompt or navigate twice.
+  const leaving = useRef<(() => void) | null>(null);
+  const slideAway = (effect: () => void) => {
+    if (leaving.current) return;
+    leaving.current = effect;
+    // Through the sheet's own close, the one that slides it out and then calls onClosed.
+    close.current?.click();
+  };
+  const name = t(entry.titleKey);
+  // This sheet only opens for an app the build bundles, so the rule never returns null here.
+  const action = storeAction(app, true);
+  const on = notificationSwitchOn(notificationsEnabled, osNotificationsAllowed);
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={setOpen}
+      onClosed={() => {
+        onDismiss();
+        leaving.current?.();
+      }}
+      title={name}
+      bare
+    >
+      <SheetClose ref={close} hidden />
+      <div className="flex flex-col">
+        {/* A 72px squircle, the name in Title 2, and the capsule action. */}
+        <div className="flex items-start gap-4 px-4">
+          <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={entry.accent} size={72} />
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-headline-medium text-label">{name}</span>
+              {app.premium && <PremiumPill />}
+            </div>
+            <p className="text-body-medium text-label2">{t(entry.descriptionKey)}</p>
+            <div className="pt-1">
+              <AnimatePresence mode="wait" initial={false}>
+                {action && (
+                  <motion.div key={action} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast}>
+                    <StoreActionButton
+                      action={action}
+                      busy={busy}
+                      variant="tint"
+                      onAction={(a) => (a === "open" ? slideAway(() => onAction(a)) : onAction(a))}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+
+        {/* No Retry: the button above is still there. */}
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.div key="error" {...REVEAL}>
+              <div className="px-4">
+                <InlineError text={resolve(translator, error)} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <SectionHeader>{t("store_detail_abilities")}</SectionHeader>
+        <InsetGroup>
+          {entry.abilities.map((ability, i) => (
+            <InsetRow
+              key={ability}
+              separator={i > 0}
+              indent={CHECK_TEXT_INDENT}
+              leading={<Icon name="superin_ic_check" size={CHECK} className="shrink-0 text-tint" />}
+              title={t(ability)}
+            />
+          ))}
+        </InsetGroup>
+
+        <SectionHeader>{t("store_detail_prompts")}</SectionHeader>
+        <InsetGroup>
+          <div className="flex flex-wrap gap-2 p-3">
+            {entry.prompts.map((prompt) => {
+              const text = t(prompt.textKey);
+              return (
+                <button
+                  key={prompt.textKey}
+                  type="button"
+                  onClick={() => slideAway(() => onPrompt(text, prompt.sendNow))}
+                  className="min-h-10 rounded-full bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60"
+                >
+                  {t("store_prompt_quoted", text)}
+                </button>
+              );
+            })}
+          </div>
+        </InsetGroup>
+
+        <SectionHeader>{t("store_detail_data")}</SectionHeader>
+        <InsetGroup>
+          {entry.dataUse.map((line, i) => (
+            <div key={line} className="relative px-4 py-3 text-body-medium text-label2">
+              {i > 0 && <div aria-hidden className="absolute end-0 start-4 top-0 h-px bg-hairline" />}
+              {t(line)}
+            </div>
+          ))}
+        </InsetGroup>
+
+        <AnimatePresence initial={false}>
+          {app.installed && notificationsEnabled !== undefined && (
+            <motion.div key="notifications" {...REVEAL}>
+              <InsetGroup className="mt-6">
+                <InsetRow
+                  title={t("apps_proactive_notifications")}
+                  // Turning it on from an OS-denied off routes through onToggleNotifications, which
+                  // is where the permission is asked (Plan 4).
+                  trailing={<Switch checked={on} onChange={onToggleNotifications} label={t("apps_proactive_notifications")} />}
+                />
+              </InsetGroup>
+            </motion.div>
+          )}
+          {app.installed && (
+            <motion.div key="remove" {...REVEAL}>
+              <InsetGroup className="mt-6">
+                <InsetRow title={t("action_uninstall")} tone="red" onClick={() => setConfirmUninstall(true)} />
+              </InsetGroup>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className="h-6 shrink-0" />
+      </div>
+
+      <UninstallConfirm
+        open={confirmUninstall}
+        appName={name}
+        onConfirm={() => {
+          setConfirmUninstall(false);
+          slideAway(onUninstall);
+        }}
+        onCancel={() => setConfirmUninstall(false)}
+      />
+    </Sheet>
+  );
+}

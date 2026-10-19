@@ -15,7 +15,9 @@ import { SectionTitle } from "@/platform/ui/SectionTitle";
 import { useSnackbar } from "@/platform/ui/Snackbar";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { BUNDLED_BY_ID } from "../bundled";
-import type { NotificationsController } from "./NotificationsController";
+import { AppDetailSheetHost } from "./AppDetailSheet";
+import { shownDetail } from "./detail";
+import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import { useStoreState, type StoreController } from "./StoreController";
 import { StoreAppRow } from "./StoreAppRow";
 import { StoreFeatured } from "./StoreFeatured";
@@ -23,37 +25,69 @@ import type { StoreContent } from "./storeLogic";
 import { featuredApp, storeEmptyText, visibleStoreApps, type StoreSegment } from "./storeView";
 
 /**
- * The Store tab's integration half (StoreScreen.kt StoreRoute): the controller's state read here, its
- * methods handed on as callbacks, so StoreScreen stays a pure function of its props.
- * `onPrompt` is the detail sheet's (Task 8), which this Route will host.
+ * The Store tab's integration half (StoreScreen.kt StoreRoute): the controllers' state read here, their
+ * methods handed on as callbacks, so StoreScreen stays a pure function of its props. It also hosts the
+ * detail sheet, holding which app it is open for.
  */
 export function StoreRoute({
   store,
   notifications,
   onOpenApp,
+  onPrompt,
   onSheetShown,
+  bundled = BUNDLED_BY_ID,
 }: {
   store: StoreController;
   notifications: NotificationsController;
   onOpenApp: (appId: string) => void;
   onPrompt: (text: string, sendNow: boolean) => void;
   onSheetShown: (appId: string | null) => void;
+  /** The plugins this build ships (StoreRoute.kt's `bundled`); previews pass their own. */
+  bundled?: Bundled;
 }) {
   const state = useStoreState(store);
+  const prefs = useNotificationPrefs(notifications);
   useEffect(() => notifications.refreshIfUnloaded(), [notifications]);
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
+  const data = state.kind === "data" ? state : null;
+  const apps = data?.value.apps ?? [];
+  const sheetOpen = shownDetail(detailsFor, apps, bundled) !== null;
+  const reloadFailed = data?.reloadFailed === true;
   return (
-    <StoreScreen
-      state={state}
-      bundled={BUNDLED_BY_ID}
-      onRefresh={() => store.refresh()}
-      onInstall={(id) => store.install(id)}
-      onErrorShown={() => store.errorShown()}
-      onOpenApp={onOpenApp}
-      // Task 8 hosts the sheet here; until then nothing opens one, since BUNDLED is empty.
-      onOpenDetails={onSheetShown}
-    />
+    <>
+      <StoreScreen
+        state={state}
+        bundled={bundled}
+        sheetOpen={sheetOpen}
+        onRefresh={() => store.refresh()}
+        onInstall={(id) => store.install(id)}
+        onErrorShown={() => store.errorShown()}
+        onOpenApp={onOpenApp}
+        onOpenDetails={setDetailsFor}
+      />
+      <AppDetailSheetHost
+        detailsFor={detailsFor}
+        apps={apps}
+        pending={data?.value.pending ?? NONE}
+        bundled={bundled}
+        prefs={prefs}
+        onOpenApp={onOpenApp}
+        onInstall={(id) => store.install(id)}
+        onUninstall={(id) => store.uninstall(id)}
+        onToggleNotifications={(id, enabled) => notifications.setEnabled(id, enabled)}
+        onPrompt={onPrompt}
+        onSheetShown={onSheetShown}
+        // A failed reload is not a failed tap: it keeps the screen's snackbar, Retry and all.
+        error={sheetOpen && !reloadFailed ? data?.error : undefined}
+        reloadFailed={reloadFailed}
+        onErrorShown={() => store.errorShown()}
+        onDismiss={() => setDetailsFor(null)}
+      />
+    </>
   );
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 const CIRCLE =
   "pointer-events-auto grid size-11 place-items-center rounded-full border border-hairline bg-frosted text-label backdrop-blur-xl";
@@ -74,6 +108,7 @@ const SEGMENTS: { value: StoreSegment; labelKey: string }[] = [
 export function StoreScreen({
   state,
   bundled,
+  sheetOpen,
   onRefresh,
   onInstall,
   onErrorShown,
@@ -82,6 +117,8 @@ export function StoreScreen({
 }: {
   state: ScreenState<StoreContent>;
   bundled: Bundled;
+  /** The detail sheet is up and shows the error inline, so the snackbar would only run out unseen under it. */
+  sheetOpen: boolean;
   onRefresh: () => void;
   onInstall: (appId: string) => void;
   onErrorShown: () => void;
@@ -106,7 +143,7 @@ export function StoreScreen({
       onDismiss: onErrorShown,
     }),
   );
-  const error = data?.error;
+  const error = sheetOpen ? undefined : data?.error;
   useEffect(() => {
     if (error) showError(error);
   }, [error]);
