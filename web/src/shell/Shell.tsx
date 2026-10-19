@@ -138,8 +138,13 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   useEffect(() => {
     services.storeApps.refreshIfUnloaded();
   }, [services]);
-  // An Install refused with premium_required opens the paywall.
-  useEffect(() => services.storeApps.onOpenBilling(() => navigate("billing")), [services]);
+  // An Install refused with premium_required opens the paywall. From inside a detail sheet the Store or My
+  // apps Route opens it instead, once the sheet has slid away.
+  const onOpenBilling = useEffectEvent(() => {
+    if (sheetFor === null) navigate("billing");
+  });
+  useEffect(() => services.storeApps.onOpenBilling(onOpenBilling), [services]);
+  const openBilling = useCallback(() => navigate("billing"), []);
   // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
   useEffect(() => {
     const onVisible = () => {
@@ -222,6 +227,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 onOpenApp={onOpenApp}
                 onPrompt={onPrompt}
                 onSheetShown={setSheetFor}
+                onOpenBilling={openBilling}
               />
             ) : screen.tab === "apps" ? (
               <AppsRoute
@@ -233,6 +239,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 onBrowseStore={() => navigate("store", { replace: true })}
                 onPrompt={onPrompt}
                 onSheetShown={setSheetFor}
+                onOpenBilling={openBilling}
               />
             ) : (
               <ChatRoute

@@ -36,6 +36,7 @@ export function StoreRoute({
   onOpenApp,
   onPrompt,
   onSheetShown,
+  onOpenBilling,
   bundled = BUNDLED_BY_ID,
 }: {
   store: StoreController;
@@ -43,6 +44,7 @@ export function StoreRoute({
   onOpenApp: (appId: string) => void;
   onPrompt: (text: string, sendNow: boolean) => void;
   onSheetShown: (appId: string | null) => void;
+  onOpenBilling: () => void;
   /** The plugins this build ships (StoreRoute.kt's `bundled`); previews pass their own. */
   bundled?: Bundled;
 }) {
@@ -50,7 +52,11 @@ export function StoreRoute({
   useEffect(() => {
     notifications.refreshIfUnloaded();
   }, [notifications]);
-  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown });
+  // The app whose tile pops: the last one installed, kept until its pop ends so a re-render with the
+  // same key does not replay.
+  const [popping, setPopping] = useState<string | null>(null);
+  useEffect(() => store.onInstalled(setPopping), [store]);
+  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
   return (
     <>
       <StoreScreen
@@ -62,8 +68,10 @@ export function StoreRoute({
         onErrorShown={() => store.errorShown()}
         onOpenApp={onOpenApp}
         onOpenDetails={detail.open}
+        popping={popping}
+        onPopped={() => setPopping(null)}
       />
-      <AppDetailSheetHost {...detail.hostProps} />
+      <AppDetailSheetHost {...detail.hostProps} popping={popping} onPopped={() => setPopping(null)} />
     </>
   );
 }
@@ -90,6 +98,8 @@ export function StoreScreen({
   onErrorShown,
   onOpenApp,
   onOpenDetails,
+  popping,
+  onPopped,
 }: {
   state: ScreenState<StoreContent>;
   bundled: Bundled;
@@ -100,6 +110,9 @@ export function StoreScreen({
   onErrorShown: () => void;
   onOpenApp: (appId: string) => void;
   onOpenDetails: (appId: string) => void;
+  /** The app just installed: its row's tile pops, then onPopped clears it. */
+  popping: string | null;
+  onPopped: () => void;
 }) {
   const { t } = useT();
   // The Screen's own state, not the controller's (spec §3).
@@ -163,6 +176,8 @@ export function StoreScreen({
             onInstall={onInstall}
             onOpenApp={onOpenApp}
             onOpenDetails={onOpenDetails}
+            popping={popping}
+            onPopped={onPopped}
           />
         )}
       </ScreenContent>
@@ -183,6 +198,8 @@ function StoreList({
   onInstall,
   onOpenApp,
   onOpenDetails,
+  popping,
+  onPopped,
 }: {
   content: StoreContent;
   refreshing: boolean;
@@ -197,6 +214,8 @@ function StoreList({
   onInstall: (appId: string) => void;
   onOpenApp: (appId: string) => void;
   onOpenDetails: (appId: string) => void;
+  popping: string | null;
+  onPopped: () => void;
 }) {
   const { t, plural } = useT();
   const query = search ?? "";
@@ -275,6 +294,8 @@ function StoreList({
                         bundled={bundled}
                         separator={i > 0}
                         busy={content.pending.has(app.id)}
+                        popKey={popping === app.id ? popping : null}
+                        onPopped={onPopped}
                         onOpenDetails={() => onOpenDetails(app.id)}
                         onAction={(action) => (action === "open" ? onOpenApp(app.id) : onInstall(app.id))}
                       />

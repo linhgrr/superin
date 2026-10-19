@@ -3,8 +3,8 @@ import { useId } from "react";
 import type { Bundled } from "@/platform/AppEntry";
 import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
-import { AppTile } from "@/platform/ui/AppTile";
 import { PremiumPill } from "@/platform/ui/StatusPill";
+import { PoppingAppTile } from "./InstallMoment";
 import { StoreActionButton } from "./StoreActionButton";
 import type { StoreAppOut } from "./storeApi";
 import { storeAction, type StoreAction } from "./storeLogic";
@@ -26,6 +26,8 @@ export function StoreAppRow({
   bundled,
   separator,
   busy,
+  popKey = null,
+  onPopped = () => {},
   onOpenDetails,
   onAction,
 }: {
@@ -33,6 +35,9 @@ export function StoreAppRow({
   bundled: Bundled;
   separator: boolean;
   busy: boolean;
+  /** The app just installed, when it is this row's: its tile pops. */
+  popKey?: string | null;
+  onPopped?: () => void;
   onOpenDetails: () => void;
   onAction: (action: StoreAction) => void;
 }) {
@@ -43,7 +48,13 @@ export function StoreAppRow({
   return (
     <div className="relative flex items-center gap-3 px-4 py-3">
       {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
-      <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={TILE} />
+      <PoppingAppTile
+        icon={appIconOf(app.id, bundled, app.icon)}
+        accent={accentOf(app.id, bundled)}
+        size={TILE}
+        popKey={popKey}
+        onPopped={onPopped}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {/* Wrapping, not sharing: the name keeps the whole line and the badge drops under it when the
             two do not fit. The ellipsis only guards a name wider than the row. */}
