@@ -41,7 +41,8 @@ export function todoCardOf(card: components["schemas"]["ChatCard"]): TodoCard | 
   if (taskId === undefined) return null;
   const event: TodoCardEvent = params.event === "completed" || params.event === "reopened" ? params.event : "added";
   // Kotlin's toLongOrNull: an integer, else null.
-  const dueAt = params.dueAt !== undefined && /^-?\d+$/.test(params.dueAt) ? Number(params.dueAt) : null;
+  const parsed = params.dueAt !== undefined && /^[+-]?\d+$/.test(params.dueAt) ? Number(params.dueAt) : NaN;
+  const dueAt = Number.isSafeInteger(parsed) ? parsed : null;
   return { taskId, title: card.title, done: params.done === "true", dueAt, event, cardId: card.id ?? null };
 }
 
