@@ -5,13 +5,15 @@ import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
+import { CapsuleSegmentedControl } from "@/platform/ui/CapsuleSegmentedControl";
 import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, medium, rowMotion } from "@/platform/ui/motion";
+import { fast, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { SearchField } from "@/platform/ui/SearchField";
 import { SectionTitle } from "@/platform/ui/SectionTitle";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { BUNDLED_BY_ID } from "../bundled";
@@ -213,52 +215,19 @@ function StoreList({
           </motion.div>
           {search !== null && (
             <motion.div key="search" {...ITEM} className="px-4 py-1">
-              <label className="flex min-h-12 items-center gap-2 rounded-full bg-gray-fill px-3">
-                <Icon name="superin_ic_search" size={20} className="shrink-0 text-label2" />
-                <input
-                  ref={field}
-                  type="search"
-                  enterKeyHint="search"
-                  value={search}
-                  onChange={(e) => onQueryChange(e.target.value)}
-                  // Results update as the user types, so Search only puts the keyboard away; an Enter that
-                  // commits an IME composition (Telex) is the keyboard's, not a search.
-                  onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.currentTarget.blur()}
-                  placeholder={t("store_search")}
-                  aria-label={t("store_search")}
-                  className="min-w-0 flex-1 bg-transparent text-base text-label outline-none placeholder:text-label2 [&::-webkit-search-cancel-button]:hidden"
-                />
-              </label>
+              <SearchField value={search} onChange={onQueryChange} placeholder={t("store_search")} inputRef={field} />
               {/* Mounted with the field, so each new count is announced. */}
               <p aria-live="polite" className="text-body-small text-label2">
                 {count && <span className="block ps-4 pt-1">{count}</span>}
               </p>
             </motion.div>
           )}
-          <motion.div key="segments" {...ITEM} role="tablist" className="relative mx-4 my-2 flex min-h-12">
-            {/* The 36px track and its sliding thumb, drawn inside the 48px touch row. */}
-            <span aria-hidden className="absolute inset-x-0 inset-y-1.5 rounded-full bg-gray-fill" />
-            <motion.span
-              aria-hidden
-              initial={false}
-              animate={{ x: segment === "all" ? "0%" : "100%" }}
-              transition={medium}
-              className="absolute inset-y-1.5 start-0 w-1/2 p-0.5"
-            >
-              <span className="block h-full rounded-full border border-hairline bg-segment-thumb" />
-            </motion.span>
-            {SEGMENTS.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                role="tab"
-                aria-selected={segment === s.value}
-                onClick={() => onSegment(s.value)}
-                className="relative flex-1 text-label-large text-label"
-              >
-                {t(s.labelKey)}
-              </button>
-            ))}
+          <motion.div key="segments" {...ITEM} className="mx-4 my-2">
+            <CapsuleSegmentedControl
+              options={SEGMENTS.map((s) => ({ value: s.value, label: t(s.labelKey) }))}
+              selected={segment}
+              onSelect={onSegment}
+            />
           </motion.div>
           {featured && (
             <motion.div key="featured" {...ITEM}>

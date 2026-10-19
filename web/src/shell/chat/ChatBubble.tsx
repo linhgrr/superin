@@ -4,13 +4,14 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { IconName } from "@/generated/icons";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { BUNDLED_BY_ID } from "@/shell/bundled";
+import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
+import { DefaultChatCard } from "@/platform/ui/ActionCard";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";
 import { fadeMotion, fast, rowMotion } from "@/platform/ui/motion";
 import { routeForCard } from "../cardRouting";
 import type { StoreAppOut } from "../store/storeApi";
-import { ChatCardView } from "./ChatCardView";
 import type { ChatMessage } from "./chatLogic";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { AppSuggestionCard } from "./ChatSuggestionCard";
@@ -169,10 +170,22 @@ export function ChatBubble({
         )}
         {message.cards.map((card, i) => {
           const route = routeForCard(card, entitledAppIds, BUNDLED_IDS);
-          const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard ?? ChatCardView;
+          const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard;
+          const onOpen = route === null ? null : () => onOpenCard(route);
+          const app = Card ? undefined : apps.find((a) => a.id === card.app_id);
           return (
             <motion.div key={`card-${card.id ?? i}`} {...rowMotion} className="self-stretch">
-              <Card card={card} platform={platform} onOpen={route === null ? null : () => onOpenCard(route)} />
+              {Card ? (
+                <Card card={card} platform={platform} onOpen={onOpen} />
+              ) : (
+                <DefaultChatCard
+                  icon={appIconOf(card.app_id, BUNDLED_BY_ID, app?.icon)}
+                  accent={accentOf(card.app_id, BUNDLED_BY_ID)}
+                  appName={appNameOf(card.app_id, BUNDLED_BY_ID, app?.name ?? card.app_id, t.t)}
+                  card={card}
+                  onOpen={onOpen}
+                />
+              )}
             </motion.div>
           );
         })}

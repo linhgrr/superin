@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useT } from "../i18n";
 import { Icon } from "./Icon";
 
 /** A card around its rows (FloatingChrome.kt InsetGroup); rows draw their own separators. */
@@ -57,6 +58,23 @@ export function InsetRow({
       ) : (
         <div className={cls}>{body}</div>
       )}
+    </div>
+  );
+}
+
+/** A plain card (Components.kt RaisedCard): the card fill and the large corner, no border, no shadow. */
+export function RaisedCard({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={`rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
+}
+
+/** The centred "Load more" text button under a paged list (ScreenChrome.kt SuperinLoadMoreRow). */
+export function LoadMoreRow({ onClick }: { onClick(): void }) {
+  const { t } = useT();
+  return (
+    <div className="flex justify-center">
+      <button type="button" onClick={onClick} className="min-h-12 rounded-full px-3 text-label-large text-tint">
+        {t("superin_action_load_more")}
+      </button>
     </div>
   );
 }
