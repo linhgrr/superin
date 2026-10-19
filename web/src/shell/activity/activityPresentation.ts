@@ -21,7 +21,9 @@ export function activityDays(rows: ActivityOut[], timeZone: string): { day: numb
   const days = new Map<number, ActivityOut[]>();
   for (const row of rows) {
     const day = dayNumber(serverTimeMillis(row.created_at), timeZone);
-    days.set(day, [...(days.get(day) ?? []), row]);
+    const group = days.get(day);
+    if (group) group.push(row);
+    else days.set(day, [row]);
   }
   return [...days].map(([day, rows]) => ({ day, rows }));
 }

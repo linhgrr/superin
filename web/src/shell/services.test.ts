@@ -1,5 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { ApiError } from "@/platform/errors";
+import { loadIdentity, saveIdentity } from "./auth/identity";
 import { TokenStore, type Kv, type TokenPair } from "@/platform/session";
 import type { ActivityApi } from "./activity/activityApi";
 import { ActivityController } from "./activity/ActivityController";
@@ -94,6 +95,14 @@ async function wired(o: { signedIn?: boolean; chat?: ChatApi; apps?: StoreAppOut
 }
 
 test("every controller resets when the session ends without logout", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  });
+  onTestFinished(() => void vi.unstubAllGlobals());
+  saveIdentity({ givenName: "Old" });
   const s = await wired({ premium: true });
   s.chat.requestPrompt("old account's draft", false);
   s.storeApps.refresh();
@@ -112,6 +121,7 @@ test("every controller resets when the session ends without logout", async () =>
   expect(s.notifications.getState()).toEqual({});
   expect(s.activity.getState().kind).toBe("loading");
   expect(s.entitlement.getState()).toBeNull();
+  expect(loadIdentity()).toBeNull();
 });
 
 test("the Store asking the server re-reads the plan", async () => {
@@ -158,6 +168,7 @@ test("a quota refusal re-reads the plan", async () => {
   const s = await wired({ chat: refusing });
   await flush();
   // Read the moment the refusal lands, while the turn is still streaming: the refusal itself asked.
+  // Relies on wireServices' chat listener being registered before this one, so it has already run.
   let readsAtRefusal: number | null = null;
   s.chat.subscribe(() => {
     const now = s.chat.getState();
@@ -169,6 +180,27 @@ test("a quota refusal re-reads the plan", async () => {
 
   expect(s.chat.getState().quotaExhausted).toBe(true);
   expect(readsAtRefusal).toBe(2);
+});
+
+test("a chat turn cut off by the session end does not re-read the plan", async () => {
+  const gate = Promise.withResolvers<void>();
+  const hanging = {
+    send: async function* () {
+      await gate.promise;
+    },
+  } as unknown as ChatApi;
+  const s = await wired({ chat: hanging });
+  await flush();
+  s.chat.send("hi");
+  await flush();
+  expect(s.chat.getState().streaming).toBe(true);
+  const before = s.reads();
+
+  s.store.clearSession(s.store.snapshot()!);
+  gate.resolve();
+  await flush();
+
+  expect(s.reads()).toBe(before);
 });
 
 test("signing in loads the plan; a token refresh does not", async () => {

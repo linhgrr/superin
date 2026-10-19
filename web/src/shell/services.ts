@@ -80,7 +80,8 @@ export function wireServices({ store, chat, storeApps, notifications, activity, 
       const now = (lastChat = chat.getState());
       const settled = last.streaming && !now.streaming;
       const refused = !last.quotaExhausted && now.quotaExhausted;
-      if (settled || refused) entitlement.refresh();
+      // Not after the session end: chat.signOut settles a cut-off turn before entitlement.signOut runs.
+      if ((settled || refused) && store.isSignedIn()) entitlement.refresh();
     }),
     // One place for every session end: logout, account deletion, or a refresh the server refused.
     onSessionEnd(store, () => {
