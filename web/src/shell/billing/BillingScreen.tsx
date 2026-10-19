@@ -15,7 +15,9 @@ import { activeUntilText, MANAGE_SUBSCRIPTION_URL } from "./plan";
  */
 export function BillingRoute({ entitlement }: { entitlement: EntitlementController }) {
   const plan = useEntitlement(entitlement);
-  useEffect(() => entitlement.refresh(), [entitlement]);
+  useEffect(() => {
+    entitlement.refresh();
+  }, [entitlement]);
   return (
     <BillingScreen
       entitlement={plan}
