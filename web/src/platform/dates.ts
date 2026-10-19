@@ -6,7 +6,7 @@ import type { Locale } from "./i18n";
 export const deviceTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const MINUTE = 60_000;
-const DAY = 86_400_000;
+const DAY = DAY;
 
 const utcOf = (ymd: string): number => {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -80,7 +80,7 @@ export function formatTime(hm: string, locale: Locale): string {
   return inUtc(Date.UTC(1970, 0, 1, h, mi), locale, { timeStyle: "short" });
 }
 
-export const formatDateTime = (ms: number, locale: Locale, timeZone: string): string =>
+export const formatDateTime = (ms: number, locale: string, timeZone?: string): string =>
   new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(ms);
 
 export const monthYearLabel = (ym: string, locale: Locale): string =>
@@ -101,13 +101,13 @@ export const clampDay = (day: string, max: string): string => (day > max ? max :
 export function dayNumber(ms: number, timeZone: string | undefined): number {
   const ymd = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
   const [y, m, d] = ymd.split("-").map(Number);
-  return Date.UTC(y, m - 1, d) / 86_400_000;
+  return Date.UTC(y, m - 1, d) / DAY;
 }
 
 /** Java's LocalDate.dayOfYear for `now` in `timeZone`: 1 on January 1st. */
 export function dayOfYear(now: number, timeZone: string): number {
   const day = dayNumber(now, timeZone);
-  return day - Date.UTC(new Date(day * 86_400_000).getUTCFullYear(), 0, 1) / 86_400_000 + 1;
+  return day - Date.UTC(new Date(day * DAY).getUTCFullYear(), 0, 1) / DAY + 1;
 }
 
 /**
@@ -117,7 +117,7 @@ export function dayOfYear(now: number, timeZone: string): number {
 export function relativeTimeOf(at: number, now: number, locale: string, timeZone?: string): string {
   const days = dayNumber(at, timeZone) - dayNumber(now, timeZone);
   if (Math.abs(days) >= 7) {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(at);
+    return formatDateTime(at, locale, timeZone);
   }
   const day = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(at);
