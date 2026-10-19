@@ -26,18 +26,23 @@ export async function* chatEvents(body: ReadableStream<Uint8Array>): AsyncGenera
       return null;
     }
   };
-  for (;;) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const lines = buffer.split(/\r?\n/);
-    buffer = done ? "" : lines.pop()!;
-    for (const line of lines) {
-      const event = parse(line);
-      if (!event) continue;
-      if (event.type === "done" || event.type === "error") terminal = true;
-      yield event;
+  // A consumer that leaves early (sign-out) releases the HTTP body instead of leaving it streaming.
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split(/\r?\n/);
+      buffer = done ? "" : lines.pop()!;
+      for (const line of lines) {
+        const event = parse(line);
+        if (!event) continue;
+        if (event.type === "done" || event.type === "error") terminal = true;
+        yield event;
+      }
+      if (done) break;
     }
-    if (done) break;
+  } finally {
+    await reader.cancel().catch(() => {});
   }
   if (!terminal) throw new ChatStreamTruncatedError();
 }

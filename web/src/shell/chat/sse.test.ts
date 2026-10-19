@@ -41,3 +41,20 @@ test("CRLF line endings work", async () => {
   const events = await collect(stream('data: {"type":"done"}\r\n\r\n'));
   expect(events).toHaveLength(1);
 });
+
+test("a consumer that stops early releases the body", async () => {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode('data: {"type":"text","text":"a"}\n'));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  for await (const e of chatEvents(body)) {
+    expect(e.type).toBe("text");
+    break;
+  }
+  expect(cancelled).toBe(true);
+});
