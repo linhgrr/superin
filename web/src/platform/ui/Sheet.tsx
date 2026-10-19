@@ -11,6 +11,7 @@ export function Sheet({
   onClosed,
   title,
   bare,
+  onEscapeKeyDown,
   children,
 }: {
   open: boolean;
@@ -21,6 +22,8 @@ export function Sheet({
   /** The content draws its own heading and margins: the title is for assistive tech only, and the
    *  content runs edge to edge (an InsetGroup brings its own margin). */
   bare?: boolean;
+  /** preventDefault keeps the sheet up: a dialog nested in it handles that Escape itself. */
+  onEscapeKeyDown?: (e: KeyboardEvent) => void;
   children: ReactNode;
 }) {
   return (
@@ -30,6 +33,7 @@ export function Sheet({
         {/* Cards inside read as elevated (SuperinSheet's card = elevatedCard): in dark the sheet is the card colour. */}
         <Drawer.Content
           aria-describedby={undefined}
+          onEscapeKeyDown={onEscapeKeyDown}
           className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 flex max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
         >
           <div className="mx-auto mb-3 h-1 w-9 shrink-0 rounded-full bg-gray-fill" />

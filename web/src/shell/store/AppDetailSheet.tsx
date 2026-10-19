@@ -13,7 +13,7 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { Sheet, SheetClose } from "@/platform/ui/Sheet";
 import { PremiumPill } from "@/platform/ui/StatusPill";
-import { Switch } from "@/platform/ui/Switch";
+import { SwitchTrack } from "@/platform/ui/Switch";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { notificationSwitchOn, shownDetail } from "./detail";
 import { StoreActionButton } from "./StoreActionButton";
@@ -180,6 +180,14 @@ export function AppDetailSheet({
       }}
       title={name}
       bare
+      // Radix dismisses the sheet on a document-level Escape, before the nested confirm sees it: while
+      // the confirm is up, that Escape is the confirm's, so it closes only the confirm. Its own cancel
+      // may not follow once the keydown is cancelled, hence closing it here too.
+      onEscapeKeyDown={(e) => {
+        if (!confirmUninstall) return;
+        e.preventDefault();
+        setConfirmUninstall(false);
+      }}
     >
       <SheetClose ref={close} hidden />
       <div className="flex flex-col">
@@ -266,12 +274,19 @@ export function AppDetailSheet({
           {app.installed && notificationsEnabled !== undefined && (
             <motion.div key="notifications" {...REVEAL}>
               <InsetGroup className="mt-6">
-                <InsetRow
-                  title={t("apps_proactive_notifications")}
-                  // Turning it on from an OS-denied off routes through onToggleNotifications, which
-                  // is where the permission is asked (Plan 4).
-                  trailing={<Switch checked={on} onChange={onToggleNotifications} label={t("apps_proactive_notifications")} />}
-                />
+                {/* The whole row toggles, as Android's toggleable row; the track is only its look.
+                    Turning it on from an OS-denied off routes through onToggleNotifications, which is
+                    where the permission is asked (Plan 4). */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  onClick={() => onToggleNotifications(!on)}
+                  className="flex min-h-12 w-full items-center gap-2 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
+                >
+                  <span className="min-w-0 flex-1 text-body-large text-label">{t("apps_proactive_notifications")}</span>
+                  <SwitchTrack checked={on} />
+                </button>
               </InsetGroup>
             </motion.div>
           )}
