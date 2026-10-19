@@ -35,4 +35,5 @@ test("appIdOfRoute matches AppRegistry.appIdOfRoute exactly", () => {
   expect(appIdOfRoute("apps/todo/x")).toBeNull();
   expect(appIdOfRoute("apps/")).toBeNull();
   expect(appIdOfRoute("apps/ ")).toBeNull();
+  expect(appIdOfRoute("apps/%20")).toBe("%20");
 });
