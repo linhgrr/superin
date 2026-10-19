@@ -1,5 +1,5 @@
 "use client";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { useId, type MouseEvent, type ReactNode } from "react";
 import type { components } from "@/generated/api";
 import type { Accent } from "../AppEntry";
 import type { AppIcon } from "../appIdentity";
@@ -12,24 +12,32 @@ import { Icon } from "./Icon";
  * most two actions. Plugins build their ChatCard on this so every app's result reads alike.
  *
  * @param event what the agent did ("Reminder set"), after the app name with a check; null for none.
- * @param onClick the whole card, when the thing it shows can be opened; null leaves it inert.
+ * @param onClick the whole card, when the thing it shows can be opened; null leaves it inert. The tap
+ *   lands on a real button laid over the card (StoreAppRow's pattern), under the footer, so the card
+ *   never wraps buttons in a button. Anything else interactive in `children` needs `relative` to sit
+ *   above it.
+ * @param openLabel that button's accessible name (the card's content describes it); default "Open".
  * @param actions the footer: at most two `CardAction`s, right-aligned.
  */
-export function ActionCard({ icon, accent, appName, event, onClick, actions, children }: {
+export function ActionCard({ icon, accent, appName, event, onClick, openLabel, actions, children }: {
   icon: AppIcon;
   accent: Accent;
   appName: string;
   event: string | null;
   onClick?: (() => void) | null;
+  openLabel?: string;
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const body = (
-    <>
+  const { t } = useT();
+  const bodyId = useId();
+  return (
+    <div className="relative flex flex-col gap-2 rounded-lg bg-card px-4 py-3 text-start">
       <div className="flex items-center gap-2">
         <AppTile icon={icon} accent={accent} size={26} />
-        {/* Takes the slack, so only the name truncates and the event keeps its natural width. */}
-        <span className="min-w-0 flex-1 truncate text-label-medium font-semibold text-label2">{appName}</span>
+        {/* Takes the slack, so the name truncates first; the floor keeps a long event from squeezing
+            it to nothing, and the event truncates past that. */}
+        <span className="min-w-16 flex-1 truncate text-label-medium font-semibold text-label2">{appName}</span>
         {event !== null && (
           <>
             <Icon name="superin_ic_check" size={14} className="shrink-0 text-label2" />
@@ -37,22 +45,20 @@ export function ActionCard({ icon, accent, appName, event, onClick, actions, chi
           </>
         )}
       </div>
-      {children}
-      {actions && <div className="flex items-center justify-end gap-2">{actions}</div>}
-    </>
-  );
-  const cls = "flex flex-col gap-2 rounded-lg bg-card px-4 py-3 text-start";
-  if (!onClick) return <div className={cls}>{body}</div>;
-  // A div, not a button: the footer holds real buttons, and a button may not contain one.
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    // Only the card's own keys: Enter on a focused footer action bubbles here too.
-    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-    e.preventDefault();
-    onClick();
-  };
-  return (
-    <div role="button" tabIndex={0} onClick={onClick} onKeyDown={onKeyDown} className={cls}>
-      {body}
+      {/* Contents: the column's gap still spaces each child; only the id is added, for the open button. */}
+      <div id={bodyId} className="contents">
+        {children}
+      </div>
+      {onClick && (
+        <button
+          type="button"
+          aria-label={openLabel ?? t("superin_action_open")}
+          aria-describedby={bodyId}
+          onClick={onClick}
+          className="absolute inset-0 rounded-lg transition-colors duration-200 active:bg-hairline"
+        />
+      )}
+      {actions && <div className="relative flex items-center justify-end gap-2">{actions}</div>}
     </div>
   );
 }
