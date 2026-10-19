@@ -28,7 +28,7 @@ export function NotesChatCard({ card, onOpen }: ChatCardProps) {
       <span className="line-clamp-2 text-title-large break-words text-label">{note.title}</span>
       {/* No line at all for a note with no body: tools.py leaves the excerpt out then. */}
       {note.excerpt !== null && (
-        <span className="line-clamp-3 text-body-medium break-words whitespace-pre-line text-label2">{note.excerpt}</span>
+        <span className="line-clamp-2 text-body-medium break-words whitespace-pre-line text-label2">{note.excerpt}</span>
       )}
       {note.tags.length > 0 && <NoteTagRow tags={note.tags} />}
     </ActionCard>

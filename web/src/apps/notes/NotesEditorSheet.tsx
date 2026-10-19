@@ -1,7 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
-import { CardPill } from "@/platform/ui/ActionCard";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
 import { Icon } from "@/platform/ui/Icon";
@@ -9,6 +8,7 @@ import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { InsetTextField } from "@/platform/ui/InsetTextField";
 import { fadeMotion } from "@/platform/ui/motion";
 import { InlineError } from "@/platform/ui/ScreenContent";
+import { StatusPill } from "@/platform/ui/StatusPill";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { NOTE_BODY_MAX, NOTE_TITLE_MAX, parseTags } from "./notesLogic";
 
@@ -98,7 +98,7 @@ export function NotesEditorSheet({ open, editing, dirty, draft, error, onDraft, 
             <AnimatePresence initial={false} mode="popLayout">
               {tags.map((tag) => (
                 <motion.span key={tag} {...fadeMotion} layout="position" className="flex max-w-full">
-                  <CardPill>{tag}</CardPill>
+                  <NoteTagPill tag={tag} />
                 </motion.span>
               ))}
             </AnimatePresence>
@@ -117,4 +117,10 @@ export function NotesEditorSheet({ open, editing, dirty, draft, error, onDraft, 
       </div>
     </EditorSheet>
   );
+}
+
+/** A tag, as the design's pill (NotesEditor.kt NoteTagPill): neutral, not tint-soft, so it still shows on a
+ *  highlighted row. Shared by the rows, the chat card and the editor, so a tag looks the same everywhere. */
+export function NoteTagPill({ tag }: { tag: string }) {
+  return <StatusPill text={tag} tone="neutral" />;
 }

@@ -9,10 +9,16 @@ export type SnackbarSpec = {
   text: string;
   action?: { label: string; onClick: () => void };
   long?: boolean;
-  /** Called exactly once when this snackbar leaves: timeout, replaced, `dismiss()`, or its action. */
+  /** Called exactly once when this snackbar leaves (timeout, replaced, `dismiss()`, or its action), unless `cancel` took it. */
   onDismiss?: () => void;
 };
-type SnackbarApi = { show(s: SnackbarSpec): void; dismiss(): void };
+type SnackbarApi = {
+  /** Returns the snackbar's id, for `cancel`. */
+  show(s: SnackbarSpec): number;
+  dismiss(): void;
+  /** Takes snackbar `id` down without its `onDismiss`, if it is still the one up (a cancelled showSnackbar). */
+  cancel(id: number): void;
+};
 type Current = SnackbarSpec & { id: number };
 
 const ApiContext = createContext<SnackbarApi | null>(null);
@@ -35,9 +41,18 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
     setCurrent(next);
     prev?.onDismiss?.();
   }, []);
-  const show = useCallback((s: SnackbarSpec) => replace({ ...s, id: ++nextId.current }), [replace]);
+  const show = useCallback((s: SnackbarSpec) => {
+    const id = ++nextId.current;
+    replace({ ...s, id });
+    return id;
+  }, [replace]);
   const dismiss = useCallback(() => replace(null), [replace]);
-  const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
+  const cancel = useCallback((id: number) => {
+    if (shown.current?.id !== id) return;
+    shown.current = null;
+    setCurrent(null);
+  }, []);
+  const api = useMemo(() => ({ show, dismiss, cancel }), [show, dismiss, cancel]);
   // Dismissed first, so an action that shows a new snackbar keeps it. By id: a replaced pill still
   // fading out must not run its action or take down its successor.
   const act = useCallback((id: number) => {
@@ -74,6 +89,10 @@ export function useSnackbar(): SnackbarApi {
  * How a screen's data error reaches the user: shown once per error, then reported shown as it goes.
  * Retry only for a failed reload, so a failed tap is a plain message over the screen it failed on.
  * A screen whose sheet shows the error inline passes `undefined` while the sheet is up.
+ *
+ * Kotlin's `LaunchedEffect(message)` (SuperinMessageSnackbar): when `error` changes or turns `undefined`,
+ * the snackbar this hook showed is cancelled, taken down without `onErrorShown`. Otherwise an old Retry
+ * snackbar timing out behind a sheet would report shown, and clear, the error the sheet now shows inline.
  */
 export function useErrorSnackbar({ error, reloadFailed, onRetry, onErrorShown }: {
   error: UserMessage | undefined;
@@ -90,9 +109,11 @@ export function useErrorSnackbar({ error, reloadFailed, onRetry, onErrorShown }:
       onDismiss: onErrorShown,
     }),
   );
+  const mine = useRef<number | null>(null);
   useEffect(() => {
-    if (error) show(error);
-  }, [error]);
+    if (mine.current !== null) snackbar.cancel(mine.current);
+    mine.current = error ? show(error) : null;
+  }, [error, snackbar]);
 }
 
 /** Draws the current snackbar; where it sits is the caller's (the shell puts it above the tab bar). */

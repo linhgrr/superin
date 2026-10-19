@@ -6,11 +6,10 @@ import { deviceTimeZone, relativeTimeOf } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
-import { CardPill } from "@/platform/ui/ActionCard";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { LoadMoreRow, RaisedCard } from "@/platform/ui/InsetGroup";
+import { InsetGroup, LoadMoreRow } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { fadeMotion, rowMotion } from "@/platform/ui/motion";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
@@ -20,11 +19,11 @@ import { SearchField } from "@/platform/ui/SearchField";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { createNotesApi } from "./notesApi";
 import { NotesController, type NotesContent } from "./NotesController";
-import { NotesEditorSheet, type NoteDraft } from "./NotesEditorSheet";
+import { NotesEditorSheet, NoteTagPill, type NoteDraft } from "./NotesEditorSheet";
 import { NOTE_QUERY_MAX, parseTags, type NoteRow } from "./notesLogic";
 
 /** How many tags a card shows before the rest become a "+n". */
-const CARD_TAGS = 3;
+const CARD_TAGS = 3; // also the repeat count in NoteTagRow's grid
 
 /** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
 const ITEM = { ...rowMotion, layout: "position" } as const;
@@ -164,7 +163,7 @@ export function NotesScreen({
       accessory={
         // Present from the first frame, enabled once the first load lands: a note created before the list
         // existed would be one this screen then never shows (TodoScreen gates its add the same way).
-        <AccessoryButton icon="superin_ic_add" label={t("notes_action_new")} onClick={() => onOpen(null)} disabled={!data} />
+        <AccessoryButton icon="superin_ic_add_circle" label={t("notes_action_new")} onClick={() => onOpen(null)} disabled={!data} />
       }
     >
       <ScreenContent state={state} onRetry={onRefresh} title={t("notes_title")} inlineError={false}>
@@ -272,22 +271,32 @@ function NotesList({
             <IllustratedState pose="rest" title={emptyTitle} body={emptyBody} />
           </motion.div>
         )}
-        {notes.map((note) => {
-          // Against the loaded, filtered rows: a filter that hides the note neither tints nor scrolls to it.
-          const highlighted = note.id === highlightedNoteId;
-          return (
-            <motion.div key={`note:${note.id}`} {...ITEM} className="mx-4 mb-2">
-              <NoteCard
-                note={note}
-                highlighted={highlighted}
-                scrollRef={highlighted ? scrollOnce : undefined}
-                now={now}
-                timeZone={timeZone}
-                onOpen={() => onOpen(note)}
-              />
-            </motion.div>
-          );
-        })}
+        {notes.length > 0 && (
+          // One inset group (flat-frosted, NotesScreen.kt insetGroupItem), its rows moving inside it.
+          <motion.div key="notes" {...ITEM}>
+            <InsetGroup className="relative">
+              <AnimatePresence initial={false} mode="popLayout">
+                {notes.map((note, i) => {
+                  // Against the loaded, filtered rows: a filter that hides the note neither tints nor scrolls to it.
+                  const highlighted = note.id === highlightedNoteId;
+                  return (
+                    <motion.div key={note.id} {...ITEM}>
+                      <NoteListRow
+                        note={note}
+                        separator={i > 0}
+                        highlighted={highlighted}
+                        scrollRef={highlighted ? scrollOnce : undefined}
+                        now={now}
+                        timeZone={timeZone}
+                        onOpen={() => onOpen(note)}
+                      />
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </InsetGroup>
+          </motion.div>
+        )}
         {/* The client half of the cursor paging: without it the screen shows the first page, for good. */}
         {notes.length > 0 && content.hasMore && (
           <motion.div key="more" {...ITEM}>
@@ -299,10 +308,11 @@ function NotesList({
   );
 }
 
-/** One note: its title and when it changed, a two-line excerpt, its first tags. The whole card opens the
- *  editor, which is also this plugin's only route to editing and deleting. */
-function NoteCard({ note, highlighted, scrollRef, now, timeZone, onOpen }: {
+/** One note, a row of the notes' inset group: its title and when it changed, a two-line excerpt, its first
+ *  tags. The whole row opens the editor, which is also this plugin's only route to editing and deleting. */
+function NoteListRow({ note, separator, highlighted, scrollRef, now, timeZone, onOpen }: {
   note: NoteRow;
+  separator: boolean;
   highlighted: boolean;
   scrollRef?: (el: HTMLElement | null) => void;
   now: number;
@@ -311,37 +321,40 @@ function NoteCard({ note, highlighted, scrollRef, now, timeZone, onOpen }: {
 }) {
   const { locale } = useT();
   return (
-    <RaisedCard className="overflow-hidden">
+    // The tint is drawn under the group's clip, so it keeps the group's corners.
+    <div className={`relative transition-colors duration-200 ${highlighted ? "bg-tint-soft" : "bg-transparent"}`}>
+      {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
       <button
         ref={scrollRef}
         type="button"
         onClick={onOpen}
-        className={`flex w-full flex-col gap-1 p-4 text-start transition-colors duration-200 ${highlighted ? "bg-tint-soft" : "bg-transparent"}`}
+        className="flex w-full flex-col gap-1 p-4 text-start"
       >
         <span className="flex w-full items-start gap-2">
           {/* The title takes the slack and clamps, so a long one never pushes the time off the row. */}
-          <span className="line-clamp-2 min-w-0 flex-1 text-title-medium break-words text-label">{note.title}</span>
-          <span className="shrink-0 pt-1 text-label-small text-label2">{relativeTimeOf(note.updatedAtMillis, now, locale, timeZone)}</span>
+          <span className="line-clamp-2 min-w-0 flex-1 text-title-small break-words text-label">{note.title}</span>
+          <span className="shrink-0 text-label-small text-label2">{relativeTimeOf(note.updatedAtMillis, now, locale, timeZone)}</span>
         </span>
         {note.body.trim() !== "" && (
           <span className="line-clamp-2 text-body-medium break-words whitespace-pre-line text-label2">{note.body}</span>
         )}
         {note.tags.length > 0 && <NoteTagRow tags={note.tags} />}
       </button>
-    </RaisedCard>
+    </div>
   );
 }
 
 /**
  * A note's first tags as pills, then "+n" for the rest. Shared by the list and the chat card, so a tag looks
- * like the same thing in both. Each pill shrinks and ellipsizes only when the row runs out of width.
+ * like the same thing in both. `minmax(0, max-content)` tracks fill water-level: short tags keep their width
+ * and only a long one ellipsizes (Kotlin's `weight(1f, fill = false)`).
  */
 export function NoteTagRow({ tags }: { tags: readonly string[] }) {
   const { t } = useT();
   return (
-    <span className="flex max-w-full items-center gap-1 [&>span]:min-w-0 [&>span]:truncate">
+    <span className="grid grid-cols-[repeat(3,minmax(0,max-content))_auto] items-center gap-1">
       {tags.slice(0, CARD_TAGS).map((tag) => (
-        <CardPill key={tag}>{tag}</CardPill>
+        <NoteTagPill key={tag} tag={tag} />
       ))}
       {tags.length > CARD_TAGS && (
         <span className="shrink-0 text-label-small text-label2">{t("notes_tags_more", tags.length - CARD_TAGS)}</span>
