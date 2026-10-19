@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import type { TodoTask } from "./todoApi";
-import { todoCardKey, todoCardOf, todoNotification, todoToolLabel, visibleTasks } from "./todoLogic";
+import { deadlineFieldValue, todoCardKey, todoCardOf, todoNotification, todoToolLabel, visibleTasks } from "./todoLogic";
 
 const t = (id: string, done: boolean): TodoTask => ({ id, title: id, done, due_at: null, created_at: "now" });
 const tasks = [t("1", false), t("2", true), t("3", false)];
@@ -58,4 +58,17 @@ test("a due push opens its task, and anything else is not Todo's", () => {
   expect(todoNotification({ type: "todo_due", todo_id: "t1" })?.bodyArgs).toEqual([""]);
   expect(todoNotification({ type: "todo_due" })).toBeNull();
   expect(todoNotification({ type: "reminder", todo_id: "t1" })).toBeNull();
+});
+
+// The deadline dialog's one field (TodoScreen.kt DeadlinePickerDialog's initial value, as a datetime-local string).
+test("the deadline field starts at the task's deadline, else the next whole hour on the zone's clock", () => {
+  const now = Date.UTC(2026, 9, 20, 14, 20);
+  expect(deadlineFieldValue("2026-10-21T02:30:00Z", now, "Asia/Ho_Chi_Minh")).toBe("2026-10-21T09:30");
+  expect(deadlineFieldValue(null, now, "UTC")).toBe("2026-10-20T15:00");
+  // A half-hour zone: 19:50 there, so 20:00, not the next whole UTC hour (20:30 there).
+  expect(deadlineFieldValue(null, now, "Asia/Kolkata")).toBe("2026-10-20T20:00");
+  // Past 23:00 the next hour is tomorrow's midnight.
+  expect(deadlineFieldValue(null, Date.UTC(2026, 9, 20, 23, 5), "UTC")).toBe("2026-10-21T00:00");
+  // An unreadable deadline falls back as Android's runCatching does.
+  expect(deadlineFieldValue("soon", now, "UTC")).toBe("2026-10-20T15:00");
 });

@@ -1,5 +1,6 @@
 import type { components } from "@/generated/api";
 import type { Accent, AppNotification } from "@/platform/AppEntry";
+import { hmIn, instantOf, ymdIn } from "@/platform/dates";
 import type { UserMessage } from "@/platform/userMessage";
 import type { TodoTask } from "./todoApi";
 
@@ -19,6 +20,19 @@ export function visibleTasks(tasks: readonly TodoTask[], filter: TodoFilter): To
     case "open": return tasks.filter((t) => !t.done);
     case "done": return tasks.filter((t) => t.done);
   }
+}
+
+const HOUR = 3_600_000;
+
+/**
+ * The deadline dialog's `datetime-local` value: the task's deadline, else the next whole hour on the
+ * zone's own clock (a whole UTC hour is a half hour in +05:30). An unreadable deadline falls back too,
+ * as TodoScreen.kt's runCatching does.
+ */
+export function deadlineFieldValue(dueAt: string | null, now: number, zone: string): string {
+  const due = dueAt === null ? NaN : Date.parse(dueAt);
+  const ms = Number.isNaN(due) ? instantOf(ymdIn(now, zone), `${hmIn(now, zone).slice(0, 2)}:00`, zone) + HOUR : due;
+  return `${ymdIn(ms, zone)}T${hmIn(ms, zone)}`;
 }
 
 export type TodoCardEvent = "added" | "completed" | "reopened";
