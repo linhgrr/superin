@@ -28,11 +28,15 @@ import { ProfileRoute } from "./profile/ProfileScreen";
 import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
+import { FirstAppsGate } from "./store/FirstAppsScreen";
 import { StoreRoute } from "./store/StoreScreen";
 
 const INTRO_KEY = "superin.introSeen";
 
-type Boot = { services: Services; error: UserMessage | null } | { services: null; error: UserMessage };
+/** `freshSignIn`: this page load consumed a Google redirect and signed in, so the first-apps gate is offered. */
+type Boot =
+  | { services: Services; error: UserMessage | null; freshSignIn?: boolean }
+  | { services: null; error: UserMessage; freshSignIn?: never };
 
 /**
  * Consumes a Google redirect once, then opens the services. The redirect needs no services, so the
@@ -59,7 +63,7 @@ function boot(): Promise<Boot> {
       await services.auth.signInWithGoogle(redirect.idToken);
       const { name, email, given_name } = redirect.claims;
       saveIdentity({ displayName: name, email, givenName: given_name });
-      return { services, error: null };
+      return { services, error: null, freshSignIn: true };
     } catch (e) {
       return { services, error: toUserMessage(e) };
     }
@@ -211,11 +215,13 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   );
 }
 
-function Gates({ boot: { services, error }, settings }: { boot: Boot; settings: Settings }) {
+function Gates({ boot: { services, error, freshSignIn }, settings }: { boot: Boot; settings: Settings }) {
   const store = services?.store ?? null;
   const subscribe = useCallback((fn: () => void) => store?.subscribe(fn) ?? (() => {}), [store]);
   const signedIn = useSyncExternalStore(subscribe, () => store?.isSignedIn() ?? false, () => false);
   const [introSeen, setIntroSeen] = useState(readIntroSeen);
+  // Android's false-to-true edge: on the web a sign-in reloads the page, so a reload or a stored session never offers it.
+  const [offerFirstApps, setOfferFirstApps] = useState(freshSignIn === true);
   const finishIntro = () => {
     try {
       localStorage.setItem(INTRO_KEY, "1");
@@ -231,7 +237,7 @@ function Gates({ boot: { services, error }, settings }: { boot: Boot; settings: 
       </div>
     );
   }
-  const screen = signedIn ? "shell" : introSeen ? "signin" : "intro";
+  const screen = signedIn ? (offerFirstApps ? "firstApps" : "shell") : introSeen ? "signin" : "intro";
   return (
     <AnimatePresence mode="wait" initial={false}>
       <Fade key={screen}>
@@ -239,6 +245,8 @@ function Gates({ boot: { services, error }, settings }: { boot: Boot; settings: 
           <SnackbarProvider>
             <SignedIn services={services} settings={settings} />
           </SnackbarProvider>
+        ) : screen === "firstApps" ? (
+          <FirstAppsGate store={services.storeApps} onDone={() => setOfferFirstApps(false)} />
         ) : screen === "signin" ? (
           <SignInScreen error={error} onSignIn={() => startGoogleSignIn(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!)} />
         ) : (
