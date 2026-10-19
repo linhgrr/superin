@@ -24,6 +24,7 @@ if _REPO_ROOT not in sys.path:
 from server.config import Settings
 from server.main import create_app
 from tools.codegen.postprocess import build_owner_map, distribute
+from tools.codegen.web import write_web
 
 
 def _walk_imported(root: ModuleType, *, skip_prefix: str | None = None) -> list[ModuleType]:
@@ -106,6 +107,9 @@ def main() -> None:
     BUILD.mkdir(parents=True, exist_ok=True)
     spec_file = BUILD / "openapi.json"
     spec_file.write_text(json.dumps(spec), encoding="utf-8")
+    # The web client reads the same schema and the same Android resources (spec 2026-10-19 §1).
+    for p in write_web(REPO, spec):
+        print(f"wrote {p.relative_to(REPO)}")
 
     out_dir = BUILD / "out"
     if out_dir.exists():
