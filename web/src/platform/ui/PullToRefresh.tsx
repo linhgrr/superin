@@ -4,7 +4,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "
 import { useT } from "../i18n";
 import { fast, medium } from "./motion";
 import { Icon } from "./Icon";
-import { PULL_THRESHOLD, pullOffset, pullTriggers } from "./pull";
+import { PULL_THRESHOLD, pullCommits, pullOffset, pullTriggers } from "./pull";
 
 const CIRCLE = "col-start-1 row-start-1 grid size-9 place-items-center rounded-full border border-hairline bg-frosted text-tint backdrop-blur-xl";
 
@@ -34,24 +34,36 @@ export function PullToRefresh({ refreshing, onRefresh, children, className }: {
   const canPull = useEffectEvent(() => !refreshing);
   const release = useEffectEvent((deltaY: number) => pullTriggers(deltaY) && onRefresh());
 
-  // Native listeners: React's touchmove is passive, and the pull must preventDefault the
+  // Native listeners: React's touchmove is passive, and a committed pull must preventDefault the
   // scroller's own top bounce while it moves the content.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let startX = 0;
     let startY: number | null = null;
     let deltaY = 0;
+    let committed = false;
     const start = (e: TouchEvent) => {
       deltaY = 0;
-      startY = e.touches.length === 1 && canPull() && atTop(e.target) ? e.touches[0].clientY : null;
+      committed = false;
+      startY = null;
+      // A touch in an open dialog bubbles here through the DOM; the content behind it stays put.
+      if (e.target instanceof Element && e.target.closest("dialog")) return;
+      if (e.touches.length !== 1 || !canPull() || !atTop(e.target)) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
     };
     const move = (e: TouchEvent) => {
       if (startY === null) return;
       deltaY = e.touches[0].clientY - startY;
-      // An upward drag before any pull is a scroll: give the gesture back for good.
-      if (deltaY < 0 && y.get() === 0) {
-        startY = null;
-        return;
+      if (!committed) {
+        const decision = pullCommits(e.touches[0].clientX - startX, deltaY);
+        if (decision === "undecided") return;
+        if (decision === "release") {
+          startY = null;
+          return;
+        }
+        committed = true;
       }
       if (e.cancelable) e.preventDefault();
       y.set(pullOffset(deltaY));
@@ -59,6 +71,7 @@ export function PullToRefresh({ refreshing, onRefresh, children, className }: {
     const end = (refresh: boolean) => {
       if (startY === null) return;
       startY = null;
+      if (!committed) return;
       if (refresh) release(deltaY);
       animate(y, 0, medium);
     };

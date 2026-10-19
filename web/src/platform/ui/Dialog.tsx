@@ -47,7 +47,7 @@ function ModalDialog({
         if (dismissible) onCancel();
         else ref.current?.showModal();
       }}
-      className="m-auto w-[min(312px,calc(100%-48px))] max-w-none overflow-visible bg-transparent p-0 text-label outline-none backdrop:bg-label/40 backdrop:transition-opacity backdrop:duration-200 starting:backdrop:opacity-0 data-closing:backdrop:opacity-0"
+      className="m-auto w-[min(312px,calc(100%-48px))] max-w-none overflow-visible bg-transparent p-0 text-label outline-none backdrop:bg-scrim backdrop:transition-opacity backdrop:duration-200 starting:backdrop:opacity-0 data-closing:backdrop:opacity-0"
     >
       <AnimatePresence onExitComplete={() => ref.current?.close()}>
         {open && (
@@ -134,10 +134,15 @@ export function ChoiceDialog<T extends string>({
   onCancel(): void;
 }) {
   const id = useId();
+  const group = useRef<HTMLDivElement>(null);
+  // Runs after ModalDialog's showModal (a child's effects run first), which focused the first option.
+  useEffect(() => {
+    if (open) group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [open]);
   return (
     <ModalDialog open={open} dismissible onCancel={onCancel} titleId={id}>
       <h2 id={id} className="text-title-large">{title}</h2>
-      <div role="radiogroup" aria-labelledby={id} className="mt-4 flex flex-col">
+      <div ref={group} role="radiogroup" aria-labelledby={id} className="mt-4 flex flex-col">
         {options.map((o) => {
           const on = o.value === selected;
           return (

@@ -25,6 +25,9 @@
   --c-frosted: #1e1e22f0; --c-active-dot: #16a34a;
   color-scheme: dark;
 }
+/* The modal scrim: black in both themes, so it is not in the theme blocks. Also on ::backdrop,
+   which before Safari 17.4 inherits nothing from :root. */
+:root, ::backdrop { --c-scrim: #00000066; }
 /* Dark-system users get dark colours before JS sets data-theme. Keep this list equal to the dark block above. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
@@ -46,7 +49,7 @@
   --color-tint-soft: var(--c-tint-soft); --color-gray-fill: var(--c-gray-fill);
   --color-segment-thumb: var(--c-segment-thumb); --color-sent: var(--c-sent);
   --color-received: var(--c-received); --color-on-sent: var(--c-on-sent); --color-red: var(--c-red); --color-red-soft: var(--c-red-soft);
-  --color-frosted: var(--c-frosted); --color-active-dot: var(--c-active-dot);
+  --color-frosted: var(--c-frosted); --color-active-dot: var(--c-active-dot); --color-scrim: var(--c-scrim);
 }
 
 @theme {

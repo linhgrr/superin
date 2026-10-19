@@ -22,7 +22,7 @@ export function Sheet({
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange} onAnimationEnd={(o) => !o && onClosed?.()}>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 bg-label/40" />
+        <Drawer.Overlay className="fixed inset-0 bg-scrim" />
         {/* Cards inside read as elevated (SuperinSheet's card = elevatedCard): in dark the sheet is the card colour. */}
         <Drawer.Content
           aria-describedby={undefined}

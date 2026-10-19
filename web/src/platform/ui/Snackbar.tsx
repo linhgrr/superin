@@ -3,12 +3,18 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AnimatePresence, motion } from "motion/react";
 import { fast } from "./motion";
 
-export type SnackbarSpec = { text: string; action?: { label: string; onClick: () => void }; long?: boolean };
+export type SnackbarSpec = {
+  text: string;
+  action?: { label: string; onClick: () => void };
+  long?: boolean;
+  /** Called exactly once when this snackbar leaves: timeout, replaced, `dismiss()`, or its action. */
+  onDismiss?: () => void;
+};
 type SnackbarApi = { show(s: SnackbarSpec): void; dismiss(): void };
 type Current = SnackbarSpec & { id: number };
 
 const ApiContext = createContext<SnackbarApi | null>(null);
-const CurrentContext = createContext<Current | null>(null);
+const CurrentContext = createContext<{ current: Current | null; act(id: number): void }>({ current: null, act: () => {} });
 
 /** Material's Short and Long. An action always gets Long: M3 would otherwise leave it up forever. */
 const SHORT_MS = 4000;
@@ -17,22 +23,40 @@ const LONG_MS = 10000;
 /** Holds the one snackbar on screen (SuperinMessageSnackbar): a new `show` replaces it, never queues. */
 export function SnackbarProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<Current | null>(null);
+  // The ref is the one truth of what is up, so each snackbar is swapped out, and its onDismiss
+  // called, exactly once whichever path takes it down.
+  const shown = useRef<Current | null>(null);
   const nextId = useRef(0);
-  const show = useCallback((s: SnackbarSpec) => setCurrent({ ...s, id: ++nextId.current }), []);
-  const dismiss = useCallback(() => setCurrent(null), []);
+  const replace = useCallback((next: Current | null) => {
+    const prev = shown.current;
+    shown.current = next;
+    setCurrent(next);
+    prev?.onDismiss?.();
+  }, []);
+  const show = useCallback((s: SnackbarSpec) => replace({ ...s, id: ++nextId.current }), [replace]);
+  const dismiss = useCallback(() => replace(null), [replace]);
   const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
+  // Dismissed first, so an action that shows a new snackbar keeps it. By id: a replaced pill still
+  // fading out must not run its action or take down its successor.
+  const act = useCallback((id: number) => {
+    const c = shown.current;
+    if (c?.id !== id) return;
+    replace(null);
+    c.action?.onClick();
+  }, [replace]);
+  const host = useMemo(() => ({ current, act }), [current, act]);
 
   // Keyed on the id, so a replacement restarts the clock and a stale timer never hides its successor.
   useEffect(() => {
     if (!current) return;
     const ms = current.long || current.action ? LONG_MS : SHORT_MS;
-    const timer = setTimeout(() => setCurrent((c) => (c?.id === current.id ? null : c)), ms);
+    const timer = setTimeout(() => shown.current?.id === current.id && replace(null), ms);
     return () => clearTimeout(timer);
-  }, [current]);
+  }, [current, replace]);
 
   return (
     <ApiContext.Provider value={api}>
-      <CurrentContext.Provider value={current}>{children}</CurrentContext.Provider>
+      <CurrentContext.Provider value={host}>{children}</CurrentContext.Provider>
     </ApiContext.Provider>
   );
 }
@@ -46,8 +70,7 @@ export function useSnackbar(): SnackbarApi {
 
 /** Draws the current snackbar; where it sits is the caller's (the shell puts it above the tab bar). */
 export function SnackbarHost({ className }: { className?: string }) {
-  const current = useContext(CurrentContext);
-  const { dismiss } = useSnackbar();
+  const { current, act } = useContext(CurrentContext);
   return (
     // The live region stays mounted, so each new pill inside it is announced (politely: whatever
     // the user is reading matters more). One grid cell: a replaced pill fades out under its successor.
@@ -66,10 +89,7 @@ export function SnackbarHost({ className }: { className?: string }) {
             {current.action && (
               <button
                 type="button"
-                onClick={() => {
-                  current.action?.onClick();
-                  dismiss();
-                }}
+                onClick={() => act(current.id)}
                 className="shrink-0 rounded-full px-3 py-2 text-label-large text-tint"
               >
                 {current.action.label}
