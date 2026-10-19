@@ -7,6 +7,7 @@ import { resolve } from "../userMessage";
 import { fast } from "./motion";
 import { Icon } from "./Icon";
 import { Mascot } from "./Mascot";
+import { LargeTitle } from "./LargeTitle";
 
 const SKELETON_CARDS = 4;
 
@@ -33,7 +34,7 @@ function Skeleton() {
 }
 
 /** Shown inline over standing content; a failed reload keeps the data (SuperinInlineError). */
-function InlineError({ text }: { text: string }) {
+export function InlineError({ text }: { text: string }) {
   const t = useT();
   return (
     <div role="status" className="flex items-center gap-2 py-2 text-body-medium text-red">
@@ -50,10 +51,16 @@ function InlineError({ text }: { text: string }) {
 export function ScreenContent<T>({
   state,
   onRetry,
+  title,
+  inlineError = true,
   children,
 }: {
   state: ScreenState<T>;
   onRetry: () => void;
+  /** Draws a LargeTitle above Loading and Error; Data leaves it to the screen's own first item. */
+  title?: string;
+  /** false: Data never draws the inline error row (the screen shows `error` as a snackbar). */
+  inlineError?: boolean;
   children: (value: T) => ReactNode;
 }) {
   const t = useT();
@@ -67,23 +74,31 @@ export function ScreenContent<T>({
         transition={fast}
         className="flex min-h-0 flex-1 flex-col"
       >
-        {state.kind === "loading" && <Skeleton />}
+        {state.kind === "loading" && (
+          <>
+            {title && <LargeTitle>{title}</LargeTitle>}
+            <Skeleton />
+          </>
+        )}
         {state.kind === "error" && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-            <Mascot pose="oops" size={160} />
-            <p className="text-title-medium text-label">{resolve(t, state.message)}</p>
-            <button
-              type="button"
-              onClick={onRetry}
-              className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped"
-            >
-              {t.t("superin_action_retry")}
-            </button>
-          </div>
+          <>
+            {title && <LargeTitle>{title}</LargeTitle>}
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+              <Mascot pose="oops" size={160} />
+              <p className="text-title-medium text-label">{resolve(t, state.message)}</p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped"
+              >
+                {t.t("superin_action_retry")}
+              </button>
+            </div>
+          </>
         )}
         {state.kind === "data" && (
           <>
-            {state.error && <InlineError text={resolve(t, state.error)} />}
+            {inlineError && state.error && <InlineError text={resolve(t, state.error)} />}
             {children(state.value)}
           </>
         )}

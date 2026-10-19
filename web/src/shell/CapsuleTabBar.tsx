@@ -7,9 +7,10 @@ import { fast, medium } from "@/platform/ui/motion";
 
 export type TabRoute = "chat" | "store" | "apps" | "profile";
 
-// This plan ships chat and profile; plan 2 adds store and apps.
 export const TABS: { route: TabRoute; labelKey: string; icon: IconName; iconSelected: IconName }[] = [
   { route: "chat", labelKey: "tab_chat", icon: "superin_ic_chat", iconSelected: "superin_ic_chat_filled" },
+  { route: "store", labelKey: "tab_store", icon: "superin_ic_storefront", iconSelected: "superin_ic_storefront_filled" },
+  { route: "apps", labelKey: "tab_apps", icon: "superin_ic_apps", iconSelected: "superin_ic_apps_filled" },
   { route: "profile", labelKey: "tab_profile", icon: "superin_ic_account_circle", iconSelected: "superin_ic_account_circle_filled" },
 ];
 

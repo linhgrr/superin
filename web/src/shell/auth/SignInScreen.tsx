@@ -6,6 +6,7 @@ import { Icon } from "@/platform/ui/Icon";
 import { Mascot } from "@/platform/ui/Mascot";
 import { fast } from "@/platform/ui/motion";
 import { resolve, type UserMessage } from "@/platform/userMessage";
+import { legalUrl } from "../billing/plan";
 
 const FEATURES: { icon: IconName; label: string }[] = [
   { icon: "superin_ic_auto_awesome", label: "sign_in_feature_answers" },
@@ -28,8 +29,7 @@ function ConsentLine() {
   const { t } = useT();
   const terms = t("sign_in_consent_terms");
   const privacy = t("sign_in_consent_privacy");
-  const href = (page: string) => `${process.env.NEXT_PUBLIC_API_BASE_URL}/legal/${page}#${t("legal_lang")}`;
-  const links: Record<string, string> = { [terms]: href("terms"), [privacy]: href("privacy") };
+  const links: Record<string, string> = { [terms]: legalUrl("terms", t), [privacy]: legalUrl("privacy", t) };
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const parts = t("sign_in_consent", terms, privacy).split(new RegExp(`(${escape(terms)}|${escape(privacy)})`));
   return (

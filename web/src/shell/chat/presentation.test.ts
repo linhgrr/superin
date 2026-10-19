@@ -1,17 +1,26 @@
 import { expect, test } from "vitest";
-import type { AppEntry } from "@/platform/AppEntry";
+import { makeTranslator } from "@/platform/i18n";
+import type { AppEntry, AppPrompt } from "@/platform/AppEntry";
+import type { StoreAppOut } from "../store/storeApi";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
-  appIdOfTool, appsUsed, chatStatus, groupHistory, historyBucket, partOfDay, readableToolName, relativeTimeOf, stepLabel,
+  appIdOfTool, appsUsed, chatStatus, dayOfYear, doneStepText, groupHistory, historyBucket, installableEntries, installedEntries,
+  partOfDay, quotaLine, readableToolName, relativeTimeOf, retryTexts, shownSuggestions, stepLabel, suggestions, visibleMessages,
 } from "./presentation";
+import type { components } from "@/generated/api";
 
 const tz = "Asia/Ho_Chi_Minh";
 const msg = (fromUser: boolean, steps: ChatMessage["steps"] = []): ChatMessage => ({
   text: fromUser ? "hi" : "", fromUser, id: null, displayKey: "k", cards: [], steps, suggestedApps: [], at: 0,
 });
 const state = (over: Partial<ChatUiState>): ChatUiState => ({ ...INITIAL_CHAT_STATE, ...over });
-const entry = (appId: string, labels: Record<string, string> = {}) =>
-  ({ appId, toolLabel: (tool: string) => labels[tool] ?? null }) as unknown as AppEntry;
+const entry = (
+  appId: string,
+  labels: Record<string, string> = {},
+  prompts: AppPrompt[] = [{ textKey: "p1", sendNow: false }, { textKey: "p2", sendNow: true }],
+) => ({ appId, prompts, toolLabel: (tool: string) => labels[tool] ?? null }) as unknown as AppEntry;
+const app = (id: string, installed = true): StoreAppOut =>
+  ({ id, name: id, icon: "", premium: false, installed, notifications: false }) as StoreAppOut;
 
 test("parts of day split at five, noon and six", () => {
   expect(partOfDay(4)).toBe("evening");
@@ -66,6 +75,15 @@ test("a step reads its plugin label, then the app name, then the raw tool", () =
   expect(stepLabel("web_search", bundled, ["calendar"])).toEqual({ kind: "raw", tool: "web_search" });
 });
 
+test("a step reads its plugin's label, then the app's name, then the raw tool", () => {
+  const { t } = makeTranslator("en");
+  const bundled = { todo: entry("todo", { "todo.add": "activity_title" }) };
+  const apps = [{ id: "calendar", name: "Calendar" }];
+  expect(doneStepText("todo.add", bundled, apps, t)).toBe("Activity");
+  expect(doneStepText("calendar.add", bundled, apps, t)).toBe("Used Calendar");
+  expect(doneStepText("web_search", bundled, apps, t)).toBe("Used web_search");
+});
+
 test("apps used are distinct and in order of first use", () => {
   const steps = ["reminders.add", "todo.add", "reminders.list", "web_search"].map((tool) => ({ tool, ok: null }));
   expect(appsUsed(steps, ["todo", "reminders"])).toEqual(["reminders", "todo", "web_search"]);
@@ -113,4 +131,130 @@ test("relativeTimeOf names the day within a week and dates anything further", ()
   expect(relativeTimeOf(at(-3), now, "en", "UTC")).toMatch(/^3 days ago, 12:30\sPM$/u);
   expect(relativeTimeOf(at(-30), now, "en", "UTC")).toMatch(/^Sep 19, 2026, 12:30\sPM$/u);
   expect(relativeTimeOf(at(0), now, "vi", "UTC")).toBe("Hôm nay, 12:30");
+});
+
+test("one installed app gets no cross-app prompt", () => {
+  const result = suggestions([entry("todo")], 0, [{ textKey: "cross", sendNow: false }]);
+  expect(result.map((s) => s.appId)).toEqual(["todo"]);
+});
+
+test("two installed apps lead with a cross-app prompt, rotated by day", () => {
+  const cross = [{ textKey: "c0", sendNow: true }, { textKey: "c1", sendNow: true }];
+  const installed = [entry("todo"), entry("notes")];
+  expect(suggestions(installed, 0, cross)[0].textKey).toBe("c0");
+  expect(suggestions(installed, 1, cross)[0].textKey).toBe("c1");
+  expect(suggestions(installed, 0, cross)[0].appId).toBeNull();
+});
+
+test("each app's prompt rotates by day, and the list never passes four", () => {
+  const installed = ["a", "b", "c", "d", "e"].map((id) => entry(id));
+  const cross = [{ textKey: "cross", sendNow: false }];
+  const day0 = suggestions(installed, 0, cross);
+  const day1 = suggestions(installed, 1, cross);
+  expect(day0).toHaveLength(4);
+  expect(day1.slice(1).map((s) => s.appId)).not.toEqual(day0.slice(1).map((s) => s.appId));
+  // Day 0: the app list starts at "a", each app on its first prompt. Day 1: at "b", on its second.
+  expect(day0[1]).toEqual({ appId: "a", textKey: "p1", sendNow: false });
+  expect(day1[1]).toEqual({ appId: "b", textKey: "p2", sendNow: true });
+});
+
+test("installed entries are the entitled bundled apps in catalogue order, unknown while the catalogue is", () => {
+  const bundled = { todo: entry("todo"), notes: entry("notes") };
+  const apps = [app("notes"), app("calendar"), app("todo")];
+  expect(installedEntries(new Set(["todo", "notes", "calendar"]), bundled, apps)?.map((e) => e.appId)).toEqual(["notes", "todo"]);
+  expect(installedEntries(null, bundled, apps)).toBeNull();
+});
+
+test("installable apps are bundled, not installed, catalogue order, at most two", () => {
+  const bundled = { todo: entry("todo"), notes: entry("notes"), reminders: entry("reminders"), x: entry("x") };
+  const apps = [app("todo"), app("notes", false), app("calendar", false), app("reminders", false), app("x", false)];
+  expect(installableEntries(bundled, apps).map((a) => a.id)).toEqual(["notes", "reminders"]);
+});
+
+test("the day of the year follows the calendar day in the given zone", () => {
+  expect(dayOfYear(Date.UTC(2026, 0, 1, 12), "UTC")).toBe(1);
+  expect(dayOfYear(Date.UTC(2026, 11, 31, 12), "UTC")).toBe(365);
+  // 23:00 UTC on Jan 1 is already Jan 2 in Ho Chi Minh City.
+  expect(dayOfYear(Date.UTC(2026, 0, 1, 23), tz)).toBe(2);
+});
+
+// ChatScreenTest.kt's suggestion turns: "take a note", then a reply that is nothing but an install offer.
+const suggestion = (...ids: string[]): ChatMessage[] => [
+  { ...msg(true), text: "take a note", id: "u1", displayKey: "u1" },
+  { ...msg(false), id: "a1", displayKey: "a1", suggestedApps: ids },
+];
+const notes = { notes: entry("notes") };
+
+test("a suggestion-only turn for an app this build does not bundle draws no row at all", () => {
+  const messages = suggestion("notes");
+  expect(shownSuggestions(messages[1], {}, [app("notes", false)], new Set())).toEqual([]);
+  expect(visibleMessages(messages, {}, [app("notes", false)], new Set()).map((m) => m.displayKey)).toEqual(["u1"]);
+  // Bundled, but the catalogue has not answered: no name to show, so no card and no row either.
+  expect(visibleMessages(messages, notes, [], new Set()).map((m) => m.displayKey)).toEqual(["u1"]);
+});
+
+test("waving off a suggestion-only turn removes its whole row", () => {
+  const messages = suggestion("notes");
+  const apps = [app("notes", false)];
+  expect(shownSuggestions(messages[1], notes, apps, new Set()).map((a) => a.id)).toEqual(["notes"]);
+  expect(visibleMessages(messages, notes, apps, new Set()).map((m) => m.displayKey)).toEqual(["u1", "a1"]);
+  expect(visibleMessages(messages, notes, apps, new Set(["notes"])).map((m) => m.displayKey)).toEqual(["u1"]);
+});
+
+test("once the suggested app is installed, try again re-sends the message before it", () => {
+  const messages = suggestion("notes");
+  // Installed, the card stays (it now says so) and its turn keeps its row.
+  expect(shownSuggestions(messages[1], notes, [app("notes", true)], new Set()).map((a) => a.id)).toEqual(["notes"]);
+  expect(retryTexts(messages)).toEqual({ a1: "take a note" });
+  // Only a turn with a suggestion has something to try again, and only after a user message.
+  expect(retryTexts([messages[1], { ...msg(true), text: "hi", displayKey: "u2" }, { ...msg(false), text: "ok", displayKey: "a2" }])).toEqual({});
+});
+
+type EntitlementOut = components["schemas"]["EntitlementOut"];
+const NOW = Date.UTC(2026, 9, 20, 12);
+const FAR = "2099-01-01T00:00:00Z";
+const plan = ({ premium = false, used = 0, limit = 100, resetAt = FAR } = {}): EntitlementOut => ({
+  premium_active: premium, premium_until: null, messages_used: used, messages_limit: limit, messages_reset_at: resetAt,
+});
+const quota = (over: Partial<ChatUiState>, e: EntitlementOut | null) => quotaLine(state(over), e, NOW);
+
+test("an exhausted plan with no reset time falls back to the plain message", () => {
+  expect(quota({ quotaExhausted: true }, plan())).toEqual({ out: true, resetsAt: null });
+});
+
+test("a reset that has already passed hides the row", () => {
+  expect(quota({ quotaExhausted: true, quotaResetsAt: 0 }, plan())).toBeNull();
+});
+
+test("eleven percent left is not low yet", () => {
+  expect(quota({}, plan({ used: 89, limit: 100 }))).toBeNull();
+});
+
+test("a tenth left warns with the count and when it resets, politely", () => {
+  expect(quota({}, plan({ used: 90, limit: 100 }))).toEqual({ out: false, remaining: 10, resetsAt: Date.parse(FAR) });
+});
+
+test("none left says so before any send is refused, and the composer stays open", () => {
+  expect(quota({}, plan({ used: 100, limit: 100 }))).toEqual({ out: true, resetsAt: Date.parse(FAR) });
+});
+
+test("used past the limit after a downgrade reads as none left, not as a negative count", () => {
+  expect(quota({}, plan({ used: 150, limit: 100 }))).toEqual({ out: true, resetsAt: Date.parse(FAR) });
+});
+
+test("the low row offers Premium nothing to upgrade to", () => {
+  // Premium's 2,000 warns from 200 left; the row drops Upgrade for premium_active.
+  expect(quota({}, plan({ premium: true, used: 1800, limit: 2000 }))).toEqual({ out: false, remaining: 200, resetsAt: Date.parse(FAR) });
+  expect(quota({}, plan({ premium: true, used: 1799, limit: 2000 }))).toBeNull();
+});
+
+test("the low row is gone once its window has reset", () => {
+  expect(quota({}, plan({ used: 90, limit: 100, resetAt: "2000-01-01T00:00:00Z" }))).toBeNull();
+  expect(quota({}, plan({ used: 100, limit: 100, resetAt: "not a date" }))).toBeNull();
+});
+
+test("a refused send's row outranks the plan's count", () => {
+  const refusedUntil = Date.parse("2099-11-30T08:00:00Z");
+  expect(quota({ quotaExhausted: true, quotaResetsAt: refusedUntil }, plan({ used: 90, limit: 100 })))
+    .toEqual({ out: true, resetsAt: refusedUntil });
 });

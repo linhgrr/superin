@@ -10,3 +10,6 @@ export const rowMotion = {
   layout: true,
   transition: fast,
 } as const;
+
+/** Spread onto a motion.* element that only fades in and out (AnimatedVisibility's fadeIn/fadeOut). */
+export const fadeMotion = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;
