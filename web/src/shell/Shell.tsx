@@ -16,6 +16,7 @@ import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
 import { ActivityRoute } from "./activity/ActivityScreen";
 import type { ActivityTarget } from "./activity/activityPresentation";
+import { BillingRoute } from "./billing/BillingScreen";
 import { MANAGE_SUBSCRIPTION_URL } from "./billing/plan";
 import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
@@ -90,15 +91,6 @@ function Fade({ children }: { children: ReactNode }) {
 
 const TAB_SCROLL =
   "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]";
-
-/** Placeholders until each screen's task lands: the titled loading state. */
-function Pending({ title }: { title?: string }) {
-  return (
-    <ScreenContent state={{ kind: "loading" }} onRetry={() => {}} title={title}>
-      {() => null}
-    </ScreenContent>
-  );
-}
 
 /** The root's two settings, which Profile shows and changes. */
 type Settings = {
@@ -203,7 +195,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
               {screen.name === "activity" ? (
                 <ActivityRoute activity={services.activity} storeApps={services.storeApps} onOpen={onOpenActivity} />
               ) : (
-                <Pending />
+                <BillingRoute entitlement={services.entitlement} />
               )}
             </DetailChrome>
           ) : null /* Plan 3 renders bundled plugins; an unbundled one is leaving for the Store. */}
