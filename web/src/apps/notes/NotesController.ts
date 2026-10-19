@@ -36,8 +36,6 @@ export class NotesController extends PluginController<NotesContent> {
   private tag: string | null = null;
   // The pending debounced reload; only the timer, so clearing it stops nothing once the request is out.
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
-  // The list load in flight, or null: a mutation landing while it is out asks again (see applyNotes).
-  private pendingLoad: object | null = null;
 
   constructor(
     private readonly api: NotesApi,
@@ -53,8 +51,6 @@ export class NotesController extends PluginController<NotesContent> {
   refresh(): void {
     // Only refresh, not the mutations: each of those applies a result it already has and shows no indicator.
     this.updateState(refreshing);
-    const job = {};
-    this.pendingLoad = job;
     void this.launchLoad(
       async (signal) => {
         const page = await this.api.list({ cursor: null, q: this.query, tag: this.tag });
@@ -67,9 +63,7 @@ export class NotesController extends PluginController<NotesContent> {
         this.set({ kind: "data", value });
       },
       { reload: true },
-    ).finally(() => {
-      if (this.pendingLoad === job) this.pendingLoad = null;
-    });
+    );
   }
 
   /** Records the search text now and asks the server `debounceMs` later: one `$text` query per settled search,
@@ -147,7 +141,6 @@ export class NotesController extends PluginController<NotesContent> {
   /** Also stops a pending search: its timer belongs to the scope being torn down. */
   override dispose(): void {
     this.cancelSearch();
-    this.pendingLoad = null;
     super.dispose();
   }
 
@@ -190,6 +183,6 @@ export class NotesController extends PluginController<NotesContent> {
       const notes = transform(s.value.notes);
       return { ...s, value: { ...s.value, notes, tags: tagsOf(s.value.tags, notes) }, error: undefined };
     });
-    if (this.pendingLoad !== null) this.refresh();
+    if (this.loadInFlight) this.refresh();
   }
 }

@@ -31,6 +31,7 @@ test("a plain refresh sends neither q nor tag", async () => {
   const { c, seen } = await make(() => page([]));
   c.refresh();
   await flush();
+  expect(seen).toHaveLength(1);
   expect([...new URL(seen[0].url).searchParams.keys()]).toEqual([]);
 });
 

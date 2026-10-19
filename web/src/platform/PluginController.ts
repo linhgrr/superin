@@ -51,6 +51,11 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
     return this.scope.signal;
   }
 
+  /** Kotlin's `loadJob?.isActive`: a `launchLoad` is still out. */
+  protected get loadInFlight(): boolean {
+    return this.loadJob !== null;
+  }
+
   protected updateState(fn: (s: ScreenState<C>) => ScreenState<C>): void {
     this.set(fn(this.state));
   }
@@ -95,7 +100,7 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
 
   /** Loads unless content already stands or a load is in flight: a return to the screen never reloads from nothing. */
   refreshIfUnloaded(): void {
-    if (this.state.kind !== "data" && this.loadJob === null) this.refresh();
+    if (this.state.kind !== "data" && !this.loadInFlight) this.refresh();
   }
 
   errorShown(): void {

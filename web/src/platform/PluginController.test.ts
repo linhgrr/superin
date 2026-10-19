@@ -16,8 +16,24 @@ class Probe extends PluginController<Rows> {
       this.updateState(() => ({ kind: "data", value: { rows } }));
     }, { reload: true });
   }
+  get inFlight(): boolean { return this.loadInFlight; }
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test("loadInFlight holds from a load's start until it settles, and a dispose clears it", async () => {
+  const first = Promise.withResolvers<string[]>();
+  const c = new Probe(() => first.promise);
+  expect(c.inFlight).toBe(false);
+  c.refresh();
+  expect(c.inFlight).toBe(true);
+  first.resolve(["a"]);
+  await flush();
+  expect(c.inFlight).toBe(false);
+  c.load = () => new Promise(() => {});
+  c.refresh();
+  c.dispose();
+  expect(c.inFlight).toBe(false);
+});
 
 test("a load that lands after dispose writes nothing", async () => {
   const gate = Promise.withResolvers<string[]>();
