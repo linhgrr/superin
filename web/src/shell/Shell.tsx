@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { toUserMessage } from "@/platform/errors";
+import { routeOf } from "@/platform/routes";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
@@ -21,6 +22,7 @@ import { litTab, screenOf } from "./navigation";
 import { ProfileScreen } from "./profile/ProfileScreen";
 import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
+import { StoreRoute } from "./store/StoreScreen";
 
 const INTRO_KEY = "superin.introSeen";
 
@@ -109,6 +111,8 @@ function SignedIn({
   // The tab a detail or plugin was opened from: adjusted while rendering, so the pill never lags a frame.
   const [lastTab, setLastTab] = useState<TabRoute>("chat");
   if (screen.kind === "tab" && screen.tab !== lastTab) setLastTab(screen.tab);
+  // The app whose detail sheet is up, or null: Task 15's install banner reads it.
+  const [, setSheetFor] = useState<string | null>(null);
   // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
   useVisualViewport();
   // MainActivity's deep-link rule: a plugin this build does not bundle lands on the Store.
@@ -130,6 +134,11 @@ function SignedIn({
   }, [services]);
   // Identity and chat are cleared by the session-end subscription in services.ts.
   const signOut = () => services.auth.logout();
+  const onOpenApp = (appId: string) => navigate(routeOf(appId));
+  const onPrompt = (text: string, sendNow: boolean) => {
+    navigate("chat", { replace: true });
+    services.chat.requestPrompt(text, sendNow);
+  };
   const key =
     screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${screen.appId}`;
   return (
@@ -148,7 +157,13 @@ function SignedIn({
             screen.tab === "profile" ? (
               <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
             ) : screen.tab === "store" ? (
-              <Pending title={t("store_title")} />
+              <StoreRoute
+                store={services.storeApps}
+                notifications={services.notifications}
+                onOpenApp={onOpenApp}
+                onPrompt={onPrompt}
+                onSheetShown={setSheetFor}
+              />
             ) : screen.tab === "apps" ? (
               <Pending title={t("apps_title")} />
             ) : (
