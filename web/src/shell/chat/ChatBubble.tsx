@@ -8,6 +8,7 @@ import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
 import { routeForCard } from "../cardRouting";
+import type { StoreAppOut } from "../store/storeApi";
 import { ChatCardView } from "./ChatCardView";
 import type { ChatMessage } from "./chatLogic";
 import { ChatMarkdown } from "./ChatMarkdown";
@@ -89,8 +90,10 @@ function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => 
 const FADE = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;
 
 /** ChatBubble.kt: the user's literal bubble, or an agent turn (trace or avatar, reply, cards, footer). */
-export function ChatBubble({ message, thinking, timeOf, onCopy, onReport, onOpenCard }: {
+export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, onOpenCard }: {
   message: ChatMessage;
+  /** The catalogue, so the trace can name an app this build does not bundle. */
+  apps: readonly StoreAppOut[];
   /** This is the newest turn, still streaming, with no prose yet. */
   thinking: boolean;
   timeOf: (at: number) => string;
@@ -123,7 +126,7 @@ export function ChatBubble({ message, thinking, timeOf, onCopy, onReport, onOpen
       <AnimatePresence mode="popLayout" initial={false}>
         {message.steps.length > 0 ? (
           <motion.div key="trace" {...rowMotion} className="self-stretch">
-            <ChatToolTrace steps={message.steps} noReplyText={body === ""} avatarThinking={avatarThinking} />
+            <ChatToolTrace steps={message.steps} apps={apps} noReplyText={body === ""} avatarThinking={avatarThinking} />
           </motion.div>
         ) : (
           <motion.div key="avatar" {...rowMotion}>

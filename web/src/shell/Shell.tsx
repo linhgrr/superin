@@ -17,6 +17,7 @@ import { SignInScreen } from "./auth/SignInScreen";
 import { ActivityRoute } from "./activity/ActivityScreen";
 import type { ActivityTarget } from "./activity/activityPresentation";
 import { BillingRoute } from "./billing/BillingScreen";
+import { useEntitlement } from "./billing/EntitlementController";
 import { MANAGE_SUBSCRIPTION_URL } from "./billing/plan";
 import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
@@ -29,6 +30,7 @@ import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
 import { FirstAppsGate } from "./store/FirstAppsScreen";
+import { useStoreState } from "./store/StoreController";
 import { StoreRoute } from "./store/StoreScreen";
 
 const INTRO_KEY = "superin.introSeen";
@@ -132,6 +134,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [services]);
+  // The catalogue and the plan Chat is handed, as MainActivity hands them to ChatRoute.
+  const storeState = useStoreState(services.storeApps);
+  const entitlement = useEntitlement(services.entitlement);
   // Identity and chat are cleared by the session-end subscription in services.ts.
   const signOut = () => services.auth.logout();
   const onOpenApp = (appId: string) => navigate(routeOf(appId));
@@ -192,7 +197,16 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 onSheetShown={setSheetFor}
               />
             ) : (
-              <ChatRoute controller={services.chat} givenName={identity?.givenName ?? null} />
+              <ChatRoute
+                controller={services.chat}
+                givenName={identity?.givenName ?? null}
+                storeState={storeState}
+                entitledAppIds={services.storeApps.entitledAppIds()}
+                entitlement={entitlement}
+                onInstall={(appId) => services.storeApps.install(appId)}
+                onBrowseStore={() => navigate("store", { replace: true })}
+                onUpgrade={() => navigate("billing")}
+              />
             )
           ) : screen.kind === "detail" ? (
             <DetailChrome onBack={back} closeIcon={screen.name === "billing"}>

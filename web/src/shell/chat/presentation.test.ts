@@ -1,9 +1,11 @@
 import { expect, test } from "vitest";
 import { makeTranslator } from "@/platform/i18n";
-import type { AppEntry } from "@/platform/AppEntry";
+import type { AppEntry, AppPrompt } from "@/platform/AppEntry";
+import type { StoreAppOut } from "../store/storeApi";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
-  appIdOfTool, appsUsed, chatStatus, doneStepText, groupHistory, historyBucket, partOfDay, readableToolName, relativeTimeOf, stepLabel,
+  appIdOfTool, appsUsed, chatStatus, dayOfYear, doneStepText, groupHistory, historyBucket, installableEntries, installedEntries,
+  partOfDay, readableToolName, relativeTimeOf, stepLabel, suggestions,
 } from "./presentation";
 
 const tz = "Asia/Ho_Chi_Minh";
@@ -11,8 +13,13 @@ const msg = (fromUser: boolean, steps: ChatMessage["steps"] = []): ChatMessage =
   text: fromUser ? "hi" : "", fromUser, id: null, displayKey: "k", cards: [], steps, suggestedApps: [], at: 0,
 });
 const state = (over: Partial<ChatUiState>): ChatUiState => ({ ...INITIAL_CHAT_STATE, ...over });
-const entry = (appId: string, labels: Record<string, string> = {}) =>
-  ({ appId, toolLabel: (tool: string) => labels[tool] ?? null }) as unknown as AppEntry;
+const entry = (
+  appId: string,
+  labels: Record<string, string> = {},
+  prompts: AppPrompt[] = [{ textKey: "p1", sendNow: false }, { textKey: "p2", sendNow: true }],
+) => ({ appId, prompts, toolLabel: (tool: string) => labels[tool] ?? null }) as unknown as AppEntry;
+const app = (id: string, installed = true): StoreAppOut =>
+  ({ id, name: id, icon: "", premium: false, installed, notifications: false }) as StoreAppOut;
 
 test("parts of day split at five, noon and six", () => {
   expect(partOfDay(4)).toBe("evening");
@@ -123,4 +130,49 @@ test("relativeTimeOf names the day within a week and dates anything further", ()
   expect(relativeTimeOf(at(-3), now, "en", "UTC")).toMatch(/^3 days ago, 12:30\sPM$/u);
   expect(relativeTimeOf(at(-30), now, "en", "UTC")).toMatch(/^Sep 19, 2026, 12:30\sPM$/u);
   expect(relativeTimeOf(at(0), now, "vi", "UTC")).toBe("Hôm nay, 12:30");
+});
+
+test("one installed app gets no cross-app prompt", () => {
+  const result = suggestions([entry("todo")], 0, [{ textKey: "cross", sendNow: false }]);
+  expect(result.map((s) => s.appId)).toEqual(["todo"]);
+});
+
+test("two installed apps lead with a cross-app prompt, rotated by day", () => {
+  const cross = [{ textKey: "c0", sendNow: true }, { textKey: "c1", sendNow: true }];
+  const installed = [entry("todo"), entry("notes")];
+  expect(suggestions(installed, 0, cross)[0].textKey).toBe("c0");
+  expect(suggestions(installed, 1, cross)[0].textKey).toBe("c1");
+  expect(suggestions(installed, 0, cross)[0].appId).toBeNull();
+});
+
+test("each app's prompt rotates by day, and the list never passes four", () => {
+  const installed = ["a", "b", "c", "d", "e"].map((id) => entry(id));
+  const cross = [{ textKey: "cross", sendNow: false }];
+  const day0 = suggestions(installed, 0, cross);
+  const day1 = suggestions(installed, 1, cross);
+  expect(day0).toHaveLength(4);
+  expect(day1.slice(1).map((s) => s.appId)).not.toEqual(day0.slice(1).map((s) => s.appId));
+  // Day 0: the app list starts at "a", each app on its first prompt. Day 1: at "b", on its second.
+  expect(day0[1]).toEqual({ appId: "a", textKey: "p1", sendNow: false });
+  expect(day1[1]).toEqual({ appId: "b", textKey: "p2", sendNow: true });
+});
+
+test("installed entries are the entitled bundled apps in catalogue order, unknown while the catalogue is", () => {
+  const bundled = { todo: entry("todo"), notes: entry("notes") };
+  const apps = [app("notes"), app("calendar"), app("todo")];
+  expect(installedEntries(new Set(["todo", "notes", "calendar"]), bundled, apps)?.map((e) => e.appId)).toEqual(["notes", "todo"]);
+  expect(installedEntries(null, bundled, apps)).toBeNull();
+});
+
+test("installable apps are bundled, not installed, catalogue order, at most two", () => {
+  const bundled = { todo: entry("todo"), notes: entry("notes"), reminders: entry("reminders"), x: entry("x") };
+  const apps = [app("todo"), app("notes", false), app("calendar", false), app("reminders", false), app("x", false)];
+  expect(installableEntries(bundled, apps).map((a) => a.id)).toEqual(["notes", "reminders"]);
+});
+
+test("the day of the year follows the calendar day in the given zone", () => {
+  expect(dayOfYear(Date.UTC(2026, 0, 1, 12), "UTC")).toBe(1);
+  expect(dayOfYear(Date.UTC(2026, 11, 31, 12), "UTC")).toBe(365);
+  // 23:00 UTC on Jan 1 is already Jan 2 in Ho Chi Minh City.
+  expect(dayOfYear(Date.UTC(2026, 0, 1, 23), tz)).toBe(2);
 });

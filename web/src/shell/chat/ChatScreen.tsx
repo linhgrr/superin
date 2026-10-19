@@ -1,22 +1,31 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
+import type { AppEntry } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
+import type { ScreenState } from "@/platform/screenState";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
 import { resolve } from "@/platform/userMessage";
+import { BUNDLED_BY_ID } from "../bundled";
 import { navigate } from "../router";
+import type { StoreAppOut } from "../store/storeApi";
+import { catalogueApps, pendingOf, type StoreContent } from "../store/storeLogic";
 import type { ReportReason } from "./chatApi";
 import { ChatBubble, PendingTurn } from "./ChatBubble";
+import { ChatAppsSheet } from "./ChatAppsSheet";
 import { useChatState, type ChatController } from "./ChatController";
 import { ChatEmptyState } from "./ChatEmptyState";
 import { ChatHistorySheet } from "./ChatHistorySheet";
 import { ChatReportSheet } from "./ChatReportSheet";
 import type { ChatUiState } from "./chatLogic";
 import { usingText } from "./ChatToolTrace";
-import { chatStatus, relativeTimeOf } from "./presentation";
+import { chatStatus, installedEntries, relativeTimeOf } from "./presentation";
+
+type EntitlementOut = components["schemas"]["EntitlementOut"];
 
 /** Within this many px of the end counts as at the bottom: a reply then keeps itself in view. */
 const BOTTOM_SLOP = 48;
@@ -27,6 +36,17 @@ export type ChatScreenProps = {
   now: number;
   /** The user's given name for the greeting; null shows the greeting alone. */
   givenName: string | null;
+  /** The catalogue, [] until it answers: names and icons for apps this build does not bundle. */
+  apps: readonly StoreAppOut[];
+  /** App ids with an install in flight, so the empty chat's Install shows progress. */
+  pendingInstalls: ReadonlySet<string>;
+  /** The apps Superin can use, or null while the catalogue has not answered (which is not "none"). */
+  installed: readonly AppEntry[] | null;
+  /** The plan, or null while unknown (read as free). */
+  entitlement: EntitlementOut | null;
+  onInstall(appId: string): void;
+  onBrowseStore(): void;
+  onUpgrade(): void;
   onSend(text: string): void;
   onRetry(): void;
   /** Opens the history sheet; also its retry. */
@@ -48,8 +68,21 @@ export type ChatScreenProps = {
 };
 
 /** The Chat tab's integration half (ChatRoute in ChatScreen.kt): subscribes and wires callbacks. */
-export function ChatRoute({ controller, givenName }: { controller: ChatController; givenName: string | null }) {
+export function ChatRoute({
+  controller, givenName, storeState, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade,
+}: {
+  controller: ChatController;
+  givenName: string | null;
+  storeState: ScreenState<StoreContent>;
+  entitledAppIds: ReadonlySet<string> | null;
+  entitlement: EntitlementOut | null;
+  onInstall(appId: string): void;
+  onBrowseStore(): void;
+  onUpgrade(): void;
+}) {
   const state = useChatState(controller);
+  const apps = catalogueApps(storeState);
+  const installed = useMemo(() => installedEntries(entitledAppIds, BUNDLED_BY_ID, apps), [entitledAppIds, apps]);
   // Re-read whenever the page comes back: a PWA resumed the next day must not still say "Today".
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -82,7 +115,21 @@ export function ChatRoute({ controller, givenName }: { controller: ChatControlle
     }),
     [controller],
   );
-  return <ChatScreen state={state} now={now} givenName={givenName} {...actions} />;
+  return (
+    <ChatScreen
+      state={state}
+      now={now}
+      givenName={givenName}
+      apps={apps}
+      pendingInstalls={pendingOf(storeState)}
+      installed={installed}
+      entitlement={entitlement}
+      onInstall={onInstall}
+      onBrowseStore={onBrowseStore}
+      onUpgrade={onUpgrade}
+      {...actions}
+    />
+  );
 }
 
 function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled: boolean; onClick: () => void }) {
@@ -100,13 +147,12 @@ function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; labe
 }
 
 /**
- * The Chat tab (ChatScreen.kt), a pure function of `state`: top controls, the transcript with its
- * own scroll, and the quota, error and notice rows over the composer. Plan 1 has no catalogue, so
- * the Apps sheet, suggestion cards and the plan's allowance row are not drawn yet.
+ * The Chat tab (ChatScreen.kt), a pure function of its props: top controls, the transcript with its
+ * own scroll, and the quota, error and notice rows over the composer, whose "+" opens the Apps sheet.
  */
 export function ChatScreen({
-  state, now, givenName, onSend, onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation,
-  onLoadMoreHistory, onNewConversation, onLoadOlder, onReport, onCopy, onOpenCard, onConsumePrefill, onFocusHandled,
+  state, now, givenName, apps, pendingInstalls, installed, onInstall, onBrowseStore, onSend, onRetry, onOpenHistory,
+  onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder, onReport, onCopy, onOpenCard, onConsumePrefill, onFocusHandled,
   onClearNotice,
 }: ChatScreenProps) {
   const tr = useT();
@@ -120,6 +166,7 @@ export function ChatScreen({
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   // The reply whose flag opened the report sheet; null while it is closed.
   const [reportId, setReportId] = useState<string | null>(null);
+  const [appsOpen, setAppsOpen] = useState(false);
 
   // The reply bubble is appended empty and filled as events arrive; until something lands it
   // would only cost a gap. Steps count: a first-round tool call leaves the bubble steps-only.
@@ -131,7 +178,7 @@ export function ChatScreen({
   const pendingTurn = state.streaming && newest?.fromUser === true;
   const status = chatStatus(state);
   const statusText =
-    status.kind === "idle" ? t("superin_agent_name") : status.kind === "thinking" ? t("chat_thinking") : usingText(tr, status.tool);
+    status.kind === "idle" ? t("superin_agent_name") : status.kind === "thinking" ? t("chat_thinking") : usingText(tr, status.tool, apps);
   const timeOf = useMemo(() => {
     const f = new Intl.DateTimeFormat(tr.locale, { timeStyle: "short" });
     return (at: number) => f.format(at);
@@ -148,6 +195,17 @@ export function ChatScreen({
     if (!canSend) return;
     onSend(draft);
     setDraft("");
+  };
+
+  // A send-now prompt waits out a turn in flight; a fill prompt goes only into an empty draft, never
+  // over what the user typed.
+  const onPrompt = (text: string, sendNow: boolean) => {
+    if (sendNow) {
+      if (!state.streaming) onSend(text);
+      return;
+    }
+    if (draft.trim() === "") setDraft(text);
+    composer.current?.focus();
   };
 
   // A prompt handed over fills the draft during render (React's "adjust state on a prop change"),
@@ -230,27 +288,42 @@ export function ChatScreen({
         <CircleButton icon="superin_ic_history" label={t("chat_history_title")} disabled={state.streaming} onClick={onOpenHistory} />
         <div className="flex min-w-0 flex-col items-center">
           <AgentAvatar thinking={state.streaming} size={52} label={null} className="rounded-full bg-tint-soft" />
-          {/* The polite live region that says Superin started or finished working. */}
-          <motion.div
-            layout
-            transition={fast}
-            aria-live="polite"
-            className="mt-2 flex h-8 max-w-full items-center overflow-hidden rounded-full border border-hairline bg-frosted px-4 backdrop-blur-xl"
+          {/* Opens the Apps sheet. Disabled, not dimmed, while the catalogue is unanswered (the "+"'s rule):
+              it still shows the status. The 44px button is the touch target around the 32px pill. */}
+          <button
+            type="button"
+            aria-label={t("cd_open_apps")}
+            disabled={installed === null}
+            onClick={() => setAppsOpen(true)}
+            className="mt-1 flex h-11 max-w-full items-center"
           >
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={statusText}
-                layout="position"
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                transition={fast}
-                className="truncate text-title-small text-label"
-              >
-                {statusText}
+            <motion.span
+              layout
+              transition={fast}
+              className="flex h-8 max-w-full items-center gap-1 overflow-hidden rounded-full border border-hairline bg-frosted pr-3 pl-4 backdrop-blur-xl"
+            >
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.span
+                  key={statusText}
+                  layout="position"
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={fast}
+                  className="min-w-0 truncate text-title-small text-label"
+                >
+                  {statusText}
+                </motion.span>
+              </AnimatePresence>
+              {/* Shrinks last: a long "Using ..." ellipsizes, the chevron stays. */}
+              <motion.span layout="position" transition={fast} className="grid shrink-0 text-label2">
+                <Icon name="superin_ic_chevron_right" size={16} />
               </motion.span>
-            </AnimatePresence>
-          </motion.div>
+            </motion.span>
+          </button>
+          {/* The polite live region that says Superin started or finished working: one status, the new
+              one, and outside the button, whose name is its action. */}
+          <span aria-live="polite" className="sr-only">{statusText}</span>
         </div>
         <CircleButton icon="superin_ic_add_comment" label={t("cd_new_conversation")} disabled={state.streaming} onClick={onNewConversation} />
       </header>
@@ -268,7 +341,15 @@ export function ChatScreen({
           <AnimatePresence mode="wait" initial={false}>
             {visible.length === 0 ? (
               <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} className="flex flex-1 flex-col">
-                <ChatEmptyState givenName={givenName} />
+                <ChatEmptyState
+                  installed={installed}
+                  bundled={BUNDLED_BY_ID}
+                  apps={apps}
+                  pendingInstalls={pendingInstalls}
+                  givenName={givenName}
+                  onPrompt={onPrompt}
+                  onInstall={onInstall}
+                />
               </motion.div>
             ) : (
               <motion.div key="transcript" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} className="flex flex-col gap-2 py-2">
@@ -298,6 +379,7 @@ export function ChatScreen({
                     <motion.div key={m.displayKey} {...rowMotion} layout="position">
                       <ChatBubble
                         message={m}
+                        apps={apps}
                         thinking={state.streaming && m === newest && m.text.trim() === ""}
                         timeOf={timeOf}
                         onCopy={onCopy}
@@ -345,32 +427,44 @@ export function ChatScreen({
             </motion.div>
           )}
         </AnimatePresence>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-          className="flex items-end gap-2 rounded-lg border border-hairline bg-card py-1 pr-1 pl-4"
-        >
-          {/* Enter inserts a newline (the iOS keyboard has no other way to); the button sends. */}
-          <textarea
-            ref={composer}
-            rows={1}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={t("chat_input_placeholder")}
-            aria-label={t("chat_input_placeholder")}
-            className="max-h-[148px] min-w-0 flex-1 resize-none bg-transparent py-2 text-body-large text-label outline-none placeholder:text-label2"
-          />
-          <button
-            type="submit"
-            aria-label={t("cd_send")}
-            disabled={!canSend}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-tint text-grouped transition-opacity duration-200 disabled:opacity-40"
+        <div className="flex items-end gap-2">
+          {/* Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
+              Lifted by half of the field's 6px over the circle, so a one-line field, the "+" and send share a midline. */}
+          <div className="shrink-0 pb-[3px]">
+            <CircleButton
+              icon="superin_ic_add"
+              label={t("cd_open_apps")}
+              disabled={state.streaming || installed === null}
+              onClick={() => setAppsOpen(true)}
+            />
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+            className="flex min-w-0 flex-1 items-end gap-2 rounded-lg border border-hairline bg-card py-1 pr-1 pl-4"
           >
-            <Icon name="superin_ic_send" size={20} />
-          </button>
-        </form>
+            {/* Enter inserts a newline (the iOS keyboard has no other way to); the button sends. */}
+            <textarea
+              ref={composer}
+              rows={1}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={t("chat_input_placeholder")}
+              aria-label={t("chat_input_placeholder")}
+              className="max-h-[148px] min-w-0 flex-1 resize-none bg-transparent py-2 text-body-large text-label outline-none placeholder:text-label2"
+            />
+            <button
+              type="submit"
+              aria-label={t("cd_send")}
+              disabled={!canSend}
+              className="grid size-10 shrink-0 place-items-center rounded-full bg-tint text-grouped transition-opacity duration-200 disabled:opacity-40"
+            >
+              <Icon name="superin_ic_send" size={20} />
+            </button>
+          </form>
+        </div>
       </div>
 
       {state.history !== null && (
@@ -383,6 +477,16 @@ export function ChatScreen({
           onRetry={onOpenHistory}
         />
       )}
+      <ChatAppsSheet
+        open={appsOpen}
+        installed={installed ?? []}
+        bundled={BUNDLED_BY_ID}
+        apps={apps}
+        streaming={state.streaming}
+        onPrompt={onPrompt}
+        onBrowseStore={onBrowseStore}
+        onClose={() => setAppsOpen(false)}
+      />
       <ChatReportSheet
         open={reportId !== null}
         onClose={() => setReportId(null)}

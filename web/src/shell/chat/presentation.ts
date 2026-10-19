@@ -1,6 +1,7 @@
-import type { AppEntry } from "@/platform/AppEntry";
+import type { AppEntry, AppPrompt, Bundled } from "@/platform/AppEntry";
 import { appNameOf } from "@/platform/appIdentity";
 import type { Translator } from "@/platform/i18n";
+import type { StoreAppOut } from "../store/storeApi";
 import type { ChatUiState, ConversationRow, ToolStep } from "./chatLogic";
 
 // The Chat tab's rules (ChatPresentation.kt), kept out of components so each has a test.
@@ -77,6 +78,12 @@ export function dayNumber(ms: number, timeZone: string | undefined): number {
   return Date.UTC(y, m - 1, d) / 86_400_000;
 }
 
+/** Java's LocalDate.dayOfYear for `now` in `timeZone`: 1 on January 1st. */
+export function dayOfYear(now: number, timeZone: string): number {
+  const day = dayNumber(now, timeZone);
+  return day - Date.UTC(new Date(day * 86_400_000).getUTCFullYear(), 0, 1) / 86_400_000 + 1;
+}
+
 /**
  * "Today, 12:32 PM" (relativeTimeOf in ChatChrome.kt): the day said relative to `now` within a week
  * either way, an absolute date past that, always with the time.
@@ -113,3 +120,53 @@ export function groupHistory(
     return items ? [[b, items] as [HistoryBucket, ConversationRow[]]] : [];
   });
 }
+
+/** One empty-chat suggestion card; `appId` null for a cross-app prompt. */
+export type Suggestion = { appId: string | null; textKey: string; sendNow: boolean };
+
+/** The empty chat's prompts that need no one app (ChatEmptyState.kt). */
+export const CROSS_APP_PROMPTS: AppPrompt[] = [
+  { textKey: "chat_prompt_plan_day", sendNow: true },
+  { textKey: "chat_prompt_week", sendNow: true },
+];
+
+/**
+ * Spec §2.6: a cross-app prompt first when two or more apps are installed, then one prompt per
+ * installed app; the app order and each app's prompt rotate by `dayOfYear`, so the screen changes
+ * day to day without randomness a test could not pin. At most four.
+ */
+export function suggestions(
+  installed: readonly AppEntry[],
+  dayOfYear: number,
+  crossApp: readonly AppPrompt[] = CROSS_APP_PROMPTS,
+): Suggestion[] {
+  const out: Suggestion[] = [];
+  if (installed.length >= 2 && crossApp.length > 0) {
+    const p = crossApp[dayOfYear % crossApp.length];
+    out.push({ appId: null, textKey: p.textKey, sendNow: p.sendNow });
+  }
+  const withPrompts = installed.filter((e) => e.prompts.length > 0);
+  const shift = withPrompts.length > 0 ? dayOfYear % withPrompts.length : 0;
+  for (const e of [...withPrompts.slice(shift), ...withPrompts.slice(0, shift)]) {
+    const p = e.prompts[dayOfYear % e.prompts.length];
+    out.push({ appId: e.appId, textKey: p.textKey, sendNow: p.sendNow });
+  }
+  return out.slice(0, 4);
+}
+
+/**
+ * The apps Superin can use right now: entitled, bundled, in catalogue order. Null while entitlement is
+ * unknown, which the screens render as "no number" rather than as zero.
+ */
+export function installedEntries(
+  entitledAppIds: ReadonlySet<string> | null,
+  bundled: Bundled,
+  apps: readonly StoreAppOut[],
+): AppEntry[] | null {
+  if (entitledAppIds === null) return null;
+  return apps.flatMap((a) => (entitledAppIds.has(a.id) && Object.hasOwn(bundled, a.id) ? [bundled[a.id]] : []));
+}
+
+/** "Superin can also…" (spec §2.6): bundled catalogue apps not installed yet, at most two. */
+export const installableEntries = (bundled: Bundled, apps: readonly StoreAppOut[]): StoreAppOut[] =>
+  apps.filter((a) => !a.installed && Object.hasOwn(bundled, a.id)).slice(0, 2);

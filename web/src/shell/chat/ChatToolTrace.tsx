@@ -6,37 +6,33 @@ import { useT, type Translator } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
+import type { StoreAppOut } from "../store/storeApi";
 import type { ToolStep } from "./chatLogic";
-import { appIdOfTool, appsUsed, stepLabel } from "./presentation";
+import { appIdOfTool, appsUsed, doneStepText } from "./presentation";
 
-// The catalogue's ids join these in plan 2; until then only bundled apps have names.
-const APP_IDS = Object.keys(BUNDLED_BY_ID);
+/** Every id a tool can belong to: the bundled set's and the catalogue's. */
+const appIdsOf = (apps: readonly StoreAppOut[]) => [...Object.keys(BUNDLED_BY_ID), ...apps.map((a) => a.id)];
 
-/** The plugin's own title when bundled, else null when nothing claims `appId` (ChatChrome.kt appLabel). */
-const appLabel = (t: Translator, appId: string): string | null => {
-  const entry = BUNDLED_BY_ID[appId];
-  return entry ? t.t(entry.titleKey) : null;
-};
+/** The plugin's own title when bundled, else the catalogue's name, else null when nothing claims `appId` (ChatChrome.kt appLabel). */
+const appLabel = (t: Translator, appId: string, apps: readonly StoreAppOut[]): string | null =>
+  Object.hasOwn(BUNDLED_BY_ID, appId) ? t.t(BUNDLED_BY_ID[appId].titleKey) : (apps.find((a) => a.id === appId)?.name ?? null);
 
 /** An app's name, else `subject` itself (a raw tool). */
-const nameOf = (t: Translator, subject: string): string => appLabel(t, subject) ?? subject;
+const nameOf = (t: Translator, subject: string, apps: readonly StoreAppOut[]): string => appLabel(t, subject, apps) ?? subject;
 
 /** "Using Todo…" for a running tool: the status pill and the running step say it the same way. */
-export function usingText(t: Translator, tool: string): string {
-  const appId = appIdOfTool(tool, APP_IDS);
-  return t.t("chat_status_using", (appId && appLabel(t, appId)) ?? tool);
+export function usingText(t: Translator, tool: string, apps: readonly StoreAppOut[]): string {
+  const appId = appIdOfTool(tool, appIdsOf(apps));
+  return t.t("chat_status_using", (appId && appLabel(t, appId, apps)) ?? tool);
 }
 
-function stepText(t: Translator, step: ToolStep): string {
-  if (step.ok === null) return usingText(t, step.tool);
-  if (!step.ok) return t.t("chat_step_failed", nameOf(t, appIdOfTool(step.tool, APP_IDS) ?? step.tool));
-  const label = stepLabel(step.tool, BUNDLED_BY_ID, []);
-  return label.kind === "known"
-    ? t.t(label.key)
-    : t.t("chat_apps_used", label.kind === "usedApp" ? nameOf(t, label.appId) : label.tool);
+function stepText(t: Translator, step: ToolStep, apps: readonly StoreAppOut[]): string {
+  if (step.ok === null) return usingText(t, step.tool, apps);
+  if (!step.ok) return t.t("chat_step_failed", nameOf(t, appIdOfTool(step.tool, appIdsOf(apps)) ?? step.tool, apps));
+  return doneStepText(step.tool, BUNDLED_BY_ID, apps, t.t);
 }
 
-function StepRow({ step }: { step: ToolStep }) {
+function StepRow({ step, apps }: { step: ToolStep; apps: readonly StoreAppOut[] }) {
   const t = useT();
   const [icon, tint] =
     step.ok === null
@@ -63,7 +59,7 @@ function StepRow({ step }: { step: ToolStep }) {
           </motion.span>
         </AnimatePresence>
       </span>
-      <span className={`text-body-small ${step.ok === false ? "text-red" : "text-label"}`}>{stepText(t, step)}</span>
+      <span className={`text-body-small ${step.ok === false ? "text-red" : "text-label"}`}>{stepText(t, step, apps)}</span>
     </div>
   );
 }
@@ -73,8 +69,10 @@ function StepRow({ step }: { step: ToolStep }) {
  * step. Pinned open while a call runs or the turn has no prose, since the steps are then the only
  * account of the turn; togglable otherwise.
  */
-export function ChatToolTrace({ steps, noReplyText, avatarThinking }: {
+export function ChatToolTrace({ steps, apps, noReplyText, avatarThinking }: {
   steps: ToolStep[];
+  /** The catalogue, for the names of apps this build does not bundle. */
+  apps: readonly StoreAppOut[];
   noReplyText: boolean;
   avatarThinking: boolean;
 }) {
@@ -82,7 +80,7 @@ export function ChatToolTrace({ steps, noReplyText, avatarThinking }: {
   const [expanded, setExpanded] = useState(false);
   const pinnedOpen = noReplyText || steps.some((s) => s.ok === null);
   const showSteps = pinnedOpen || expanded;
-  const names = appsUsed(steps, APP_IDS).map((s) => nameOf(t, s));
+  const names = appsUsed(steps, appIdsOf(apps)).map((s) => nameOf(t, s, apps));
   const row = (
     <>
       <AgentAvatar thinking={avatarThinking} size={22} label={t.t("superin_agent_name")} />
@@ -111,7 +109,7 @@ export function ChatToolTrace({ steps, noReplyText, avatarThinking }: {
         {showSteps && (
           <motion.div {...rowMotion} className="flex flex-col gap-2 pb-1">
             {steps.map((s, i) => (
-              <StepRow key={i} step={s} />
+              <StepRow key={i} step={s} apps={apps} />
             ))}
           </motion.div>
         )}
