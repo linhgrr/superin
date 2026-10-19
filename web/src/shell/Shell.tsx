@@ -257,8 +257,10 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
       </div>
       {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
           iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
-          the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself). */}
-      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]" />
+          the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself).
+          Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
+          accessory, not over it; the both-at-once rule is the more specific, so it wins either order. */}
+      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
     </div>
   );
 }

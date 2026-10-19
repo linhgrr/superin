@@ -168,3 +168,39 @@ export function ChoiceDialog<T extends string>({
     </ModalDialog>
   );
 }
+
+/**
+ * A question with fields (Todo's due date): the title, the caller's
+ * `children`, then Cancel and Confirm. A backdrop tap or Escape is Cancel.
+ */
+export function FormDialog({
+  open, title, confirmLabel, cancelLabel, confirmDisabled, onConfirm, onCancel, children,
+}: {
+  open: boolean;
+  title: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  confirmDisabled?: boolean;
+  onConfirm(): void;
+  onCancel(): void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <ModalDialog open={open} dismissible onCancel={onCancel} titleId={id}>
+      <h2 id={id} className="text-title-large">{title}</h2>
+      <div className="mt-4">{children}</div>
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={onCancel} className={`${BUTTON} text-tint`}>{cancelLabel}</button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={confirmDisabled}
+          className={`${BUTTON} text-tint transition-opacity duration-200`}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </ModalDialog>
+  );
+}

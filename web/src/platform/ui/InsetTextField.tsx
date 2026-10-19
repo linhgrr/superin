@@ -1,0 +1,63 @@
+"use client";
+import { useId } from "react";
+
+/**
+ * A text field as a row of an InsetGroup (FloatingChrome.kt insetFieldColors): no fill or outline of
+ * its own, the group being the card, and its label kept above the text so the field stays named once
+ * it holds text. The <label> wraps both, so the label names the field; `help` describes it.
+ *
+ * @param onEnter a one-line field's Return, except the Enter that commits an IME composition (Telex).
+ */
+export function InsetTextField({
+  label, value, onChange, multiline, minRows, maxLength, help, inputMode, enterKeyHint, autoCapitalize, onEnter, separator,
+}: {
+  label: string;
+  value: string;
+  onChange(v: string): void;
+  multiline?: boolean;
+  minRows?: number;
+  maxLength?: number;
+  help?: string;
+  inputMode?: "text" | "decimal";
+  enterKeyHint?: "next" | "done";
+  autoCapitalize?: "sentences" | "none";
+  onEnter?(): void;
+  separator?: boolean;
+}) {
+  const helpId = useId();
+  const field = {
+    value,
+    maxLength,
+    inputMode,
+    enterKeyHint,
+    autoCapitalize,
+    "aria-describedby": help ? helpId : undefined,
+    className: "w-full resize-none bg-transparent text-body-large text-label outline-none",
+  };
+  return (
+    <div className="relative px-4 py-2">
+      {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
+      {/* text-body-large here too: globals.css sizes an input max(16px, 1em) outside any layer, so the
+          field reads its 17px from here. */}
+      <label className="flex flex-col text-body-large">
+        <span className="text-body-small text-label2">{label}</span>
+        {/* ponytail: a fixed-height textarea scrolls; grow it to its text (field-sizing, iOS 18+) when iOS 16 is dropped. */}
+        {multiline ? (
+          <textarea {...field} rows={minRows} onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <input
+            {...field}
+            type="text"
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (!onEnter || e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              onEnter();
+            }}
+          />
+        )}
+      </label>
+      {help && <p id={helpId} className="text-body-small text-label2">{help}</p>}
+    </div>
+  );
+}
