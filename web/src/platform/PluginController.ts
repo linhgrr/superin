@@ -31,9 +31,16 @@ export function useControllerState<T>(c: Observable<T>): T {
  * A plugin screen's controller (Android's plugin ViewModel). `scope` is its viewModelScope: `dispose`
  * aborts it and renews it, so an unmount drops every write in flight and a remount works again.
  * `messages` maps the plugin's own error codes to its own strings; the platform never learns them.
+ *
+ * The one-load rule (Kotlin's `loadJob?.cancel(); loadJob = launchGuarded { … }`): `refresh` loads
+ * through `launchLoad`, never a bare `guarded`. A new load aborts the one before it, so an older
+ * response that lands last is dropped, and `refreshIfUnloaded` starts nothing while a load is in
+ * flight. An explicit `refresh` always restarts it. Writes (create, toggle, delete) use `guarded`.
  */
 export abstract class PluginController<C> extends Observable<ScreenState<C>> {
   private scope = new AbortController();
+  /** The load in flight, or null: aborted by the next `launchLoad`. */
+  private loadJob: AbortController | null = null;
 
   constructor(private readonly messages: Readonly<Record<string, UserMessage>> = {}) {
     super({ kind: "loading" });
@@ -64,20 +71,38 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
     }
   }
 
+  /** `guarded` as the screen's one load: it supersedes the load before it, and `block`'s signal also
+   *  aborts when a later load starts, so a stale response is dropped at its next signal check. */
+  protected async launchLoad(block: (signal: AbortSignal) => Promise<void>, { reload = false } = {}): Promise<boolean> {
+    this.loadJob?.abort();
+    const job = new AbortController();
+    this.loadJob = job;
+    try {
+      return await this.guarded((signal) => block(AbortSignal.any([signal, job.signal])), {
+        reload,
+        current: () => !job.signal.aborted,
+      });
+    } finally {
+      if (this.loadJob === job) this.loadJob = null;
+    }
+  }
+
   abstract refresh(): void;
 
-  /** Loads unless content already stands: a return to the screen never reloads it from nothing. */
+  /** Loads unless content already stands or a load is in flight: a return to the screen never reloads from nothing. */
   refreshIfUnloaded(): void {
-    if (this.state.kind !== "data") this.refresh();
+    if (this.state.kind !== "data" && this.loadJob === null) this.refresh();
   }
 
   errorShown(): void {
     this.update(errorShown);
   }
 
+  /** Aborts the scope, which also aborts the load in flight, then renews it. */
   dispose(): void {
     this.scope.abort();
     this.scope = new AbortController();
+    this.loadJob = null;
   }
 }
 
@@ -110,11 +135,13 @@ export function cardControllerFor<T>(key: string, make: () => T): T {
   return cardControllers.get(key) as T;
 }
 
+/** A map lookup, not state: it follows a key change and a clear. */
 export function useCardController<T>(key: string, make: () => T): T {
-  return useState(() => cardControllerFor(key, make))[0];
+  return cardControllerFor(key, make);
 }
 
-/** Forgets every card controller; the shell calls it when the signed-in session ends. */
+/** Disposes and forgets every card controller (Android's ViewModelStore.clear); the shell calls it when the signed-in session ends. */
 export function clearCardControllers(): void {
+  cardControllers.forEach((c) => (c as { dispose?: () => void } | null)?.dispose?.());
   cardControllers.clear();
 }
