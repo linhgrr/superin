@@ -40,6 +40,14 @@ export function PoppingAppTile({ icon, accent, size, popKey, onPopped }: {
   const popped = useEffectEvent(onPopped);
   const tile = useRef<HTMLSpanElement>(null);
   const burst = useRef<HTMLSpanElement>(null);
+  // Tells an unmount from a key change, which re-runs the pop effect at once (StrictMode's replay too).
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (popKey === null) return;
     if (!play) {
@@ -54,14 +62,24 @@ export function PoppingAppTile({ icon, accent, size, popKey, onPopped }: {
       return animate(el, { x: [0, reach * Math.cos(radians)], y: [0, reach * Math.sin(radians)], opacity: [1, 0] }, BURST_TRANSITION);
     });
     let live = true;
+    let done = false;
     void pop.then(() => {
-      if (live) popped();
+      if (!live) return;
+      done = true;
+      popped();
     });
     // A new key, or this one cleared by the other tile for the same app (card and sheet hero) finishing
     // first: settle at rest rather than freeze mid-pop.
     return () => {
       live = false;
       [pop, ...flights].forEach((a) => a.complete());
+      // Unmounted mid-pop (its sheet closed, its row left the list): nothing else would clear the key,
+      // and the next tile for this app would replay a stale pop.
+      if (!done) {
+        queueMicrotask(() => {
+          if (!mounted.current) popped();
+        });
+      }
     };
   }, [popKey, play, size]);
   return (

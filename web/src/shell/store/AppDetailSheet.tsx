@@ -51,6 +51,9 @@ export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPro
   const sheetOpen = shownDetail(detailsFor, apps, bundled) !== null;
   const reloadFailed = data?.reloadFailed === true;
   const [leaveWith, setLeaveWith] = useState<(() => void) | null>(null);
+  // A sheet gone without its own close (the app left the catalogue) never reaches onDismiss: the next
+  // sheet must not inherit the hand-off and leave at once.
+  if (!sheetOpen && leaveWith !== null) setLeaveWith(null);
   useEffect(() => (sheetOpen ? store.onOpenBilling(() => setLeaveWith(() => onOpenBilling)) : undefined), [sheetOpen, store, onOpenBilling]);
   return {
     sheetOpen,
@@ -238,6 +241,14 @@ export function AppDetailSheet({
   // The effect that is taking the sheet away, run once it has slid out. Set means leaving: the sheet
   // stays tappable while it slides, and a second tap must not send a prompt or navigate twice.
   const leaving = useRef<(() => void) | null>(null);
+  // vaul's close timer can outlive the sheet (a sign-out unmounts it mid-slide): the effect must not run then.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const slideAway = (effect: () => void) => {
     if (leaving.current) return;
     leaving.current = effect;
@@ -257,7 +268,7 @@ export function AppDetailSheet({
       onOpenChange={setOpen}
       onClosed={() => {
         onDismiss();
-        leaving.current?.();
+        if (mounted.current) leaving.current?.();
       }}
       title={name}
       bare
