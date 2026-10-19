@@ -1,4 +1,6 @@
 import type { AppEntry } from "@/platform/AppEntry";
+import { appNameOf } from "@/platform/appIdentity";
+import type { Translator } from "@/platform/i18n";
 import type { ChatUiState, ConversationRow, ToolStep } from "./chatLogic";
 
 // The Chat tab's rules (ChatPresentation.kt), kept out of components so each has a test.
@@ -40,6 +42,23 @@ export function stepLabel(tool: string, bundled: Record<string, AppEntry>, catal
   if (appId === null) return { kind: "raw", tool };
   const key = bundled[appId]?.toolLabel?.(readableToolName(tool));
   return key ? { kind: "known", key } : { kind: "usedApp", appId };
+}
+
+/**
+ * A finished step's words (AppViews.kt doneStepText), shared by Chat's trace and the Activity rows: the
+ * plugin's label, else "Used <app>" (a bundled app's own title, else the catalogue's name), else the raw tool.
+ */
+export function doneStepText(
+  tool: string,
+  bundled: Record<string, AppEntry>,
+  apps: readonly { id: string; name: string }[],
+  t: Translator["t"],
+): string {
+  const label = stepLabel(tool, bundled, apps.map((a) => a.id));
+  if (label.kind === "known") return t(label.key);
+  if (label.kind === "raw") return t("chat_apps_used", label.tool);
+  const name = apps.find((a) => a.id === label.appId)?.name ?? label.appId;
+  return t("chat_apps_used", appNameOf(label.appId, bundled, name, t));
 }
 
 /** Each step's app id (or its raw tool when no app claims it), distinct, in order of first use. */

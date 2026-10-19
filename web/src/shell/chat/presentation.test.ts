@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
+import { makeTranslator } from "@/platform/i18n";
 import type { AppEntry } from "@/platform/AppEntry";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
-  appIdOfTool, appsUsed, chatStatus, groupHistory, historyBucket, partOfDay, readableToolName, relativeTimeOf, stepLabel,
+  appIdOfTool, appsUsed, chatStatus, doneStepText, groupHistory, historyBucket, partOfDay, readableToolName, relativeTimeOf, stepLabel,
 } from "./presentation";
 
 const tz = "Asia/Ho_Chi_Minh";
@@ -64,6 +65,15 @@ test("a step reads its plugin label, then the app name, then the raw tool", () =
   expect(stepLabel("todo.archive", bundled, [])).toEqual({ kind: "usedApp", appId: "todo" });
   expect(stepLabel("calendar.add", bundled, ["calendar"])).toEqual({ kind: "usedApp", appId: "calendar" });
   expect(stepLabel("web_search", bundled, ["calendar"])).toEqual({ kind: "raw", tool: "web_search" });
+});
+
+test("a step reads its plugin's label, then the app's name, then the raw tool", () => {
+  const { t } = makeTranslator("en");
+  const bundled = { todo: entry("todo", { "todo.add": "activity_title" }) };
+  const apps = [{ id: "calendar", name: "Calendar" }];
+  expect(doneStepText("todo.add", bundled, apps, t)).toBe("Activity");
+  expect(doneStepText("calendar.add", bundled, apps, t)).toBe("Used Calendar");
+  expect(doneStepText("web_search", bundled, apps, t)).toBe("Used web_search");
 });
 
 test("apps used are distinct and in order of first use", () => {

@@ -14,6 +14,8 @@ import { consumeGoogleRedirect, startGoogleSignIn } from "./auth/google";
 import { loadIdentity, saveIdentity } from "./auth/identity";
 import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
+import { ActivityRoute } from "./activity/ActivityScreen";
+import type { ActivityTarget } from "./activity/activityPresentation";
 import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
@@ -139,6 +141,14 @@ function SignedIn({
     navigate("chat", { replace: true });
     services.chat.requestPrompt(text, sendNow);
   };
+  const onOpenActivity = (target: ActivityTarget) => {
+    if (target.kind === "route") {
+      navigate(target.route);
+      return;
+    }
+    navigate("chat", { replace: true });
+    services.chat.loadConversation(target.id);
+  };
   const key =
     screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${screen.appId}`;
   return (
@@ -171,7 +181,11 @@ function SignedIn({
             )
           ) : screen.kind === "detail" ? (
             <DetailChrome onBack={back} closeIcon={screen.name === "billing"}>
-              <Pending title={screen.name === "activity" ? t("activity_title") : undefined} />
+              {screen.name === "activity" ? (
+                <ActivityRoute activity={services.activity} storeApps={services.storeApps} onOpen={onOpenActivity} />
+              ) : (
+                <Pending />
+              )}
             </DetailChrome>
           ) : null /* Plan 3 renders bundled plugins; an unbundled one is leaving for the Store. */}
         </motion.div>
