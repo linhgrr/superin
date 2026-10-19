@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
 import type { Appearance } from "@/platform/theme";
@@ -298,7 +298,7 @@ function PlanGroup({
       <div className="p-4">
         {/* One cell, so the outgoing line fades under the incoming one; only the current one is spoken. */}
         <span className="sr-only">{line}</span>
-        <div aria-hidden className="grid">
+        <GlideHeight>
           <AnimatePresence initial={false}>
             <motion.span
               key={line}
@@ -311,7 +311,7 @@ function PlanGroup({
               {line}
             </motion.span>
           </AnimatePresence>
-        </div>
+        </GlideHeight>
         <AnimatePresence initial={false}>
           {entitlement && (
             <motion.div
@@ -348,6 +348,29 @@ function PlanGroup({
         </AnimatePresence>
       </div>
     </InsetGroup>
+  );
+}
+
+/**
+ * A one-cell grid whose height glides to its content's: the plan line going from one line to two
+ * (or back) moves everything below it, card edge included, instead of snapping. The cell itself
+ * resizes at once; this clipped wrapper follows it.
+ */
+function GlideHeight({ children }: { children: ReactNode }) {
+  const cell = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | "auto">("auto");
+  useLayoutEffect(() => {
+    const el = cell.current!;
+    const observer = new ResizeObserver(() => setHeight(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <motion.div aria-hidden initial={false} animate={{ height }} transition={fast} className="overflow-hidden">
+      <div ref={cell} className="grid">
+        {children}
+      </div>
+    </motion.div>
   );
 }
 

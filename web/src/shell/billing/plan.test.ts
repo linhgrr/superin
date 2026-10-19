@@ -1,9 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { makeTranslator } from "@/platform/i18n";
 import { activeUntilText, allowanceFraction, countText, legalUrl, resetLine } from "./plan";
 
 const en = makeTranslator("en");
-const vi = makeTranslator("vi");
+const viT = makeTranslator("vi");
 
 test("a reset stamp that does not parse drops only its own line", () => {
   expect(resetLine("bad", en.t, "en")).toBeNull();
@@ -21,7 +21,7 @@ test("the numbers are grouped the app language's way", () => {
 });
 
 test("the Vietnamese reset line says lúc once", () => {
-  const line = resetLine("2026-10-04T00:00:00Z", vi.t, "vi");
+  const line = resetLine("2026-10-04T00:00:00Z", viT.t, "vi");
   expect(line).not.toBeNull();
   expect(line!.match(/lúc/g)).toHaveLength(1);
 });
@@ -41,6 +41,8 @@ test("the bar stops at full, and a zero limit is full", () => {
 });
 
 test("the privacy and terms rows open their pages at the app language's section", () => {
-  expect(legalUrl("privacy", en.t)).toBe(`${process.env.NEXT_PUBLIC_API_BASE_URL}/legal/privacy#en`);
-  expect(legalUrl("terms", vi.t)).toBe(`${process.env.NEXT_PUBLIC_API_BASE_URL}/legal/terms#vi`);
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example");
+  onTestFinished(() => void vi.unstubAllEnvs());
+  expect(legalUrl("privacy", en.t)).toBe("https://api.example/legal/privacy#en");
+  expect(legalUrl("terms", viT.t)).toBe("https://api.example/legal/terms#vi");
 });
