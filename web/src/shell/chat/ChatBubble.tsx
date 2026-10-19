@@ -1,10 +1,12 @@
 "use client";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type { IconName } from "@/generated/icons";
 import { BUNDLED_BY_ID } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";
-import { fast } from "@/platform/ui/motion";
+import { fast, rowMotion } from "@/platform/ui/motion";
 import { routeForCard } from "../cardRouting";
 import { ChatCardView } from "./ChatCardView";
 import type { ChatMessage } from "./chatLogic";
@@ -45,7 +47,10 @@ export function PendingTurn() {
   );
 }
 
-function IconButton({ icon, label, onClick }: { icon: "superin_ic_content_copy" | "superin_ic_flag"; label: string; onClick: () => void }) {
+/** How long the copy icon shows its check after a copy landed. */
+const COPIED_MS = 1500;
+
+function IconButton({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
   return (
     <button type="button" aria-label={label} onClick={onClick} className="grid size-11 place-items-center text-label2">
       <Icon name={icon} size={20} />
@@ -53,13 +58,44 @@ function IconButton({ icon, label, onClick }: { icon: "superin_ic_content_copy" 
   );
 }
 
+/**
+ * Copies the reply. iOS shows no clipboard preview of its own (Android 13+ does, hence no toast in
+ * ChatBubble.kt), so the icon crossfades to a check for a moment, and only when the copy landed.
+ */
+function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => Promise<boolean> }) {
+  const { t } = useT();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(id);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      aria-label={t("cd_copy_reply")}
+      onClick={() => void onCopy(text).then((ok) => ok && setCopied(true))}
+      className="relative grid size-11 place-items-center text-label2"
+    >
+      <AnimatePresence initial={false}>
+        <motion.span key={copied ? "check" : "copy"} {...FADE} className="absolute inset-0 grid place-items-center">
+          <Icon name={copied ? "superin_ic_check" : "superin_ic_content_copy"} size={20} />
+        </motion.span>
+      </AnimatePresence>
+    </button>
+  );
+}
+
+const FADE = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;
+
 /** ChatBubble.kt: the user's literal bubble, or an agent turn (trace or avatar, reply, cards, footer). */
 export function ChatBubble({ message, thinking, timeOf, onCopy, onReport, onOpenCard }: {
   message: ChatMessage;
   /** This is the newest turn, still streaming, with no prose yet. */
   thinking: boolean;
   timeOf: (at: number) => string;
-  onCopy: (text: string) => void;
+  /** Resolves true once the text is on the clipboard. */
+  onCopy: (text: string) => Promise<boolean>;
   onReport: (messageId: string) => void;
   onOpenCard: (route: string) => void;
 }) {
@@ -81,43 +117,61 @@ export function ChatBubble({ message, thinking, timeOf, onCopy, onReport, onOpen
   const avatarThinking = thinking && body === "";
   const id = message.id;
   return (
-    <div className="flex flex-col items-start gap-2">
-      {message.steps.length > 0 ? (
-        <ChatToolTrace steps={message.steps} noReplyText={body === ""} avatarThinking={avatarThinking} />
-      ) : (
-        <AgentAvatar thinking={avatarThinking} size={22} label={t.t("superin_agent_name")} />
-      )}
-      {body !== "" && (
-        <div className={`${BUBBLE} rounded-bl-[4px] bg-received text-label`}>
-          <ChatMarkdown content={body} />
-        </div>
-      )}
-      {thinking && <ThinkingDots />}
-      {message.cards.length >= 2 && (
-        <h3 className="text-label-medium text-label2">{t.plural("chat_cards_done", message.cards.length, message.cards.length)}</h3>
-      )}
-      {message.cards.map((card, i) => {
-        const route = routeForCard(card, null, BUNDLED_IDS);
-        const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard ?? ChatCardView;
-        return (
-          <div key={card.id ?? i} className="self-stretch">
-            <Card card={card} onOpen={route === null ? null : () => onOpenCard(route)} />
-          </div>
-        );
-      })}
-      <div className="flex items-center">
-        <span className="text-body-small text-label2">{timeOf(message.at)}</span>
-        {/* Only where there is prose to copy: a button that copies "" is a lie. */}
-        {body !== "" && <IconButton icon="superin_ic_content_copy" label={t.t("cd_copy_reply")} onClick={() => onCopy(body)} />}
-        {/* Only a stored reply can be reported; a live one's id lands with `done`, so the flag fades in. */}
-        <AnimatePresence initial={false}>
-          {body !== "" && id !== null && (
-            <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast}>
-              <IconButton icon="superin_ic_flag" label={t.t("cd_report_reply")} onClick={() => onReport(id)} />
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </div>
+    // Every part of a turn arrives mid-stream, so each fades in and out; popLayout lets the leaving
+    // one step out of the column at once, and rowMotion's layout slides the rest into place.
+    <div className="relative flex flex-col items-start gap-2">
+      <AnimatePresence mode="popLayout" initial={false}>
+        {message.steps.length > 0 ? (
+          <motion.div key="trace" {...rowMotion} className="self-stretch">
+            <ChatToolTrace steps={message.steps} noReplyText={body === ""} avatarThinking={avatarThinking} />
+          </motion.div>
+        ) : (
+          <motion.div key="avatar" {...rowMotion}>
+            <AgentAvatar thinking={avatarThinking} size={22} label={t.t("superin_agent_name")} />
+          </motion.div>
+        )}
+        {body !== "" && (
+          <motion.div key="reply" {...rowMotion} className={`${BUBBLE} rounded-bl-[4px] bg-received text-label`}>
+            <ChatMarkdown content={body} />
+          </motion.div>
+        )}
+        {thinking && (
+          <motion.div key="dots" {...rowMotion}>
+            <ThinkingDots />
+          </motion.div>
+        )}
+        {message.cards.length >= 2 && (
+          <motion.h3 key="cards-done" {...rowMotion} className="text-label-medium text-label2">
+            {t.plural("chat_cards_done", message.cards.length, message.cards.length)}
+          </motion.h3>
+        )}
+        {message.cards.map((card, i) => {
+          const route = routeForCard(card, null, BUNDLED_IDS);
+          const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard ?? ChatCardView;
+          return (
+            <motion.div key={`card-${card.id ?? i}`} {...rowMotion} className="self-stretch">
+              <Card card={card} onOpen={route === null ? null : () => onOpenCard(route)} />
+            </motion.div>
+          );
+        })}
+        <motion.div key="footer" layout="position" transition={fast} className="flex items-center">
+          <span className="text-body-small text-label2">{timeOf(message.at)}</span>
+          <AnimatePresence initial={false}>
+            {/* Only where there is prose to copy: a button that copies "" is a lie. */}
+            {body !== "" && (
+              <motion.span key="copy" {...FADE}>
+                <CopyButton text={body} onCopy={onCopy} />
+              </motion.span>
+            )}
+            {/* Only a stored reply can be reported; a live one's id lands with `done`, so the flag fades in. */}
+            {body !== "" && id !== null && (
+              <motion.span key="report" {...FADE}>
+                <IconButton icon="superin_ic_flag" label={t.t("cd_report_reply")} onClick={() => onReport(id)} />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

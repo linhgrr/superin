@@ -114,7 +114,8 @@ function SignedIn({
           )}
         </motion.div>
       </AnimatePresence>
-      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))]">
+      {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
+      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
         <CapsuleTabBar selected={tab} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
     </div>

@@ -6,6 +6,7 @@ import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
+import { useVisualViewport } from "@/platform/ui/visualViewport";
 import { resolve } from "@/platform/userMessage";
 import { navigate } from "../router";
 import { ChatBubble, PendingTurn } from "./ChatBubble";
@@ -29,7 +30,8 @@ export type ChatScreenProps = {
   onLoadOlder(): void;
   onReport(messageId: string): void;
   onDismissSuggestion(appId: string): void;
-  onCopy(text: string): void;
+  /** Resolves true once the text is on the clipboard. */
+  onCopy(text: string): Promise<boolean>;
   onOpenCard(route: string): void;
   onConsumePrefill(): void;
   onFocusHandled(): void;
@@ -39,6 +41,7 @@ export type ChatScreenProps = {
 /** The Chat tab's integration half (ChatRoute in ChatScreen.kt): subscribes and wires callbacks. */
 export function ChatRoute({ controller, givenName }: { controller: ChatController; givenName: string | null }) {
   const state = useChatState(controller);
+  useVisualViewport();
   // A failed turn's row leaves with the screen; the transcript stays (Android's DisposableEffect).
   useEffect(() => () => controller.clearError(), [controller]);
   // Stable, so the Screen's effects keyed on a callback do not re-run on every streamed delta.
@@ -52,7 +55,8 @@ export function ChatRoute({ controller, givenName }: { controller: ChatControlle
       // The report sheet that asks for a reason lands with Task 16.
       onReport: () => {},
       onDismissSuggestion: (appId: string) => controller.dismissSuggestion(appId),
-      onCopy: (text: string) => void navigator.clipboard?.writeText(text).catch(() => {}),
+      onCopy: (text: string) =>
+        navigator.clipboard ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false),
       onOpenCard: (route: string) => navigate(route),
       onConsumePrefill: () => controller.consumePrefill(),
       onFocusHandled: () => controller.composerFocusHandled(),
@@ -201,7 +205,8 @@ export function ChatScreen({
   }, [sentinel, onLoadOlder, visible.length]);
 
   return (
-    <div className="flex h-dvh flex-col">
+    // Sized to the visible part while an iOS keyboard is up (useVisualViewport), 100dvh otherwise.
+    <div className="flex h-[var(--vv-height,100dvh)] translate-y-[var(--vv-top,0px)] flex-col">
       <header className="flex items-start justify-between gap-2 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-2">
         <CircleButton icon="superin_ic_history" label={t("chat_history_title")} disabled={state.streaming} onClick={onOpenHistory} />
         <div className="flex min-w-0 flex-col items-center">
@@ -293,8 +298,8 @@ export function ChatScreen({
         </div>
       </motion.div>
 
-      {/* Clears the floating tab bar exactly as the shell's shared scroll container does. */}
-      <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
+      {/* Clears the floating tab bar exactly as the shell's shared scroll container does; under a keyboard, which hides the bar, a gap. */}
+      <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:pb-2">
         <AnimatePresence initial={false}>
           {quotaText !== null && (
             <motion.div key="quota" {...rowMotion} className="flex items-center gap-3 rounded-lg bg-card p-4">
