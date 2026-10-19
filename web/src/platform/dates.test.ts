@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  addDays, addMonths, clampDay, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatTime, hmIn, instantOf, isoWeekday,
+  addDays, addMonths, clampDay, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
   monthName, monthOf, monthYearLabel, relativeDay, weekdayName, ymdIn,
 } from "./dates";
 
@@ -72,4 +72,13 @@ test("dates, times, month names and weekdays follow the app language", () => {
 test("a picked day never passes the latest allowed one", () => {
   expect(clampDay("2026-10-06", "2026-10-05")).toBe("2026-10-05");
   expect(clampDay("2026-10-04", "2026-10-05")).toBe("2026-10-04");
+});
+
+// Android's DateUtils.formatDateTime(SHOW_DATE | SHOW_TIME | ABBREV_MONTH): the year only when it is not this one.
+test("an abbreviated date and time drops the year only when it is the current one, in the zone", () => {
+  const now = Date.UTC(2026, 9, 20, 5);
+  expect(formatDateTimeAbbrev(Date.UTC(2026, 9, 21, 2, 30), now, "en", "Asia/Ho_Chi_Minh")).toBe("Oct 21, 9:30 AM");
+  expect(formatDateTimeAbbrev(Date.UTC(2000, 0, 2, 3, 4), now, "en", "UTC")).toBe("Jan 2, 2000, 3:04 AM");
+  // 2026-12-31T20:00Z is already 2027 in Ho Chi Minh City: a year that is not the current one there.
+  expect(formatDateTimeAbbrev(Date.UTC(2026, 11, 31, 20), now, "en", "Asia/Ho_Chi_Minh")).toBe("Jan 1, 2027, 3:00 AM");
 });

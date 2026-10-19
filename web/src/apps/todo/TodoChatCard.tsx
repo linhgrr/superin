@@ -1,6 +1,7 @@
 "use client";
+import { useState } from "react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
-import { deviceTimeZone, formatDateTime } from "@/platform/dates";
+import { deviceTimeZone, formatDateTimeAbbrev } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { useCardController, useControllerState } from "@/platform/PluginController";
 import { ActionCard, CardAction, CardPill, DefaultChatCard } from "@/platform/ui/ActionCard";
@@ -31,6 +32,7 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
   const { t, locale } = translator;
   const c = useCardController(todoCardKey(card), () => new TodoCardController(createTodoApi(platform.http), card.taskId, card.done));
   const ui = useControllerState(c);
+  const [now] = useState(Date.now);
   return (
     <ActionCard
       icon={ICON}
@@ -40,7 +42,7 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
       onClick={onOpen}
       actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} />}
     >
-      {/* The row is the toggle, so the title is the checkbox's name. Above the card's open overlay. */}
+      {/* The row is the toggle, so the title is the checkbox's name. `relative`: above the card's open overlay. */}
       <button
         type="button"
         role="checkbox"
@@ -50,12 +52,12 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
           e.stopPropagation();
           c.toggle();
         }}
-        className="relative z-1 flex min-h-12 items-center gap-2 text-start"
+        className="relative flex min-h-12 items-center gap-2 text-start"
       >
         <CheckRing checked={ui.done} />
         <span className={`line-clamp-2 text-title-medium text-label ${ui.done ? "line-through" : ""}`}>{card.title}</span>
       </button>
-      {card.dueAt !== null && <CardPill>{t("todo_due_at", formatDateTime(card.dueAt, locale, deviceTimeZone()))}</CardPill>}
+      {card.dueAt !== null && <CardPill>{t("todo_due_at", formatDateTimeAbbrev(card.dueAt, now, locale, deviceTimeZone()))}</CardPill>}
       <AnimatedRow shown={ui.error !== null}>
         {ui.error && <p className="text-body-small text-red">{resolve(translator, ui.error)}</p>}
       </AnimatedRow>

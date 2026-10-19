@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
-import { deviceTimeZone, formatDateTime, instantOf } from "@/platform/dates";
+import { deviceTimeZone, formatDateTimeAbbrev, instantOf } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
@@ -42,8 +42,11 @@ export function TodoRoute({ platform, params }: { platform: PlatformContext; par
   const [filter, setFilter] = useState<TodoFilter>("all");
   const [draft, setDraft] = useState("");
   const [deadline, setDeadline] = useState<Deadline | null>(null);
-  // Once per visit, as Activity's: what "overdue" is measured against.
-  const [{ now, timeZone }] = useState(() => ({ now: Date.now(), timeZone: deviceTimeZone() }));
+  const [timeZone] = useState(deviceTimeZone);
+  // What "overdue" is measured against, re-read on every state change: Android reads the clock on each
+  // recomposition, so a toggle, a refresh or a page re-evaluates it.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => c.subscribe(() => setNow(Date.now())), [c]);
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   useErrorSnackbar({
@@ -208,7 +211,9 @@ function TodoList({
   const scrollOnce = (el: HTMLElement | null) => {
     if (!el || scrolled.current) return;
     scrolled.current = true;
-    el.scrollIntoView({ block: "center" });
+    // Animated so the move is legible (animateScrollToItem), unless the user asked for less motion.
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
   };
   return (
     <div className="relative flex flex-1 flex-col">
@@ -297,10 +302,10 @@ function TodoProgressCard({ done, total }: { done: number; total: number }) {
   );
 }
 
-/** Where a task's text starts: the row's 4px, then the ring's 48px target. Separators line up on it. */
+/** Where a task's text starts: the row's 4px, then the ring's 48px box. Separators line up on it. */
 const TEXT_INDENT = 52;
 
-/** One task: its ring, title and delete, then its deadline line under the title. */
+/** One task: its ring and title (one checkbox) and delete, then its deadline line under the title. */
 function TodoTaskRow({
   task, separator, highlighted, scrollRef, now, timeZone, onToggle, onDelete, onEditDeadline, onClearDeadline,
 }: {
@@ -322,31 +327,33 @@ function TodoTaskRow({
   return (
     <div
       ref={scrollRef}
-      className={`relative grid grid-cols-[auto_1fr_auto] items-center px-1 pb-1 transition-colors duration-200 ${
+      className={`relative grid grid-cols-[3rem_1fr_auto] items-center px-1 pb-1 transition-colors duration-200 ${
         highlighted ? "bg-tint-soft" : "bg-transparent"
       }`}
     >
       {separator && (
         <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />
       )}
-      {/* The checkbox, named by the title beside it. */}
+      {/* The ring and the title are one checkbox (Android's toggleable row); delete and the deadline sit outside it. */}
       <button
         type="button"
         role="checkbox"
         aria-checked={task.done}
         aria-label={task.title}
         onClick={onToggle}
-        className="grid size-12 place-items-center rounded-full"
+        className="col-span-2 flex min-h-12 min-w-0 items-center text-start"
       >
-        <CheckRing checked={task.done} />
+        <span className="grid size-12 shrink-0 place-items-center">
+          <CheckRing checked={task.done} />
+        </span>
+        <span
+          className={`min-w-0 py-3 text-title-medium break-words transition-colors duration-200 ${
+            task.done ? "text-label2 line-through" : "text-label"
+          }`}
+        >
+          {task.title}
+        </span>
       </button>
-      <span
-        className={`min-w-0 py-3 text-title-medium break-words transition-colors duration-200 ${
-          task.done ? "text-label2 line-through" : "text-label"
-        }`}
-      >
-        {task.title}
-      </span>
       <button
         type="button"
         aria-label={t("todo_cd_delete", task.title)}
@@ -364,7 +371,7 @@ function TodoTaskRow({
             overdue ? "text-red" : "text-tint"
           }`}
         >
-          {dated ? t("todo_due_at", formatDateTime(dueMs, locale, timeZone)) : t("todo_set_deadline")}
+          {dated ? t("todo_due_at", formatDateTimeAbbrev(dueMs, now, locale, timeZone)) : t("todo_set_deadline")}
         </button>
         {task.due_at && (
           <button type="button" onClick={onClearDeadline} className="min-h-12 shrink-0 rounded-full px-3 text-label-large text-tint">

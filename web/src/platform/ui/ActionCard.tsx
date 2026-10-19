@@ -13,9 +13,9 @@ import { Icon } from "./Icon";
  *
  * @param event what the agent did ("Reminder set"), after the app name with a check; null for none.
  * @param onClick the whole card, when the thing it shows can be opened; null leaves it inert. The tap
- *   lands on a real button laid over the card (StoreAppRow's pattern), under the footer, so the card
- *   never wraps buttons in a button. Anything else interactive in `children` needs `relative` to sit
- *   above it.
+ *   lands on a real button laid over the card (StoreAppRow's pattern), so the card never wraps buttons
+ *   in a button. It is the card's first child: anything interactive in `children` needs only `relative`
+ *   to sit above it, and the footer already does.
  * @param openLabel that button's accessible name (the card's content describes it); default "Open".
  * @param actions the footer: at most two `CardAction`s, right-aligned.
  */
@@ -33,6 +33,17 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
   const bodyId = useId();
   return (
     <div className="relative flex flex-col gap-2 rounded-lg bg-card px-4 py-3 text-start">
+      {/* First, so every positioned (`relative`) child after it paints above it by tree order, while
+          plain content (header, title, pill) stays under it and still opens the card. */}
+      {onClick && (
+        <button
+          type="button"
+          aria-label={openLabel ?? t("superin_action_open")}
+          aria-describedby={bodyId}
+          onClick={onClick}
+          className="absolute inset-0 rounded-lg transition-colors duration-200 active:bg-hairline"
+        />
+      )}
       <div className="flex items-center gap-2">
         <AppTile icon={icon} accent={accent} size={26} />
         {/* Takes the slack, so the name truncates first; the floor keeps a long event from squeezing
@@ -49,15 +60,6 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
       <div id={bodyId} className="contents">
         {children}
       </div>
-      {onClick && (
-        <button
-          type="button"
-          aria-label={openLabel ?? t("superin_action_open")}
-          aria-describedby={bodyId}
-          onClick={onClick}
-          className="absolute inset-0 rounded-lg transition-colors duration-200 active:bg-hairline"
-        />
-      )}
       {actions && <div className="relative flex items-center justify-end gap-2">{actions}</div>}
     </div>
   );

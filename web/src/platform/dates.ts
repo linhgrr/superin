@@ -83,6 +83,15 @@ export function formatTime(hm: string, locale: Locale): string {
 export const formatDateTime = (ms: number, locale: string, timeZone?: string): string =>
   new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(ms);
 
+/**
+ * Android's DateUtils.formatDateTime(SHOW_DATE | SHOW_TIME | ABBREV_MONTH): "Oct 21, 9:30 AM", with the year
+ * only when it is not `now`'s year in the zone. A deadline's form; `formatDateTime` always prints the year.
+ */
+export function formatDateTimeAbbrev(ms: number, now: number, locale: string, timeZone: string): string {
+  const year = ymdIn(ms, timeZone).slice(0, 4) === ymdIn(now, timeZone).slice(0, 4) ? undefined : "numeric";
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year, hour: "numeric", minute: "2-digit", timeZone }).format(ms);
+}
+
 export const monthYearLabel = (ym: string, locale: Locale): string =>
   titled(inUtc(utcOf(`${ym}-01`), locale, { month: "long", year: "numeric" }), locale);
 
