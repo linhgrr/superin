@@ -1,9 +1,8 @@
 "use client";
-import { useState } from "react";
 import { useT } from "@/platform/i18n";
 import type { Appearance } from "@/platform/theme";
 import { Icon } from "@/platform/ui/Icon";
-import { loadIdentity } from "../auth/identity";
+import type { UserIdentity } from "../auth/identity";
 
 const OPTIONS: { value: Appearance; labelKey: string }[] = [
   { value: "system", labelKey: "settings_appearance_system" },
@@ -13,18 +12,19 @@ const OPTIONS: { value: Appearance; labelKey: string }[] = [
 
 /** Identity, appearance and Sign out; the plan and settings rows arrive with their own features. */
 export function ProfileScreen({
+  identity,
   appearance,
   onAppearance,
   onSignOut,
 }: {
+  identity: UserIdentity | null;
   appearance: Appearance;
   onAppearance: (a: Appearance) => void;
   onSignOut: () => void;
 }) {
   const { t } = useT();
-  const [identity] = useState(loadIdentity);
   return (
-    <div className="flex flex-col gap-6 px-4 pt-[max(16px,env(safe-area-inset-top))]">
+    <div className="flex flex-col gap-6 px-4">
       <header>
         <h1 className="text-display-small text-label">{identity?.displayName ?? t("profile_signed_in")}</h1>
         {identity?.email && <p className="mt-1 text-body-medium text-label2">{identity.email}</p>}
