@@ -94,7 +94,7 @@ function SignedIn({
   };
   return (
     <div className="relative h-full">
-      <div className="h-full overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(16px,env(safe-area-inset-bottom)))]">
+      <div className="h-full overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={tab}
@@ -115,7 +115,7 @@ function SignedIn({
           </motion.div>
         </AnimatePresence>
       </div>
-      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">
+      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))]">
         <CapsuleTabBar selected={tab} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
     </div>
