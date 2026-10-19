@@ -1,0 +1,121 @@
+"use client";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { BUNDLED_BY_ID } from "@/platform/AppEntry";
+import { useT, type Translator } from "@/platform/i18n";
+import { Icon } from "@/platform/ui/Icon";
+import { AgentAvatar } from "@/platform/ui/Mascot";
+import { fast, rowMotion } from "@/platform/ui/motion";
+import type { ToolStep } from "./chatLogic";
+import { appIdOfTool, appsUsed, stepLabel } from "./presentation";
+
+// The catalogue's ids join these in plan 2; until then only bundled apps have names.
+const APP_IDS = Object.keys(BUNDLED_BY_ID);
+
+/** The plugin's own title when bundled, else null when nothing claims `appId` (ChatChrome.kt appLabel). */
+const appLabel = (t: Translator, appId: string): string | null => {
+  const entry = BUNDLED_BY_ID[appId];
+  return entry ? t.t(entry.titleKey) : null;
+};
+
+/** An app's name, else `subject` itself (a raw tool). */
+const nameOf = (t: Translator, subject: string): string => appLabel(t, subject) ?? subject;
+
+/** "Using Todo…" for a running tool: the status pill and the running step say it the same way. */
+export function usingText(t: Translator, tool: string): string {
+  const appId = appIdOfTool(tool, APP_IDS);
+  return t.t("chat_status_using", (appId && appLabel(t, appId)) ?? tool);
+}
+
+function stepText(t: Translator, step: ToolStep): string {
+  if (step.ok === null) return usingText(t, step.tool);
+  if (!step.ok) return t.t("chat_step_failed", nameOf(t, appIdOfTool(step.tool, APP_IDS) ?? step.tool));
+  const label = stepLabel(step.tool, BUNDLED_BY_ID, []);
+  return label.kind === "known"
+    ? t.t(label.key)
+    : t.t("chat_apps_used", label.kind === "usedApp" ? nameOf(t, label.appId) : label.tool);
+}
+
+function StepRow({ step }: { step: ToolStep }) {
+  const t = useT();
+  const [icon, tint] =
+    step.ok === null
+      ? (["superin_ic_progress_activity", "text-tint"] as const)
+      : step.ok
+        ? (["superin_ic_check_circle", "text-accent-green"] as const)
+        : (["superin_ic_error", "text-red"] as const);
+  const running = step.ok === null;
+  return (
+    <div className="flex items-center gap-2">
+      {/* Spinner, check and error crossfade, stacked in one 18px cell. No initial={false}: motion would
+          block the mount animation of an icon present at first render, and the spinner would never turn. */}
+      <span className="relative size-[18px] shrink-0">
+        <AnimatePresence>
+          <motion.span
+            key={icon}
+            initial={{ opacity: 0 }}
+            animate={running ? { opacity: 1, rotate: 360 } : { opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={running ? { opacity: fast, rotate: { duration: 1, ease: "linear", repeat: Infinity } } : fast}
+            className={`absolute inset-0 grid place-items-center ${tint}`}
+          >
+            <Icon name={icon} size={18} />
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <span className={`text-body-small ${step.ok === false ? "text-red" : "text-label"}`}>{stepText(t, step)}</span>
+    </div>
+  );
+}
+
+/**
+ * What a turn did with the apps (ChatToolTrace.kt): a "Used Todo" row that toggles one row per
+ * step. Pinned open while a call runs or the turn has no prose, since the steps are then the only
+ * account of the turn; togglable otherwise.
+ */
+export function ChatToolTrace({ steps, noReplyText, avatarThinking }: {
+  steps: ToolStep[];
+  noReplyText: boolean;
+  avatarThinking: boolean;
+}) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const pinnedOpen = noReplyText || steps.some((s) => s.ok === null);
+  const showSteps = pinnedOpen || expanded;
+  const names = appsUsed(steps, APP_IDS).map((s) => nameOf(t, s));
+  const row = (
+    <>
+      <AgentAvatar thinking={avatarThinking} size={22} label={t.t("superin_agent_name")} />
+      <span className="min-w-0 text-label-medium text-label2">{t.t("chat_apps_used", names.join(" · "))}</span>
+    </>
+  );
+  return (
+    <motion.div layout transition={fast} className="flex flex-col">
+      {pinnedOpen ? (
+        <div className="flex min-h-12 items-center gap-2">{row}</div>
+      ) : (
+        <button
+          type="button"
+          // aria-expanded is the web's stateDescription: VoiceOver says expanded/collapsed itself.
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+          className="flex min-h-12 items-center gap-2 text-left"
+        >
+          {row}
+          <motion.span animate={{ rotate: showSteps ? 90 : 0 }} transition={fast} className="grid text-label2">
+            <Icon name="superin_ic_chevron_right" size={16} />
+          </motion.span>
+        </button>
+      )}
+      <AnimatePresence initial={false}>
+        {showSteps && (
+          <motion.div {...rowMotion} className="flex flex-col gap-2 pb-1">
+            {steps.map((s, i) => (
+              <StepRow key={i} step={s} />
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}

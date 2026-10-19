@@ -6,12 +6,14 @@ import { I18nProvider, makeTranslator, pickLocale } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { useVisualViewport } from "@/platform/ui/visualViewport";
 import type { UserMessage } from "@/platform/userMessage";
 import { consumeGoogleRedirect, startGoogleSignIn } from "./auth/google";
-import { clearIdentity, loadIdentity, saveIdentity } from "./auth/identity";
+import { loadIdentity, saveIdentity } from "./auth/identity";
 import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
 import { CapsuleTabBar, TABS, type TabRoute } from "./CapsuleTabBar";
+import { ChatRoute } from "./chat/ChatScreen";
 import { ProfileScreen } from "./profile/ProfileScreen";
 import { navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
@@ -86,36 +88,37 @@ function SignedIn({
 }) {
   const route = useRoute();
   const [identity] = useState(loadIdentity);
+  // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
+  useVisualViewport();
   // An unknown route renders the Chat tab.
   const tab: TabRoute = TABS.find((t) => t.route === route)?.route ?? "chat";
-  const signOut = async () => {
-    await services.auth.logout();
-    clearIdentity();
-  };
+  // Identity and chat are cleared by the session-end subscription in services.ts.
+  const signOut = () => services.auth.logout();
   return (
     <div className="relative h-full">
-      <div className="h-full overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={fast}
-            className="flex min-h-full flex-col"
-          >
-            {tab === "profile" ? (
-              <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
-            ) : (
-              // Until the chat screen lands, the tab shows its loading state.
-              <ScreenContent state={{ kind: "loading" }} onRetry={() => {}}>
-                {() => null}
-              </ScreenContent>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))]">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={fast}
+          // Chat scrolls its transcript itself and clears the bars the same way; other tabs share this scroll.
+          className={
+            tab === "chat"
+              ? "h-full"
+              : "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]"
+          }
+        >
+          {tab === "profile" ? (
+            <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
+          ) : (
+            <ChatRoute controller={services.chat} givenName={identity?.givenName ?? null} />
+          )}
+        </motion.div>
+      </AnimatePresence>
+      {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
+      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
         <CapsuleTabBar selected={tab} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
     </div>

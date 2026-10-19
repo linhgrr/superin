@@ -18,3 +18,6 @@ export interface AppEntry {
 }
 
 export const BUNDLED: readonly AppEntry[] = [];
+
+/** BUNDLED by app id: the shape stepLabel and a card's lookup take. */
+export const BUNDLED_BY_ID: Readonly<Record<string, AppEntry>> = Object.fromEntries(BUNDLED.map((e) => [e.appId, e]));
