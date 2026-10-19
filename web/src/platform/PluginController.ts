@@ -77,8 +77,12 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
     this.loadJob?.abort();
     const job = new AbortController();
     this.loadJob = job;
+    // A child of the scope by hand: AbortSignal.any needs iOS 17.4, older than the PWA's floor.
+    const scope = this.scope.signal;
+    if (scope.aborted) job.abort();
+    else scope.addEventListener("abort", () => job.abort(), { once: true, signal: job.signal });
     try {
-      return await this.guarded((signal) => block(AbortSignal.any([signal, job.signal])), {
+      return await this.guarded(() => block(job.signal), {
         reload,
         current: () => !job.signal.aborted,
       });
