@@ -699,7 +699,10 @@ def test_web_plugin_own_folder_relative_import_passes(tmp_path):
 
 def test_web_import_mention_in_comment_is_not_a_violation(tmp_path):
     # only the real import after the URL string is caught: `//` in a string starts no comment
-    src = '// import s from "@/shell/s";\n/* import "@/apps/other/x" */\nconst u = "http://x.test";\nimport s from "@/shell/s";\n'
+    src = (
+        '// import s from "@/shell/s";\n/* import "@/apps/other/x" */\n'
+        'const u = "http://x.test";\nimport s from "@/shell/s";\n'
+    )
     assert len(_web(tmp_path, "apps/todo/x.ts", src)) == 1
 
 
