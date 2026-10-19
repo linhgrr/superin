@@ -787,3 +787,40 @@ test("a history page in flight when the account signs out cannot land in the nex
 
   expect(c.getState()).toEqual(INITIAL_CHAT_STATE);
 });
+
+test("a history page that lands after the sheet was closed does not reopen it", async () => {
+  const answer = Promise.withResolvers<S["ConversationPage"]>();
+  const c = make(fakeApi(() => events(), { conversations: () => answer.promise }));
+  c.openHistory();
+  c.closeHistory();
+  answer.resolve({ items: [conversation("c1")] });
+  await flush();
+
+  expect(c.getState().history).toBeNull();
+});
+
+test("a failed history page that lands after the sheet was closed does not reopen it", async () => {
+  const answer = Promise.withResolvers<S["ConversationPage"]>();
+  const c = make(fakeApi(() => events(), { conversations: () => answer.promise }));
+  c.openHistory();
+  c.closeHistory();
+  answer.reject(new ApiError("internal_error", 500));
+  await flush();
+
+  expect(c.getState().history).toBeNull();
+});
+
+test("a load-more page that lands after the sheet was closed does not reopen it", async () => {
+  const more = Promise.withResolvers<S["ConversationPage"]>();
+  const c = make(fakeApi(() => events(), {
+    conversations: (cursor) => (cursor ? more.promise : Promise.resolve({ items: [conversation("c1")], next_cursor: "p2" })),
+  }));
+  c.openHistory();
+  await flush();
+  c.loadMoreHistory();
+  c.closeHistory();
+  more.resolve({ items: [conversation("c2")] });
+  await flush();
+
+  expect(c.getState().history).toBeNull();
+});

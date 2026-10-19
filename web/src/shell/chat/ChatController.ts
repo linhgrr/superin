@@ -214,7 +214,8 @@ export class ChatController {
         loaded = { kind: "error", message: toUserMessage(e) };
       }
       if (signal.aborted) return;
-      this.update((s) => ({ ...s, history: loaded }));
+      // A sheet closed while the page was in flight stays closed.
+      this.update((s) => (s.history === null ? s : { ...s, history: loaded }));
     });
   }
 

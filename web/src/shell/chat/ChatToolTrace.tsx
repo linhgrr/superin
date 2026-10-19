@@ -44,15 +44,24 @@ function StepRow({ step }: { step: ToolStep }) {
       : step.ok
         ? (["superin_ic_check_circle", "text-accent-green"] as const)
         : (["superin_ic_error", "text-red"] as const);
+  const running = step.ok === null;
   return (
     <div className="flex items-center gap-2">
-      <motion.span
-        className={`grid shrink-0 place-items-center ${tint}`}
-        animate={{ rotate: step.ok === null ? 360 : 0 }}
-        transition={step.ok === null ? { duration: 1, ease: "linear", repeat: Infinity } : { duration: 0 }}
-      >
-        <Icon name={icon} size={18} />
-      </motion.span>
+      {/* Spinner, check and error crossfade, stacked in one 18px cell. */}
+      <span className="relative size-[18px] shrink-0">
+        <AnimatePresence initial={false}>
+          <motion.span
+            key={icon}
+            initial={{ opacity: 0 }}
+            animate={running ? { opacity: 1, rotate: 360 } : { opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={running ? { opacity: fast, rotate: { duration: 1, ease: "linear", repeat: Infinity } } : fast}
+            className={`absolute inset-0 grid place-items-center ${tint}`}
+          >
+            <Icon name={icon} size={18} />
+          </motion.span>
+        </AnimatePresence>
+      </span>
       <span className={`text-body-small ${step.ok === false ? "text-red" : "text-label"}`}>{stepText(t, step)}</span>
     </div>
   );

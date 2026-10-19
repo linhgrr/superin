@@ -131,7 +131,8 @@ export function ChatBubble({ message, thinking, timeOf, onCopy, onReport, onOpen
           </motion.div>
         )}
         {body !== "" && (
-          <motion.div key="reply" {...rowMotion} className={`${BUBBLE} rounded-bl-[4px] bg-received text-label`}>
+          // Position only: a full layout animation would scale-stretch the text on every streamed delta.
+          <motion.div key="reply" {...rowMotion} layout="position" className={`${BUBBLE} rounded-bl-[4px] bg-received text-label`}>
             <ChatMarkdown content={body} />
           </motion.div>
         )}

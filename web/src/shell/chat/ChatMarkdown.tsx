@@ -14,11 +14,18 @@ const COMPONENTS: Components = {
   h4: ({ children }) => <h4 className="font-bold">{children}</h4>,
   h5: ({ children }) => <h5 className="font-bold">{children}</h5>,
   h6: ({ children }) => <h6 className="font-bold">{children}</h6>,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="font-bold text-tint underline">
-      {children}
-    </a>
-  ),
+  // Only a link that leaves for somewhere real; a footnote's #anchor or a URL the default transform
+  // emptied as unsafe reads as its text.
+  a: ({ href, children }) =>
+    href && /^(https?|mailto):/i.test(href) ? (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="font-bold text-tint underline">
+        {children}
+      </a>
+    ) : (
+      <>{children}</>
+    ),
+  // The CSP blocks remote images, so an image is its alt text.
+  img: ({ alt }) => <>{alt}</>,
   ul: ({ children }) => <ul className="list-disc pl-5">{children}</ul>,
   ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
   blockquote: ({ children }) => <blockquote className="border-l-2 border-hairline pl-3">{children}</blockquote>,

@@ -6,7 +6,6 @@ import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
-import { useVisualViewport } from "@/platform/ui/visualViewport";
 import { resolve } from "@/platform/userMessage";
 import { navigate } from "../router";
 import type { ReportReason } from "./chatApi";
@@ -24,6 +23,8 @@ const BOTTOM_SLOP = 48;
 
 export type ChatScreenProps = {
   state: ChatUiState;
+  /** The clock for "Today" and for whether a quota reset already passed. */
+  now: number;
   /** The user's given name for the greeting; null shows the greeting alone. */
   givenName: string | null;
   onSend(text: string): void;
@@ -49,7 +50,13 @@ export type ChatScreenProps = {
 /** The Chat tab's integration half (ChatRoute in ChatScreen.kt): subscribes and wires callbacks. */
 export function ChatRoute({ controller, givenName }: { controller: ChatController; givenName: string | null }) {
   const state = useChatState(controller);
-  useVisualViewport();
+  // Re-read whenever the page comes back: a PWA resumed the next day must not still say "Today".
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && setNow(Date.now());
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
   // A failed turn's row leaves with the screen; the transcript stays (Android's DisposableEffect).
   useEffect(() => () => controller.clearError(), [controller]);
   // Stable, so the Screen's effects keyed on a callback do not re-run on every streamed delta.
@@ -75,7 +82,7 @@ export function ChatRoute({ controller, givenName }: { controller: ChatControlle
     }),
     [controller],
   );
-  return <ChatScreen state={state} givenName={givenName} {...actions} />;
+  return <ChatScreen state={state} now={now} givenName={givenName} {...actions} />;
 }
 
 function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled: boolean; onClick: () => void }) {
@@ -98,15 +105,13 @@ function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; labe
  * the Apps sheet, suggestion cards and the plan's allowance row are not drawn yet.
  */
 export function ChatScreen({
-  state, givenName, onSend, onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation,
+  state, now, givenName, onSend, onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation,
   onLoadMoreHistory, onNewConversation, onLoadOlder, onReport, onCopy, onOpenCard, onConsumePrefill, onFocusHandled,
   onClearNotice,
 }: ChatScreenProps) {
   const tr = useT();
   const { t } = tr;
   const [draft, setDraft] = useState("");
-  // Read once per visit: whether a quota reset already passed, and what "Today" means.
-  const [now] = useState(Date.now);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -289,7 +294,8 @@ export function ChatScreen({
                 <p className="text-center text-body-small text-label2">{relativeTimeOf(visible[0].at, now, tr.locale)}</p>
                 <AnimatePresence initial={false}>
                   {visible.map((m) => (
-                    <motion.div key={m.displayKey} {...rowMotion}>
+                    // Position only: the row grows with every streamed delta and must not scale-stretch; the trace animates its own size.
+                    <motion.div key={m.displayKey} {...rowMotion} layout="position">
                       <ChatBubble
                         message={m}
                         thinking={state.streaming && m === newest && m.text.trim() === ""}

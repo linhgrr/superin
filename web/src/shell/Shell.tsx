@@ -6,6 +6,7 @@ import { I18nProvider, makeTranslator, pickLocale } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { useVisualViewport } from "@/platform/ui/visualViewport";
 import type { UserMessage } from "@/platform/userMessage";
 import { consumeGoogleRedirect, startGoogleSignIn } from "./auth/google";
 import { loadIdentity, saveIdentity } from "./auth/identity";
@@ -87,6 +88,8 @@ function SignedIn({
 }) {
   const route = useRoute();
   const [identity] = useState(loadIdentity);
+  // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
+  useVisualViewport();
   // An unknown route renders the Chat tab.
   const tab: TabRoute = TABS.find((t) => t.route === route)?.route ?? "chat";
   // Identity and chat are cleared by the session-end subscription in services.ts.

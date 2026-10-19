@@ -26,7 +26,8 @@ export function useVisualViewport(): void {
       delete root.dataset.keyboard;
     };
     const sync = () => {
-      if (!keyboardOpen(vv, window.innerHeight)) return clear();
+      // Not innerHeight: WebKit shrinks that under pinch zoom and can under the keyboard, which hides the gap.
+      if (!keyboardOpen(vv, root.clientHeight)) return clear();
       root.style.setProperty("--vv-height", `${vv.height}px`);
       root.style.setProperty("--vv-top", `${vv.offsetTop}px`);
       root.dataset.keyboard = "";

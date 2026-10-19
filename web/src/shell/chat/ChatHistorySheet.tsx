@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
@@ -80,6 +80,16 @@ function HistoryList({ content, onChoose, onDelete, onLoadMore }: {
     [content.items, now],
   );
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  // The confirm row replaces a row while the long-press finger is still down, and WebKit clicks
+  // wherever it lifts: only a press that began on the confirm row (or a keyboard click) may act.
+  const pressedConfirm = useRef(false);
+  const askToDelete = (id: string) => {
+    pressedConfirm.current = false;
+    setConfirmId(id);
+  };
+  const confirmed = (e: MouseEvent, act: () => void) => {
+    if (pressedConfirm.current || e.detail === 0) act();
+  };
   // Every row animates its place, so a delete closes the gap and a loaded page fades in.
   return (
     <div className="flex flex-col pb-4">
@@ -96,19 +106,22 @@ function HistoryList({ content, onChoose, onDelete, onLoadMore }: {
             >
               <AnimatePresence mode="wait" initial={false}>
                 {confirmId === row.id ? (
-                  <motion.div key="confirm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} role="group" aria-label={t("chat_history_delete_title")} className="flex flex-col gap-1 px-4 pt-3 pb-1">
+                  <motion.div key="confirm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} role="group" aria-label={t("chat_history_delete_title")} onPointerDown={() => (pressedConfirm.current = true)} className="flex flex-col gap-1 px-4 pt-3 pb-1">
                     <p className="text-body-large text-label">{t("chat_history_delete_title")}</p>
                     <p className="text-body-small text-label2">{t("chat_history_delete_body")}</p>
                     <div className="flex justify-end gap-2">
-                      <button type="button" onClick={() => setConfirmId(null)} className="px-3 py-2 text-label-large text-tint">
+                      {/* Focus lands here, not back on the page, when the row appears. */}
+                      <button type="button" autoFocus onClick={(e) => confirmed(e, () => setConfirmId(null))} className="px-3 py-2 text-label-large text-tint">
                         {t("action_cancel")}
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          onDelete(row.id);
-                          setConfirmId(null);
-                        }}
+                        onClick={(e) =>
+                          confirmed(e, () => {
+                            onDelete(row.id);
+                            setConfirmId(null);
+                          })
+                        }
                         className="px-3 py-2 text-label-large text-red"
                       >
                         {t("chat_history_delete")}
@@ -117,7 +130,7 @@ function HistoryList({ content, onChoose, onDelete, onLoadMore }: {
                   </motion.div>
                 ) : (
                   <motion.div key="row" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast}>
-                    <HistoryRow row={row} now={now} onChoose={onChoose} onLongPress={() => setConfirmId(row.id)} />
+                    <HistoryRow row={row} now={now} onChoose={onChoose} onLongPress={() => askToDelete(row.id)} />
                   </motion.div>
                 )}
               </AnimatePresence>
