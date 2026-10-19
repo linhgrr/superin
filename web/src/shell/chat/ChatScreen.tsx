@@ -9,9 +9,12 @@ import { fast, rowMotion } from "@/platform/ui/motion";
 import { useVisualViewport } from "@/platform/ui/visualViewport";
 import { resolve } from "@/platform/userMessage";
 import { navigate } from "../router";
+import type { ReportReason } from "./chatApi";
 import { ChatBubble, PendingTurn } from "./ChatBubble";
 import { useChatState, type ChatController } from "./ChatController";
 import { ChatEmptyState } from "./ChatEmptyState";
+import { ChatHistorySheet } from "./ChatHistorySheet";
+import { ChatReportSheet } from "./ChatReportSheet";
 import type { ChatUiState } from "./chatLogic";
 import { usingText } from "./ChatToolTrace";
 import { chatStatus, relativeTimeOf } from "./presentation";
@@ -25,10 +28,15 @@ export type ChatScreenProps = {
   givenName: string | null;
   onSend(text: string): void;
   onRetry(): void;
+  /** Opens the history sheet; also its retry. */
   onOpenHistory(): void;
+  onCloseHistory(): void;
+  onOpenConversation(id: string): void;
+  onDeleteConversation(id: string): void;
+  onLoadMoreHistory(): void;
   onNewConversation(): void;
   onLoadOlder(): void;
-  onReport(messageId: string): void;
+  onReport(messageId: string, reason: ReportReason, note: string): void;
   onDismissSuggestion(appId: string): void;
   /** Resolves true once the text is on the clipboard. */
   onCopy(text: string): Promise<boolean>;
@@ -50,10 +58,13 @@ export function ChatRoute({ controller, givenName }: { controller: ChatControlle
       onSend: (text: string) => controller.send(text),
       onRetry: () => controller.retry(),
       onOpenHistory: () => controller.openHistory(),
+      onCloseHistory: () => controller.closeHistory(),
+      onOpenConversation: (id: string) => controller.loadConversation(id),
+      onDeleteConversation: (id: string) => controller.deleteConversation(id),
+      onLoadMoreHistory: () => controller.loadMoreHistory(),
       onNewConversation: () => controller.newConversation(),
       onLoadOlder: () => controller.loadOlderMessages(),
-      // The report sheet that asks for a reason lands with Task 16.
-      onReport: () => {},
+      onReport: (messageId: string, reason: ReportReason, note: string) => controller.report(messageId, reason, note),
       onDismissSuggestion: (appId: string) => controller.dismissSuggestion(appId),
       onCopy: (text: string) =>
         navigator.clipboard ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false),
@@ -87,8 +98,9 @@ function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; labe
  * the Apps sheet, suggestion cards and the plan's allowance row are not drawn yet.
  */
 export function ChatScreen({
-  state, givenName, onSend, onRetry, onOpenHistory, onNewConversation, onLoadOlder, onReport, onCopy,
-  onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
+  state, givenName, onSend, onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation,
+  onLoadMoreHistory, onNewConversation, onLoadOlder, onReport, onCopy, onOpenCard, onConsumePrefill, onFocusHandled,
+  onClearNotice,
 }: ChatScreenProps) {
   const tr = useT();
   const { t } = tr;
@@ -101,6 +113,8 @@ export function ChatScreen({
   const atBottom = useRef(true);
   const shown = useRef<{ height: number; firstKey?: string; lastKey?: string }>({ height: 0 });
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
+  // The reply whose flag opened the report sheet; null while it is closed.
+  const [reportId, setReportId] = useState<string | null>(null);
 
   // The reply bubble is appended empty and filled as events arrive; until something lands it
   // would only cost a gap. Steps count: a first-round tool call leaves the bubble steps-only.
@@ -281,7 +295,7 @@ export function ChatScreen({
                         thinking={state.streaming && m === newest && m.text.trim() === ""}
                         timeOf={timeOf}
                         onCopy={onCopy}
-                        onReport={onReport}
+                        onReport={setReportId}
                         onOpenCard={onOpenCard}
                       />
                     </motion.div>
@@ -352,6 +366,25 @@ export function ChatScreen({
           </button>
         </form>
       </div>
+
+      {state.history !== null && (
+        <ChatHistorySheet
+          history={state.history}
+          onClose={onCloseHistory}
+          onOpen={onOpenConversation}
+          onDelete={onDeleteConversation}
+          onLoadMore={onLoadMoreHistory}
+          onRetry={onOpenHistory}
+        />
+      )}
+      <ChatReportSheet
+        open={reportId !== null}
+        onClose={() => setReportId(null)}
+        onSubmit={(reason, note) => {
+          if (reportId !== null) onReport(reportId, reason, note);
+          setReportId(null);
+        }}
+      />
     </div>
   );
 }
