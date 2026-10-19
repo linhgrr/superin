@@ -1,0 +1,125 @@
+import type { Locale } from "./i18n";
+
+// Calendar days are "YYYY-MM-DD", months "YYYY-MM", wall times "HH:mm", instants epoch ms.
+// Never `new Date("YYYY-MM-DD")`: date-only math goes through Date.UTC on parsed parts.
+
+export const deviceTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+const utcOf = (ymd: string): number => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const ymdOfUtc = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** The zone's wall clock at `ms`, as the same fields read in UTC. */
+function zonedParts(ms: number, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(ms);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return { y: get("year"), mo: get("month"), d: get("day"), h: get("hour"), mi: get("minute") };
+}
+
+export function ymdIn(ms: number, timeZone: string): string {
+  const p = zonedParts(ms, timeZone);
+  return `${p.y}-${p.mo}-${p.d}`;
+}
+
+export function hmIn(ms: number, timeZone: string): string {
+  const p = zonedParts(ms, timeZone);
+  return `${p.h}:${p.mi}`;
+}
+
+/** Epoch ms of the wall time `ymd` `hm` in `timeZone`. */
+export function instantOf(ymd: string, hm: string, timeZone: string): number {
+  const [h, mi] = hm.split(":").map(Number);
+  const wall = utcOf(ymd) + h * 3_600_000 + mi * MINUTE;
+  const offsetAt = (ms: number) => {
+    const p = zonedParts(ms, timeZone);
+    return utcOf(`${p.y}-${p.mo}-${p.d}`) + Number(p.h) * 3_600_000 + Number(p.mi) * MINUTE - Math.floor(ms / MINUTE) * MINUTE;
+  };
+  // ponytail: a wall time inside a DST gap resolves one hour early; java.time moves it later. Vietnam has no DST.
+  const t = wall - offsetAt(wall);
+  return wall - offsetAt(t);
+}
+
+export const addDays = (ymd: string, n: number): string => ymdOfUtc(utcOf(ymd) + n * DAY);
+export const daysBetween = (from: string, to: string): number => Math.round((utcOf(to) - utcOf(from)) / DAY);
+/** 1 Monday … 7 Sunday. */
+export const isoWeekday = (ymd: string): number => new Date(utcOf(ymd)).getUTCDay() || 7;
+export const monthOf = (ymd: string): string => ymd.slice(0, 7);
+
+export function addMonths(ym: string, n: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  return ymdOfUtc(Date.UTC(y, m - 1 + n, 1)).slice(0, 7);
+}
+
+export function daysInMonth(ym: string): number {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+export type RelativeDay = "today" | "yesterday" | "other";
+export const relativeDay = (day: string, today: string): RelativeDay =>
+  day === today ? "today" : day === addDays(today, -1) ? "yesterday" : "other";
+
+export const firstDayOfWeek = (locale: Locale): 1 | 7 => (locale === "vi" ? 1 : 7);
+
+/** A day or month formatted in UTC so the device zone cannot shift it. */
+const inUtc = (ms: number, locale: Locale, o: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC" }).format(ms);
+const titled = (s: string, locale: Locale) => s.charAt(0).toLocaleUpperCase(locale) + s.slice(1);
+
+export const formatDate = (ymd: string, locale: Locale): string => inUtc(utcOf(ymd), locale, { dateStyle: "medium" });
+
+export function formatTime(hm: string, locale: Locale): string {
+  const [h, mi] = hm.split(":").map(Number);
+  return inUtc(Date.UTC(1970, 0, 1, h, mi), locale, { timeStyle: "short" });
+}
+
+export const formatDateTime = (ms: number, locale: Locale, timeZone: string): string =>
+  new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(ms);
+
+export const monthYearLabel = (ym: string, locale: Locale): string =>
+  titled(inUtc(utcOf(`${ym}-01`), locale, { month: "long", year: "numeric" }), locale);
+
+export const monthName = (ym: string, locale: Locale): string =>
+  titled(inUtc(utcOf(`${ym}-01`), locale, { month: "long" }), locale);
+
+export const weekdayName = (isoDay: number, locale: Locale, style: "short" | "narrow"): string =>
+  inUtc(utcOf(addDays("2026-10-05", isoDay - 1)), locale, { weekday: style });
+
+/** A picked day above `max` becomes `max` (ISO strings compare as dates). */
+export const clampDay = (day: string, max: string): string => (day > max ? max : day);
+
+// Moved from shell/chat/presentation.ts.
+
+/** Days since the epoch of the calendar day `ms` falls on in `timeZone`. */
+export function dayNumber(ms: number, timeZone: string | undefined): number {
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+}
+
+/** Java's LocalDate.dayOfYear for `now` in `timeZone`: 1 on January 1st. */
+export function dayOfYear(now: number, timeZone: string): number {
+  const day = dayNumber(now, timeZone);
+  return day - Date.UTC(new Date(day * 86_400_000).getUTCFullYear(), 0, 1) / 86_400_000 + 1;
+}
+
+/**
+ * "Today, 12:32 PM" (relativeTimeOf in ChatChrome.kt): the day said relative to `now` within a week
+ * either way, an absolute date past that, always with the time.
+ */
+export function relativeTimeOf(at: number, now: number, locale: string, timeZone?: string): string {
+  const days = dayNumber(at, timeZone) - dayNumber(now, timeZone);
+  if (Math.abs(days) >= 7) {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(at);
+  }
+  const day = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(at);
+  return `${day.charAt(0).toLocaleUpperCase(locale)}${day.slice(1)}, ${time}`;
+}

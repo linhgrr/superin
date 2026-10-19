@@ -1,6 +1,7 @@
 import type { components } from "@/generated/api";
 import type { AppEntry, AppPrompt, Bundled } from "@/platform/AppEntry";
 import { appNameOf } from "@/platform/appIdentity";
+import { dayNumber } from "@/platform/dates";
 import type { Translator } from "@/platform/i18n";
 import type { StoreAppOut } from "../store/storeApi";
 import type { ChatMessage, ChatUiState, ConversationRow, ToolStep } from "./chatLogic";
@@ -74,32 +75,7 @@ export function appsUsed(steps: ToolStep[], appIds: Iterable<string>): string[] 
 export type HistoryBucket = "today" | "yesterday" | "previous7Days" | "older";
 const BUCKET_ORDER: HistoryBucket[] = ["today", "yesterday", "previous7Days", "older"];
 
-/** Days since the epoch of the calendar day `ms` falls on in `timeZone`. */
-export function dayNumber(ms: number, timeZone: string | undefined): number {
-  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
-  const [y, m, d] = ymd.split("-").map(Number);
-  return Date.UTC(y, m - 1, d) / 86_400_000;
-}
-
-/** Java's LocalDate.dayOfYear for `now` in `timeZone`: 1 on January 1st. */
-export function dayOfYear(now: number, timeZone: string): number {
-  const day = dayNumber(now, timeZone);
-  return day - Date.UTC(new Date(day * 86_400_000).getUTCFullYear(), 0, 1) / 86_400_000 + 1;
-}
-
-/**
- * "Today, 12:32 PM" (relativeTimeOf in ChatChrome.kt): the day said relative to `now` within a week
- * either way, an absolute date past that, always with the time.
- */
-export function relativeTimeOf(at: number, now: number, locale: string, timeZone?: string): string {
-  const days = dayNumber(at, timeZone) - dayNumber(now, timeZone);
-  if (Math.abs(days) >= 7) {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(at);
-  }
-  const day = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
-  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(at);
-  return `${day.charAt(0).toLocaleUpperCase(locale)}${day.slice(1)}, ${time}`;
-}
+export { dayNumber, dayOfYear, relativeTimeOf } from "@/platform/dates";
 
 /** Spec §2.2's groups, by calendar day in `timeZone`; a timestamp ahead of `now` is today. */
 export function historyBucket(updatedAtMillis: number, now: number, timeZone: string): HistoryBucket {
