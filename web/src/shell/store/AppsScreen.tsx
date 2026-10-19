@@ -303,7 +303,9 @@ function AppsData({
     <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
       <div ref={measure} className="relative flex flex-col">
         <AnimatePresence initial={false} mode="popLayout">
-          <motion.div key="title" {...ITEM}>
+          {/* pb-2: the floating "+" reaches just below the title, so whatever comes first (the strip or a
+              card) starts clear of it. */}
+          <motion.div key="title" {...ITEM} className="pb-2">
             <LargeTitle>{t("apps_title")}</LargeTitle>
           </motion.div>
           {empty && (
