@@ -1,0 +1,36 @@
+/** Route strings, exactly Android's (AppRegistry.kt): one vocabulary for both clients. */
+export const PARAMS_ARG = "params";
+
+const toBase64Url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+const fromBase64Url = (raw: string): Uint8Array => {
+  const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+};
+
+/** Form-urlencoded, then base64url without padding: survives any number of URL decodes. */
+export function encodeParams(params: Record<string, string>): string {
+  return toBase64Url(new TextEncoder().encode(new URLSearchParams(params).toString()));
+}
+
+/** Reverses encodeParams. A null, blank or unreadable token is an empty map. */
+export function decodeParams(raw: string | null | undefined): Record<string, string> {
+  if (!raw?.trim()) return {};
+  try {
+    const form = new TextDecoder("utf-8", { fatal: true }).decode(fromBase64Url(raw));
+    return Object.fromEntries(new URLSearchParams(form));
+  } catch {
+    return {};
+  }
+}
+
+export function routeOf(appId: string, params: Record<string, string> = {}): string {
+  const base = `apps/${appId}`;
+  return Object.keys(params).length === 0 ? base : `${base}?${PARAMS_ARG}=${encodeParams(params)}`;
+}
+
+export function appIdOfRoute(route: string): string | null {
+  const m = /^apps\/([^?/]+)/.exec(route);
+  return m ? m[1] : null;
+}
