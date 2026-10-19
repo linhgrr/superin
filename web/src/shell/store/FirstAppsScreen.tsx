@@ -73,6 +73,8 @@ export function FirstAppsGate({
               })
             }
             onStart={() => {
+              // A second tap while the gate fades out installs nothing twice.
+              if (started) return;
               setStarted(true);
               selected.forEach((id) => store.install(id));
               onDone();
