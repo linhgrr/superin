@@ -82,18 +82,18 @@ export function ScreenContent<T>({
         )}
         {state.kind === "error" && (
           <>
-          {title && <LargeTitle>{title}</LargeTitle>}
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-            <Mascot pose="oops" size={160} />
-            <p className="text-title-medium text-label">{resolve(t, state.message)}</p>
-            <button
-              type="button"
-              onClick={onRetry}
-              className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped"
-            >
-              {t.t("superin_action_retry")}
-            </button>
-          </div>
+            {title && <LargeTitle>{title}</LargeTitle>}
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+              <Mascot pose="oops" size={160} />
+              <p className="text-title-medium text-label">{resolve(t, state.message)}</p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped"
+              >
+                {t.t("superin_action_retry")}
+              </button>
+            </div>
           </>
         )}
         {state.kind === "data" && (

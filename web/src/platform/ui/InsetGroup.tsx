@@ -22,6 +22,7 @@ export function InsetRow({
   label?: string;
   separator?: boolean;
   indent?: number;
+  /** Only applies to a clickable row (one with `onClick`). */
   disabled?: boolean;
 }) {
   const body = (
@@ -35,7 +36,7 @@ export function InsetRow({
       {chevron && <Icon name="superin_ic_chevron_right" size={20} className="shrink-0 text-label2" />}
     </>
   );
-  const cls = "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-start";
+  const cls = "flex min-h-12 w-full items-center gap-2 px-4 py-3 text-start";
   return (
     <div className="relative">
       {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />}
