@@ -1,0 +1,51 @@
+import type { ReactNode } from "react";
+import { Icon } from "./Icon";
+
+/** A card around its rows (FloatingChrome.kt InsetGroup); rows draw their own separators. */
+export function InsetGroup({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={`mx-4 overflow-hidden rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
+}
+
+const TONES = { default: "text-label", red: "text-red", tint: "text-tint" } as const;
+
+/** One line of an inset group: at least 48px, a button when it has `onClick`. */
+export function InsetRow({
+  title, subtitle, leading, trailing, chevron, tone = "default", onClick, label, separator, indent = 16, disabled,
+}: {
+  title: ReactNode;
+  subtitle?: ReactNode;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  chevron?: boolean;
+  tone?: "default" | "red" | "tint";
+  onClick?: () => void;
+  label?: string;
+  separator?: boolean;
+  indent?: number;
+  disabled?: boolean;
+}) {
+  const body = (
+    <>
+      {leading}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={`text-body-large ${TONES[tone]}`}>{title}</span>
+        {subtitle && <span className="text-body-medium text-label2">{subtitle}</span>}
+      </span>
+      {trailing}
+      {chevron && <Icon name="superin_ic_chevron_right" size={20} className="shrink-0 text-label2" />}
+    </>
+  );
+  const cls = "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-start";
+  return (
+    <div className="relative">
+      {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />}
+      {onClick ? (
+        <button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={`${cls} disabled:opacity-50`}>
+          {body}
+        </button>
+      ) : (
+        <div className={cls}>{body}</div>
+      )}
+    </div>
+  );
+}
