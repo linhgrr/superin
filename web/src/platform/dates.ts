@@ -6,7 +6,7 @@ import type { Locale } from "./i18n";
 export const deviceTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const MINUTE = 60_000;
-const DAY = DAY;
+const DAY = 86_400_000;
 
 const utcOf = (ymd: string): number => {
   const [y, m, d] = ymd.split("-").map(Number);
