@@ -8,14 +8,12 @@ import { AppTile } from "@/platform/ui/AppTile";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { Mascot } from "@/platform/ui/Mascot";
-import { fast, rowMotion } from "@/platform/ui/motion";
+import { fadeMotion, fast, rowMotion } from "@/platform/ui/motion";
 import { PremiumPill } from "@/platform/ui/StatusPill";
 import { BUNDLED_BY_ID } from "../bundled";
 import { firstAppsDefaults, firstAppsHandOver, selectable } from "./firstApps";
 import type { StoreAppOut } from "./storeApi";
 import { useStoreState, type StoreController } from "./StoreController";
-
-const FADE = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;
 
 /**
  * The first pick after a fresh sign-in (FirstAppsScreen.kt FirstAppsGate): the catalogue rows this build
@@ -53,7 +51,7 @@ export function FirstAppsGate({
   // No initial={false}: the spinner is what mounts first, and it must fade in like everything else.
   return (
     <AnimatePresence mode="wait">
-      <motion.div key={waiting ? "waiting" : "offer"} {...FADE} className="h-full">
+      <motion.div key={waiting ? "waiting" : "offer"} {...fadeMotion} className="h-full">
         {waiting ? (
           <div className="flex h-full items-center justify-center text-tint">
             <span role="progressbar" aria-label={t("superin_cd_loading")}>

@@ -8,7 +8,7 @@ import { AppTile } from "@/platform/ui/AppTile";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
-import { fast, rowMotion } from "@/platform/ui/motion";
+import { fadeMotion, rowMotion } from "@/platform/ui/motion";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { PremiumPill } from "@/platform/ui/StatusPill";
 import type { StoreAppOut } from "../store/storeApi";
@@ -17,8 +17,6 @@ import { dayOfYear, installableEntries, partOfDay, suggestions } from "./present
 const INSTALL_TILE = 40;
 /** Where a row's text starts (16 padding + tile + 12 gap), so the separator above it starts there too. */
 const INSTALL_TEXT_INDENT = 16 + INSTALL_TILE + 12;
-
-const FADE = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;
 
 /**
  * The empty conversation (ChatEmptyState.kt): mascot, a greeting by part of day, up to four suggestion
@@ -51,7 +49,7 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
       <div className="flex flex-col items-center text-center">
         <span className="relative size-[120px]">
           <AnimatePresence initial={false}>
-            <motion.span key={pose} {...FADE} className="absolute inset-0">
+            <motion.span key={pose} {...fadeMotion} className="absolute inset-0">
               <Mascot pose={pose} size={120} />
             </motion.span>
           </AnimatePresence>
@@ -59,40 +57,40 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
         <h2 className="mt-4 text-headline-medium text-label">{greeting}</h2>
         <p className="mt-1 text-body-large text-label2">{t("chat_empty_prompt")}</p>
       </div>
-      {installed !== null && cards.length > 0 && (
-        // Two to a row, each row as tall as its taller card; a lone last card keeps half the width.
-        <motion.div {...FADE} className="mt-6 grid grid-cols-2 gap-2">
-          <AnimatePresence initial={false}>
-            {cards.map((card) => {
-              const text = t(card.textKey);
-              return (
-                <motion.button
-                  key={`${card.appId}:${card.textKey}`}
-                  {...rowMotion}
-                  type="button"
-                  onClick={() => onPrompt(text, card.sendNow)}
-                  className="flex min-h-[88px] flex-col items-start gap-2 rounded-lg bg-card p-3 text-start transition-colors duration-200 active:bg-hairline"
-                >
-                  {card.appId === null ? (
-                    <AgentAvatar thinking={false} size={28} label={null} />
-                  ) : (
-                    <AppTile
-                      icon={appIconOf(card.appId, bundled, apps.find((a) => a.id === card.appId)?.icon)}
-                      accent={accentOf(card.appId, bundled)}
-                      size={28}
-                    />
-                  )}
-                  <span className="line-clamp-3 text-body-medium text-label">{text}</span>
-                </motion.button>
-              );
-            })}
-          </AnimatePresence>
-        </motion.div>
-      )}
       <AnimatePresence initial={false}>
+        {installed !== null && cards.length > 0 && (
+          // Two to a row, each row as tall as its taller card; a lone last card keeps half the width.
+          <motion.div key="cards" {...fadeMotion} className="mt-6 grid grid-cols-2 gap-2">
+            <AnimatePresence initial={false}>
+              {cards.map((card) => {
+                const text = t(card.textKey);
+                return (
+                  <motion.button
+                    key={`${card.appId}:${card.textKey}`}
+                    {...rowMotion}
+                    type="button"
+                    onClick={() => onPrompt(text, card.sendNow)}
+                    className="flex min-h-[88px] flex-col items-start gap-2 rounded-lg bg-card p-3 text-start transition-colors duration-200 active:bg-hairline"
+                  >
+                    {card.appId === null ? (
+                      <AgentAvatar thinking={false} size={28} label={null} />
+                    ) : (
+                      <AppTile
+                        icon={appIconOf(card.appId, bundled, apps.find((a) => a.id === card.appId)?.icon)}
+                        accent={accentOf(card.appId, bundled)}
+                        size={28}
+                      />
+                    )}
+                    <span className="line-clamp-3 text-body-medium text-label">{text}</span>
+                  </motion.button>
+                );
+              })}
+            </AnimatePresence>
+          </motion.div>
+        )}
         {installed !== null && installable.length > 0 && (
           // Full width, out of the transcript's margin: the header lines up with its group.
-          <motion.section key="can-also" {...FADE} className="-mx-4">
+          <motion.section key="can-also" {...fadeMotion} className="-mx-4">
             <SectionHeader>{t("chat_can_also")}</SectionHeader>
             <InsetGroup>
               <AnimatePresence initial={false}>
@@ -138,13 +136,13 @@ function InstallableRow({ app, bundled, separator, installing, onInstall }: {
       {/* No initial={false}: a spinner mounted under it never turns. */}
       <AnimatePresence mode="wait">
         {installing ? (
-          <motion.span key="installing" {...FADE} role="progressbar" aria-label={t("cd_installing")} className="grid size-10 shrink-0 place-items-center text-tint">
+          <motion.span key="installing" {...fadeMotion} role="progressbar" aria-label={t("cd_installing")} className="grid size-10 shrink-0 place-items-center text-tint">
             <Icon name="superin_ic_progress_activity" size={24} className="animate-spin" />
           </motion.span>
         ) : (
           <motion.button
             key="install"
-            {...FADE}
+            {...fadeMotion}
             type="button"
             onClick={onInstall}
             className="min-h-10 shrink-0 rounded-full bg-tint-soft px-4 text-label-large text-tint transition-opacity duration-200 active:opacity-60"

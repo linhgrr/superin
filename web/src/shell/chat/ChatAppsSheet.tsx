@@ -1,5 +1,6 @@
 "use client";
 import { useRef } from "react";
+import { flushSync } from "react-dom";
 import type { AppEntry, Bundled } from "@/platform/AppEntry";
 import { appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
@@ -15,8 +16,9 @@ import type { StoreAppOut } from "../store/storeApi";
  * chips, then a way to the Store. `onPrompt` gets the resolved text. While a turn is `streaming`, the
  * chips that would send wait it out; the ones that only fill the draft stay live.
  *
- * Every choice slides the sheet shut first and acts once it has gone: a prompt's focus belongs to the
- * composer, which the sheet still covers mid-slide.
+ * Every choice slides the sheet shut first. Sending and browsing act once it has gone. A fill chip acts
+ * inside the tap instead: iOS raises the keyboard only for a focus() the gesture itself makes, so the
+ * sheet lets go of the focus at once and keeps it from returning to the "+" as it unmounts.
  */
 export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPrompt, onBrowseStore, onClose }: {
   open: boolean;
@@ -33,10 +35,20 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
   // The choice taking the sheet away, run once it has slid out. Set means leaving: the sheet stays
   // tappable while it slides, and a second tap must not send a prompt or navigate twice.
   const leaving = useRef<(() => void) | null>(null);
+  // A fill chip moved the focus to the composer; the close must not hand it back to the opener.
+  const keepFocus = useRef(false);
   const slideAway = (effect: () => void) => {
     if (leaving.current) return;
     leaving.current = effect;
     close.current?.click();
+  };
+  const fillNow = (text: string) => {
+    if (leaving.current) return;
+    leaving.current = () => {};
+    keepFocus.current = true;
+    // Closed synchronously, so the dialog's focus trap is off before the composer takes the focus.
+    flushSync(() => close.current?.click());
+    onPrompt(text, false);
   };
   return (
     <Sheet
@@ -46,6 +58,10 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
         const effect = leaving.current;
         leaving.current = null;
         effect?.();
+      }}
+      onCloseAutoFocus={(e) => {
+        if (keepFocus.current) e.preventDefault();
+        keepFocus.current = false;
       }}
       title={t("chat_apps_sheet_title")}
       bare
@@ -81,7 +97,7 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
                         key={prompt.textKey}
                         type="button"
                         disabled={streaming && prompt.sendNow}
-                        onClick={() => slideAway(() => onPrompt(text, prompt.sendNow))}
+                        onClick={() => (prompt.sendNow ? slideAway(() => onPrompt(text, true)) : fillNow(text))}
                         className="min-h-10 rounded-full bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60 disabled:opacity-40"
                       >
                         {text}

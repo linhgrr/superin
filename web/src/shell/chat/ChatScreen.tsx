@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
@@ -167,6 +167,7 @@ export function ChatScreen({
   // The reply whose flag opened the report sheet; null while it is closed.
   const [reportId, setReportId] = useState<string | null>(null);
   const [appsOpen, setAppsOpen] = useState(false);
+  const appsHintId = useId();
 
   // The reply bubble is appended empty and filled as events arrive; until something lands it
   // would only cost a gap. Steps count: a first-round tool call leaves the bubble steps-only.
@@ -289,17 +290,21 @@ export function ChatScreen({
         <div className="flex min-w-0 flex-col items-center">
           <AgentAvatar thinking={state.streaming} size={52} label={null} className="rounded-full bg-tint-soft" />
           {/* Opens the Apps sheet. Disabled, not dimmed, while the catalogue is unanswered (the "+"'s rule):
-              it still shows the status. The 44px button is the touch target around the 32px pill. */}
+              it still shows the status. Named by the words it shows, so "tap Superin" finds it (Label in
+              Name), with the action as its description. The 44px button is the touch target around the
+              32px pill; its negative margins keep the pill where the 32px alone would sit. */}
           <button
             type="button"
-            aria-label={t("cd_open_apps")}
+            aria-label={statusText}
+            aria-describedby={appsHintId}
             disabled={installed === null}
             onClick={() => setAppsOpen(true)}
-            className="mt-1 flex h-11 max-w-full items-center"
+            className="mt-0.5 -mb-1.5 flex h-11 max-w-full items-center"
           >
             <motion.span
               layout
               transition={fast}
+              aria-hidden
               className="flex h-8 max-w-full items-center gap-1 overflow-hidden rounded-full border border-hairline bg-frosted pr-3 pl-4 backdrop-blur-xl"
             >
               <AnimatePresence mode="popLayout" initial={false}>
@@ -321,8 +326,9 @@ export function ChatScreen({
               </motion.span>
             </motion.span>
           </button>
+          <span id={appsHintId} hidden>{t("cd_open_apps")}</span>
           {/* The polite live region that says Superin started or finished working: one status, the new
-              one, and outside the button, whose name is its action. */}
+              one. Outside the button, whose content is read as its name and never announced. */}
           <span aria-live="polite" className="sr-only">{statusText}</span>
         </div>
         <CircleButton icon="superin_ic_add_comment" label={t("cd_new_conversation")} disabled={state.streaming} onClick={onNewConversation} />

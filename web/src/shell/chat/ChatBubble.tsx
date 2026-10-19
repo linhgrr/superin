@@ -6,7 +6,7 @@ import { BUNDLED_BY_ID } from "@/shell/bundled";
 import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";
-import { fast, rowMotion } from "@/platform/ui/motion";
+import { fadeMotion, fast, rowMotion } from "@/platform/ui/motion";
 import { routeForCard } from "../cardRouting";
 import type { StoreAppOut } from "../store/storeApi";
 import { ChatCardView } from "./ChatCardView";
@@ -79,15 +79,13 @@ function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => 
       className="relative grid size-11 place-items-center text-label2"
     >
       <AnimatePresence initial={false}>
-        <motion.span key={copied ? "check" : "copy"} {...FADE} className="absolute inset-0 grid place-items-center">
+        <motion.span key={copied ? "check" : "copy"} {...fadeMotion} className="absolute inset-0 grid place-items-center">
           <Icon name={copied ? "superin_ic_check" : "superin_ic_content_copy"} size={20} />
         </motion.span>
       </AnimatePresence>
     </button>
   );
 }
-
-const FADE = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;
 
 /** ChatBubble.kt: the user's literal bubble, or an agent turn (trace or avatar, reply, cards, footer). */
 export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, onOpenCard }: {
@@ -163,13 +161,13 @@ export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, 
           <AnimatePresence initial={false}>
             {/* Only where there is prose to copy: a button that copies "" is a lie. */}
             {body !== "" && (
-              <motion.span key="copy" {...FADE}>
+              <motion.span key="copy" {...fadeMotion}>
                 <CopyButton text={body} onCopy={onCopy} />
               </motion.span>
             )}
             {/* Only a stored reply can be reported; a live one's id lands with `done`, so the flag fades in. */}
             {body !== "" && id !== null && (
-              <motion.span key="report" {...FADE}>
+              <motion.span key="report" {...fadeMotion}>
                 <IconButton icon="superin_ic_flag" label={t.t("cd_report_reply")} onClick={() => onReport(id)} />
               </motion.span>
             )}

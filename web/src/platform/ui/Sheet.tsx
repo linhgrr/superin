@@ -12,6 +12,7 @@ export function Sheet({
   title,
   bare,
   onEscapeKeyDown,
+  onCloseAutoFocus,
   children,
 }: {
   open: boolean;
@@ -24,6 +25,8 @@ export function Sheet({
   bare?: boolean;
   /** preventDefault keeps the sheet up: a dialog nested in it handles that Escape itself. */
   onEscapeKeyDown?: (e: KeyboardEvent) => void;
+  /** preventDefault keeps the focus where it is instead of returning it to the opener. */
+  onCloseAutoFocus?: (e: Event) => void;
   children: ReactNode;
 }) {
   return (
@@ -34,6 +37,7 @@ export function Sheet({
         <Drawer.Content
           aria-describedby={undefined}
           onEscapeKeyDown={onEscapeKeyDown}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 flex max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
         >
           <div className="mx-auto mb-3 h-1 w-9 shrink-0 rounded-full bg-gray-fill" />
