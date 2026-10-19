@@ -30,7 +30,10 @@ export function routeOf(appId: string, params: Record<string, string> = {}): str
   return Object.keys(params).length === 0 ? base : `${base}?${PARAMS_ARG}=${encodeParams(params)}`;
 }
 
+/** App id carried by one of this registry's routes, ignoring opaque params. */
 export function appIdOfRoute(route: string): string | null {
-  const m = /^apps\/([^?/]+)/.exec(route);
-  return m ? m[1] : null;
+  const path = route.split("?")[0];
+  if (!path.startsWith("apps/")) return null;
+  const id = path.slice("apps/".length);
+  return id.trim() !== "" && !id.includes("/") ? id : null;
 }
