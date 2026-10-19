@@ -1,8 +1,11 @@
+import type { components } from "@/generated/api";
 import type { AppEntry, AppPrompt, Bundled } from "@/platform/AppEntry";
 import { appNameOf } from "@/platform/appIdentity";
 import type { Translator } from "@/platform/i18n";
 import type { StoreAppOut } from "../store/storeApi";
-import type { ChatUiState, ConversationRow, ToolStep } from "./chatLogic";
+import type { ChatMessage, ChatUiState, ConversationRow, ToolStep } from "./chatLogic";
+
+type EntitlementOut = components["schemas"]["EntitlementOut"];
 
 // The Chat tab's rules (ChatPresentation.kt), kept out of components so each has a test.
 
@@ -170,3 +173,83 @@ export function installedEntries(
 /** "Superin can also…" (spec §2.6): bundled catalogue apps not installed yet, at most two. */
 export const installableEntries = (bundled: Bundled, apps: readonly StoreAppOut[]): StoreAppOut[] =>
   apps.filter((a) => !a.installed && Object.hasOwn(bundled, a.id)).slice(0, 2);
+
+/**
+ * The suggested apps whose card will draw (ChatSuggestionCard.kt): not waved off, and an app this build
+ * can offer (bundled, and the catalogue knows it). The one rule for both the transcript filter and the
+ * bubble, so a turn is never kept for a card that is not drawn. While the catalogue is loading or failing
+ * a suggestion-only turn draws no row: there is no app name to show until it arrives.
+ */
+export const shownSuggestions = (
+  message: ChatMessage,
+  bundled: Bundled,
+  apps: readonly StoreAppOut[],
+  dismissed: ReadonlySet<string>,
+): StoreAppOut[] =>
+  message.suggestedApps.flatMap((id) => {
+    const app = apps.find((a) => a.id === id);
+    return app && !dismissed.has(id) && Object.hasOwn(bundled, id) ? [app] : [];
+  });
+
+/**
+ * The transcript's rows (ChatScreen.kt `visible`). The reply bubble is appended empty and filled as
+ * events arrive, so a message with nothing to draw is dropped. Steps count (a first-round tool call
+ * leaves the bubble steps-only), and so does a drawn suggestion: a turn can be nothing but an install offer.
+ */
+export const visibleMessages = (
+  messages: ChatMessage[],
+  bundled: Bundled,
+  apps: readonly StoreAppOut[],
+  dismissed: ReadonlySet<string>,
+): ChatMessage[] =>
+  messages.filter(
+    (m) =>
+      m.text.trim() !== "" ||
+      m.cards.length > 0 ||
+      m.steps.length > 0 ||
+      shownSuggestions(m, bundled, apps, dismissed).length > 0,
+  );
+
+/** What "Try again" re-sends, per turn with a suggestion (by `displayKey`): the user message before it. One pass. */
+export function retryTexts(messages: ChatMessage[]): Record<string, string> {
+  let lastAsked: string | null = null;
+  const out: Record<string, string> = {};
+  for (const m of messages) {
+    if (m.fromUser) lastAsked = m.text;
+    else if (lastAsked !== null && m.suggestedApps.length > 0) out[m.displayKey] = lastAsked;
+  }
+  return out;
+}
+
+/**
+ * What is left of the plan's allowance when that is a tenth of the limit or less (0 when none is,
+ * which `used` past `limit` after a downgrade also reads as), or null above that. Integer division, as
+ * the owner set it: the free plan's 100 warns from 10 left, Premium's 2,000 from 200 (ChatChrome.kt).
+ */
+export function remainingIfLow(e: EntitlementOut): number | null {
+  const left = Math.max(e.messages_limit - e.messages_used, 0);
+  return left <= Math.floor(e.messages_limit / 10) ? left : null;
+}
+
+/** The one quota row above the composer: out of messages (with when they return, if known), or only low. */
+export type QuotaLine = { out: true; resetsAt: number | null } | { out: false; remaining: number; resetsAt: number };
+
+/**
+ * ChatScreen.kt's quotaLine. A refused send outranks the plan's count (the count was read after the last
+ * turn), and each is gone once its window has reset: "available again: yesterday" would contradict
+ * itself. At none left the count says the refusal's own words, so the two are one row, never twins.
+ */
+export function quotaLine(
+  state: Pick<ChatUiState, "quotaExhausted" | "quotaResetsAt">,
+  entitlement: EntitlementOut | null,
+  now: number,
+): QuotaLine | null {
+  if (state.quotaExhausted && (state.quotaResetsAt ?? Infinity) > now) return { out: true, resetsAt: state.quotaResetsAt };
+  if (entitlement === null) return null;
+  const resetsAt = Date.parse(entitlement.messages_reset_at);
+  // NaN (a stamp that does not parse) fails this too: the row needs a time to show.
+  if (!(resetsAt > now)) return null;
+  const remaining = remainingIfLow(entitlement);
+  if (remaining === null) return null;
+  return remaining === 0 ? { out: true, resetsAt } : { out: false, remaining, resetsAt };
+}

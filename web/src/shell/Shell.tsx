@@ -1,13 +1,14 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { appNameOf } from "@/platform/appIdentity";
 import { toUserMessage } from "@/platform/errors";
 import { routeOf } from "@/platform/routes";
-import { I18nProvider, makeTranslator, pickLocale } from "@/platform/i18n";
+import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
-import { SnackbarHost, SnackbarProvider } from "@/platform/ui/Snackbar";
+import { SnackbarHost, SnackbarProvider, useSnackbar } from "@/platform/ui/Snackbar";
 import { useVisualViewport } from "@/platform/ui/visualViewport";
 import type { UserMessage } from "@/platform/userMessage";
 import { consumeGoogleRedirect, startGoogleSignIn } from "./auth/google";
@@ -31,6 +32,7 @@ import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
 import { FirstAppsGate } from "./store/FirstAppsScreen";
 import { useStoreState } from "./store/StoreController";
+import { catalogueApps } from "./store/storeLogic";
 import { StoreRoute } from "./store/StoreScreen";
 
 const INTRO_KEY = "superin.introSeen";
@@ -113,8 +115,12 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   // The tab a detail or plugin was opened from: adjusted while rendering, so the pill never lags a frame.
   const [lastTab, setLastTab] = useState<TabRoute>("chat");
   if (screen.kind === "tab" && screen.tab !== lastTab) setLastTab(screen.tab);
-  // The app whose detail sheet is up, or null: Task 15's install banner reads it.
-  const [, setSheetFor] = useState<string | null>(null);
+  // The app whose detail sheet is up, or null. The sheet already offers its own Try saying chips, and a
+  // banner would sit under its scrim and time out unseen.
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const { t } = useT();
+  const snackbar = useSnackbar();
+  const onChatTab = litTab(screen, lastTab) === "chat";
   // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
   useVisualViewport();
   // MainActivity's deep-link rule: a plugin this build does not bundle lands on the Store.
@@ -144,6 +150,26 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     navigate("chat", { replace: true });
     services.chat.requestPrompt(text, sendNow);
   };
+  // "Superin can now use X" (MainActivity's install banner): the install lands as an ability, its first
+  // example one tap from Chat. Skipped on Chat itself, whose own card already says it; read at fire time,
+  // so the words are in the current language.
+  const onInstalled = useEffectEvent((id: string) => {
+    const app = catalogueApps(storeState).find((a) => a.id === id);
+    if (!app || !Object.hasOwn(BUNDLED_BY_ID, id) || onChatTab || sheetFor === id) return;
+    const prompt = BUNDLED_BY_ID[id].prompts[0];
+    if (!prompt) return;
+    const text = t(prompt.textKey);
+    snackbar.show({
+      text: t("store_installed_banner", appNameOf(id, BUNDLED_BY_ID, app.name, t), text),
+      action: { label: t("store_installed_try"), onClick: () => onPrompt(text, prompt.sendNow) },
+      long: true,
+    });
+  });
+  useEffect(() => services.storeApps.onInstalled(onInstalled), [services]);
+  // Arriving on Chat takes a banner still up with it: the user went where it would have sent them.
+  useEffect(() => {
+    if (onChatTab) snackbar.dismiss();
+  }, [onChatTab, snackbar]);
   const onOpenActivity = (target: ActivityTarget) => {
     if (target.kind === "route") {
       navigate(target.route);

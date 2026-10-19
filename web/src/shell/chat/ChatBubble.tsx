@@ -12,7 +12,9 @@ import type { StoreAppOut } from "../store/storeApi";
 import { ChatCardView } from "./ChatCardView";
 import type { ChatMessage } from "./chatLogic";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { AppSuggestionCard } from "./ChatSuggestionCard";
 import { ChatToolTrace } from "./ChatToolTrace";
+import { shownSuggestions } from "./presentation";
 
 const BUNDLED_IDS: ReadonlySet<string> = new Set(Object.keys(BUNDLED_BY_ID));
 
@@ -87,11 +89,24 @@ function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => 
   );
 }
 
-/** ChatBubble.kt: the user's literal bubble, or an agent turn (trace or avatar, reply, cards, footer). */
-export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, onOpenCard }: {
+/**
+ * ChatBubble.kt: the user's literal bubble, or an agent turn (trace or avatar, reply, cards, suggestion
+ * cards, footer).
+ */
+export function ChatBubble({
+  message, apps, entitledAppIds, dismissed, pendingInstalls, retry, thinking, timeOf, onCopy, onReport, onOpenCard, onInstall,
+  onDismissSuggestion,
+}: {
   message: ChatMessage;
-  /** The catalogue, so the trace can name an app this build does not bundle. */
+  /** The catalogue, so the trace can name an app this build does not bundle, and a suggestion can draw. */
   apps: readonly StoreAppOut[];
+  /** The apps a card may open, or null while unknown (then bundled alone decides: routeForCard). */
+  entitledAppIds: ReadonlySet<string> | null;
+  /** Suggestions waved off this conversation. */
+  dismissed: ReadonlySet<string>;
+  pendingInstalls: ReadonlySet<string>;
+  /** Re-sends the user message before this turn; null when there is none, so no Try again. */
+  retry: (() => void) | null;
   /** This is the newest turn, still streaming, with no prose yet. */
   thinking: boolean;
   timeOf: (at: number) => string;
@@ -99,6 +114,8 @@ export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, 
   onCopy: (text: string) => Promise<boolean>;
   onReport: (messageId: string) => void;
   onOpenCard: (route: string) => void;
+  onInstall: (appId: string) => void;
+  onDismissSuggestion: (appId: string) => void;
 }) {
   const t = useT();
   if (message.fromUser) {
@@ -148,7 +165,7 @@ export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, 
           </motion.h3>
         )}
         {message.cards.map((card, i) => {
-          const route = routeForCard(card, null, BUNDLED_IDS);
+          const route = routeForCard(card, entitledAppIds, BUNDLED_IDS);
           const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard ?? ChatCardView;
           return (
             <motion.div key={`card-${card.id ?? i}`} {...rowMotion} className="self-stretch">
@@ -156,6 +173,19 @@ export function ChatBubble({ message, apps, thinking, timeOf, onCopy, onReport, 
             </motion.div>
           );
         })}
+        {shownSuggestions(message, BUNDLED_BY_ID, apps, dismissed).map((app) => (
+          // Position only: asking turns into installed in place, and the card must not scale-stretch.
+          <motion.div key={`suggest-${app.id}`} {...rowMotion} layout="position" className="self-stretch">
+            <AppSuggestionCard
+              app={app}
+              entry={BUNDLED_BY_ID[app.id]}
+              installing={pendingInstalls.has(app.id)}
+              onInstall={() => onInstall(app.id)}
+              onNotNow={() => onDismissSuggestion(app.id)}
+              onTryAgain={retry}
+            />
+          </motion.div>
+        ))}
         <motion.div key="footer" layout="position" transition={fast} className="flex items-center">
           <span className="text-body-small text-label2">{timeOf(message.at)}</span>
           <AnimatePresence initial={false}>

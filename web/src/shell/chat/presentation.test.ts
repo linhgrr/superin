@@ -5,8 +5,9 @@ import type { StoreAppOut } from "../store/storeApi";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
   appIdOfTool, appsUsed, chatStatus, dayOfYear, doneStepText, groupHistory, historyBucket, installableEntries, installedEntries,
-  partOfDay, readableToolName, relativeTimeOf, stepLabel, suggestions,
+  partOfDay, quotaLine, readableToolName, relativeTimeOf, retryTexts, shownSuggestions, stepLabel, suggestions, visibleMessages,
 } from "./presentation";
+import type { components } from "@/generated/api";
 
 const tz = "Asia/Ho_Chi_Minh";
 const msg = (fromUser: boolean, steps: ChatMessage["steps"] = []): ChatMessage => ({
@@ -175,4 +176,85 @@ test("the day of the year follows the calendar day in the given zone", () => {
   expect(dayOfYear(Date.UTC(2026, 11, 31, 12), "UTC")).toBe(365);
   // 23:00 UTC on Jan 1 is already Jan 2 in Ho Chi Minh City.
   expect(dayOfYear(Date.UTC(2026, 0, 1, 23), tz)).toBe(2);
+});
+
+// ChatScreenTest.kt's suggestion turns: "take a note", then a reply that is nothing but an install offer.
+const suggestion = (...ids: string[]): ChatMessage[] => [
+  { ...msg(true), text: "take a note", id: "u1", displayKey: "u1" },
+  { ...msg(false), id: "a1", displayKey: "a1", suggestedApps: ids },
+];
+const notes = { notes: entry("notes") };
+
+test("a suggestion-only turn for an app this build does not bundle draws no row at all", () => {
+  const messages = suggestion("notes");
+  expect(shownSuggestions(messages[1], {}, [app("notes", false)], new Set())).toEqual([]);
+  expect(visibleMessages(messages, {}, [app("notes", false)], new Set()).map((m) => m.displayKey)).toEqual(["u1"]);
+  // Bundled, but the catalogue has not answered: no name to show, so no card and no row either.
+  expect(visibleMessages(messages, notes, [], new Set()).map((m) => m.displayKey)).toEqual(["u1"]);
+});
+
+test("waving off a suggestion-only turn removes its whole row", () => {
+  const messages = suggestion("notes");
+  const apps = [app("notes", false)];
+  expect(shownSuggestions(messages[1], notes, apps, new Set()).map((a) => a.id)).toEqual(["notes"]);
+  expect(visibleMessages(messages, notes, apps, new Set()).map((m) => m.displayKey)).toEqual(["u1", "a1"]);
+  expect(visibleMessages(messages, notes, apps, new Set(["notes"])).map((m) => m.displayKey)).toEqual(["u1"]);
+});
+
+test("once the suggested app is installed, try again re-sends the message before it", () => {
+  const messages = suggestion("notes");
+  // Installed, the card stays (it now says so) and its turn keeps its row.
+  expect(shownSuggestions(messages[1], notes, [app("notes", true)], new Set()).map((a) => a.id)).toEqual(["notes"]);
+  expect(retryTexts(messages)).toEqual({ a1: "take a note" });
+  // Only a turn with a suggestion has something to try again, and only after a user message.
+  expect(retryTexts([messages[1], { ...msg(true), text: "hi", displayKey: "u2" }, { ...msg(false), text: "ok", displayKey: "a2" }])).toEqual({});
+});
+
+type EntitlementOut = components["schemas"]["EntitlementOut"];
+const NOW = Date.UTC(2026, 9, 20, 12);
+const FAR = "2099-01-01T00:00:00Z";
+const plan = ({ premium = false, used = 0, limit = 100, resetAt = FAR } = {}): EntitlementOut => ({
+  premium_active: premium, premium_until: null, messages_used: used, messages_limit: limit, messages_reset_at: resetAt,
+});
+const quota = (over: Partial<ChatUiState>, e: EntitlementOut | null) => quotaLine(state(over), e, NOW);
+
+test("an exhausted plan with no reset time falls back to the plain message", () => {
+  expect(quota({ quotaExhausted: true }, plan())).toEqual({ out: true, resetsAt: null });
+});
+
+test("a reset that has already passed hides the row", () => {
+  expect(quota({ quotaExhausted: true, quotaResetsAt: 0 }, plan())).toBeNull();
+});
+
+test("eleven percent left is not low yet", () => {
+  expect(quota({}, plan({ used: 89, limit: 100 }))).toBeNull();
+});
+
+test("a tenth left warns with the count and when it resets, politely", () => {
+  expect(quota({}, plan({ used: 90, limit: 100 }))).toEqual({ out: false, remaining: 10, resetsAt: Date.parse(FAR) });
+});
+
+test("none left says so before any send is refused, and the composer stays open", () => {
+  expect(quota({}, plan({ used: 100, limit: 100 }))).toEqual({ out: true, resetsAt: Date.parse(FAR) });
+});
+
+test("used past the limit after a downgrade reads as none left, not as a negative count", () => {
+  expect(quota({}, plan({ used: 150, limit: 100 }))).toEqual({ out: true, resetsAt: Date.parse(FAR) });
+});
+
+test("the low row offers Premium nothing to upgrade to", () => {
+  // Premium's 2,000 warns from 200 left; the row drops Upgrade for premium_active.
+  expect(quota({}, plan({ premium: true, used: 1800, limit: 2000 }))).toEqual({ out: false, remaining: 200, resetsAt: Date.parse(FAR) });
+  expect(quota({}, plan({ premium: true, used: 1799, limit: 2000 }))).toBeNull();
+});
+
+test("the low row is gone once its window has reset", () => {
+  expect(quota({}, plan({ used: 90, limit: 100, resetAt: "2000-01-01T00:00:00Z" }))).toBeNull();
+  expect(quota({}, plan({ used: 100, limit: 100, resetAt: "not a date" }))).toBeNull();
+});
+
+test("a refused send's row outranks the plan's count", () => {
+  const refusedUntil = Date.parse("2099-11-30T08:00:00Z");
+  expect(quota({ quotaExhausted: true, quotaResetsAt: refusedUntil }, plan({ used: 90, limit: 100 })))
+    .toEqual({ out: true, resetsAt: refusedUntil });
 });

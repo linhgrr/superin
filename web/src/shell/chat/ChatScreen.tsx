@@ -4,12 +4,16 @@ import { AnimatePresence, motion } from "motion/react";
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { AppEntry } from "@/platform/AppEntry";
+import { accentOf, appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
+import { routeOf } from "@/platform/routes";
 import type { ScreenState } from "@/platform/screenState";
+import { AppTile } from "@/platform/ui/AppTile";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
 import { resolve } from "@/platform/userMessage";
+import { countText } from "../billing/plan";
 import { BUNDLED_BY_ID } from "../bundled";
 import { navigate } from "../router";
 import type { StoreAppOut } from "../store/storeApi";
@@ -23,7 +27,7 @@ import { ChatHistorySheet } from "./ChatHistorySheet";
 import { ChatReportSheet } from "./ChatReportSheet";
 import type { ChatUiState } from "./chatLogic";
 import { usingText } from "./ChatToolTrace";
-import { chatStatus, installedEntries, relativeTimeOf } from "./presentation";
+import { chatStatus, installedEntries, quotaLine, relativeTimeOf, retryTexts, visibleMessages } from "./presentation";
 
 type EntitlementOut = components["schemas"]["EntitlementOut"];
 
@@ -42,6 +46,8 @@ export type ChatScreenProps = {
   pendingInstalls: ReadonlySet<string>;
   /** The apps Superin can use, or null while the catalogue has not answered (which is not "none"). */
   installed: readonly AppEntry[] | null;
+  /** The apps a chat card may open, or null while unknown (routeForCard then goes by bundled alone). */
+  entitledAppIds: ReadonlySet<string> | null;
   /** The plan, or null while unknown (read as free). */
   entitlement: EntitlementOut | null;
   onInstall(appId: string): void;
@@ -123,6 +129,7 @@ export function ChatRoute({
       apps={apps}
       pendingInstalls={pendingOf(storeState)}
       installed={installed}
+      entitledAppIds={entitledAppIds}
       entitlement={entitlement}
       onInstall={onInstall}
       onBrowseStore={onBrowseStore}
@@ -151,9 +158,9 @@ function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; labe
  * own scroll, and the quota, error and notice rows over the composer, whose "+" opens the Apps sheet.
  */
 export function ChatScreen({
-  state, now, givenName, apps, pendingInstalls, installed, onInstall, onBrowseStore, onSend, onRetry, onOpenHistory,
-  onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder, onReport, onCopy, onOpenCard, onConsumePrefill, onFocusHandled,
-  onClearNotice,
+  state, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade, onSend,
+  onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
+  onReport, onDismissSuggestion, onCopy, onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
 }: ChatScreenProps) {
   const tr = useT();
   const { t } = tr;
@@ -169,12 +176,12 @@ export function ChatScreen({
   const [appsOpen, setAppsOpen] = useState(false);
   const appsHintId = useId();
 
-  // The reply bubble is appended empty and filled as events arrive; until something lands it
-  // would only cost a gap. Steps count: a first-round tool call leaves the bubble steps-only.
+  const dismissed = useMemo(() => new Set(state.dismissedSuggestions), [state.dismissedSuggestions]);
   const visible = useMemo(
-    () => state.messages.filter((m) => m.text.trim() !== "" || m.cards.length > 0 || m.steps.length > 0),
-    [state.messages],
+    () => visibleMessages(state.messages, BUNDLED_BY_ID, apps, dismissed),
+    [state.messages, apps, dismissed],
   );
+  const retryText = useMemo(() => retryTexts(visible), [visible]);
   const newest = visible.at(-1);
   const pendingTurn = state.streaming && newest?.fromUser === true;
   const status = chatStatus(state);
@@ -184,12 +191,24 @@ export function ChatScreen({
     const f = new Intl.DateTimeFormat(tr.locale, { timeStyle: "short" });
     return (at: number) => f.format(at);
   }, [tr.locale]);
-  const quotaOut = state.quotaExhausted && (state.quotaResetsAt ?? Infinity) > now;
-  const quotaText = !quotaOut
-    ? null
-    : state.quotaResetsAt === null
-      ? t("chat_quota_exhausted")
-      : t("chat_quota_exhausted_until", relativeTimeOf(state.quotaResetsAt, now, tr.locale));
+  // Not a dead end: when the allowance comes back and, unless the plan is already Premium, the way past
+  // it. Read against `now`, which a return to the tab refreshes; the server stays the authority, so
+  // nothing here touches the composer.
+  const premium = entitlement?.premium_active === true;
+  const quota = quotaLine(state, entitlement, now);
+  const quotaText =
+    quota === null
+      ? null
+      : quota.out
+        ? quota.resetsAt === null
+          ? t("chat_quota_exhausted")
+          : t("chat_quota_exhausted_until", relativeTimeOf(quota.resetsAt, now, tr.locale))
+        : tr.plural("chat_quota_low", quota.remaining, countText(quota.remaining, tr.locale), relativeTimeOf(quota.resetsAt, now, tr.locale));
+  const upgrade = !premium && (
+    <button type="button" onClick={onUpgrade} className="min-h-10 shrink-0 rounded-full px-3 text-label-large text-tint">
+      {t("action_upgrade")}
+    </button>
+  );
   const canSend = !state.streaming && draft.trim() !== "";
 
   const send = () => {
@@ -386,11 +405,17 @@ export function ChatScreen({
                       <ChatBubble
                         message={m}
                         apps={apps}
+                        entitledAppIds={entitledAppIds}
+                        dismissed={dismissed}
+                        pendingInstalls={pendingInstalls}
+                        retry={m.displayKey in retryText ? () => onPrompt(retryText[m.displayKey], true) : null}
                         thinking={state.streaming && m === newest && m.text.trim() === ""}
                         timeOf={timeOf}
                         onCopy={onCopy}
                         onReport={setReportId}
                         onOpenCard={onOpenCard}
+                        onInstall={onInstall}
+                        onDismissSuggestion={onDismissSuggestion}
                       />
                     </motion.div>
                   ))}
@@ -409,10 +434,44 @@ export function ChatScreen({
       {/* Clears the floating tab bar exactly as the shell's shared scroll container does; under a keyboard, which hides the bar, a gap. */}
       <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:pb-2">
         <AnimatePresence initial={false}>
-          {quotaText !== null && (
-            <motion.div key="quota" {...rowMotion} className="flex items-center gap-3 rounded-lg bg-card p-4">
+          {/* Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that comes, goes, or
+              turns from low to out crossfades. Position only: the out card grows when its apps line arrives. */}
+          {quota?.out === true && (
+            <motion.div key="quota-out" {...rowMotion} layout="position" className="flex items-start gap-3 rounded-lg bg-card p-4">
               <Mascot pose="oops" size={56} />
-              <p aria-live="polite" className="flex-1 text-body-medium text-label">{quotaText}</p>
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <p aria-live="polite" className="text-body-medium text-label">{quotaText}</p>
+                {/* The apps keep working without Superin, so they stay one tap away. */}
+                {installed !== null && installed.length > 0 && (
+                  <>
+                    <p className="text-label-medium text-label2">{t("chat_quota_apps_still_work")}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {installed.map((entry) => (
+                        <button
+                          key={entry.appId}
+                          type="button"
+                          onClick={() => onOpenCard(routeOf(entry.appId))}
+                          className="flex min-h-11 items-center gap-2 rounded-full border border-hairline px-3 text-label-large text-label transition-colors duration-200 active:bg-hairline"
+                        >
+                          <AppTile
+                            icon={appIconOf(entry.appId, BUNDLED_BY_ID, apps.find((a) => a.id === entry.appId)?.icon)}
+                            accent={accentOf(entry.appId, BUNDLED_BY_ID)}
+                            size={18}
+                          />
+                          {t(entry.titleKey)}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {upgrade && <div className="flex justify-end">{upgrade}</div>}
+              </div>
+            </motion.div>
+          )}
+          {quota?.out === false && (
+            <motion.div key="quota-low" {...rowMotion} className="flex items-center gap-2 rounded-lg bg-card py-1 ps-4 pe-1">
+              <p aria-live="polite" className="flex-1 py-2 text-body-medium text-label2">{quotaText}</p>
+              {upgrade}
             </motion.div>
           )}
           {state.error !== null && (
