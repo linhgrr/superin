@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { toUserMessage } from "@/platform/errors";
 import { routeOf } from "@/platform/routes";
-import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
+import { I18nProvider, makeTranslator, pickLocale } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
@@ -24,6 +24,7 @@ import { litTab, screenOf } from "./navigation";
 import { ProfileScreen } from "./profile/ProfileScreen";
 import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
+import { AppsRoute } from "./store/AppsScreen";
 import { StoreRoute } from "./store/StoreScreen";
 
 const INTRO_KEY = "superin.introSeen";
@@ -106,7 +107,6 @@ function SignedIn({
   appearance: Appearance;
   onAppearance: (a: Appearance) => void;
 }) {
-  const { t } = useT();
   const route = useRoute();
   const screen = screenOf(route);
   const [identity] = useState(loadIdentity);
@@ -175,7 +175,16 @@ function SignedIn({
                 onSheetShown={setSheetFor}
               />
             ) : screen.tab === "apps" ? (
-              <Pending title={t("apps_title")} />
+              <AppsRoute
+                store={services.storeApps}
+                notifications={services.notifications}
+                activity={services.activity}
+                onOpenApp={onOpenApp}
+                onOpenActivity={() => navigate("activity")}
+                onBrowseStore={() => navigate("store", { replace: true })}
+                onPrompt={onPrompt}
+                onSheetShown={setSheetFor}
+              />
             ) : (
               <ChatRoute controller={services.chat} givenName={identity?.givenName ?? null} />
             )

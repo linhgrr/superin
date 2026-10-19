@@ -89,7 +89,8 @@ export function StoreRoute({
 
 const NONE: ReadonlySet<string> = new Set();
 
-const CIRCLE =
+/** A floating circle level with the large title (the Store's search, My apps' "+"). */
+export const CIRCLE =
   "pointer-events-auto grid size-11 place-items-center rounded-full border border-hairline bg-frosted text-label backdrop-blur-xl";
 
 /** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
