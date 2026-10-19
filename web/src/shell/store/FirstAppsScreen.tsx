@@ -117,7 +117,7 @@ export function FirstAppsScreen({
           <h1 className="text-headline-large text-label">{t("first_apps_title")}</h1>
           <p className="text-body-medium text-label2">{t("first_apps_body")}</p>
         </div>
-        <InsetGroup>
+        <InsetGroup className="relative">
           <AnimatePresence initial={false} mode="popLayout">
             {apps.map((app, i) => (
               <motion.div key={app.id} {...rowMotion}>
