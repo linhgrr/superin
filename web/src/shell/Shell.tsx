@@ -2,20 +2,24 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { toUserMessage } from "@/platform/errors";
-import { I18nProvider, makeTranslator, pickLocale } from "@/platform/i18n";
+import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { SnackbarHost, SnackbarProvider } from "@/platform/ui/Snackbar";
 import { useVisualViewport } from "@/platform/ui/visualViewport";
 import type { UserMessage } from "@/platform/userMessage";
 import { consumeGoogleRedirect, startGoogleSignIn } from "./auth/google";
 import { loadIdentity, saveIdentity } from "./auth/identity";
 import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
-import { CapsuleTabBar, TABS, type TabRoute } from "./CapsuleTabBar";
+import { BUNDLED_BY_ID } from "./bundled";
+import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
+import { DetailChrome } from "./DetailChrome";
+import { litTab, screenOf } from "./navigation";
 import { ProfileScreen } from "./profile/ProfileScreen";
-import { navigate, useRoute } from "./router";
+import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 
 const INTRO_KEY = "superin.introSeen";
@@ -77,6 +81,18 @@ function Fade({ children }: { children: ReactNode }) {
   );
 }
 
+const TAB_SCROLL =
+  "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]";
+
+/** Placeholders until each screen's task lands: the titled loading state. */
+function Pending({ title }: { title?: string }) {
+  return (
+    <ScreenContent state={{ kind: "loading" }} onRetry={() => {}} title={title}>
+      {() => null}
+    </ScreenContent>
+  );
+}
+
 function SignedIn({
   services,
   appearance,
@@ -86,41 +102,71 @@ function SignedIn({
   appearance: Appearance;
   onAppearance: (a: Appearance) => void;
 }) {
+  const { t } = useT();
   const route = useRoute();
+  const screen = screenOf(route);
   const [identity] = useState(loadIdentity);
+  // The tab a detail or plugin was opened from: adjusted while rendering, so the pill never lags a frame.
+  const [lastTab, setLastTab] = useState<TabRoute>("chat");
+  if (screen.kind === "tab" && screen.tab !== lastTab) setLastTab(screen.tab);
   // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
   useVisualViewport();
-  // An unknown route renders the Chat tab.
-  const tab: TabRoute = TABS.find((t) => t.route === route)?.route ?? "chat";
+  // MainActivity's deep-link rule: a plugin this build does not bundle lands on the Store.
+  const strayPlugin = screen.kind === "plugin" && !Object.hasOwn(BUNDLED_BY_ID, screen.appId) ? screen.appId : null;
+  useEffect(() => {
+    if (strayPlugin) navigate("store", { replace: true });
+  }, [strayPlugin]);
+  // The catalogue's one entry point, and what repopulates it after a sign-out cleared it (LaunchedEffect(Unit)).
+  useEffect(() => services.storeApps.refreshIfUnloaded(), [services]);
+  // An Install refused with premium_required opens the paywall.
+  useEffect(() => services.storeApps.onOpenBilling(() => navigate("billing")), [services]);
+  // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") services.entitlement.refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [services]);
   // Identity and chat are cleared by the session-end subscription in services.ts.
   const signOut = () => services.auth.logout();
+  const key =
+    screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${screen.appId}`;
   return (
     <div className="relative h-full">
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
-          key={tab}
+          key={key}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={fast}
-          // Chat scrolls its transcript itself and clears the bars the same way; other tabs share this scroll.
-          className={
-            tab === "chat"
-              ? "h-full"
-              : "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]"
-          }
+          // Chat scrolls its transcript itself and a detail inside its chrome; the other tabs share this scroll.
+          className={screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}
         >
-          {tab === "profile" ? (
-            <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
-          ) : (
-            <ChatRoute controller={services.chat} givenName={identity?.givenName ?? null} />
-          )}
+          {screen.kind === "tab" ? (
+            screen.tab === "profile" ? (
+              <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
+            ) : screen.tab === "store" ? (
+              <Pending title={t("store_title")} />
+            ) : screen.tab === "apps" ? (
+              <Pending title={t("apps_title")} />
+            ) : (
+              <ChatRoute controller={services.chat} givenName={identity?.givenName ?? null} />
+            )
+          ) : screen.kind === "detail" ? (
+            <DetailChrome onBack={back} closeIcon={screen.name === "billing"}>
+              <Pending title={screen.name === "activity" ? t("activity_title") : undefined} />
+            </DetailChrome>
+          ) : null /* Plan 3 renders bundled plugins; an unbundled one is leaving for the Store. */}
         </motion.div>
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
       <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
-        <CapsuleTabBar selected={tab} onSelect={(r) => navigate(r, { replace: true })} />
+        <CapsuleTabBar selected={litTab(screen, lastTab)} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
+      {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. */}
+      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]" />
     </div>
   );
 }
@@ -158,7 +204,9 @@ function Gates({
     <AnimatePresence mode="wait" initial={false}>
       <Fade key={screen}>
         {screen === "shell" ? (
-          <SignedIn services={services} appearance={appearance} onAppearance={onAppearance} />
+          <SnackbarProvider>
+            <SignedIn services={services} appearance={appearance} onAppearance={onAppearance} />
+          </SnackbarProvider>
         ) : screen === "signin" ? (
           <SignInScreen error={error} onSignIn={() => startGoogleSignIn(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!)} />
         ) : (
