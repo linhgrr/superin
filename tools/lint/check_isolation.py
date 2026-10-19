@@ -19,6 +19,10 @@ gate, not something a future change here is expected to close):
 - Anything not expressed in source text at all — e.g. a cross-plugin
   dependency introduced purely through a runtime classpath/service-loader
   trick rather than an `import`/`project(...)` declaration.
+- Web (`check_web_sources`): a dynamic specifier (`import(someVar)`,
+  `require(`${x}`)`), and anything that changes what a path means without
+  appearing in the specifier text -- a tsconfig `paths` alias other than
+  `@/*`, a symlink, a bundler alias. Only literal specifiers are resolved.
 
 This is a best-effort static gate against accidental coupling, not a
 sandbox. It is meant to catch the mistakes a plugin author makes by not
@@ -27,6 +31,7 @@ bypass isolation.
 """
 
 import ast
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -406,6 +411,54 @@ def check_apps_dir(apps_dir: Path) -> list[str]:
     return violations
 
 
+# Every way a TS/TSX file names another module, as a literal: `from "x"` (import and
+# re-export alike), a bare `import "x"`, `import("x")` and `require("x")`.
+_WEB_SPECIFIER_PATTERN = re.compile(r"""\b(?:from\s*|import\s*\(?\s*|require\s*\(\s*)(["'])([^"'\n]+)\1""")
+# Comments and strings in one pass, so a `//` inside a string is not a comment.
+_WEB_TOKEN_PATTERN = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.S
+)
+
+
+def _web_specifiers(source: str) -> list[str]:
+    body = _WEB_TOKEN_PATTERN.sub(lambda m: " " if m.group(0).startswith("/") else m.group(0), source)
+    return [m.group(2) for m in _WEB_SPECIFIER_PATTERN.finditer(body)]
+
+
+def _within(target: str, prefix: str) -> bool:
+    return target == prefix or target.startswith(prefix + "/")
+
+
+def check_web_sources(web_src: Path) -> list[str]:
+    """web/src/apps/<id>/ reaches only platform, generated and itself (plus npm
+    packages); web/src/platform/ reaches neither the shell nor a plugin. Paths are
+    compared by component, so `apps/todo` never matches `apps/todo2`."""
+    out: list[str] = []
+    for area in ("apps", "platform"):
+        for src in sorted(p for ext in ("*.ts", "*.tsx") for p in (web_src / area).rglob(ext)):
+            rel = src.relative_to(web_src).as_posix()
+            parts = rel.split("/")
+            if area == "apps" and len(parts) < 3:
+                continue  # not inside a plugin folder
+            own = f"apps/{parts[1]}"
+            for spec in _web_specifiers(src.read_text(encoding="utf-8")):
+                if spec.startswith("@/"):
+                    target = spec[2:]
+                elif spec.startswith("."):
+                    target = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+                else:
+                    continue  # bare package
+                if area == "apps":
+                    if not any(_within(target, ok) for ok in ("platform", "generated", own)):
+                        out.append(
+                            f"{src}: plugin web '{parts[1]}' import '{spec}' — "
+                            f"chỉ được @/platform, @/generated và thư mục của chính nó"
+                        )
+                elif any(_within(target, bad) for bad in ("shell", "apps")):
+                    out.append(f"{src}: platform web import '{spec}' — platform không được phụ thuộc shell hay plugin")
+    return out
+
+
 def main() -> None:
     # Windows consoles often default to a legacy codepage (e.g. cp1252) that
     # cannot encode all Vietnamese diacritics used in violation messages.
@@ -413,6 +466,7 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     violations = check_apps_dir(Path("apps"))
     violations += check_non_plugin_build_files(Path("."))
+    violations += check_web_sources(Path("web/src"))
     for v in violations:
         print(f"ISOLATION VIOLATION: {v}")
     sys.exit(1 if violations else 0)
