@@ -19,3 +19,8 @@ test("an image is its alt text, since the CSP blocks remote images", () => {
   expect(out).not.toContain("<img");
   expect(out).toContain("a cat");
 });
+
+test("the footnote section's label stays screen-reader-only; a real heading is styled", () => {
+  expect(html("note[^1]\n\n[^1]: the source")).toMatch(/<h2 class="sr-only"[^>]*>Footnotes<\/h2>/);
+  expect(html("## Plan")).toContain('<h2 class="text-title-medium font-bold">Plan</h2>');
+});

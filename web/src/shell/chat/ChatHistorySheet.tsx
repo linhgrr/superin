@@ -102,6 +102,8 @@ function HistoryList({ content, onChoose, onDelete, onLoadMore }: {
             <motion.div
               key={row.id}
               {...rowMotion}
+              // Position only: swapping to the taller confirm row would otherwise scale-stretch its text.
+              layout="position"
               className={`overflow-hidden bg-card ${i === 0 ? "rounded-t-md" : "border-t border-hairline"} ${i === rows.length - 1 ? "rounded-b-md" : ""}`}
             >
               <AnimatePresence mode="wait" initial={false}>

@@ -47,9 +47,10 @@ function StepRow({ step }: { step: ToolStep }) {
   const running = step.ok === null;
   return (
     <div className="flex items-center gap-2">
-      {/* Spinner, check and error crossfade, stacked in one 18px cell. */}
+      {/* Spinner, check and error crossfade, stacked in one 18px cell. No initial={false}: motion would
+          block the mount animation of an icon present at first render, and the spinner would never turn. */}
       <span className="relative size-[18px] shrink-0">
-        <AnimatePresence initial={false}>
+        <AnimatePresence>
           <motion.span
             key={icon}
             initial={{ opacity: 0 }}

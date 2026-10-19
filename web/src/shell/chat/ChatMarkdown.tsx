@@ -9,7 +9,8 @@ import remarkGfm from "remark-gfm";
  */
 const COMPONENTS: Components = {
   h1: ({ children }) => <h1 className="text-title-large font-bold">{children}</h1>,
-  h2: ({ children }) => <h2 className="text-title-medium font-bold">{children}</h2>,
+  // remark-gfm's footnote section labels itself with an h2 of class sr-only; that one stays hidden.
+  h2: ({ className, children }) => <h2 className={className === "sr-only" ? "sr-only" : "text-title-medium font-bold"}>{children}</h2>,
   h3: ({ children }) => <h3 className="font-bold">{children}</h3>,
   h4: ({ children }) => <h4 className="font-bold">{children}</h4>,
   h5: ({ children }) => <h5 className="font-bold">{children}</h5>,
