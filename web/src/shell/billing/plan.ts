@@ -1,15 +1,9 @@
 import type { Translator } from "@/platform/i18n";
+import { serverTimeOrNull } from "@/platform/serverTime";
 
 // The plan's words (Plan.kt), read by Profile, Chat and the paywall alike.
 
 type T = Translator["t"];
-
-/** A stamp as a Date, or null when it does not parse: a screen drops only the line that needed it. */
-function parse(stamp: string | null | undefined): Date | null {
-  if (!stamp) return null;
-  const at = new Date(stamp);
-  return Number.isNaN(at.getTime()) ? null : at;
-}
 
 /**
  * "Active until <date, time>" for `premiumUntil`, or null when there is no date to show -- none sent,
@@ -18,8 +12,9 @@ function parse(stamp: string | null | undefined): Date | null {
  * subscription ending later today from one with a day left.
  */
 export function activeUntilText(premiumUntil: string | null | undefined, t: T, locale: string): string | null {
-  const at = parse(premiumUntil);
-  if (!at) return null;
+  // A stamp that does not parse is null: the screen drops only the line that needed it.
+  const at = serverTimeOrNull(premiumUntil);
+  if (at === null) return null;
   return t("billing_active_until", new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(at));
 }
 
@@ -36,8 +31,8 @@ export const allowanceFraction = (used: number, limit: number): number =>
  * of its own, which read "Làm mới lúc lúc 7:00 …" (F-Q1). Null for a stamp that does not parse.
  */
 export function resetLine(resetAt: string | null | undefined, t: T, locale: string): string | null {
-  const at = parse(resetAt);
-  if (!at) return null;
+  const at = serverTimeOrNull(resetAt);
+  if (at === null) return null;
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at);
   const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(at);
   return t("profile_messages_reset", time, date);

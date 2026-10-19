@@ -8,9 +8,13 @@ export function InsetGroup({ children, className }: { children: ReactNode; class
 
 const TONES = { default: "text-label", red: "text-red", tint: "text-tint" } as const;
 
-/** One line of an inset group: at least 48px, a button when it has `onClick`. */
+/**
+ * One line of an inset group: at least 48px, a button when it has `onClick`, a link opening a new tab
+ * when it has `href` (an anchor, not `window.open`: the robust one in an iOS Home Screen app, and read
+ * as a link).
+ */
 export function InsetRow({
-  title, subtitle, leading, trailing, chevron, tone = "default", onClick, label, separator, indent = 16, disabled,
+  title, subtitle, leading, trailing, chevron, tone = "default", onClick, href, label, separator, indent = 16, disabled,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -19,6 +23,8 @@ export function InsetRow({
   chevron?: boolean;
   tone?: "default" | "red" | "tint";
   onClick?: () => void;
+  /** An external page; wins over `onClick`. */
+  href?: string;
   label?: string;
   separator?: boolean;
   indent?: number;
@@ -40,7 +46,11 @@ export function InsetRow({
   return (
     <div className="relative">
       {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />}
-      {onClick ? (
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cls}>
+          {body}
+        </a>
+      ) : onClick ? (
         <button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={`${cls} disabled:opacity-50`}>
           {body}
         </button>

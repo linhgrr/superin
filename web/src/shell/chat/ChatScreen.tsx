@@ -2,13 +2,13 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { components } from "@/generated/api";
-import type { IconName } from "@/generated/icons";
 import type { AppEntry } from "@/platform/AppEntry";
 import { accentOf, appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
 import { routeOf } from "@/platform/routes";
 import type { ScreenState } from "@/platform/screenState";
 import { AppTile } from "@/platform/ui/AppTile";
+import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
@@ -136,20 +136,6 @@ export function ChatRoute({
       onUpgrade={onUpgrade}
       {...actions}
     />
-  );
-}
-
-function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="grid size-11 shrink-0 place-items-center rounded-full border border-hairline bg-frosted text-label backdrop-blur-xl transition-opacity duration-200 disabled:opacity-40"
-    >
-      <Icon name={icon} />
-    </button>
   );
 }
 
@@ -305,7 +291,9 @@ export function ChatScreen({
     // Sized to the visible part while an iOS keyboard is up (useVisualViewport), 100dvh otherwise.
     <div className="flex h-[var(--vv-height,100dvh)] translate-y-[var(--vv-top,0px)] flex-col">
       <header className="flex items-start justify-between gap-2 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-2">
-        <CircleButton icon="superin_ic_history" label={t("chat_history_title")} disabled={state.streaming} onClick={onOpenHistory} />
+        <CircleButton label={t("chat_history_title")} disabled={state.streaming} onClick={onOpenHistory}>
+          <Icon name="superin_ic_history" />
+        </CircleButton>
         <div className="flex min-w-0 flex-col items-center">
           <AgentAvatar thinking={state.streaming} size={52} label={null} className="rounded-full bg-tint-soft" />
           {/* Opens the Apps sheet. Disabled, not dimmed, while the catalogue is unanswered (the "+"'s rule):
@@ -350,7 +338,9 @@ export function ChatScreen({
               one. Outside the button, whose content is read as its name and never announced. */}
           <span aria-live="polite" className="sr-only">{statusText}</span>
         </div>
-        <CircleButton icon="superin_ic_add_comment" label={t("cd_new_conversation")} disabled={state.streaming} onClick={onNewConversation} />
+        <CircleButton label={t("cd_new_conversation")} disabled={state.streaming} onClick={onNewConversation}>
+          <Icon name="superin_ic_add_comment" />
+        </CircleButton>
       </header>
 
       <motion.div
@@ -496,12 +486,9 @@ export function ChatScreen({
           {/* Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
               Lifted by half of the field's 6px over the circle, so a one-line field, the "+" and send share a midline. */}
           <div className="shrink-0 pb-[3px]">
-            <CircleButton
-              icon="superin_ic_add"
-              label={t("cd_open_apps")}
-              disabled={state.streaming || installed === null}
-              onClick={() => setAppsOpen(true)}
-            />
+            <CircleButton label={t("cd_open_apps")} disabled={state.streaming || installed === null} onClick={() => setAppsOpen(true)}>
+              <Icon name="superin_ic_add" />
+            </CircleButton>
           </div>
           <form
             onSubmit={(e) => {

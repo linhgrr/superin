@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
@@ -7,6 +7,7 @@ import { useT } from "@/platform/i18n";
 import { useOsNotificationsAllowed } from "@/platform/notificationPermission";
 import type { ScreenState } from "@/platform/screenState";
 import { AppTile } from "@/platform/ui/AppTile";
+import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
@@ -16,22 +17,20 @@ import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { Sheet, SheetClose } from "@/platform/ui/Sheet";
-import { useSnackbar } from "@/platform/ui/Snackbar";
+import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { StatusPill } from "@/platform/ui/StatusPill";
-import { SwitchTrack } from "@/platform/ui/Switch";
-import { resolve, type UserMessage } from "@/platform/userMessage";
+import { SwitchRow } from "@/platform/ui/Switch";
 import { latestActivity, useActivityState, type ActivityController } from "../activity/ActivityController";
 import type { ActivityOut } from "../activity/activityApi";
 import { BUNDLED_BY_ID } from "../bundled";
 import { doneStepText } from "../chat/presentation";
-import { AppDetailSheetHost } from "./AppDetailSheet";
+import { AppDetailSheetHost, useDetailSheet } from "./AppDetailSheet";
 import { gridRows, installedCardTap, suggestedApps, tileColumns } from "./appsLayout";
-import { notificationSwitchOn, shownDetail } from "./detail";
+import { notificationSwitchOn } from "./detail";
 import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import type { StoreAppOut } from "./storeApi";
 import { useStoreState, type StoreController } from "./StoreController";
 import { StoreAppRow } from "./StoreAppRow";
-import { CIRCLE } from "./StoreScreen";
 import { appStatus, installedApps, type AppStatus, type StoreContent } from "./storeLogic";
 import { UninstallConfirm } from "./UninstallConfirm";
 
@@ -67,21 +66,21 @@ export function AppsRoute({
   const latest = latestActivity(useActivityState(activity));
   // The user flips it in Settings, so it is re-read on every return to the page.
   const osAllowed = useOsNotificationsAllowed();
-  useEffect(() => notifications.refreshIfUnloaded(), [notifications]);
+  useEffect(() => {
+    notifications.refreshIfUnloaded();
+  }, [notifications]);
   // Fresh on every entry (R5-5). Only data with a row shows the strip, so a failed or empty feed
   // leaves the tab exactly as it was (R5-6).
-  useEffect(() => activity.refresh(), [activity]);
-  const [detailsFor, setDetailsFor] = useState<string | null>(null);
-  const data = state.kind === "data" ? state : null;
-  const apps = data?.value.apps ?? [];
-  const sheetOpen = shownDetail(detailsFor, apps, bundled) !== null;
-  const reloadFailed = data?.reloadFailed === true;
+  useEffect(() => {
+    activity.refresh();
+  }, [activity]);
+  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown });
   return (
     <>
       <AppsScreen
         state={state}
         bundled={bundled}
-        sheetOpen={sheetOpen}
+        sheetOpen={detail.sheetOpen}
         prefs={prefs}
         osNotificationsAllowed={osAllowed}
         latestActivity={latest}
@@ -98,32 +97,13 @@ export function AppsRoute({
         onToggleNotifications={(id, enabled) => notifications.setEnabled(id, enabled)}
         onOpenApp={onOpenApp}
         onBrowseStore={onBrowseStore}
-        onDetails={setDetailsFor}
+        onDetails={detail.open}
         onOpenActivity={onOpenActivity}
       />
-      <AppDetailSheetHost
-        detailsFor={detailsFor}
-        apps={apps}
-        pending={data?.value.pending ?? NONE}
-        bundled={bundled}
-        prefs={prefs}
-        onOpenApp={onOpenApp}
-        onInstall={(id) => store.install(id)}
-        onUninstall={(id) => store.uninstall(id)}
-        onToggleNotifications={(id, enabled) => notifications.setEnabled(id, enabled)}
-        onPrompt={onPrompt}
-        onSheetShown={onSheetShown}
-        // A failed reload is not a failed tap: it keeps the screen's snackbar, Retry and all.
-        error={sheetOpen && !reloadFailed ? data?.error : undefined}
-        reloadFailed={reloadFailed}
-        onErrorShown={() => store.errorShown()}
-        onDismiss={() => setDetailsFor(null)}
-      />
+      <AppDetailSheetHost {...detail.hostProps} />
     </>
   );
 }
-
-const NONE: ReadonlySet<string> = new Set();
 
 /** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
 const ITEM = { ...rowMotion, layout: "position" } as const;
@@ -171,9 +151,7 @@ export function AppsScreen({
   onDetails: (appId: string) => void;
   onOpenActivity: () => void;
 }) {
-  const translator = useT();
-  const { t } = translator;
-  const snackbar = useSnackbar();
+  const { t } = useT();
   // The Screen's own state: which card's menu is up, and which app the Remove confirm asks about.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
@@ -183,28 +161,22 @@ export function AppsScreen({
   const confirmApp = apps.find((a) => a.id === confirmFor && a.installed);
   const nameOf = (app: StoreAppOut) => appNameOf(app.id, bundled, app.name, t);
 
-  // Shown once per error, then reported shown as it goes; Retry only for a failed reload, so a failed
-  // uninstall is a plain message over the grid it failed on.
-  const showError = useEffectEvent((message: UserMessage) =>
-    snackbar.show({
-      text: resolve(translator, message),
-      action: data?.reloadFailed ? { label: t("superin_action_retry"), onClick: onRefresh } : undefined,
-      onDismiss: onErrorShown,
-    }),
-  );
-  const error = sheetOpen ? undefined : data?.error;
-  useEffect(() => {
-    if (error) showError(error);
-  }, [error]);
+  // A failed uninstall is a plain message over the grid it failed on.
+  useErrorSnackbar({
+    error: sheetOpen ? undefined : data?.error,
+    reloadFailed: data?.reloadFailed === true,
+    onRetry: onRefresh,
+    onErrorShown,
+  });
 
   return (
     <div className="flex flex-1 flex-col">
       {/* The floating "+", level with the large title, opens the Store. Outside ScreenContent so it
           does not blink through a load or an error. */}
       <div className="pointer-events-none sticky top-[max(16px,env(safe-area-inset-top))] z-20 flex h-0 justify-end px-4">
-        <button type="button" aria-label={t("apps_action_browse_store")} onClick={onBrowseStore} className={CIRCLE}>
+        <CircleButton label={t("apps_action_browse_store")} onClick={onBrowseStore}>
           <Icon name="superin_ic_add" />
-        </button>
+        </CircleButton>
       </div>
       <ScreenContent state={state} onRetry={onRefresh} title={t("apps_title")} inlineError={false}>
         {(content) => (
@@ -587,17 +559,7 @@ export function AppMenuSheet({
         {notificationsEnabled !== undefined && (
           <div className="relative">
             {canShowDetails && <div aria-hidden className="absolute end-0 start-4 top-0 h-px bg-hairline" />}
-            {/* The whole row toggles; the track is only its look. */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={on}
-              onClick={() => onToggleNotifications(!on)}
-              className="flex min-h-12 w-full items-center gap-2 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
-            >
-              <span className="min-w-0 flex-1 text-body-large text-label">{t("apps_proactive_notifications")}</span>
-              <SwitchTrack checked={on} />
-            </button>
+            <SwitchRow label={t("apps_proactive_notifications")} checked={on} onChange={onToggleNotifications} />
           </div>
         )}
         <InsetRow

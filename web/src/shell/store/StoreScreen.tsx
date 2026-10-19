@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
+import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
@@ -12,12 +13,10 @@ import { fast, medium, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionTitle } from "@/platform/ui/SectionTitle";
-import { useSnackbar } from "@/platform/ui/Snackbar";
-import { resolve, type UserMessage } from "@/platform/userMessage";
+import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { BUNDLED_BY_ID } from "../bundled";
-import { AppDetailSheetHost } from "./AppDetailSheet";
-import { shownDetail } from "./detail";
-import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
+import { AppDetailSheetHost, useDetailSheet } from "./AppDetailSheet";
+import type { NotificationsController } from "./NotificationsController";
 import { useStoreState, type StoreController } from "./StoreController";
 import { StoreAppRow } from "./StoreAppRow";
 import { StoreFeatured } from "./StoreFeatured";
@@ -46,52 +45,26 @@ export function StoreRoute({
   bundled?: Bundled;
 }) {
   const state = useStoreState(store);
-  const prefs = useNotificationPrefs(notifications);
-  useEffect(() => notifications.refreshIfUnloaded(), [notifications]);
-  const [detailsFor, setDetailsFor] = useState<string | null>(null);
-  const data = state.kind === "data" ? state : null;
-  const apps = data?.value.apps ?? [];
-  const sheetOpen = shownDetail(detailsFor, apps, bundled) !== null;
-  const reloadFailed = data?.reloadFailed === true;
+  useEffect(() => {
+    notifications.refreshIfUnloaded();
+  }, [notifications]);
+  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown });
   return (
     <>
       <StoreScreen
         state={state}
         bundled={bundled}
-        sheetOpen={sheetOpen}
+        sheetOpen={detail.sheetOpen}
         onRefresh={() => store.refresh()}
         onInstall={(id) => store.install(id)}
         onErrorShown={() => store.errorShown()}
         onOpenApp={onOpenApp}
-        onOpenDetails={setDetailsFor}
+        onOpenDetails={detail.open}
       />
-      <AppDetailSheetHost
-        detailsFor={detailsFor}
-        apps={apps}
-        pending={data?.value.pending ?? NONE}
-        bundled={bundled}
-        prefs={prefs}
-        onOpenApp={onOpenApp}
-        onInstall={(id) => store.install(id)}
-        onUninstall={(id) => store.uninstall(id)}
-        onToggleNotifications={(id, enabled) => notifications.setEnabled(id, enabled)}
-        onPrompt={onPrompt}
-        onSheetShown={onSheetShown}
-        // A failed reload is not a failed tap: it keeps the screen's snackbar, Retry and all.
-        error={sheetOpen && !reloadFailed ? data?.error : undefined}
-        reloadFailed={reloadFailed}
-        onErrorShown={() => store.errorShown()}
-        onDismiss={() => setDetailsFor(null)}
-      />
+      <AppDetailSheetHost {...detail.hostProps} />
     </>
   );
 }
-
-const NONE: ReadonlySet<string> = new Set();
-
-/** A floating circle level with the large title (the Store's search, My apps' "+"). */
-export const CIRCLE =
-  "pointer-events-auto grid size-11 place-items-center rounded-full border border-hairline bg-frosted text-label backdrop-blur-xl";
 
 /** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
 const ITEM = { ...rowMotion, layout: "position" } as const;
@@ -126,9 +99,7 @@ export function StoreScreen({
   onOpenApp: (appId: string) => void;
   onOpenDetails: (appId: string) => void;
 }) {
-  const translator = useT();
-  const { t } = translator;
-  const snackbar = useSnackbar();
+  const { t } = useT();
   // The Screen's own state, not the controller's (spec §3).
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -136,18 +107,12 @@ export function StoreScreen({
   const field = useRef<HTMLInputElement>(null);
   const data = state.kind === "data" ? state : null;
 
-  // Shown once per error, then reported shown as it goes; Retry only for a failed reload.
-  const showError = useEffectEvent((message: UserMessage) =>
-    snackbar.show({
-      text: resolve(translator, message),
-      action: data?.reloadFailed ? { label: t("superin_action_retry"), onClick: onRefresh } : undefined,
-      onDismiss: onErrorShown,
-    }),
-  );
-  const error = sheetOpen ? undefined : data?.error;
-  useEffect(() => {
-    if (error) showError(error);
-  }, [error]);
+  useErrorSnackbar({
+    error: sheetOpen ? undefined : data?.error,
+    reloadFailed: data?.reloadFailed === true,
+    onRetry: onRefresh,
+    onErrorShown,
+  });
 
   const toggleSearch = () => {
     if (searching) {
@@ -166,12 +131,7 @@ export function StoreScreen({
       {/* The floating search circle, level with the large title, staying as the list scrolls under it.
           Outside ScreenContent so it does not blink through a load or an error. */}
       <div className="pointer-events-none sticky top-[max(16px,env(safe-area-inset-top))] z-20 flex h-0 justify-end px-4">
-        <button
-          type="button"
-          aria-label={t(searching ? "store_search_close" : "store_search")}
-          onClick={toggleSearch}
-          className={CIRCLE}
-        >
+        <CircleButton label={t(searching ? "store_search_close" : "store_search")} onClick={toggleSearch}>
           <AnimatePresence initial={false}>
             <motion.span
               key={searching ? "close" : "search"}
@@ -184,7 +144,7 @@ export function StoreScreen({
               <Icon name={searching ? "superin_ic_close" : "superin_ic_search"} />
             </motion.span>
           </AnimatePresence>
-        </button>
+        </CircleButton>
       </div>
       <ScreenContent state={state} onRetry={onRefresh} title={t("store_title")} inlineError={false}>
         {(content) => (

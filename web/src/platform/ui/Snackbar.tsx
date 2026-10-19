@@ -1,6 +1,8 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { useT } from "../i18n";
+import { resolve, type UserMessage } from "../userMessage";
 import { fast } from "./motion";
 
 export type SnackbarSpec = {
@@ -66,6 +68,31 @@ export function useSnackbar(): SnackbarApi {
   const api = useContext(ApiContext);
   if (!api) throw new Error("useSnackbar outside SnackbarProvider");
   return api;
+}
+
+/**
+ * How a screen's data error reaches the user: shown once per error, then reported shown as it goes.
+ * Retry only for a failed reload, so a failed tap is a plain message over the screen it failed on.
+ * A screen whose sheet shows the error inline passes `undefined` while the sheet is up.
+ */
+export function useErrorSnackbar({ error, reloadFailed, onRetry, onErrorShown }: {
+  error: UserMessage | undefined;
+  reloadFailed: boolean;
+  onRetry(): void;
+  onErrorShown(): void;
+}): void {
+  const translator = useT();
+  const snackbar = useSnackbar();
+  const show = useEffectEvent((message: UserMessage) =>
+    snackbar.show({
+      text: resolve(translator, message),
+      action: reloadFailed ? { label: translator.t("superin_action_retry"), onClick: onRetry } : undefined,
+      onDismiss: onErrorShown,
+    }),
+  );
+  useEffect(() => {
+    if (error) show(error);
+  }, [error]);
 }
 
 /** Draws the current snackbar; where it sits is the caller's (the shell puts it above the tab bar). */

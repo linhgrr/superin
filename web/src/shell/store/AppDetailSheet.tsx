@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { AppEntry, Bundled } from "@/platform/AppEntry";
 import { appIconOf } from "@/platform/appIdentity";
@@ -13,20 +13,68 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { Sheet, SheetClose } from "@/platform/ui/Sheet";
 import { PremiumPill } from "@/platform/ui/StatusPill";
-import { SwitchTrack } from "@/platform/ui/Switch";
+import { SwitchRow } from "@/platform/ui/Switch";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { notificationSwitchOn, shownDetail } from "./detail";
+import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import { StoreActionButton } from "./StoreActionButton";
 import type { StoreAppOut } from "./storeApi";
+import { useStoreState, type StoreController } from "./StoreController";
 import { storeAction, type StoreAction } from "./storeLogic";
 import { UninstallConfirm } from "./UninstallConfirm";
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The detail sheet's Route-level owner, shared by the Store and My apps tabs: which app it is open for,
+ * and the controller reads and calls behind it. The Route renders `<AppDetailSheetHost {...hostProps} />`,
+ * opens it with `open(appId)`, and hands `sheetOpen` to its Screen, whose snackbar steps aside for it.
+ */
+export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown }: {
+  store: StoreController;
+  notifications: NotificationsController;
+  bundled: Bundled;
+  onOpenApp(appId: string): void;
+  onPrompt(text: string, sendNow: boolean): void;
+  onSheetShown(appId: string | null): void;
+}): { sheetOpen: boolean; open(appId: string): void; hostProps: ComponentProps<typeof AppDetailSheetHost> } {
+  const state = useStoreState(store);
+  const prefs = useNotificationPrefs(notifications);
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
+  const data = state.kind === "data" ? state : null;
+  const apps = data?.value.apps ?? [];
+  const sheetOpen = shownDetail(detailsFor, apps, bundled) !== null;
+  const reloadFailed = data?.reloadFailed === true;
+  return {
+    sheetOpen,
+    open: setDetailsFor,
+    hostProps: {
+      detailsFor,
+      apps,
+      pending: data?.value.pending ?? NONE,
+      bundled,
+      prefs,
+      onOpenApp,
+      onInstall: (id) => store.install(id),
+      onUninstall: (id) => store.uninstall(id),
+      onToggleNotifications: (id, enabled) => notifications.setEnabled(id, enabled),
+      onPrompt,
+      onSheetShown,
+      // A failed reload is not a failed tap: it keeps the screen's snackbar, Retry and all.
+      error: sheetOpen && !reloadFailed ? data?.error : undefined,
+      reloadFailed,
+      onErrorShown: () => store.errorShown(),
+      onDismiss: () => setDetailsFor(null),
+    },
+  };
+}
 
 /**
  * The detail sheet and its wiring (AppDetailSheetHost.kt), shared by the Store and My apps tabs so
  * the two cannot drift: what Open, Install, a prompt, the notification switch and Remove do is
  * decided here, once.
  *
- * @param detailsFor the app whose sheet is open, or null for none. Held by the Route.
+ * @param detailsFor the app whose sheet is open, or null for none. Held by useDetailSheet.
  * @param reloadFailed `error` is a failed reload, which the sheet never shows and a close must not clear.
  * @param onSheetShown the app whose sheet is on screen, or null when none is: the Shell skips the
  *   install banner for that app, as the sheet's own *Try saying* chips already do its job.
@@ -274,19 +322,9 @@ export function AppDetailSheet({
           {app.installed && notificationsEnabled !== undefined && (
             <motion.div key="notifications" {...REVEAL}>
               <InsetGroup className="mt-6">
-                {/* The whole row toggles, as Android's toggleable row; the track is only its look.
-                    Turning it on from an OS-denied off routes through onToggleNotifications, which is
+                {/* Turning it on from an OS-denied off routes through onToggleNotifications, which is
                     where the permission is asked (Plan 4). */}
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  onClick={() => onToggleNotifications(!on)}
-                  className="flex min-h-12 w-full items-center gap-2 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
-                >
-                  <span className="min-w-0 flex-1 text-body-large text-label">{t("apps_proactive_notifications")}</span>
-                  <SwitchTrack checked={on} />
-                </button>
+                <SwitchRow label={t("apps_proactive_notifications")} checked={on} onChange={onToggleNotifications} />
               </InsetGroup>
             </motion.div>
           )}

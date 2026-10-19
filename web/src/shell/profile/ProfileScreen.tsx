@@ -14,7 +14,7 @@ import { resolve } from "@/platform/userMessage";
 import type { UserIdentity } from "../auth/identity";
 import type { EntitlementOut } from "../billing/billingApi";
 import { useEntitlement, type EntitlementController } from "../billing/EntitlementController";
-import { activeUntilText, allowanceFraction, countText, legalUrl, resetLine } from "../billing/plan";
+import { activeUntilText, allowanceFraction, countText, legalUrl, MANAGE_SUBSCRIPTION_URL, resetLine } from "../billing/plan";
 import type { Language } from "./language";
 import { useProfileState, type ProfileController, type ProfileState } from "./ProfileController";
 
@@ -29,11 +29,9 @@ const APPEARANCES: { value: Appearance; labelKey: string }[] = [
   { value: "dark", labelKey: "settings_appearance_dark" },
 ];
 
-const openTab = (url: string) => void window.open(url, "_blank", "noopener");
-
 /**
- * Profile's integration half: the delete request and the plan from their shell-scoped controllers,
- * and every page it opens. The language and appearance live in the root, which re-renders in place.
+ * Profile's integration half: the delete request and the plan from their shell-scoped controllers.
+ * The language and appearance live in the root, which re-renders in place.
  */
 export function ProfileRoute({
   profile,
@@ -45,7 +43,6 @@ export function ProfileRoute({
   onLanguage,
   onSignOut,
   onUpgrade,
-  onManage,
 }: {
   profile: ProfileController;
   entitlement: EntitlementController;
@@ -56,9 +53,7 @@ export function ProfileRoute({
   onLanguage: (l: Language) => void;
   onSignOut: () => void;
   onUpgrade: () => void;
-  onManage: () => void;
 }) {
-  const { t } = useT();
   const state = useProfileState(profile);
   const plan = useEntitlement(entitlement);
   return (
@@ -77,9 +72,6 @@ export function ProfileRoute({
       }}
       onClearDeleteError={() => profile.clearDeleteError()}
       onUpgrade={onUpgrade}
-      onManage={onManage}
-      onOpenPrivacy={() => openTab(legalUrl("privacy", t))}
-      onOpenTerms={() => openTab(legalUrl("terms", t))}
       version={process.env.NEXT_PUBLIC_APP_VERSION!}
     />
   );
@@ -98,9 +90,6 @@ export function ProfileScreen({
   onDeleteAccount,
   onClearDeleteError,
   onUpgrade,
-  onManage,
-  onOpenPrivacy,
-  onOpenTerms,
   version,
 }: {
   state: ProfileState;
@@ -116,9 +105,6 @@ export function ProfileScreen({
   onDeleteAccount: () => void;
   onClearDeleteError: () => void;
   onUpgrade: () => void;
-  onManage: () => void;
-  onOpenPrivacy: () => void;
-  onOpenTerms: () => void;
   version: string;
 }) {
   const translator = useT();
@@ -153,7 +139,7 @@ export function ProfileScreen({
 
       {/* Directly under identity, because the plan is what people open this tab for. */}
       <SectionHeader>{t("profile_plan_title")}</SectionHeader>
-      <PlanGroup entitlement={entitlement} onUpgrade={onUpgrade} onManage={onManage} />
+      <PlanGroup entitlement={entitlement} onUpgrade={onUpgrade} />
 
       <SectionHeader>{t("profile_section_settings")}</SectionHeader>
       <InsetGroup>
@@ -174,8 +160,8 @@ export function ProfileScreen({
 
       <SectionHeader>{t("profile_section_privacy")}</SectionHeader>
       <InsetGroup>
-        <InsetRow title={t("settings_privacy")} chevron onClick={onOpenPrivacy} />
-        <InsetRow title={t("settings_terms")} chevron separator onClick={onOpenTerms} />
+        <InsetRow title={t("settings_privacy")} chevron href={legalUrl("privacy", t)} />
+        <InsetRow title={t("settings_terms")} chevron separator href={legalUrl("terms", t)} />
       </InsetGroup>
 
       {/* The red group: sign out, then the one irreversible line, which a dialog confirms. */}
@@ -282,11 +268,10 @@ function IdentityGroup({ identity }: { identity: UserIdentity | null }) {
  * can find; everyone else gets the upgrade. Both cross-fade when the plan arrives.
  */
 function PlanGroup({
-  entitlement, onUpgrade, onManage,
+  entitlement, onUpgrade,
 }: {
   entitlement: EntitlementOut | null;
   onUpgrade: () => void;
-  onManage: () => void;
 }) {
   const { t, locale } = useT();
   const premium = entitlement?.premium_active === true;
@@ -342,7 +327,8 @@ function PlanGroup({
               tone="tint"
               chevron
               separator
-              onClick={premium ? onManage : onUpgrade}
+              href={premium ? MANAGE_SUBSCRIPTION_URL : undefined}
+              onClick={premium ? undefined : onUpgrade}
             />
           </motion.div>
         </AnimatePresence>

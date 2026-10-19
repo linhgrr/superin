@@ -19,7 +19,6 @@ import { ActivityRoute } from "./activity/ActivityScreen";
 import type { ActivityTarget } from "./activity/activityPresentation";
 import { BillingRoute } from "./billing/BillingScreen";
 import { useEntitlement } from "./billing/EntitlementController";
-import { MANAGE_SUBSCRIPTION_URL } from "./billing/plan";
 import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
@@ -129,7 +128,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     if (strayPlugin) navigate("store", { replace: true });
   }, [strayPlugin]);
   // The catalogue's one entry point, and what repopulates it after a sign-out cleared it (LaunchedEffect(Unit)).
-  useEffect(() => services.storeApps.refreshIfUnloaded(), [services]);
+  useEffect(() => {
+    services.storeApps.refreshIfUnloaded();
+  }, [services]);
   // An Install refused with premium_required opens the paywall.
   useEffect(() => services.storeApps.onOpenBilling(() => navigate("billing")), [services]);
   // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
@@ -201,7 +202,6 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 {...settings}
                 onSignOut={signOut}
                 onUpgrade={() => navigate("billing")}
-                onManage={() => void window.open(MANAGE_SUBSCRIPTION_URL, "_blank", "noopener")}
               />
             ) : screen.tab === "store" ? (
               <StoreRoute
@@ -249,8 +249,10 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
       <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
         <CapsuleTabBar selected={litTab(screen, lastTab)} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
-      {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. */}
-      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]" />
+      {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
+          iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
+          the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself). */}
+      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]" />
     </div>
   );
 }

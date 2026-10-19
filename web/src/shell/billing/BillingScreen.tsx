@@ -18,13 +18,7 @@ export function BillingRoute({ entitlement }: { entitlement: EntitlementControll
   useEffect(() => {
     entitlement.refresh();
   }, [entitlement]);
-  return (
-    <BillingScreen
-      entitlement={plan}
-      onManage={() => void window.open(MANAGE_SUBSCRIPTION_URL, "_blank", "noopener")}
-      onRetry={() => entitlement.refresh()}
-    />
-  );
+  return <BillingScreen entitlement={plan} onRetry={() => entitlement.refresh()} />;
 }
 
 /**
@@ -32,9 +26,8 @@ export function BillingRoute({ entitlement }: { entitlement: EntitlementControll
  * which the web has none of, so an unknown plan (not read yet, or the read failed) is Unavailable:
  * Try again re-reads it.
  */
-export function BillingScreen({ entitlement, onManage, onRetry }: {
+export function BillingScreen({ entitlement, onRetry }: {
   entitlement: EntitlementOut | null;
-  onManage: () => void;
   onRetry: () => void;
 }) {
   const { t, locale } = useT();
@@ -59,9 +52,9 @@ export function BillingScreen({ entitlement, onManage, onRetry }: {
             </div>
             <h2 className="mt-3 text-headline-small text-label">{t("billing_active_title")}</h2>
             {until && <p className="mt-2 text-body-medium text-label2">{until}</p>}
-            <button type="button" onClick={onManage} className={button}>
+            <a href={MANAGE_SUBSCRIPTION_URL} target="_blank" rel="noopener noreferrer" className={button}>
               {t("billing_manage")}
-            </button>
+            </a>
           </>
         ) : (
           <>

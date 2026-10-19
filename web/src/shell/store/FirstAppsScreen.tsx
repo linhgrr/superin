@@ -34,7 +34,9 @@ export function FirstAppsGate({
 }) {
   const { t } = useT();
   const state = useStoreState(store);
-  useEffect(() => store.refreshIfUnloaded(), [store]);
+  useEffect(() => {
+    store.refreshIfUnloaded();
+  }, [store]);
   const content = state.kind === "data" ? state.value : null;
   const offer = content?.apps.filter((a) => Object.hasOwn(bundled, a.id)) ?? [];
   // null until the user toggles, so the defaults follow the first offer that arrives.
@@ -53,10 +55,17 @@ export function FirstAppsGate({
     <AnimatePresence mode="wait">
       <motion.div key={waiting ? "waiting" : "offer"} {...fadeMotion} className="h-full">
         {waiting ? (
-          <div className="flex h-full items-center justify-center text-tint">
+          <div className="flex h-full flex-col items-center justify-center gap-4 text-tint">
             <span role="progressbar" aria-label={t("superin_cd_loading")}>
               <Icon name="superin_ic_progress_activity" size={40} className="animate-spin" />
             </span>
+            {/* A catalogue that never answers (no request timeout) must not leave the user stuck here.
+                Not while handing over: the gate is already leaving. */}
+            {!handOver && (
+              <button type="button" onClick={onDone} className="min-h-12 px-4 text-label-large text-tint">
+                {t("first_apps_skip")}
+              </button>
+            )}
           </div>
         ) : (
           <FirstAppsScreen

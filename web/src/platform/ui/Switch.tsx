@@ -3,11 +3,10 @@ import { motion } from "motion/react";
 import { medium } from "./motion";
 
 /**
- * The iOS switch's look alone: a 51×31 track, tint when on, and a thumb that springs across. For a
- * row that is itself the `role="switch"` target (Compose's `toggleable` row with `Switch(onCheckedChange = null)`).
- * The thumb moves by layout (justify start/end), so it slides the right way in RTL too.
+ * The iOS switch's look alone: a 51×31 track, tint when on, and a thumb that springs across. The thumb
+ * moves by layout (justify start/end), so it slides the right way in RTL too.
  */
-export function SwitchTrack({ checked }: { checked: boolean }) {
+function SwitchTrack({ checked }: { checked: boolean }) {
   return (
     <span
       aria-hidden
@@ -18,23 +17,20 @@ export function SwitchTrack({ checked }: { checked: boolean }) {
   );
 }
 
-/** The iOS switch as its own control. */
-export function Switch({ checked, onChange, label, disabled }: {
-  checked: boolean;
-  onChange(checked: boolean): void;
-  label: string;
-  disabled?: boolean;
-}) {
+/**
+ * A label and the switch, the whole row the `role="switch"` target (Compose's `toggleable` row with
+ * `Switch(onCheckedChange = null)`); the track is only its look.
+ */
+export function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange(checked: boolean): void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="shrink-0 rounded-full disabled:opacity-50"
+      className="flex min-h-12 w-full items-center gap-2 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
     >
+      <span className="min-w-0 flex-1 text-body-large text-label">{label}</span>
       <SwitchTrack checked={checked} />
     </button>
   );

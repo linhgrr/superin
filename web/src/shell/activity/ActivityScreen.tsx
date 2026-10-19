@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
@@ -12,8 +12,7 @@ import { rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
-import { useSnackbar } from "@/platform/ui/Snackbar";
-import { resolve, type UserMessage } from "@/platform/userMessage";
+import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { BUNDLED_BY_ID } from "../bundled";
 import { dayNumber } from "../chat/presentation";
 import { useStoreState, type StoreController } from "../store/StoreController";
@@ -89,23 +88,9 @@ export function ActivityScreen({
   onRow: (row: ActivityOut) => void;
   onErrorShown: () => void;
 }) {
-  const translator = useT();
-  const { t } = translator;
-  const snackbar = useSnackbar();
+  const { t } = useT();
   const data = state.kind === "data" ? state : null;
-
-  // Shown once per error, then reported shown as it goes; Retry only for a failed reload.
-  const showError = useEffectEvent((message: UserMessage) =>
-    snackbar.show({
-      text: resolve(translator, message),
-      action: data?.reloadFailed ? { label: t("superin_action_retry"), onClick: onRefresh } : undefined,
-      onDismiss: onErrorShown,
-    }),
-  );
-  const error = data?.error;
-  useEffect(() => {
-    if (error) showError(error);
-  }, [error]);
+  useErrorSnackbar({ error: data?.error, reloadFailed: data?.reloadFailed === true, onRetry: onRefresh, onErrorShown });
 
   return (
     <div className="flex flex-1 flex-col">
