@@ -1,5 +1,6 @@
 "use client";
-import { useId } from "react";
+import { useId, useRef } from "react";
+import { useAutosize } from "./autosize";
 
 /**
  * A text field as a row of an InsetGroup (FloatingChrome.kt insetFieldColors): no fill or outline of
@@ -25,6 +26,8 @@ export function InsetTextField({
   separator?: boolean;
 }) {
   const helpId = useId();
+  const area = useRef<HTMLTextAreaElement>(null);
+  useAutosize(area, value);
   const field = {
     value,
     maxLength,
@@ -37,13 +40,11 @@ export function InsetTextField({
   return (
     <div className="relative px-4 py-2">
       {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
-      {/* text-body-large here too: globals.css sizes an input max(16px, 1em) outside any layer, so the
-          field reads its 17px from here. */}
-      <label className="flex flex-col text-body-large">
+      <label className="flex flex-col">
         <span className="text-body-small text-label2">{label}</span>
-        {/* ponytail: a fixed-height textarea scrolls; grow it to its text (field-sizing, iOS 18+) when iOS 16 is dropped. */}
+        {/* minRows is the floor, as Kotlin's minLines: the field grows with its text, and the sheet scrolls. */}
         {multiline ? (
-          <textarea {...field} rows={minRows} onChange={(e) => onChange(e.target.value)} />
+          <textarea {...field} ref={area} rows={minRows} onChange={(e) => onChange(e.target.value)} />
         ) : (
           <input
             {...field}

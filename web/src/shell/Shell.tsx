@@ -260,7 +260,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
           the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself).
           Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
           accessory, not over it; the both-at-once rule is the more specific, so it wins either order. */}
-      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
+      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
     </div>
   );
 }

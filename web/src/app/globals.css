@@ -87,7 +87,10 @@ body {
   overscroll-behavior: none;
 }
 /* iOS zooms into any input under 16px. */
-input, textarea, select { font-size: max(16px, 1em); }
+@layer base {
+  /* In base, so a size utility on the field wins (global constraints keep those at 16px or more). */
+  input, textarea, select { font-size: max(16px, 1em); }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

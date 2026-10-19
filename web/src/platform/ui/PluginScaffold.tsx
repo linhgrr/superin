@@ -11,7 +11,7 @@ import { Icon } from "./Icon";
  * `data-accessory` on <html>, so the shell's snackbar sits above the accessory, not over it.
  */
 export function PluginScaffold({ accessory, children }: { accessory?: ReactNode; children: ReactNode }) {
-  const hasAccessory = accessory != null;
+  const hasAccessory = !!accessory;
   useEffect(() => {
     if (!hasAccessory) return;
     const root = document.documentElement;
@@ -26,7 +26,7 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
       {hasAccessory && (
         <>
           <div aria-hidden className="h-16 shrink-0" />
-          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] z-10 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
+          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] z-10 transition-[bottom] duration-200 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
             {accessory}
           </div>
         </>
@@ -50,9 +50,7 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
   return (
     <div className="flex items-center gap-2">
       {leading}
-      {/* text-body-large here too: globals.css sets an input's size to max(16px, 1em) outside any layer, so
-          the input reads its 17px from here. */}
-      <div className="flex min-h-12 min-w-0 flex-1 items-center rounded-lg border border-hairline bg-frosted text-body-large backdrop-blur-xl">
+      <div className="flex min-h-12 min-w-0 flex-1 items-center rounded-lg border border-hairline bg-frosted backdrop-blur-xl">
         <input
           type="text"
           enterKeyHint="done"

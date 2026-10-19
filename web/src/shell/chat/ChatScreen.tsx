@@ -10,6 +10,7 @@ import type { ScreenState } from "@/platform/screenState";
 import { AppTile } from "@/platform/ui/AppTile";
 import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
+import { useAutosize } from "@/platform/ui/autosize";
 import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
 import { resolve } from "@/platform/userMessage";
@@ -245,12 +246,7 @@ export function ChatScreen({
   }, [state.notice, onClearNotice]);
 
   // Grows with its text up to six lines (the max-height), then scrolls inside.
-  useLayoutEffect(() => {
-    const el = composer.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [draft]);
+  useAutosize(composer, draft);
 
   // A page of older messages keeps the reader's place; the user's own new message is always shown.
   useLayoutEffect(() => {
