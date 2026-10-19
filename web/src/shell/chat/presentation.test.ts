@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { AppEntry } from "@/platform/AppEntry";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
-  appIdOfTool, appsUsed, chatStatus, groupHistory, historyBucket, partOfDay, readableToolName, stepLabel,
+  appIdOfTool, appsUsed, chatStatus, groupHistory, historyBucket, partOfDay, readableToolName, relativeTimeOf, stepLabel,
 } from "./presentation";
 
 const tz = "Asia/Ho_Chi_Minh";
@@ -102,4 +102,15 @@ test("grouping keeps bucket order and the rows' own order", () => {
   );
   expect(groups.map(([b]) => b)).toEqual(["today", "yesterday", "older"]);
   expect(groups[0][1].map((r) => r.id)).toEqual(["a", "b"]);
+});
+
+test("relativeTimeOf names the day within a week and dates anything further", () => {
+  const now = Date.UTC(2026, 9, 19, 15, 0);
+  const at = (days: number) => now + days * 86_400_000 - 2.5 * 3_600_000; // 12:30 UTC
+  expect(relativeTimeOf(at(0), now, "en", "UTC")).toMatch(/^Today, 12:30\sPM$/u);
+  expect(relativeTimeOf(at(-1), now, "en", "UTC")).toMatch(/^Yesterday, 12:30\sPM$/u);
+  expect(relativeTimeOf(at(1), now, "en", "UTC")).toMatch(/^Tomorrow, 12:30\sPM$/u);
+  expect(relativeTimeOf(at(-3), now, "en", "UTC")).toMatch(/^3 days ago, 12:30\sPM$/u);
+  expect(relativeTimeOf(at(-30), now, "en", "UTC")).toMatch(/^Sep 19, 2026, 12:30\sPM$/u);
+  expect(relativeTimeOf(at(0), now, "vi", "UTC")).toBe("Hôm nay, 12:30");
 });

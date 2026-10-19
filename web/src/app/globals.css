@@ -13,6 +13,8 @@
   --c-tint: #3150f5; --c-tint-soft: #3150f51a; --c-gray-fill: #7676801f; --c-segment-thumb: #ffffff;
   --c-sent: #3150f5; --c-received: #e9e9ef; --c-red: #bf1f17; --c-red-soft: #bf1f171a;
   --c-frosted: #fafafdf0; --c-active-dot: #16a34a;
+  /* The sent bubble's text: white in both themes (Bubble.kt), so the dark blocks leave it. */
+  --c-on-sent: #ffffff;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -43,7 +45,7 @@
   --color-outline: var(--c-outline); --color-hairline: var(--c-hairline); --color-tint: var(--c-tint);
   --color-tint-soft: var(--c-tint-soft); --color-gray-fill: var(--c-gray-fill);
   --color-segment-thumb: var(--c-segment-thumb); --color-sent: var(--c-sent);
-  --color-received: var(--c-received); --color-red: var(--c-red); --color-red-soft: var(--c-red-soft);
+  --color-received: var(--c-received); --color-on-sent: var(--c-on-sent); --color-red: var(--c-red); --color-red-soft: var(--c-red-soft);
   --color-frosted: var(--c-frosted); --color-active-dot: var(--c-active-dot);
 }
 

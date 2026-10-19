@@ -1,0 +1,42 @@
+import Markdown, { type Components } from "react-markdown";
+
+/**
+ * ChatMarkdown.kt's chat tuning: one real heading level then bold body, links that are
+ * identifiably links (tint, bold, underline), inline code as a quiet outlined chip a size under the
+ * body, fences that scroll sideways rather than wrap. The bubble owns the text colour.
+ */
+const COMPONENTS: Components = {
+  h1: ({ children }) => <h1 className="text-title-large font-bold">{children}</h1>,
+  h2: ({ children }) => <h2 className="text-title-medium font-bold">{children}</h2>,
+  h3: ({ children }) => <h3 className="font-bold">{children}</h3>,
+  h4: ({ children }) => <h4 className="font-bold">{children}</h4>,
+  h5: ({ children }) => <h5 className="font-bold">{children}</h5>,
+  h6: ({ children }) => <h6 className="font-bold">{children}</h6>,
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="font-bold text-tint underline">
+      {children}
+    </a>
+  ),
+  ul: ({ children }) => <ul className="list-disc pl-5">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
+  blockquote: ({ children }) => <blockquote className="border-l-2 border-hairline pl-3">{children}</blockquote>,
+  hr: () => <hr className="border-hairline" />,
+  code: ({ children }) => (
+    <code className="rounded-[6px] border border-hairline bg-gray-fill px-1 font-mono text-body-medium">{children}</code>
+  ),
+  // A fence's code is not a chip: the panel is the pre.
+  pre: ({ children }) => (
+    <pre className="overflow-x-auto rounded-xs bg-gray-fill p-2 text-body-medium [&>code]:border-0 [&>code]:bg-transparent [&>code]:p-0">
+      {children}
+    </pre>
+  ),
+};
+
+/** One assistant reply, already trimmed and non-empty. Blocks sit 4px apart (Spacing.xs). */
+export function ChatMarkdown({ content }: { content: string }) {
+  return (
+    <div className="flex flex-col gap-1 text-body-large break-words">
+      <Markdown components={COMPONENTS}>{content}</Markdown>
+    </div>
+  );
+}

@@ -12,6 +12,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // The iOS keyboard shrinks the layout viewport, so 100dvh keeps the composer above it.
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f4f5fa" },
     { media: "(prefers-color-scheme: dark)", color: "#000000" },

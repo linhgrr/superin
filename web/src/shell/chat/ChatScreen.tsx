@@ -1,0 +1,352 @@
+"use client";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import type { IconName } from "@/generated/icons";
+import { useT } from "@/platform/i18n";
+import { Icon } from "@/platform/ui/Icon";
+import { AgentAvatar, Mascot } from "@/platform/ui/Mascot";
+import { fast, rowMotion } from "@/platform/ui/motion";
+import { resolve } from "@/platform/userMessage";
+import { navigate } from "../router";
+import { ChatBubble, PendingTurn } from "./ChatBubble";
+import { useChatState, type ChatController } from "./ChatController";
+import { ChatEmptyState } from "./ChatEmptyState";
+import type { ChatUiState } from "./chatLogic";
+import { usingText } from "./ChatToolTrace";
+import { chatStatus, relativeTimeOf } from "./presentation";
+
+/** Within this many px of the end counts as at the bottom: a reply then keeps itself in view. */
+const BOTTOM_SLOP = 48;
+
+export type ChatScreenProps = {
+  state: ChatUiState;
+  /** The user's given name for the greeting; null shows the greeting alone. */
+  givenName: string | null;
+  onSend(text: string): void;
+  onRetry(): void;
+  onOpenHistory(): void;
+  onNewConversation(): void;
+  onLoadOlder(): void;
+  onReport(messageId: string): void;
+  onDismissSuggestion(appId: string): void;
+  onCopy(text: string): void;
+  onOpenCard(route: string): void;
+  onConsumePrefill(): void;
+  onFocusHandled(): void;
+  onClearNotice(): void;
+};
+
+/** The Chat tab's integration half (ChatRoute in ChatScreen.kt): subscribes and wires callbacks. */
+export function ChatRoute({ controller, givenName }: { controller: ChatController; givenName: string | null }) {
+  const state = useChatState(controller);
+  // A failed turn's row leaves with the screen; the transcript stays (Android's DisposableEffect).
+  useEffect(() => () => controller.clearError(), [controller]);
+  // Stable, so the Screen's effects keyed on a callback do not re-run on every streamed delta.
+  const actions = useMemo(
+    () => ({
+      onSend: (text: string) => controller.send(text),
+      onRetry: () => controller.retry(),
+      onOpenHistory: () => controller.openHistory(),
+      onNewConversation: () => controller.newConversation(),
+      onLoadOlder: () => controller.loadOlderMessages(),
+      // The report sheet that asks for a reason lands with Task 16.
+      onReport: () => {},
+      onDismissSuggestion: (appId: string) => controller.dismissSuggestion(appId),
+      onCopy: (text: string) => void navigator.clipboard?.writeText(text).catch(() => {}),
+      onOpenCard: (route: string) => navigate(route),
+      onConsumePrefill: () => controller.consumePrefill(),
+      onFocusHandled: () => controller.composerFocusHandled(),
+      onClearNotice: () => controller.clearNotice(),
+    }),
+    [controller],
+  );
+  return <ChatScreen state={state} givenName={givenName} {...actions} />;
+}
+
+function CircleButton({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid size-11 shrink-0 place-items-center rounded-full border border-hairline bg-frosted text-label backdrop-blur-xl transition-opacity duration-200 disabled:opacity-40"
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+/**
+ * The Chat tab (ChatScreen.kt), a pure function of `state`: top controls, the transcript with its
+ * own scroll, and the quota, error and notice rows over the composer. Plan 1 has no catalogue, so
+ * the Apps sheet, suggestion cards and the plan's allowance row are not drawn yet.
+ */
+export function ChatScreen({
+  state, givenName, onSend, onRetry, onOpenHistory, onNewConversation, onLoadOlder, onReport, onCopy,
+  onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
+}: ChatScreenProps) {
+  const tr = useT();
+  const { t } = tr;
+  const [draft, setDraft] = useState("");
+  // Read once per visit: whether a quota reset already passed, and what "Today" means.
+  const [now] = useState(Date.now);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const atBottom = useRef(true);
+  const shown = useRef<{ height: number; firstKey?: string; lastKey?: string }>({ height: 0 });
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
+
+  // The reply bubble is appended empty and filled as events arrive; until something lands it
+  // would only cost a gap. Steps count: a first-round tool call leaves the bubble steps-only.
+  const visible = useMemo(
+    () => state.messages.filter((m) => m.text.trim() !== "" || m.cards.length > 0 || m.steps.length > 0),
+    [state.messages],
+  );
+  const newest = visible.at(-1);
+  const pendingTurn = state.streaming && newest?.fromUser === true;
+  const status = chatStatus(state);
+  const statusText =
+    status.kind === "idle" ? t("superin_agent_name") : status.kind === "thinking" ? t("chat_thinking") : usingText(tr, status.tool);
+  const timeOf = useMemo(() => {
+    const f = new Intl.DateTimeFormat(tr.locale, { timeStyle: "short" });
+    return (at: number) => f.format(at);
+  }, [tr.locale]);
+  const quotaOut = state.quotaExhausted && (state.quotaResetsAt ?? Infinity) > now;
+  const quotaText = !quotaOut
+    ? null
+    : state.quotaResetsAt === null
+      ? t("chat_quota_exhausted")
+      : t("chat_quota_exhausted_until", relativeTimeOf(state.quotaResetsAt, now, tr.locale));
+  const canSend = !state.streaming && draft.trim() !== "";
+
+  const send = () => {
+    if (!canSend) return;
+    onSend(draft);
+    setDraft("");
+  };
+
+  // A prompt handed over fills the draft during render (React's "adjust state on a prop change"),
+  // and only an empty one: it must not discard what the user already typed.
+  const [handedOver, setHandedOver] = useState<string | null>(null);
+  if (state.prefill !== handedOver) {
+    setHandedOver(state.prefill);
+    if (state.prefill !== null && draft.trim() === "") setDraft(state.prefill);
+  }
+  useEffect(() => {
+    if (state.prefill === null) return;
+    composer.current?.focus();
+    onConsumePrefill();
+  }, [state.prefill, onConsumePrefill]);
+
+  useEffect(() => {
+    if (!state.focusComposer) return;
+    composer.current?.focus();
+    onFocusHandled();
+  }, [state.focusComposer, onFocusHandled]);
+
+  // The report's outcome, then gone.
+  useEffect(() => {
+    if (state.notice === null) return;
+    const id = setTimeout(onClearNotice, 4000);
+    return () => clearTimeout(id);
+  }, [state.notice, onClearNotice]);
+
+  // Grows with its text up to six lines (the max-height), then scrolls inside.
+  useLayoutEffect(() => {
+    const el = composer.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
+
+  // A page of older messages keeps the reader's place; the user's own new message is always shown.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const prev = shown.current;
+    const first = visible[0]?.displayKey;
+    if (prev.firstKey !== undefined && first !== prev.firstKey && visible.some((m) => m.displayKey === prev.firstKey)) {
+      el.scrollTop += el.scrollHeight - prev.height;
+    } else if (newest?.fromUser && newest.displayKey !== prev.lastKey) {
+      atBottom.current = true;
+      el.scrollTop = el.scrollHeight;
+    }
+    shown.current = { height: el.scrollHeight, firstKey: first, lastKey: newest?.displayKey };
+  }, [visible, newest]);
+
+  // Whatever grows the transcript or shrinks its window (a streamed delta, the keyboard, the
+  // composer's next line) keeps the end in view, but only for a reader who was already there.
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, []);
+
+  // Older pages load as the top of the transcript comes near; the controller ignores a second ask
+  // while one is in flight. Re-armed per page, since a sentinel still in view fires only on observe.
+  useEffect(() => {
+    const root = scroller.current;
+    if (!sentinel || !root) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && onLoadOlder(), { root, rootMargin: "200px 0px 0px" });
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [sentinel, onLoadOlder, visible.length]);
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="flex items-start justify-between gap-2 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-2">
+        <CircleButton icon="superin_ic_history" label={t("chat_history_title")} disabled={state.streaming} onClick={onOpenHistory} />
+        <div className="flex min-w-0 flex-col items-center">
+          <AgentAvatar thinking={state.streaming} size={52} label={null} className="rounded-full bg-tint-soft" />
+          {/* The polite live region that says Superin started or finished working. */}
+          <motion.div
+            layout
+            transition={fast}
+            aria-live="polite"
+            className="mt-2 flex h-8 max-w-full items-center overflow-hidden rounded-full border border-hairline bg-frosted px-4 backdrop-blur-xl"
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={statusText}
+                layout="position"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                transition={fast}
+                className="truncate text-title-small text-label"
+              >
+                {statusText}
+              </motion.span>
+            </AnimatePresence>
+          </motion.div>
+        </div>
+        <CircleButton icon="superin_ic_add_comment" label={t("cd_new_conversation")} disabled={state.streaming} onClick={onNewConversation} />
+      </header>
+
+      <motion.div
+        ref={scroller}
+        layoutScroll
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLOP;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [overflow-anchor:none]"
+      >
+        <div ref={content} className="flex min-h-full flex-col">
+          <AnimatePresence mode="wait" initial={false}>
+            {visible.length === 0 ? (
+              <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} className="flex flex-1 flex-col">
+                <ChatEmptyState givenName={givenName} />
+              </motion.div>
+            ) : (
+              <motion.div key="transcript" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} className="flex flex-col gap-2 py-2">
+                {state.messageCursor !== null && (
+                  <div ref={setSentinel} className="flex min-h-6 justify-center text-label2">
+                    <AnimatePresence initial={false}>
+                      {state.loadingOlderMessages && (
+                        <motion.span
+                          role="progressbar"
+                          aria-label={t("superin_cd_loading")}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1, rotate: 360 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ opacity: fast, rotate: { duration: 1, ease: "linear", repeat: Infinity } }}
+                          className="grid"
+                        >
+                          <Icon name="superin_ic_progress_activity" size={20} />
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
+                <p className="text-center text-body-small text-label2">{relativeTimeOf(visible[0].at, now, tr.locale)}</p>
+                <AnimatePresence initial={false}>
+                  {visible.map((m) => (
+                    <motion.div key={m.displayKey} {...rowMotion}>
+                      <ChatBubble
+                        message={m}
+                        thinking={state.streaming && m === newest && m.text.trim() === ""}
+                        timeOf={timeOf}
+                        onCopy={onCopy}
+                        onReport={onReport}
+                        onOpenCard={onOpenCard}
+                      />
+                    </motion.div>
+                  ))}
+                  {pendingTurn && (
+                    <motion.div key="pending" {...rowMotion}>
+                      <PendingTurn />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>
+
+      {/* Clears the floating tab bar exactly as the shell's shared scroll container does. */}
+      <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
+        <AnimatePresence initial={false}>
+          {quotaText !== null && (
+            <motion.div key="quota" {...rowMotion} className="flex items-center gap-3 rounded-lg bg-card p-4">
+              <Mascot pose="oops" size={56} />
+              <p aria-live="polite" className="flex-1 text-body-medium text-label">{quotaText}</p>
+            </motion.div>
+          )}
+          {state.error !== null && (
+            // A live region: nothing else reports a failed turn, and silence reads as a send that worked.
+            <motion.div key="error" {...rowMotion} role="status" className="flex items-center gap-2 rounded-lg bg-card px-4 py-2 text-body-medium text-red">
+              <Icon name="superin_ic_error" label={t("superin_cd_error")} />
+              <span className="flex-1">{resolve(tr, state.error)}</span>
+              {state.retryable && (
+                <button type="button" onClick={onRetry} className="py-2 text-label-large text-tint">
+                  {t("superin_action_retry")}
+                </button>
+              )}
+            </motion.div>
+          )}
+          {state.notice !== null && (
+            <motion.div key="notice" {...rowMotion} role="status" className="rounded-lg bg-card px-4 py-2 text-body-medium text-label">
+              {resolve(tr, state.notice)}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+          className="flex items-end gap-2 rounded-lg border border-hairline bg-card py-1 pr-1 pl-4"
+        >
+          {/* Enter inserts a newline (the iOS keyboard has no other way to); the button sends. */}
+          <textarea
+            ref={composer}
+            rows={1}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={t("chat_input_placeholder")}
+            aria-label={t("chat_input_placeholder")}
+            className="max-h-[148px] min-w-0 flex-1 resize-none bg-transparent py-2 text-body-large text-label outline-none placeholder:text-label2"
+          />
+          <button
+            type="submit"
+            aria-label={t("cd_send")}
+            disabled={!canSend}
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-tint text-grouped transition-opacity duration-200 disabled:opacity-40"
+          >
+            <Icon name="superin_ic_send" size={20} />
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

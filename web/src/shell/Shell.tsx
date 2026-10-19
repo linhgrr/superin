@@ -12,6 +12,7 @@ import { loadIdentity, saveIdentity } from "./auth/identity";
 import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
 import { CapsuleTabBar, TABS, type TabRoute } from "./CapsuleTabBar";
+import { ChatRoute } from "./chat/ChatScreen";
 import { ProfileScreen } from "./profile/ProfileScreen";
 import { navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
@@ -92,27 +93,27 @@ function SignedIn({
   const signOut = () => services.auth.logout();
   return (
     <div className="relative h-full">
-      <div className="h-full overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={fast}
-            className="flex min-h-full flex-col"
-          >
-            {tab === "profile" ? (
-              <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
-            ) : (
-              // Until the chat screen lands, the tab shows its loading state.
-              <ScreenContent state={{ kind: "loading" }} onRetry={() => {}}>
-                {() => null}
-              </ScreenContent>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </div>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={fast}
+          // Chat scrolls its transcript itself and clears the bars the same way; other tabs share this scroll.
+          className={
+            tab === "chat"
+              ? "h-full"
+              : "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]"
+          }
+        >
+          {tab === "profile" ? (
+            <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
+          ) : (
+            <ChatRoute controller={services.chat} givenName={identity?.givenName ?? null} />
+          )}
+        </motion.div>
+      </AnimatePresence>
       <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))]">
         <CapsuleTabBar selected={tab} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
