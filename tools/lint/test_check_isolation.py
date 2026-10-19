@@ -674,8 +674,10 @@ def test_web_plugin_importing_platform_generated_and_packages_passes(tmp_path):
 
 def test_web_plugin_importing_shell_is_caught(tmp_path):
     assert len(_web(tmp_path, "apps/todo/x.ts", 'import { s } from "@/shell/s";\n')) == 1
-    # same tree, second file: one more violation, from `@/app/**`
-    assert len(_web(tmp_path, "apps/todo/z.tsx", 'import p from "@/app/page";\n')) == 2
+
+
+def test_web_plugin_importing_app_route_is_caught(tmp_path):
+    assert len(_web(tmp_path, "apps/todo/z.tsx", 'import p from "@/app/page";\n')) == 1
 
 
 def test_web_plugin_relative_escape_into_shell_is_caught(tmp_path):
@@ -696,8 +698,9 @@ def test_web_plugin_own_folder_relative_import_passes(tmp_path):
 
 
 def test_web_import_mention_in_comment_is_not_a_violation(tmp_path):
-    src = '// import s from "@/shell/s";\n/* import "@/apps/other/x" */\nconst u = "http://x.test"; export {};\n'
-    assert _web(tmp_path, "apps/todo/x.ts", src) == []
+    # only the real import after the URL string is caught: `//` in a string starts no comment
+    src = '// import s from "@/shell/s";\n/* import "@/apps/other/x" */\nconst u = "http://x.test";\nimport s from "@/shell/s";\n'
+    assert len(_web(tmp_path, "apps/todo/x.ts", src)) == 1
 
 
 def test_web_dynamic_import_and_reexport_are_checked(tmp_path):
@@ -715,3 +718,16 @@ def test_web_platform_importing_shell_or_apps_is_caught(tmp_path):
 
 def test_web_missing_dirs_are_clean(tmp_path):
     assert check_web_sources(tmp_path / "web/src") == []
+
+
+def test_web_plugin_relative_escape_into_another_plugin_is_caught(tmp_path):
+    assert len(_web(tmp_path, "apps/todo/ui/x.ts", 'import o from "../../notes/o";\n')) == 1
+
+
+def test_web_type_only_multiline_and_star_forms_are_checked(tmp_path):
+    src = (
+        'import type { A } from "@/shell/a";\n'
+        'import {\n  b,\n  c,\n} from\n  "@/shell/b";\n'
+        'export * from "@/shell/c";\n'
+    )
+    assert len(_web(tmp_path, "apps/todo/x.ts", src)) == 3

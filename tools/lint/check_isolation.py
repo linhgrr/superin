@@ -23,6 +23,12 @@ gate, not something a future change here is expected to close):
   `require(`${x}`)`), and anything that changes what a path means without
   appearing in the specifier text -- a tsconfig `paths` alias other than
   `@/*`, a symlink, a bundler alias. Only literal specifiers are resolved.
+  A template-literal specifier (`import(`@/shell/x`)`) is not read either.
+- Web file types: only `*.ts` and `*.tsx` are scanned; `.js`, `.jsx`, `.mts`
+  and `.cts` are not. A file directly under `web/src/apps/` (a plugin
+  registry) is unchecked by design: it has to import every plugin.
+- Web false positives: specifier-looking text inside a string literal
+  (`"import x from '@/shell/s'"`) is read as an import.
 
 This is a best-effort static gate against accidental coupling, not a
 sandbox. It is meant to catch the mistakes a plugin author makes by not
