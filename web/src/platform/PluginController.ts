@@ -51,7 +51,7 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
     return this.scope.signal;
   }
 
-  protected update(fn: (s: ScreenState<C>) => ScreenState<C>): void {
+  protected updateState(fn: (s: ScreenState<C>) => ScreenState<C>): void {
     this.set(fn(this.state));
   }
 
@@ -66,7 +66,7 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
       await block(signal);
       return !signal.aborted && current();
     } catch (e) {
-      if (!signal.aborted && current()) this.update((s) => failing(s, toUserMessage(e, this.messages), reload));
+      if (!signal.aborted && current()) this.updateState((s) => failing(s, toUserMessage(e, this.messages), reload));
       return false;
     }
   }
@@ -99,7 +99,7 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
   }
 
   errorShown(): void {
-    this.update(errorShown);
+    this.updateState(errorShown);
   }
 
   /** Aborts the scope, which also aborts the load in flight, then renews it. */

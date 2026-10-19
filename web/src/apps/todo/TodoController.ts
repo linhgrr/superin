@@ -25,7 +25,7 @@ export class TodoController extends PluginController<TodoContent> {
     const expectedRevision = this.mutationRevision;
     const generation = ++this.listGeneration;
     // Only refresh, not the mutations: each of those applies a result it already has and shows no indicator.
-    this.update(refreshing);
+    this.updateState(refreshing);
     void this.launchLoad(
       async (signal) => {
         const page = await this.api.list(null);
@@ -104,6 +104,6 @@ export class TodoController extends PluginController<TodoContent> {
    */
   private apply(transform: (c: TodoContent) => TodoContent): void {
     this.mutationRevision++;
-    this.update((s) => (s.kind === "data" ? { ...s, value: transform(s.value), refreshing: false } : s));
+    this.updateState((s) => (s.kind === "data" ? { ...s, value: transform(s.value), refreshing: false } : s));
   }
 }

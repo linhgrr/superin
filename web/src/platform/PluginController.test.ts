@@ -9,11 +9,11 @@ const msg = { plug_gone: { key: "plug_gone" } };
 class Probe extends PluginController<Rows> {
   constructor(public load: () => Promise<string[]>) { super(msg); }
   refresh(): void {
-    this.update((s) => (s.kind === "data" ? { ...s, refreshing: true } : s));
+    this.updateState((s) => (s.kind === "data" ? { ...s, refreshing: true } : s));
     void this.launchLoad(async (signal) => {
       const rows = await this.load();
       if (signal.aborted) return;
-      this.update(() => ({ kind: "data", value: { rows } }));
+      this.updateState(() => ({ kind: "data", value: { rows } }));
     }, { reload: true });
   }
 }
