@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { IconName } from "@/generated/icons";
-import { BUNDLED_BY_ID } from "@/platform/AppEntry";
+import { BUNDLED_BY_ID } from "@/shell/bundled";
 import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";

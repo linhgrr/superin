@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BUNDLED_BY_ID } from "@/platform/AppEntry";
+import { BUNDLED_BY_ID } from "@/shell/bundled";
 import { useT, type Translator } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import { AgentAvatar } from "@/platform/ui/Mascot";
