@@ -16,12 +16,14 @@ import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
 import { ActivityRoute } from "./activity/ActivityScreen";
 import type { ActivityTarget } from "./activity/activityPresentation";
+import { MANAGE_SUBSCRIPTION_URL } from "./billing/plan";
 import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
 import { DetailChrome } from "./DetailChrome";
 import { litTab, screenOf } from "./navigation";
-import { ProfileScreen } from "./profile/ProfileScreen";
+import { loadLanguage, localesFor, saveLanguage, type Language } from "./profile/language";
+import { ProfileRoute } from "./profile/ProfileScreen";
 import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
@@ -98,15 +100,15 @@ function Pending({ title }: { title?: string }) {
   );
 }
 
-function SignedIn({
-  services,
-  appearance,
-  onAppearance,
-}: {
-  services: Services;
+/** The root's two settings, which Profile shows and changes. */
+type Settings = {
   appearance: Appearance;
   onAppearance: (a: Appearance) => void;
-}) {
+  language: Language;
+  onLanguage: (l: Language) => void;
+};
+
+function SignedIn({ services, settings }: { services: Services; settings: Settings }) {
   const route = useRoute();
   const screen = screenOf(route);
   const [identity] = useState(loadIdentity);
@@ -165,7 +167,15 @@ function SignedIn({
         >
           {screen.kind === "tab" ? (
             screen.tab === "profile" ? (
-              <ProfileScreen identity={identity} appearance={appearance} onAppearance={onAppearance} onSignOut={signOut} />
+              <ProfileRoute
+                profile={services.profile}
+                entitlement={services.entitlement}
+                identity={identity}
+                {...settings}
+                onSignOut={signOut}
+                onUpgrade={() => navigate("billing")}
+                onManage={() => void window.open(MANAGE_SUBSCRIPTION_URL, "_blank", "noopener")}
+              />
             ) : screen.tab === "store" ? (
               <StoreRoute
                 store={services.storeApps}
@@ -209,15 +219,7 @@ function SignedIn({
   );
 }
 
-function Gates({
-  boot: { services, error },
-  appearance,
-  onAppearance,
-}: {
-  boot: Boot;
-  appearance: Appearance;
-  onAppearance: (a: Appearance) => void;
-}) {
+function Gates({ boot: { services, error }, settings }: { boot: Boot; settings: Settings }) {
   const store = services?.store ?? null;
   const subscribe = useCallback((fn: () => void) => store?.subscribe(fn) ?? (() => {}), [store]);
   const signedIn = useSyncExternalStore(subscribe, () => store?.isSignedIn() ?? false, () => false);
@@ -243,7 +245,7 @@ function Gates({
       <Fade key={screen}>
         {screen === "shell" ? (
           <SnackbarProvider>
-            <SignedIn services={services} appearance={appearance} onAppearance={onAppearance} />
+            <SignedIn services={services} settings={settings} />
           </SnackbarProvider>
         ) : screen === "signin" ? (
           <SignInScreen error={error} onSignIn={() => startGoogleSignIn(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!)} />
@@ -257,9 +259,23 @@ function Gates({
 
 export default function Shell() {
   const [state, setState] = useState<Boot | null>(null);
-  const translator = useMemo(() => makeTranslator(pickLocale(navigator.languages)), []);
+  // Profile's language override, applied in place: the whole tree re-renders with the new translator.
+  const [language, setLanguage] = useState(loadLanguage);
+  const translator = useMemo(() => makeTranslator(pickLocale(localesFor(language, navigator.languages))), [language]);
+  useEffect(() => {
+    document.documentElement.lang = translator.locale;
+  }, [translator]);
   // Mounted once here: it themes the signed-out screens too, and Profile's selector shares it.
   const [appearance, setAppearance] = useAppearance();
+  const settings: Settings = {
+    appearance,
+    onAppearance: setAppearance,
+    language,
+    onLanguage: (l) => {
+      saveLanguage(l);
+      setLanguage(l);
+    },
+  };
   useEffect(() => {
     void boot().then(setState);
   }, []);
@@ -267,7 +283,7 @@ export default function Shell() {
     <I18nProvider value={translator}>
       <MotionConfig reducedMotion="user">
         <div className="fixed inset-0 bg-grouped">
-          {state && <Gates boot={state} appearance={appearance} onAppearance={setAppearance} />}
+          {state && <Gates boot={state} settings={settings} />}
         </div>
       </MotionConfig>
     </I18nProvider>

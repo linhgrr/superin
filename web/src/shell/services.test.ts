@@ -9,6 +9,7 @@ import { EntitlementController } from "./billing/EntitlementController";
 import type { ChatApi } from "./chat/chatApi";
 import { ChatController } from "./chat/ChatController";
 import { INITIAL_CHAT_STATE } from "./chat/chatLogic";
+import { ProfileController } from "./profile/ProfileController";
 import { onSessionEnd, wireServices } from "./services";
 import { NotificationsController } from "./store/NotificationsController";
 import type { NotificationApi, StoreApi, StoreAppOut } from "./store/storeApi";
@@ -89,6 +90,7 @@ async function wired(o: { signedIn?: boolean; chat?: ChatApi; apps?: StoreAppOut
     notifications: new NotificationsController(notificationApi),
     activity: new ActivityController(activityApi),
     entitlement: new EntitlementController(billingApi),
+    profile: new ProfileController(() => Promise.reject(new TypeError("Failed to fetch"))),
   };
   wireServices(parts);
   return { ...parts, reads: () => reads };
@@ -108,7 +110,9 @@ test("every controller resets when the session ends without logout", async () =>
   s.storeApps.refresh();
   s.notifications.refresh();
   s.activity.refresh();
+  s.profile.deleteAccount();
   await flush();
+  expect(s.profile.getState().deleteError).not.toBeNull();
   expect(s.entitlement.getState()?.premium_active).toBe(true);
   expect(s.storeApps.getState().kind).toBe("data");
   expect(s.notifications.getState()).toEqual({ todo: true });
@@ -121,6 +125,7 @@ test("every controller resets when the session ends without logout", async () =>
   expect(s.notifications.getState()).toEqual({});
   expect(s.activity.getState().kind).toBe("loading");
   expect(s.entitlement.getState()).toBeNull();
+  expect(s.profile.getState()).toEqual({ deleting: false, deleteError: null });
   expect(loadIdentity()).toBeNull();
 });
 

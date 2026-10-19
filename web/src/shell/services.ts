@@ -8,6 +8,7 @@ import { createBillingApi } from "./billing/billingApi";
 import { EntitlementController } from "./billing/EntitlementController";
 import { createChatApi } from "./chat/chatApi";
 import { ChatController } from "./chat/ChatController";
+import { ProfileController } from "./profile/ProfileController";
 import { NotificationsController } from "./store/NotificationsController";
 import { createNotificationApi, createStoreApi } from "./store/storeApi";
 import { StoreController } from "./store/StoreController";
@@ -21,6 +22,7 @@ export type Services = {
   notifications: NotificationsController;
   activity: ActivityController;
   entitlement: EntitlementController;
+  profile: ProfileController;
 };
 
 /**
@@ -56,7 +58,7 @@ type Parts = Omit<Services, "http" | "auth">;
  * MainActivity's wiring between the shell-scoped controllers: no controller reaches into another, so
  * every arrow between them lives here. Returns what undoes it.
  */
-export function wireServices({ store, chat, storeApps, notifications, activity, entitlement }: Parts): () => void {
+export function wireServices({ store, chat, storeApps, notifications, activity, entitlement, profile }: Parts): () => void {
   // One source for "may this premium app open": the plan last read. Every My apps tile and chat card
   // follows it the moment it moves, pushed only when it changes (Kotlin's distinctUntilChanged,
   // which also hands the first value over).
@@ -90,6 +92,7 @@ export function wireServices({ store, chat, storeApps, notifications, activity, 
       notifications.signOut();
       activity.signOut();
       entitlement.signOut();
+      profile.signOut();
       // The last user's name and email go here too, not at the sign-out button.
       clearIdentity();
     }),
@@ -104,6 +107,7 @@ export function getServices(): Promise<Services> {
   services ??= (async () => {
     const store = await TokenStore.open(idbKv);
     const http = createHttp({ baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL!, store });
+    const auth = new AuthService(http, store, { beforeLogout: async () => {} });
     const parts: Parts = {
       store,
       chat: new ChatController(createChatApi(http)),
@@ -111,9 +115,9 @@ export function getServices(): Promise<Services> {
       notifications: new NotificationsController(createNotificationApi(http)),
       activity: new ActivityController(createActivityApi(http)),
       entitlement: new EntitlementController(createBillingApi(http)),
+      profile: new ProfileController(() => auth.deleteAccount()),
     };
     wireServices(parts);
-    const auth = new AuthService(http, store, { beforeLogout: async () => {} });
     return { ...parts, http, auth };
   })();
   return services;
