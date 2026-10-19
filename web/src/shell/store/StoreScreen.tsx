@@ -223,8 +223,9 @@ function StoreList({
                   enterKeyHint="search"
                   value={search}
                   onChange={(e) => onQueryChange(e.target.value)}
-                  // Results update as the user types, so Search only puts the keyboard away.
-                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  // Results update as the user types, so Search only puts the keyboard away; an Enter that
+                  // commits an IME composition (Telex) is the keyboard's, not a search.
+                  onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.currentTarget.blur()}
                   placeholder={t("store_search")}
                   aria-label={t("store_search")}
                   className="min-w-0 flex-1 bg-transparent text-base text-label outline-none placeholder:text-label2 [&::-webkit-search-cancel-button]:hidden"
@@ -280,7 +281,8 @@ function StoreList({
           )}
           {/* Always mounted, so "no match" and "nothing installed" are announced, politely. */}
           <motion.div key="empty" layout="position" transition={fast} aria-live="polite">
-            <AnimatePresence initial={false}>
+            {/* wait: one empty text swapped for the other never overlaps it. */}
+            <AnimatePresence initial={false} mode="wait">
               {emptyKey && (
                 <motion.p
                   key={emptyKey}
