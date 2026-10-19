@@ -51,7 +51,8 @@ def test_icon_table_reads_path_and_mirror(tmp_path):
     xml = tmp_path / "platform/android/sdk/src/main/res/drawable/superin_ic_send.xml"
     xml.parent.mkdir(parents=True)
     xml.write_text(
-        '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:autoMirrored="true">'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android" '
+        'android:viewportWidth="960" android:viewportHeight="960" android:autoMirrored="true">'
         '<group android:translateY="960"><path android:pathData="M1 2Z"/></group></vector>',
         encoding="utf-8",
     )
@@ -63,3 +64,28 @@ def test_real_repo_tables_build():
     tables = build_tables(repo)
     assert "superin_error_network" in tables["en"]["strings"]
     assert "superin_error_network" in tables["vi"]["strings"]
+
+
+def _icon(tmp: Path, inner: str) -> None:
+    xml = tmp / "platform/android/sdk/src/main/res/drawable/superin_ic_bad.xml"
+    xml.parent.mkdir(parents=True, exist_ok=True)
+    xml.write_text(
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android" '
+        f'android:viewportWidth="960" android:viewportHeight="960">{inner}</vector>',
+        encoding="utf-8",
+    )
+
+
+def test_icon_table_rejects_two_paths(tmp_path):
+    _icon(
+        tmp_path,
+        '<group android:translateY="960"><path android:pathData="M1Z"/><path android:pathData="M2Z"/></group>',
+    )
+    with pytest.raises(ValueError, match="superin_ic_bad"):
+        icon_table(tmp_path)
+
+
+def test_icon_table_rejects_other_translate(tmp_path):
+    _icon(tmp_path, '<group android:translateY="24"><path android:pathData="M1Z"/></group>')
+    with pytest.raises(ValueError, match="superin_ic_bad"):
+        icon_table(tmp_path)
