@@ -8,7 +8,7 @@ import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import type { UserMessage } from "@/platform/userMessage";
 import { consumeGoogleRedirect, startGoogleSignIn } from "./auth/google";
-import { clearIdentity, loadIdentity, saveIdentity } from "./auth/identity";
+import { loadIdentity, saveIdentity } from "./auth/identity";
 import { IntroScreen } from "./auth/IntroScreen";
 import { SignInScreen } from "./auth/SignInScreen";
 import { CapsuleTabBar, TABS, type TabRoute } from "./CapsuleTabBar";
@@ -88,10 +88,8 @@ function SignedIn({
   const [identity] = useState(loadIdentity);
   // An unknown route renders the Chat tab.
   const tab: TabRoute = TABS.find((t) => t.route === route)?.route ?? "chat";
-  const signOut = async () => {
-    await services.auth.logout();
-    clearIdentity();
-  };
+  // Identity and chat are cleared by the session-end subscription in services.ts.
+  const signOut = () => services.auth.logout();
   return (
     <div className="relative h-full">
       <div className="h-full overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
