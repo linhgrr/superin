@@ -224,3 +224,15 @@ async def test_web_devices_get_webpush_headers_and_android_messages_stay_unchang
             "webpush": {"headers": {"Urgency": "normal", "TTL": "86400"}},
         },
     }
+
+
+async def test_notification_push_to_a_web_device_carries_normal_urgency(core_db):
+    await Device(user_id="user-a", fcm_token="android-token").insert()
+    await Device(user_id="user-a", fcm_token="web-token", platform="web").insert()
+    session = FakeSession()
+
+    await FcmPush("test-project", session).send_to_user("user-a", "Todo due", "Buy milk", {"todo_id": "42"})
+
+    sent = {payload["message"]["token"]: payload["message"] for _url, payload in session.calls}
+    assert sent["web-token"]["webpush"] == {"headers": {"Urgency": "normal", "TTL": "86400"}}
+    assert "webpush" not in sent["android-token"]
