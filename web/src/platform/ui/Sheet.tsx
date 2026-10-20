@@ -39,14 +39,14 @@ export function Sheet({
   return (
     <Drawer.Root open={open} dismissible={dismissible} onOpenChange={onOpenChange} onAnimationEnd={(o) => !o && onClosed?.()}>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-x-0 top-0 bottom-[calc(-1*var(--vp-extend,0px))] bg-scrim" />
+        <Drawer.Overlay className="fixed inset-0 bg-scrim" />
         {/* Cards inside read as elevated (SuperinSheet's card = elevatedCard): in dark the sheet is the card colour. */}
         <Drawer.Content
           aria-describedby={undefined}
           onEscapeKeyDown={onEscapeKeyDown}
           onPointerDownOutside={onPointerDownOutside}
           onCloseAutoFocus={onCloseAutoFocus}
-          className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-[calc(-1*var(--vp-extend,0px))] flex max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
+          className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 flex max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
         >
           <div className="mx-auto mb-3 h-1 w-9 shrink-0 rounded-full bg-gray-fill" />
           <Drawer.Title className={bare ? "sr-only" : "text-title-large text-label"}>{title}</Drawer.Title>

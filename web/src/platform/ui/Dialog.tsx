@@ -50,7 +50,7 @@ function ModalDialog({
         if (dismissible) onCancel();
         else ref.current?.showModal();
       }}
-      className="m-auto w-[min(312px,calc(100%-48px))] max-w-none overflow-visible bg-transparent p-0 text-label outline-none backdrop:bottom-[calc(-1*var(--vp-extend,0px))] backdrop:bg-scrim backdrop:transition-opacity backdrop:duration-200 starting:backdrop:opacity-0 data-closing:backdrop:opacity-0"
+      className="m-auto w-[min(312px,calc(100%-48px))] max-w-none overflow-visible bg-transparent p-0 text-label outline-none backdrop:bg-scrim backdrop:transition-opacity backdrop:duration-200 starting:backdrop:opacity-0 data-closing:backdrop:opacity-0"
     >
       <AnimatePresence onExitComplete={() => ref.current?.close()}>
         {open && (

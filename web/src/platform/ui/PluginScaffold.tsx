@@ -28,7 +28,7 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
       {hasAccessory && (
         <>
           <div aria-hidden className="h-16 shrink-0" />
-          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px)-var(--vp-extend,0px))] z-10 transition-[bottom] duration-200 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
+          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] z-10 transition-[bottom] duration-200 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
             {accessory}
           </div>
         </>
