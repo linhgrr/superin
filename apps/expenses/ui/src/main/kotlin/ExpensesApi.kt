@@ -1,5 +1,8 @@
 package com.superin.apps.expenses
 
+import com.superin.apps.expenses.generated.CategoryDeleted
+import com.superin.apps.expenses.generated.CategoryIn
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
@@ -12,10 +15,12 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import java.time.YearMonth
 
 private const val EXPENSES_PATH = "/v1/apps/expenses/expenses"
+private const val CATEGORIES_PATH = "/v1/apps/expenses/categories"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -47,4 +52,16 @@ class ExpensesApi(http: PlatformHttp) {
     /** Undo of a delete: back under [id], so a chat card that names it stays right. */
     suspend fun restore(id: String, input: ExpenseIn): ExpenseOut =
         client.post("$EXPENSES_PATH/$id/restore") { setBody(input) }.body()
+
+    suspend fun createCategory(input: CategoryIn): CategoryOut = client.post(CATEGORIES_PATH) { setBody(input) }.body()
+
+    /** Both fields, always: null puts a default's name or emoji back. */
+    suspend fun updateCategory(key: String, input: CategoryIn): CategoryOut =
+        client.put("$CATEGORIES_PATH/$key") { setBody(input) }.body()
+
+    /** What came off, moved expense ids included: the only body [restoreCategory] may be given. */
+    suspend fun deleteCategory(key: String): CategoryDeleted = client.delete("$CATEGORIES_PATH/$key").body()
+
+    suspend fun restoreCategory(deleted: CategoryDeleted): CategoryOut =
+        client.post("$CATEGORIES_PATH/${deleted.category.key}/restore") { setBody(deleted) }.body()
 }

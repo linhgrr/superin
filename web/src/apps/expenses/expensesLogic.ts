@@ -22,8 +22,8 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
 };
 
 /** The server's category codes (apps/expenses/service/models.py `Category`), in its order (ExpenseCategory.kt). */
-export type Category = Expense["category"];
-export const CATEGORIES: readonly Category[] = ["food", "transport", "shopping", "bills", "entertainment", "health", "other"];
+export const CATEGORIES = ["food", "transport", "shopping", "bills", "entertainment", "health", "other"] as const;
+export type Category = (typeof CATEGORIES)[number];
 
 /** A newer server's code an older client does not know still renders, as Other. */
 export const categoryOf = (wire: string): Category => CATEGORIES.find((c) => c === wire) ?? "other";
@@ -177,6 +177,10 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.summary": return "expenses_tool_summary";
     case "expenses.update": return "expenses_tool_update";
     case "expenses.delete": return "expenses_tool_delete";
+    case "expenses.categories": return "expenses_tool_categories";
+    case "expenses.category_create": return "expenses_tool_category_create";
+    case "expenses.category_update": return "expenses_tool_category_update";
+    case "expenses.category_delete": return "expenses_tool_category_delete";
     default: return null;
   }
 }

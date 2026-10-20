@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
@@ -74,32 +75,35 @@ private fun expense(
     amount: String,
     title: String,
     day: String = "2026-10-05",
-    category: ExpenseOut.Category = ExpenseOut.Category.food,
+    category: String = "food",
     currency: String = "USD",
 ) = ExpenseOut(id, amount, currency, title, category, day, createdAt = "${day}T09:00:00Z")
 
-private fun total(currency: String, total: String, vararg byCategory: Pair<CategoryTotal.Category, String>) =
+private fun total(currency: String, total: String, vararg byCategory: Pair<String, String>) =
     CurrencyTotal(currency, total, byCategory.map { (category, sum) -> CategoryTotal(category, sum) })
 
 // One USD month in the server's order (newest day first, largest category first):
 // food 14.50 + 312.00 = 326.50, bills 290.00, 616.50 in all.
 private val LUNCH = expense("e1", "14.50", "Lunch")
 private val GROCERIES = expense("e2", "312.00", "Groceries", day = "2026-10-04")
-private val POWER = expense("e3", "290.00", "Electricity", day = "2026-10-01", category = ExpenseOut.Category.bills)
+private val POWER = expense("e3", "290.00", "Electricity", day = "2026-10-01", category = "bills")
 private val USD_ITEMS = listOf(LUNCH, GROCERIES, POWER)
 private val USD = total(
     "USD",
     "616.50",
-    CategoryTotal.Category.food to "326.50",
-    CategoryTotal.Category.bills to "290.00",
+    "food" to "326.50",
+    "bills" to "290.00",
 )
+
+private val SEEDED = listOf("food", "transport", "shopping", "bills", "entertainment", "health", "other")
+    .map { CategoryOut(it, null, null, true) }
 
 private fun content(
     items: List<ExpenseOut> = USD_ITEMS,
     totals: List<CurrencyTotal> = listOf(USD),
     previous: List<CurrencyTotal> = emptyList(),
     selected: String? = "USD",
-) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected)
+) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected, SEEDED)
 
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable
@@ -205,7 +209,7 @@ class ExpensesScreenTest {
     @Test
     fun `currency chips appear only when the month has two currencies, and tapping one selects it`() {
         val pho = expense("e4", "50000", "Phở", currency = "VND")
-        val vnd = total("VND", "50000", CategoryTotal.Category.food to "50000")
+        val vnd = total("VND", "50000", "food" to "50000")
         var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
         var selected: String? = null
         compose.setContent { ExpensesScreenUnderTest(state, onSelectCurrency = { selected = it }) }
@@ -283,7 +287,7 @@ class ExpensesScreenTest {
         compose.onNode(hasSetTextAction() and hasText("Lunch")).performTextReplacement("Team lunch")
         saveButton().performClick()
 
-        val body = ExpenseUpdate("14.50", "USD", "Team lunch", ExpenseUpdate.Category.food, "2026-10-05")
+        val body = ExpenseUpdate("14.50", "USD", "Team lunch", "food", "2026-10-05")
         assertEquals("e1" to body, updated)
         // Closed by onSuccess.
         compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
@@ -312,7 +316,7 @@ class ExpensesScreenTest {
         saveButton().assertIsEnabled().performClick()
 
         // USD is the month's newest expense's currency; today and the first category are the defaults.
-        assertEquals(ExpenseIn("14", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05"), created)
+        assertEquals(ExpenseIn("14", "USD", "Lunch", "food", "2026-10-05"), created)
         compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
     }
 
@@ -421,7 +425,7 @@ class ExpensesScreenTest {
                     total(
                         "USD",
                         "30.00",
-                        CategoryTotal.Category.food to "30.00",
+                        "food" to "30.00",
                     ),
                 ),
             ),
@@ -464,7 +468,7 @@ class ExpensesScreenTest {
     fun `a currency switch cross-fades the total but exposes one total at a time`() {
         val pho = expense("e4", "50000", "Phở", currency = "VND")
         // A month's VND total no row repeats; its one category bar does, hence onFirst below.
-        val vnd = total("VND", "75000", CategoryTotal.Category.food to "75000")
+        val vnd = total("VND", "75000", "food" to "75000")
         val both = listOf(pho) + USD_ITEMS
         var state by mutableStateOf<ScreenState<ExpensesContent>>(
             ScreenState.Data(content(items = both, totals = listOf(USD, vnd))),

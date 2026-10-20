@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
@@ -145,7 +145,8 @@ fun ExpensesScreen(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
-    val items = data?.value?.items
+    val loaded = data?.value
+    val items = loaded?.items
 
     // The editor's own state, saved across a rotation, as NotesScreen's: which expense is open,
     // what it opened with (the dirty check) and what has been typed since.
@@ -161,7 +162,7 @@ fun ExpensesScreen(
             amount = "",
             currency = defaultCurrency(items.orEmpty().map { it.currency }, locale),
             title = "",
-            category = ExpenseCategory.Food,
+            category = loaded?.categories?.firstOrNull()?.key ?: OTHER_KEY,
             day = today,
         )
         target = expense?.id ?: NEW_EXPENSE
@@ -259,7 +260,8 @@ fun ExpensesScreen(
             draft = open,
             onDraft = { draft = it },
             dirty = open != seed,
-            currencies = data?.value?.currencies.orEmpty(),
+            currencies = loaded?.currencies.orEmpty(),
+            categories = loaded?.categories.orEmpty(),
             today = today,
             // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
             error = if (actionAttempted) data?.error else null,
@@ -336,6 +338,7 @@ private fun ExpensesList(
                 itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
                     ExpenseRow(
                         expense = row,
+                        categories = content.categories,
                         locale = locale,
                         onOpen = { onOpen(row) },
                         modifier = rowMotion().insetGroupItem(i, rows.size),
@@ -409,7 +412,7 @@ private fun MonthSummary(
                 )
             }
         }
-        AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, locale) }
+        AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, content.categories, locale) }
     }
 }
 
@@ -437,27 +440,33 @@ private fun comparisonText(
 
 /** One row per category with spending, largest first as the server sorts them, each with an amount / max bar. */
 @Composable
-private fun CategoryCard(total: CurrencyTotal, locale: Locale) {
+private fun CategoryCard(total: CurrencyTotal, categories: List<CategoryOut>, locale: Locale) {
     val max = total.byCategory.maxOfOrNull { BigDecimal(it.total) } ?: BigDecimal.ZERO
     RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base, bottom = Spacing.sm)) {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Text(stringResource(R.string.expenses_by_category), style = MaterialTheme.typography.titleSmall)
-            total.byCategory.forEach { CategoryBar(it, max, total.currency, locale) }
+            total.byCategory.forEach { CategoryBar(it, categories, max, total.currency, locale) }
         }
     }
 }
 
 @Composable
-private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, locale: Locale) {
-    val category = ExpenseCategory.of(row.category.value)
+private fun CategoryBar(
+    row: CategoryTotal,
+    categories: List<CategoryOut>,
+    max: BigDecimal,
+    currency: String,
+    locale: Locale,
+) {
+    val look = lookOf(row.category, categories)
     // A layout fraction, not money: the one place a float is right.
     val target = if (max.signum() > 0) BigDecimal(row.total).divide(max, MathContext.DECIMAL32).toFloat() else 0f
     val fraction by animateFloatAsState(target, Motion.medium(), label = "categoryBar")
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(category.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            CategoryGlyph(look, tint = MaterialTheme.colorScheme.primary)
             Text(
-                stringResource(category.label),
+                look.label,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
             )
@@ -483,12 +492,13 @@ private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, l
 @Composable
 private fun ExpenseRow(
     expense: ExpenseOut,
+    categories: List<CategoryOut>,
     locale: Locale,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     separator: Boolean = false,
 ) {
-    val category = ExpenseCategory.of(expense.category.value)
+    val look = lookOf(expense.category, categories)
     Column(modifier) {
         if (separator) InsetSeparator(startIndent = RowTextIndent)
         Row(
@@ -506,11 +516,7 @@ private fun ExpenseRow(
                 contentAlignment = Alignment.Center,
             ) {
                 // Decorative: the category's name is the row's second line.
-                Icon(
-                    painterResource(category.icon),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                CategoryGlyph(look, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
                 Text(
@@ -520,7 +526,7 @@ private fun ExpenseRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(category.label),
+                    look.label,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -531,10 +537,10 @@ private fun ExpenseRow(
 }
 
 private val PREVIEW_ITEMS = listOf(
-    ExpenseOut("1", "14.50", "USD", "Lunch", ExpenseOut.Category.food, "2026-10-05", "2026-10-05T12:00:00Z"),
-    ExpenseOut("2", "50000", "VND", "Phở", ExpenseOut.Category.food, "2026-10-05", "2026-10-05T08:00:00Z"),
-    ExpenseOut("3", "312.00", "USD", "Groceries", ExpenseOut.Category.food, "2026-10-04", "2026-10-04T18:00:00Z"),
-    ExpenseOut("4", "290.00", "USD", "Electricity", ExpenseOut.Category.bills, "2026-10-01", "2026-10-01T09:00:00Z"),
+    ExpenseOut("1", "14.50", "USD", "Lunch", "food", "2026-10-05", "2026-10-05T12:00:00Z"),
+    ExpenseOut("2", "50000", "VND", "Phở", "food", "2026-10-05", "2026-10-05T08:00:00Z"),
+    ExpenseOut("3", "312.00", "USD", "Groceries", "food", "2026-10-04", "2026-10-04T18:00:00Z"),
+    ExpenseOut("4", "290.00", "USD", "Electricity", "bills", "2026-10-01", "2026-10-01T09:00:00Z"),
 )
 
 private val PREVIEW_TOTALS = listOf(
@@ -542,11 +548,11 @@ private val PREVIEW_TOTALS = listOf(
         "USD",
         "616.50",
         listOf(
-            CategoryTotal(CategoryTotal.Category.food, "326.50"),
-            CategoryTotal(CategoryTotal.Category.bills, "290.00"),
+            CategoryTotal("food", "326.50"),
+            CategoryTotal("bills", "290.00"),
         ),
     ),
-    CurrencyTotal("VND", "50000", listOf(CategoryTotal(CategoryTotal.Category.food, "50000"))),
+    CurrencyTotal("VND", "50000", listOf(CategoryTotal("food", "50000"))),
 )
 
 private val PREVIEW_PREVIOUS = listOf(CurrencyTotal("USD", "520.30", emptyList()))
@@ -591,6 +597,11 @@ private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, er
                     totals = if (empty) emptyList() else PREVIEW_TOTALS,
                     previousTotals = if (empty) emptyList() else PREVIEW_PREVIOUS,
                     selectedCurrency = if (empty) null else "USD",
+                    categories = listOf(
+                        CategoryOut("food", null, null, true),
+                        CategoryOut("bills", null, null, true),
+                        CategoryOut("other", null, null, true),
+                    ),
                 ),
                 error = error,
             ),

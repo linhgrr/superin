@@ -1,5 +1,8 @@
 package com.superin.apps.expenses
 
+import com.superin.apps.expenses.generated.CategoryDeleted
+import com.superin.apps.expenses.generated.CategoryIn
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
@@ -36,13 +39,27 @@ private fun row(
 ) = """{"id":"$id","amount":"$amount","currency":"$currency","title":"T$id","category":"$category",""" +
     """"spent_on":"$day","created_at":"2026-10-05T00:00:00Z"}"""
 
-private fun month(items: List<String>, totals: String = "[]", previous: String = "[]") =
-    """{"items":[${items.joinToString(",")}],"totals":$totals,"previous_totals":$previous}"""
+private const val CATEGORIES_JSON =
+    """[{"key":"food","name":null,"emoji":null,"is_default":true},""" +
+        """{"key":"c1a2b3c4","name":"Coffee","emoji":"☕","is_default":false},""" +
+        """{"key":"other","name":null,"emoji":null,"is_default":true}]"""
+
+private fun month(items: List<String>, totals: String = "[]", previous: String = "[]", custom: Boolean = true) =
+    """{"items":[${items.joinToString(",")}],"totals":$totals,"previous_totals":$previous,""" +
+        """"categories":$CATEGORIES_JSON,"custom_categories":$custom}"""
 
 private fun total(currency: String, amount: String) =
     """{"currency":"$currency","total":"$amount","by_category":[{"category":"food","total":"$amount"}]}"""
 
 private const val EXPENSES = "/v1/apps/expenses/expenses"
+
+private val GONE_ID = "b".repeat(24)
+
+// Answers both DELETE (CategoryDeleted) and restore (CategoryOut): the client ignores unknown keys.
+private val CATEGORY_WRITE =
+    """{"id":"${"a".repeat(24)}","position":1,"key":"c1a2b3c4","name":"Coffee","emoji":"☕","is_default":false,""" +
+        """"category":{"key":"c1a2b3c4","name":"Coffee","emoji":"☕","is_default":false},""" +
+        """"moved_expense_ids":["$GONE_ID"],"moved_limits":[]}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExpensesViewModelTest {
@@ -190,7 +207,7 @@ class ExpensesViewModelTest {
         val vm = vmOver(server, writeAnswer = row("1", "14.00"))
         var done = 0
 
-        vm.create(ExpenseIn("14.00", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05")) { done++ }
+        vm.create(ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05")) { done++ }
         idle()
 
         val post = server.log.single { it.startsWith("POST") }
@@ -295,7 +312,7 @@ class ExpensesViewModelTest {
         idle()
         var done = 0
 
-        vm.create(ExpenseIn("1", "USD", "T", ExpenseIn.Category.food, "2026-10-05")) { done++ }
+        vm.create(ExpenseIn("1", "USD", "T", "food", "2026-10-05")) { done++ }
         dispatcher.scheduler.runCurrent()
         vm.showMonth(YearMonth.of(2026, 9))
         idle()
@@ -325,7 +342,7 @@ class ExpensesViewModelTest {
             val vm = ExpensesViewModel(ExpensesApi(http), clock)
             vm.refresh()
             idle()
-            val lunch = ExpenseIn("14.00", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05")
+            val lunch = ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05")
             var done = 0
 
             vm.create(lunch) { done++ }
@@ -417,5 +434,62 @@ class ExpensesViewModelTest {
 
         assertEquals(YearMonth.of(2026, 8), content(vm).month)
         assertEquals(listOf("in-2026-08"), content(vm).items.map { it.id })
+    }
+
+    @Test
+    fun `the month carries the user's categories and whether new ones are allowed`() = runTest(dispatcher) {
+        val vm = vmOver(Server(mapOf("2026-10" to month(emptyList(), custom = false))))
+        vm.refresh()
+        idle()
+        assertEquals(listOf("food", "c1a2b3c4", "other"), content(vm).categories.map { it.key })
+        assertFalse(content(vm).customCategories)
+    }
+
+    @Test
+    fun `deleting a category hands back what DELETE returned, and restoring sends exactly that`() =
+        runTest(dispatcher) {
+            val server = Server()
+            val vm = vmOver(server, writeAnswer = CATEGORY_WRITE)
+            vm.refresh()
+            idle()
+            var got: CategoryDeleted? = null
+            vm.deleteCategory("c1a2b3c4") { got = it }
+            idle()
+            assertEquals(listOf(GONE_ID), got?.movedExpenseIds)
+            vm.restoreCategory(got!!)
+            idle()
+            val restore = server.log.single { it.startsWith("POST /v1/apps/expenses/categories/c1a2b3c4/restore") }
+            assertTrue(restore.contains("\"moved_expense_ids\":[\"$GONE_ID\"]"))
+            assertEquals(3, server.gets.size) // the first load, then one reload per write
+        }
+
+    @Test
+    fun `creating a category hands the new row to onCreated, then the month reloads`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server, writeAnswer = """{"key":"c9","name":"Pets","emoji":"🐶","is_default":false}""")
+        vm.refresh()
+        idle()
+        var created: CategoryOut? = null
+        vm.createCategory(CategoryIn(name = "Pets", emoji = "🐶")) { created = it }
+        idle()
+        assertEquals("c9", created?.key)
+        assertTrue(
+            server.log.any {
+                it.startsWith("POST /v1/apps/expenses/categories ") &&
+                    it.contains("\"name\":\"Pets\"")
+            },
+        )
+        assertEquals(2, server.gets.size)
+    }
+
+    @Test
+    fun `editing sends both fields, nulls included, so a reset reaches the server`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server, writeAnswer = """{"key":"food","name":null,"emoji":null,"is_default":true}""")
+        vm.refresh()
+        idle()
+        vm.updateCategory("food", CategoryIn(name = null, emoji = null))
+        idle()
+        assertTrue(server.log.contains("PUT /v1/apps/expenses/categories/food {\"name\":null,\"emoji\":null}"))
     }
 }

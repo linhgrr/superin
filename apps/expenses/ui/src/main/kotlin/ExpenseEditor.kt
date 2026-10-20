@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -25,6 +24,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
@@ -60,7 +60,7 @@ internal data class ExpenseDraft(
     val amount: String,
     val currency: String,
     val title: String,
-    val category: ExpenseCategory,
+    val category: String,
     val day: LocalDate,
 ) : Serializable {
     private val parsed: BigDecimal? get() = amount.trim().replace(',', '.').toBigDecimalOrNull()
@@ -79,7 +79,7 @@ internal data class ExpenseDraft(
             amount = it.amount,
             currency = it.currency,
             title = it.title,
-            category = ExpenseUpdate.Category.entries.first { c -> c.value == category.wire },
+            category = category,
             spentOn = it.spentOn,
         )
     }
@@ -88,7 +88,7 @@ internal data class ExpenseDraft(
         amount = parsed!!.toPlainString(),
         currency = currency,
         title = title.trim(),
-        category = ExpenseIn.Category.entries.first { it.value == category.wire },
+        category = category,
         spentOn = day.toString(),
     )
 
@@ -99,7 +99,7 @@ internal data class ExpenseDraft(
             e.amount,
             e.currency,
             e.title,
-            ExpenseCategory.of(e.category.value),
+            e.category,
             LocalDate.parse(e.spentOn),
         )
     }
@@ -114,6 +114,7 @@ internal fun defaultCurrency(recent: List<String>, locale: Locale): String =
  * lives in [ExpensesScreen], which decides what Save and Delete call.
  *
  * @param currencies the month's currencies; the dropdown adds the locale's and the draft's own.
+ * @param categories the user's categories, the chips in their order.
  * @param today the latest date the picker offers: an expense is something already spent.
  * @param error the failure standing over the list, drawn here because the scrim hides the
  *   screen's own snackbar. [ExpensesScreen] passes it only once Save or Delete was tried.
@@ -126,6 +127,7 @@ internal fun ExpenseEditorSheet(
     onDraft: (ExpenseDraft) -> Unit,
     dirty: Boolean,
     currencies: List<String>,
+    categories: List<CategoryOut>,
     today: LocalDate,
     error: UserMessage?,
     onSave: () -> Unit,
@@ -197,19 +199,14 @@ internal fun ExpenseEditorSheet(
                 // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                ExpenseCategory.entries.forEach { category ->
+                categories.forEach { category ->
+                    val look = lookOf(category.key, categories)
                     CapsuleChip(
-                        selected = draft.category == category,
-                        onClick = { onDraft(draft.copy(category = category)) },
-                        label = stringResource(category.label),
+                        selected = draft.category == category.key,
+                        onClick = { onDraft(draft.copy(category = category.key)) },
+                        label = look.label,
                         singleChoice = true,
-                        leadingIcon = {
-                            Icon(
-                                painterResource(category.icon),
-                                contentDescription = null,
-                                Modifier.size(FilterChipDefaults.IconSize),
-                            )
-                        },
+                        leadingIcon = { CategoryGlyph(look, Modifier.size(FilterChipDefaults.IconSize)) },
                     )
                 }
             }
@@ -351,10 +348,15 @@ private fun ExpenseEditorPreview(darkTheme: Boolean, error: UserMessage? = null)
     SuperinTheme(darkTheme = darkTheme) {
         ExpenseEditorSheet(
             editing = true,
-            draft = ExpenseDraft("14.50", "USD", "Lunch", ExpenseCategory.Food, LocalDate.of(2026, 10, 5)),
+            draft = ExpenseDraft("14.50", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5)),
             onDraft = {},
             dirty = false,
             currencies = listOf("USD", "VND"),
+            categories = listOf(
+                CategoryOut("food", null, null, true),
+                CategoryOut("c1a2b3c4", "Coffee", "☕", false),
+                CategoryOut("other", null, null, true),
+            ),
             today = LocalDate.of(2026, 10, 5),
             error = error,
             onSave = {},

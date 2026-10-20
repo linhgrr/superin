@@ -49,7 +49,7 @@ data class ExpenseOut (
     val title: kotlin.String,
 
     @SerialName(value = "category")
-    val category: ExpenseOut.Category,
+    val category: kotlin.String,
 
     @SerialName(value = "spent_on")
     val spentOn: kotlin.String,
@@ -59,20 +59,5 @@ data class ExpenseOut (
 
 ) {
 
-    /**
-     * 
-     *
-     * Values: food,transport,shopping,bills,entertainment,health,other
-     */
-    @Serializable
-    enum class Category(val value: kotlin.String) {
-        @SerialName(value = "food") food("food"),
-        @SerialName(value = "transport") transport("transport"),
-        @SerialName(value = "shopping") shopping("shopping"),
-        @SerialName(value = "bills") bills("bills"),
-        @SerialName(value = "entertainment") entertainment("entertainment"),
-        @SerialName(value = "health") health("health"),
-        @SerialName(value = "other") other("other");
-    }
 
 }

@@ -39,7 +39,7 @@ private val LUNCH = ExpenseCard(
     title = "Lunch",
     amount = "14",
     currency = "USD",
-    category = ExpenseCategory.Food,
+    categoryKey = "food",
     spentOn = TODAY,
     monthTotal = "326.50",
     event = ExpenseCardEvent.Logged,
@@ -241,5 +241,39 @@ class ExpensesChatCardTest {
         compose.setContent { SuperinTheme { ExpensesAppEntry().ChatCard(card, PlatformContext(http), null) } }
         compose.onNodeWithText("Lunch", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.expenses_card_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a card carries the category's own name and emoji, and an older card without them still parses`() {
+        val base = mapOf(
+            "expenseId" to "e1",
+            "amount" to "14",
+            "currency" to "USD",
+            "category" to "c1a2b3c4",
+            "spentOn" to "2026-10-05",
+            "monthTotal" to "14",
+            "event" to "logged",
+        )
+        val card = ChatCard(
+            appId = "expenses",
+            title = "Latte",
+            params =
+            base + mapOf("categoryName" to "Coffee", "categoryEmoji" to "☕"),
+        )
+        val named = expenseCardOf(card)!!
+        assertEquals(
+            Triple("c1a2b3c4", "Coffee", "☕"),
+            Triple(named.categoryKey, named.categoryName, named.categoryEmoji),
+        )
+        val blank = expenseCardOf(card.copy(params = base + mapOf("categoryName" to "", "categoryEmoji" to "")))!!
+        assertNull(blank.categoryName)
+        assertNull(blank.categoryEmoji)
+        assertNull(expenseCardOf(card.copy(params = base))!!.categoryName)
+    }
+
+    @Test
+    fun `a renamed category's card shows its name`() {
+        show(LUNCH.copy(categoryName = "Eating out"))
+        compose.onNodeWithText("Eating out", useUnmergedTree = true).assertIsDisplayed()
     }
 }
