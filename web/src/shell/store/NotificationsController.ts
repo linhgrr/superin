@@ -91,6 +91,9 @@ export class NotificationsController {
           else next[appId] = previous;
           return next;
         });
+      } else if (this.loaded) {
+        // The offline copy follows; before the list has loaded, the switches shown are not all of them.
+        void writeSnapshot(SNAPSHOT, this.prefs);
       }
       this.pending.delete(appId);
     })();

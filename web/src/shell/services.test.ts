@@ -249,3 +249,14 @@ test("a fresh sign-in forgets copies a cut-off sign-out left; opening already si
   await flush();
   expect(saved.has("shell:store")).toBe(false);
 });
+
+test("a refresh the server refused ends the session and forgets every offline copy", async () => {
+  const saved = memSnapshots();
+  const s = await wired();
+  s.storeApps.refresh();
+  await flush();
+  expect(saved.has("shell:store")).toBe(true);
+  s.store.compareAndSet(s.store.snapshot()!, null);
+  await flush();
+  expect(saved.size).toBe(0);
+});

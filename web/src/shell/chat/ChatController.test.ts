@@ -921,3 +921,60 @@ test("a finished turn saves the transcript under its conversation", async () => 
   await flush();
   expect(saved.get("shell:chat:c9")).toMatchObject({ value: { messages: [{ text: "hi" }, { text: "a", id: "m2" }] } });
 });
+
+test("online, a saved conversation waits for the server: one deleted elsewhere is never shown back", async () => {
+  memSnapshots();
+  const first = make(fakeApi(() => events(), {
+    messages: async () => ({ items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null }) as never,
+  }));
+  first.loadConversation("c1");
+  await flush();
+  const cold = make(fakeApi(() => events(), { messages: () => new Promise(() => {}) }));
+  cold.loadConversation("c1");
+  await flush();
+  expect(cold.getState().messages).toEqual([]);
+});
+
+test("a failed turn leaves the saved transcript as it was: an unsent message is never saved as sent", async () => {
+  const saved = memSnapshots();
+  const stored = { items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const c = make(fakeApi(() => {
+    throw new TypeError("Failed to fetch");
+  }, { messages: async () => stored as never }));
+  c.loadConversation("c1");
+  await flush();
+  c.send("lost");
+  await flush();
+  expect(c.getState().retryable).toBe(true);
+  expect(saved.get("shell:chat:c1")).toMatchObject({ value: { messages: [{ text: "hi" }] } });
+  expect((saved.get("shell:chat:c1") as { value: { messages: unknown[] } }).value.messages).toHaveLength(1);
+});
+
+test("deleting a conversation forgets its saved transcript and its row in the saved list, even with the sheet closed", async () => {
+  const saved = memSnapshots();
+  const rows = {
+    items: [
+      { id: "c1", title: "Milk", updated_at: "2026-10-04T01:00:00Z" },
+      { id: "c2", title: "Eggs", updated_at: "2026-10-04T00:00:00Z" },
+    ],
+    next_cursor: null,
+  };
+  const stored = { items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const gate = Promise.withResolvers<void>();
+  const c = make(fakeApi(() => events(), {
+    conversations: async () => rows as never,
+    messages: async () => stored as never,
+    deleteConversation: () => gate.promise,
+  }));
+  c.loadConversation("c1");
+  c.openHistory();
+  await flush();
+  expect(saved.has("shell:chat:c1")).toBe(true);
+  c.deleteConversation("c1");
+  c.closeHistory();
+  gate.resolve();
+  await flush();
+  expect(saved.has("shell:chat:c1")).toBe(false);
+  expect(saved.get("shell:chat-history")).toMatchObject({ value: { items: [{ id: "c2" }] } });
+  expect((saved.get("shell:chat-history") as { value: { items: unknown[] } }).value.items).toHaveLength(1);
+});

@@ -4,7 +4,7 @@ import { ApiError, toUserMessage } from "@/platform/errors";
 import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { failing, loadFailed, type ScreenState } from "@/platform/screenState";
 import { serverTimeMillis } from "@/platform/serverTime";
-import { canSnapshot, deleteSnapshot, readSnapshot, writeSnapshot } from "@/platform/snapshots";
+import { canSnapshot, deleteSnapshot, readSnapshot, snapshotEpoch, writeSnapshot } from "@/platform/snapshots";
 import type { UserMessage } from "@/platform/userMessage";
 import type { ChatApi, ReportReason } from "./chatApi";
 import {
@@ -157,9 +157,11 @@ export class ChatController {
               ? s.messages
               : s.messages.map((m) => (m.displayKey === key ? { ...m, steps: failUnresolvedSteps(m.steps) } : m)),
           }));
-          // The transcript as it now stands is its conversation's offline copy.
+          // The transcript as it now stands is its conversation's offline copy, unless the turn failed (its error
+          // row or the quota row is up): an unsent message must not be saved as if it were sent.
           const id = this.conversationId;
-          if (id !== null && this.generation === generation) {
+          const failed = this.state.error !== null || this.state.quotaExhausted;
+          if (id !== null && !failed && this.generation === generation) {
             void writeSnapshot(conversationKey(id), { messages: this.state.messages, cursor: this.state.messageCursor });
           }
         }
@@ -313,9 +315,11 @@ export class ChatController {
         s.history?.kind !== "data"
           ? s
           : { ...s, history: { ...s.history, value: { ...s.history.value, items: s.history.value.items.filter((r) => r.id !== id) } } });
-      // The saved list follows, or an offline open would offer the conversation just deleted.
-      const shown = this.state.history;
-      if (shown?.kind === "data") void writeSnapshot(HISTORY_SNAPSHOT, shown.value);
+      // The saved list loses the row too, sheet open or closed, or an offline open would offer it. The epoch is taken
+      // now: a sign-out during the read must not see this write land after its wipe.
+      const since = snapshotEpoch();
+      void readSnapshot<ChatHistoryContent>(HISTORY_SNAPSHOT).then((h) =>
+        h && writeSnapshot(HISTORY_SNAPSHOT, { ...h, items: h.items.filter((r) => r.id !== id) }, since));
       // and its transcript's copy: the user asked for it to be gone.
       void deleteSnapshot(conversationKey(id));
       if (this.conversationId === id) this.newConversation();

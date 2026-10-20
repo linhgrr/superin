@@ -208,6 +208,8 @@ export class StoreController {
       if (signal.aborted) return;
       // Applied rather than re-read: a GET could only disagree with the response by being older.
       this.write((s) => ({ ...s, screen: withInstalled(s.screen, appId, installed), pending: without(s.pending, appId) }));
+      // The offline copy follows, or an offline cold open shows the catalogue from before this install.
+      if (this.snap.screen.kind === "data") void writeSnapshot(SNAPSHOT, this.snap.screen.value.apps);
       // A pull issued while the POST was in flight asked about pre-mutation state: ask again.
       if (this.loading) this.refresh();
       if (installed) {

@@ -761,3 +761,18 @@ test("a cold open paints the catalogue saved last time, and offline it stays, qu
   expect(data(cold).error).toBeUndefined();
   expect(cold.entitledAppIds()).toEqual(new Set(["todo"]));
 });
+
+test("an install keeps the saved catalogue current, so an offline cold open shows the app installed", async () => {
+  const saved = memSnapshots();
+  const first = make(fakeApi().api);
+  first.refresh();
+  await flush();
+  first.install("todo");
+  await flush();
+  expect(saved.get("shell:store")).toMatchObject({ value: INSTALLED });
+  setOnline(false);
+  const cold = make(fakeApi({ listApps: () => Promise.reject(new TypeError("Failed to fetch")) }).api);
+  cold.refresh();
+  await flush();
+  expect(cold.entitledAppIds()).toEqual(new Set(["todo"]));
+});

@@ -151,3 +151,13 @@ test("until the server answers, the switches saved last time show, and the next 
   await flush();
   expect(asks).toBe(2);
 });
+
+test("a switch the server took is saved too", async () => {
+  const saved = memSnapshots();
+  const c = await controller((req) => (req.method !== "PUT" ? json(200, PREFS_BODY) : new Response(null, { status: 204 })));
+  c.refresh();
+  await flush();
+  c.setEnabled("calendar", true);
+  await flush();
+  expect(saved.get("shell:notifications")).toMatchObject({ value: { todo: true, calendar: true } });
+});
