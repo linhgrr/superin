@@ -4,6 +4,8 @@ import { OFFLINE_WRITE } from "@/platform/online";
 import { createTodoApi } from "./todoApi";
 import { TodoCardController } from "./TodoCardController";
 
+// TodoChatCardTest.kt
+
 const done = () => json(200, { id: "t1", title: "Mua sua", done: true, due_at: null, created_at: "now" });
 
 test("a second toggle while the patch is in flight is ignored", async () => {

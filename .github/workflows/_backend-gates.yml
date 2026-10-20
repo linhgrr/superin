@@ -31,6 +31,8 @@ jobs:
         run: uv run pytest -v
       - name: Isolation lint
         run: uv run python tools/lint/check_isolation.py
+      - name: Android/web test parity lint
+        run: uv run python tools/lint/check_parity.py
       - name: Composable string lint
         run: uv run python tools/lint/check_composable_strings.py
       - name: UTC millis lint

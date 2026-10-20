@@ -1,0 +1,349 @@
+# Kotlin tests with no web port, read by check_parity.py. One per line: KotlinFile: title — reason
+# Drop a line when the test is ported; the lint fails on a line whose test is no longer missing.
+
+AppDetailSheetTest.kt: a busy primary button shows progress, no label and ignores taps — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: a second tap while the sheet slides away does nothing — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: an installed app without a switch has no notification row — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: an uninstalled app offers install and nothing else — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: remove asks first and only confirming uninstalls — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: tapping a prompt hands back its text and whether to send it, and the sheet leaves after the first — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: the notification row shows only when the app has a switch and toggles it — Compose UI test; the web has no component tests
+AppDetailSheetTest.kt: the sheet shows the name, every ability, every prompt quoted and the data use — Compose UI test; the web has no component tests
+AppEntryConformanceTest.kt: every bundled plugin is on the service loader's classpath — Android ServiceLoader; the web registry is a static import
+AppsScreenTest.kt: Details in the menu opens the detail sheet — Compose UI test; the web has no component tests
+AppsScreenTest.kt: Open in the detail sheet opens the app and the sheet goes — Compose UI test; the web has no component tests
+AppsScreenTest.kt: Remove in the menu asks first and uninstalls nothing yet — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a busy card advertises no click — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a card's tap is named Open for TalkBack — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a disabled proactive app shows an off switch in its menu — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a failed refresh leaves no indicator spinning — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a failed uninstall is a snackbar with no retry, and the grid stays — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a failing activity feed shows no strip and no error — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a lapsed app this build does not bundle stays inert and says it needs an update — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a lapsed premium install is still listed and still uninstallable — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a locked card's tap is named Upgrade for TalkBack — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a name too long for its card wraps and leaves the status pill whole below it — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a refresh over a standing list shows the pull indicator — Compose UI test; the web has no component tests
+AppsScreenTest.kt: a suggested row opens its detail sheet — Compose UI test; the web has no component tests
+AppsScreenTest.kt: an app absent from notification preferences has no proactive menu item — Compose UI test; the web has no component tests
+AppsScreenTest.kt: an empty list has no Add more tile — Compose UI test; the web has no component tests
+AppsScreenTest.kt: an empty list is scrollable, so the pull can reach it — Compose UI test; the web has no component tests
+AppsScreenTest.kt: an empty list offers the Store — Compose UI test; the web has no component tests
+AppsScreenTest.kt: an enabled proactive app shows an on switch in its menu — Compose UI test; the web has no component tests
+AppsScreenTest.kt: an incomplete last row keeps its tile as wide as a full row's — Compose UI test; the web has no component tests
+AppsScreenTest.kt: at 360dp every Vietnamese status pill is whole on one line — Compose UI test; the web has no component tests
+AppsScreenTest.kt: cancelling the dialog uninstalls nothing — Compose UI test; the web has no component tests
+AppsScreenTest.kt: confirming the dialog uninstalls the app it belongs to, once — Compose UI test; the web has no component tests
+AppsScreenTest.kt: each card shows the status it is in — Compose UI test; the web has no component tests
+AppsScreenTest.kt: entering My apps loads the activity — Compose UI test; the web has no component tests
+AppsScreenTest.kt: no activity means no strip — Compose UI test; the web has no component tests
+AppsScreenTest.kt: pulling the grid refreshes the activity too — Compose UI test; the web has no component tests
+AppsScreenTest.kt: tapping retry after a failed refresh asks the server again — Compose UI test; the web has no component tests
+AppsScreenTest.kt: tapping the options button opens the menu and does not open the app — Compose UI test; the web has no component tests
+AppsScreenTest.kt: tapping the proactive menu item sends the flipped value — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the Add more tile is one clickable node at least 48dp tall — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the Recent activity row shows the newest event only, and opens Activity — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the Recent activity row sits above the tiles — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the empty state never shows the strip — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the grid ends with an Add more tile that opens the Store — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the large title names the screen, with no count — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the large title starts below the top chrome — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the last tile scrolls clear of the bottom chrome — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the menu of an unbundled app has no Details item — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the options button is a 48dp touch target — Compose UI test; the web has no component tests
+AppsScreenTest.kt: the plus circle opens the Store — Compose UI test; the web has no component tests
+AppsScreenTest.kt: two cards share a row on a 360dp phone — Compose UI test; the web has no component tests
+AuthServiceTest.kt: a failed deleteAccount leaves the session intact — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: a successful deleteAccount ends the session — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: logout cannot clear an account switched in flight — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: logout clears its session when that sessions token rotates in flight — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: logout clears the store even when the server call fails — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: logout posts the refresh token and clears the store — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: signInWithGoogle posts id token and device id then saves the pair — unaudited gap, seeded 2026-10-20: port it or give the real reason
+AuthServiceTest.kt: successful sign-in invokes the push registration hook after saving tokens — unaudited gap, seeded 2026-10-20: port it or give the real reason
+BillingViewModelTest.kt: a background sync that fails shows no error — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a canceled outcome clears in-flight without posting a verify — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a claimed token surfaces the claimed message, not a connection error — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a dropped connection during verify surfaces an error instead of crashing — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a flow that fails to launch ends the spinner with the purchase-failed message — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a new Subscribe clears the last attempt's failure — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a payment fixed after signing out syncs nothing — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a payment fixed in Play's in-app message re-posts the purchase, settled or not — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a plan the server reads as free gets the settled purchase re-posted on the next foreground — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a purchase is verified and reports success — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a restore racing the at-connect sync posts the token once — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a restore re-posts a token a background sync found claimed, and reports it this time — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a restore that is refused reports why — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a signed-out user is not shown Play's in-app messages — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a token that gets 403 or 409 from verify is not re-posted on a later emission — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a verified purchase is not posted again on the next foreground — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a verified purchase sets the plan from its own answer, over a read that started before it — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: a verify that failed transiently is still retried on the next foreground — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: an acknowledged purchase is synced once a session, so a missed renewal still lands — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: an already-owned answer restores the purchase instead of just saying so — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: an answer replayed from before this ViewModel neither restores nor repaints — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: an empty answer is unavailable, not loading, and retry asks Play again — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: errorShown clears the message and leaves the rest of the state — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: no play store leaves the screen unavailable rather than a dead button — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: purchase emissions while signed out cannot be claimed by another app account — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: restore re-posts a purchase already settled this session — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: restore when Play cannot answer says purchases are unavailable — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: restore with nothing on the Google account says so — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: sign out cancels verification owned by the previous account — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: sign out clears terminal tokens so a later account can re-post the same token — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: signing in after a sign-out syncs this device's purchases, a cold start leaves it to Play — Play Billing purchase flow; the web reads the plan and cannot buy
+BillingViewModelTest.kt: the Store asking the server re-reads the plan — unaudited gap, seeded 2026-10-20: port it or give the real reason
+BillingViewModelTest.kt: the catalogue reads loading until Play answers, then available — Play Billing purchase flow; the web reads the plan and cannot buy
+ChatScreenTest.kt: Superin can also offers an app that is not installed, and Install asks for it — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a Premium user at the cap gets the message and no Upgrade button — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a bundled app draws its own card and is handed an open when entitled — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a bundled app's card is handed no open when the user is not entitled — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a card from an app this build does not bundle is the default card, with no Open — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a conversation deleted elsewhere leaves the transcript on screen — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a count going down updates the low row in place — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a device with no recognizer shows no mic, only a disabled send — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a failed turn is announced, not merely shown — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a failure a later call recovered does not shout — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a fill prompt fills an empty composer and does not send — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a finished turn collapses its steps behind the apps row — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a history day header lines up with its rows' titles — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a loaded bubble shows the server's time, not this session's — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a long status ellipsizes inside the pill, which stays between the two circles — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a one-line composer centres the plus, the field and send on one midline — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a page of older messages leaves the reader where they were — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a pending turn shows the avatar beside its dots — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a prefill handed over from another tab fills the empty composer once — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a prefill never replaces what the user already typed — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a refusal at the cap does not swap the row for its twin — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a running tool call is on screen while it runs — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a running tool shows which app Superin is using — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a send-now prompt starts a turn — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a step reads the plugin's own label once its call succeeds — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a suggested app that can be installed shows its card, and not now hides it — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a tool call the stream abandons is shown as failed — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a turn that used an app opens with one row, Superin's avatar inside it — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a turn with two cards groups them under done — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a turn's done header lines up with its cards' text — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an apps sheet chip fills an empty draft and the sheet closes — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an empty chat greets the user by name — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an empty draft offers the mic, and typing swaps it for send — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an exhausted plan keeps the installed apps one tap away — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an exhausted plan says when it comes back, and Upgrade opens the way past it — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an exhausted plan with no installed apps shows no apps line — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an unanswered catalogue is not read as no apps — Compose UI test; the web has no component tests
+ChatScreenTest.kt: an untitled conversation gets the placeholder, never a blank row — Compose UI test; the web has no component tests
+ChatScreenTest.kt: at rest the pill says Superin, politely live, and opens the apps sheet — Compose UI test; the web has no component tests
+ChatScreenTest.kt: backing out of the recognizer leaves the draft as it was and sends nothing — Compose UI test; the web has no component tests
+ChatScreenTest.kt: before the first reply event, Superin is shown thinking — Compose UI test; the web has no component tests
+ChatScreenTest.kt: both floating circles are disabled while a turn is in flight — Compose UI test; the web has no component tests
+ChatScreenTest.kt: cancelling the dialog keeps the conversation — Compose UI test; the web has no component tests
+ChatScreenTest.kt: choosing a conversation opens it once, after the sheet has slid shut — Compose UI test; the web has no component tests
+ChatScreenTest.kt: dictated words join what is typed, once, and are never sent — Compose UI test; the web has no component tests
+ChatScreenTest.kt: dictated words put the caret in the composer — Compose UI test; the web has no component tests
+ChatScreenTest.kt: each finished agent turn opens with Superin's avatar, named for TalkBack — Compose UI test; the web has no component tests
+ChatScreenTest.kt: hardware Enter sends the draft — Compose UI test; the web has no component tests
+ChatScreenTest.kt: history rows sit under their day — Compose UI test; the web has no component tests
+ChatScreenTest.kt: leaving the screen takes a failed turn's message with it, but not the transcript — Compose UI test; the web has no component tests
+ChatScreenTest.kt: long-press asks before deleting, and confirming deletes — Compose UI test; the web has no component tests
+ChatScreenTest.kt: mid-turn the sheet's send-now chips wait while its draft chips stay live — Compose UI test; the web has no component tests
+ChatScreenTest.kt: one message is enough to retire the empty state — Compose UI test; the web has no component tests
+ChatScreenTest.kt: only a stored reply offers the report button — Compose UI test; the web has no component tests
+ChatScreenTest.kt: reporting a reply needs a reason, then sends it with that reply's id — Compose UI test; the web has no component tests
+ChatScreenTest.kt: tapping the apps row brings the steps back — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the apps row falls back to the tool name when no app claims it — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the apps row names the app, not the tool — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the composer rides above the floating bar and the last message scrolls clear of it — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the delete action is reachable without a long-press — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the load-more row is absent when the server has no next page — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the load-more row is present when the server has a next page — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the low row offers Upgrade to a free plan — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the mic asks the system for free-form speech in the app's language, and the words wait in the draft — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the plus button opens the apps sheet with each app's prompts — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the row grows in height only, not in from a corner — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the row keeps its words while it fades out — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the transcript starts below the avatar and the pill — Compose UI test; the web has no component tests
+ChatScreenTest.kt: the user's bubble is announced as You, with the visible text unchanged — Compose UI test; the web has no component tests
+ChatScreenTest.kt: through the pill's crossfade its one live region speaks one status, the new one — Compose UI test; the web has no component tests
+ChatScreenTest.kt: with no apps the sheet invites the first one — Compose UI test; the web has no component tests
+ChatScreenTest.kt: with no name the greeting stands alone — Compose UI test; the web has no component tests
+ChatViewModelTest.kt: a blank note is sent as no note — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a card event is attached to the reply message — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a composer focus request stays up until it is handled — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a failed report says why instead of thanking — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a finished tool resolves its step — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a lost turn says so and offers no retry — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a message is stamped with the clock the view model was given — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a new message gets a key of its own — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a plan change clears the exhausted row — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a quota refusal carries when the messages come back — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a report sends a trimmed note and thanks the user — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a started tool becomes an unresolved step while the turn is still in flight — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a truncated stream ends the turn with an error, not silently — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: a turn that reaches done without resolving a tool leaves that step failed — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: after a quota refusal, a later send still reaches the api — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: an empty chunk adds no separator — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: an error event in the stream ends the turn with an error — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: an explicit offset parses — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: an unrecognized stream error code falls back to the generic server message — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: any other failure becomes a user message and leaves the draft recoverable — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: cancellation is rethrown, not shown as an error — Kotlin coroutine cancellation; no JS equivalent
+ChatViewModelTest.kt: conversation_not_found maps to its own specific message, not the generic fallback — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: done names the live reply, so it can be reported before any reload — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: internal_error reaches the fallback on purpose, and still ends the turn — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: later chunks are separated by a blank line — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: llm_unavailable maps to its own specific message, not the generic fallback — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: milliseconds survive — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: quotaExhausted resets once a later turn succeeds — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: resolving an unknown tool changes nothing — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: streaming is true during the turn and false after — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: the Z spelling is the same instant — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: the first chunk is used as-is — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: the same tool called twice resolves the calls in order — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: turn_limit_exceeded maps to its own specific message, not the generic fallback — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ChatViewModelTest.kt: turn_persist_failed maps to its own specific message, not the generic fallback — unaudited gap, seeded 2026-10-20: port it or give the real reason
+DeviceApiTest.kt: register posts the Android token — Android FCM token; the web registers its own in deviceApi.test.ts
+ExpensesChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: Edit and the card itself call onOpen — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a card from an earlier month says that month — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a deleted card shows Undo only and ignores taps — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: an error shows inline — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: shows the amount, title, category and day pills and the month line like the mock — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: the updated event reads Expense updated — Compose UI test; the web has no component tests
+FeaturedCardTest.kt: white text clears AA on the Iris card and on its prompt chip — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: Start is a full-width button above a full-width Skip — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: a non-notifying pick hands over at once even without the permission — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: a notifying pick waits for the permission dialog before handing over — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: a notifying pick with the permission granted hands over at once — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: an entitled premium app has an enabled row — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: each catalogue app has a row, only the free ones on, premium disabled with its pill — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: on a tablet the picker is a centred column of at most 600 dp — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: only a false-to-true edge is a fresh sign-in — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: skip hands over without installing — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: start installs the selected apps and hands over — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: start is disabled with nothing selected — Compose UI test; the web has no component tests
+FirstAppsScreenTest.kt: tapping a row reports its id — Compose UI test; the web has no component tests
+HabitsChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
+HabitsChatCardTest.kt: a check-in card says so, shows the streak and the dots ending on its day, and offers Undo — Compose UI test; the web has no component tests
+HabitsChatCardTest.kt: a created card offers Check in — Compose UI test; the web has no component tests
+HabitsChatCardTest.kt: the dots end on the card's own day across a week and month boundary — Compose UI test; the web has no component tests
+InstallMomentTest.kt: a finished pop calls onPopped once — Compose UI test; the web has no component tests
+InstallMomentTest.kt: at rest the tile is laid out like a plain AppTile — Compose UI test; the web has no component tests
+InstallMomentTest.kt: with animators off a new key bursts nothing and is popped at once — Compose UI test; the web has no component tests
+InstallMomentTest.kt: with animators on a new key bursts sparkles — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: AppEntry draws the journal card for its params and DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: Open and the card itself call onOpen — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: an earlier day reads Yesterday or its date — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: each mood subline names it with the same word as the editor chip — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: shows the slide-8 card - app, event, mood heading and subline, the words, the day and Open — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: the updated event reads Entry updated — Compose UI test; the web has no component tests
+JournalChatCardTest.kt: without onOpen the card offers no Open — Compose UI test; the web has no component tests
+NotesChatCardTest.kt: the card shows the note, its excerpt and its first tags — Compose UI test; the web has no component tests
+NotesChatCardTest.kt: with nothing to open the card has no Open and no click action — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: Profile opens on its large title — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: a dialog opened but not confirmed also survives recreation — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: a failed delete is reported and the dialog closes — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: a free plan shows its usage, when it resets, and the upgrade — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: a premium user can open Play's subscription center — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: a premium user sees their plan with its expiry time, the usage and Manage — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: an in-flight delete survives recreation with its dialog and spinner — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: an open language dialog survives recreation — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: an unknown plan reads as free, with no usage to show — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: appearance and language show their value at the trailing end of their own row — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: cancelling closes the dialog and deletes nothing — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: choosing a language applies its tag and closes the dialog — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: choosing light applies it once and closes the dialog — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: choosing the appearance already in force only closes the dialog — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: choosing the language already in force only closes the dialog — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: opening the dialog deletes nothing — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: selecting a language row applies that locale — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: sign out button reports the tap — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: sign out is one full-width button, like the rows above it — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: tapping the appearance row opens three choices as one selectable group — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: tapping the language row opens the choices as one selectable group — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the Settings and Privacy section headers are headings — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the account card shows the signed-in name and email — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the appearance row names the choice in force — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the footer reads the version it is given — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the language row names the language in force — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the notifications row is absent while they are on, and appears on return with them off — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the plan comes before the settings — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the plan line cross-fades when the plan arrives, and reads only the new plan — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the plan reads Free with no plan, once -- the pill left the identity row — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the plan reads Premium when the plan is active — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: the red group follows Privacy -- sign out, then delete account, which opens the dialog — Compose UI test; the web has no component tests
+ProfileScreenTest.kt: with notifications off, the row opens this app's notification settings — Compose UI test; the web has no component tests
+PushRegistrarTest.kt: logout unregistration never swallows cancellation — Kotlin coroutine cancellation; no JS equivalent
+PushRegistrarTest.kt: register and unregister forward their tokens — unaudited gap, seeded 2026-10-20: port it or give the real reason
+ShellNavigationTest.kt: Activity draws under the floating bar and keeps its rows above it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: Activity has a Back circle over its large title, and Back returns to My apps — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: Ask Superin on a plugin screen switches to the Chat tab — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: Chat draws under the floating bar and keeps its composer above it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: My apps draws under the bar and its last row scrolls clear of it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: Profile's last line scrolls clear of the floating bar — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: TalkBack reads a plugin route's Back and Ask circles before the plugin — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a banner still queued behind another does not surface on Chat — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a deep link opens its plugin destination and is consumed — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a double tap on Back pops the plugin once, not the tab under it too — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a paywall opened from Profile installs nothing — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a plugin opened from an Activity row keeps My apps lit and backs out to Activity — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a plugin opened from another tab keeps that tab selected — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a plugin route draws under the floating bar and keeps its content above it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a plugin route has Back and Ask Superin circles, no app bar, and its title below them — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a plugin screen keeps the tab it was opened from selected — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a plugin screen's large title names the app — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a premium Install finishes itself once the purchase verifies — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a row with no routable card selects Chat and loads its conversation — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a settled chat turn re-reads the plan once — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a tab tap from a plugin screen lands on a tab the plugin was not opened from — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a tab tap from a plugin screen lands on that tab — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: at 600 dp and wider the capsule bar is centred, capped, and still switches tabs — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: installing an app offers to try it, and Try it fills the chat composer — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: installing from the detail sheet shows no banner behind its scrim — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: leaving the paywall drops the Install that opened it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: on a tablet the signed-in content is a column of at most 840 dp — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: once My apps scrolls, its plus circle sits inside the scroll edge, not over bare tiles — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: switching to Chat takes the install banner with it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: the Store draws under the bar and its last row scrolls clear of it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: the chat transcript survives a tab switch — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: the paywall closes from its Close circle, which has no Ask Superin beside it — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: the paywall's last row scrolls clear of the floating bar — Compose UI test; the web has no component tests
+ShoppingChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
+ShoppingChatCardTest.kt: a card that added nothing says it was already on the list and still shows the row — Compose UI test; the web has no component tests
+ShoppingChatCardTest.kt: an added card counts what is new, heads its rows Shopping list, and Open opens the app — Compose UI test; the web has no component tests
+StoreScreenTest.kt: Featured hides while search is open and comes back on close — Compose UI test; the web has no component tests
+StoreScreenTest.kt: Featured shows on All only — Compose UI test; the web has no component tests
+StoreScreenTest.kt: Featured shows the first bundled app not yet installed, with its first prompt — Compose UI test; the web has no component tests
+StoreScreenTest.kt: Featured's Install installs that app, and its tap opens the detail sheet — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a bundled app shows its plugin's title in the app language, not the catalogue's name — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a busy capsule keeps its colours, on the card and in the list — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a busy card action keeps the width its label gave it — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a card's tap is named Details for TalkBack — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a failed install from the open sheet shows inline in the sheet, and closing it leaves no snackbar — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a failed install is a snackbar with no retry, and the catalogue stays — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a failed install replaces an install banner showing on the shared host — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a failed refresh leaves no indicator spinning — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a long prompt chip takes the width the capsule leaves, not half of it — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a name too long to share its line puts the badge on the next one, whole — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a premium row shows its whole name and a whole badge beside the Install button — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a prompt tapped in the sheet closes it and goes to chat — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a refresh over a standing catalogue shows the pull indicator — Compose UI test; the web has no component tests
+StoreScreenTest.kt: a row no longer quotes prompts, which live in the detail sheet — Compose UI test; the web has no component tests
+StoreScreenTest.kt: an installed app offers open and an uninstalled one offers install — Compose UI test; the web has no component tests
+StoreScreenTest.kt: an installed app whose premium lapsed offers upgrade, not install — Compose UI test; the web has no component tests
+StoreScreenTest.kt: closing search clears the query and brings every row back — Compose UI test; the web has no component tests
+StoreScreenTest.kt: installing one app disables only that app's button — Compose UI test; the web has no component tests
+StoreScreenTest.kt: no app left to feature hides the card — Compose UI test; the web has no component tests
+StoreScreenTest.kt: no install in flight leaves every button enabled — Compose UI test; the web has no component tests
+StoreScreenTest.kt: search opened while loading does not raise the keyboard when data arrives — Compose UI test; the web has no component tests
+StoreScreenTest.kt: system back closes search, clears the query and restores Featured — Compose UI test; the web has no component tests
+StoreScreenTest.kt: tapping a card opens its detail sheet but its Install button does not — Compose UI test; the web has no component tests
+StoreScreenTest.kt: tapping retry after a failed refresh asks the server again — Compose UI test; the web has no component tests
+StoreScreenTest.kt: tapping upgrade asks the server and is answered with the billing screen — Compose UI test; the web has no component tests
+StoreScreenTest.kt: the large title names the Store, with no subtitle — Compose UI test; the web has no component tests
+StoreScreenTest.kt: the large title starts below the top chrome — Compose UI test; the web has no component tests
+StoreScreenTest.kt: the last row scrolls clear of the bottom chrome — Compose UI test; the web has no component tests
+StoreScreenTest.kt: the search circle opens a focused field between the title and the segments — Compose UI test; the web has no component tests
+TodoChatCardTest.kt: tapping the toggle row toggles and does not open — Compose UI test; the web has no component tests
+TodoChatCardTest.kt: the card says what happened and shows the task — Compose UI test; the web has no component tests
+TodoChatCardTest.kt: ticking the box asks to toggle, and an uninstalled app shows no Open — Compose UI test; the web has no component tests
+TodoChatCardTest.kt: two cards about the same task and event keep their own state — ported in todoLogic.test.ts as the card key test
