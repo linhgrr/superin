@@ -19,11 +19,13 @@ test("a wall time in a zone is the instant it names", () => {
   expect(ymdIn(instantOf("2026-12-31", "23:59", "Asia/Ho_Chi_Minh"), "Asia/Ho_Chi_Minh")).toBe("2026-12-31");
 });
 
-test("daylight saving: a fall-back overlap takes the earlier offset, a spring-forward gap resolves an hour early", () => {
+test("daylight saving resolves as java.time does: an overlap takes the earlier offset, a gap moves later", () => {
   expect(instantOf("2026-11-01", "01:30", "America/New_York")).toBe(Date.UTC(2026, 10, 1, 5, 30)); // EDT, first 01:30
   expect(instantOf("2026-11-01", "02:30", "America/New_York")).toBe(Date.UTC(2026, 10, 1, 7, 30)); // EST
   expect(instantOf("2026-03-08", "03:00", "America/New_York")).toBe(Date.UTC(2026, 2, 8, 7, 0));
-  expect(instantOf("2026-03-08", "02:30", "America/New_York")).toBe(Date.UTC(2026, 2, 8, 6, 30)); // 01:30 EST
+  expect(instantOf("2026-03-08", "02:30", "America/New_York")).toBe(Date.UTC(2026, 2, 8, 7, 30)); // 03:30 EDT
+  expect(instantOf("2026-10-25", "02:30", "Europe/Berlin")).toBe(Date.UTC(2026, 9, 25, 0, 30)); // CEST, first 02:30
+  expect(instantOf("2026-03-29", "02:30", "Europe/Berlin")).toBe(Date.UTC(2026, 2, 29, 1, 30)); // 03:30 CEST
 });
 
 test("calendar arithmetic crosses months and years", () => {

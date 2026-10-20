@@ -1,6 +1,6 @@
 import type { components } from "@/generated/api";
 import type { Accent, AppNotification } from "@/platform/AppEntry";
-import { hmIn, instantOf, ymdIn } from "@/platform/dates";
+import { hmIn, ymdIn } from "@/platform/dates";
 import type { UserMessage } from "@/platform/userMessage";
 import type { TodoTask } from "./todoApi";
 
@@ -22,16 +22,19 @@ export function visibleTasks(tasks: readonly TodoTask[], filter: TodoFilter): To
   }
 }
 
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 
 /**
  * The deadline dialog's `datetime-local` value: the task's deadline, else the next whole hour on the
- * zone's own clock (a whole UTC hour is a half hour in +05:30). An unreadable deadline falls back too,
- * as TodoScreen.kt's runCatching does.
+ * zone's own clock (a whole UTC hour is a half hour in +05:30). Rounded on the instant line (the zone's
+ * minutes off the floored minute, plus an hour), so the repeated fall-back hour never yields a time
+ * already past. An unreadable deadline falls back too, as TodoScreen.kt's runCatching does.
  */
 export function deadlineFieldValue(dueAt: string | null, now: number, zone: string): string {
   const due = dueAt === null ? NaN : Date.parse(dueAt);
-  const ms = Number.isNaN(due) ? instantOf(ymdIn(now, zone), `${hmIn(now, zone).slice(0, 2)}:00`, zone) + HOUR : due;
+  const nextHour = Math.floor(now / MINUTE) * MINUTE - Number(hmIn(now, zone).slice(3)) * MINUTE + HOUR;
+  const ms = Number.isNaN(due) ? nextHour : due;
   return `${ymdIn(ms, zone)}T${hmIn(ms, zone)}`;
 }
 

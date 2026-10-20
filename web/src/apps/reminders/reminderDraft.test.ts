@@ -165,6 +165,12 @@ test("a one-shot later on the spring-forward day is not in the past, an earlier 
   expect(draftProblem({ ...validOnce(), date: "2026-03-08", time: "01:30" }, before, ny)).toBe("in_past");
 });
 
+test("a one-shot inside the spring-forward gap fires after it, as java time does", () => {
+  const gap: ReminderDraft = { ...validOnce(), date: "2026-03-08", time: "02:30" };
+  expect(draftToInput(gap, ny).at).toBe("2026-03-08T07:30:00.000Z");
+  expect(draftProblem(gap, instantOf("2026-03-08", "01:45", ny), ny)).toBeNull();
+});
+
 test("from reads a New York one-shot back to its wall time on each side of the change", () => {
   expect(draftFrom(reminderOut("2026-03-07T14:00:00Z", null), ny)).toMatchObject({ date: "2026-03-07", time: "09:00" });
   expect(draftFrom(reminderOut("2026-03-08T13:00:00Z", null), ny)).toMatchObject({ date: "2026-03-08", time: "09:00" });

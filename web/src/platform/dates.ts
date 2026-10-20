@@ -33,7 +33,9 @@ export function hmIn(ms: number, timeZone: string): string {
   return `${p.h}:${p.mi}`;
 }
 
-/** Epoch ms of the wall time `ymd` `hm` in `timeZone`. */
+/** Epoch ms of the wall time `ymd` `hm` in `timeZone`, resolved as java.time's `ZonedDateTime.of`: an overlap
+ *  takes the earlier offset, a gap moves later by its length. Both are the offset in force before the change,
+ *  so that goes first; a wall time it does not read back lies past the change, so the offset after is next. */
 export function instantOf(ymd: string, hm: string, timeZone: string): number {
   const [h, mi] = hm.split(":").map(Number);
   const wall = utcOf(ymd) + h * 3_600_000 + mi * MINUTE;
@@ -41,9 +43,11 @@ export function instantOf(ymd: string, hm: string, timeZone: string): number {
     const p = zonedParts(ms, timeZone);
     return utcOf(`${p.y}-${p.mo}-${p.d}`) + Number(p.h) * 3_600_000 + Number(p.mi) * MINUTE - Math.floor(ms / MINUTE) * MINUTE;
   };
-  // ponytail: a wall time inside a DST gap resolves one hour early; java.time moves it later. Vietnam has no DST.
-  const t = wall - offsetAt(wall);
-  return wall - offsetAt(t);
+  const readsBack = (ms: number) => ms + offsetAt(ms) === wall;
+  const before = wall - offsetAt(wall - DAY);
+  if (readsBack(before)) return before;
+  const after = wall - offsetAt(wall + DAY);
+  return readsBack(after) ? after : before; // neither reads back: a gap, which java.time moves later
 }
 
 export const addDays = (ymd: string, n: number): string => ymdOfUtc(utcOf(ymd) + n * DAY);

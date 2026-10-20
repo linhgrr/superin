@@ -72,3 +72,10 @@ test("the deadline field starts at the task's deadline, else the next whole hour
   // An unreadable deadline falls back as Android's runCatching does.
   expect(deadlineFieldValue("soon", now, "UTC")).toBe("2026-10-20T15:00");
 });
+
+// Web-only: the default rounds on the instant line, so the repeated fall-back hour never yields a time already past.
+test("the deadline default in the repeated fall-back hour is the next real hour, never one already past", () => {
+  expect(deadlineFieldValue(null, Date.UTC(2026, 10, 1, 6, 30), "America/New_York")).toBe("2026-11-01T02:00"); // 01:30 EST
+  expect(deadlineFieldValue(null, Date.UTC(2026, 9, 25, 1, 30), "Europe/Berlin")).toBe("2026-10-25T03:00"); // 02:30 CET
+  expect(deadlineFieldValue(null, Date.UTC(2026, 10, 1, 5, 30), "America/New_York")).toBe("2026-11-01T01:00"); // 01:30 EDT
+});
