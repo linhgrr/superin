@@ -76,7 +76,7 @@ jobs:
         run: ./gradlew :app:bundleRelease -PversionCode="$VC" -PversionName="$VN"
 
       - name: Archive the shipped artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aab-${{ steps.v.outputs.code }}
           path: |

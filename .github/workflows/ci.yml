@@ -29,7 +29,7 @@ jobs:
           ${{ hashFiles('platform/android/sdk/src/test/screenshots/*.png') != '' && ':platform-sdk:verifyRoborazziDebug' || '' }}
       - name: Screenshot diffs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: roborazzi-diffs
           path: platform/android/sdk/build/outputs/roborazzi/
