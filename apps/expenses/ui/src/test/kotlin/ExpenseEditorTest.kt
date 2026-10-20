@@ -1,5 +1,7 @@
 package com.superin.apps.expenses
 
+import com.superin.apps.expenses.generated.CategoryOut
+import com.superin.apps.expenses.generated.ExpenseOut
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +17,15 @@ class ExpenseEditorTest {
         val draft = ExpenseDraft("3", "USD", "Latte", "c1a2b3c4", LocalDate.of(2026, 10, 5))
         assertEquals("c1a2b3c4", draft.toInput().category)
         assertEquals("c1a2b3c4", draft.toUpdate().category)
+    }
+
+    @Test
+    fun `an expense opens on its own category, or on Other when that one is gone`() {
+        val cats = listOf(CategoryOut("food", null, null, true), CategoryOut("other", null, null, true))
+        val lunch = ExpenseOut("e1", "14.50", "USD", "Lunch", "food", "2026-10-05", "2026-10-05T12:00:00Z")
+        assertEquals("food", ExpenseDraft.of(lunch, cats).category)
+        // Deleted while the month was loaded: the server moved it to Other, and a dead key would fail Save.
+        assertEquals(OTHER_KEY, ExpenseDraft.of(lunch.copy(category = "c1a2b3c4"), cats).category)
     }
 
     @Test

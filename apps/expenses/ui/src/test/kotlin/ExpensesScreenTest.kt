@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,11 +31,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.superin.apps.expenses.generated.CategoryDeleted
+import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyTotal
@@ -95,15 +99,21 @@ private val USD = total(
     "bills" to "290.00",
 )
 
-private val SEEDED = listOf("food", "transport", "shopping", "bills", "entertainment", "health", "other")
-    .map { CategoryOut(it, null, null, true) }
+private val CATS = listOf(
+    CategoryOut("food", null, null, true),
+    CategoryOut("bills", null, null, true),
+    CategoryOut("c1a2b3c4", "Coffee", "☕", false),
+    CategoryOut("other", null, null, true),
+)
 
 private fun content(
     items: List<ExpenseOut> = USD_ITEMS,
     totals: List<CurrencyTotal> = listOf(USD),
     previous: List<CurrencyTotal> = emptyList(),
     selected: String? = "USD",
-) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected, SEEDED)
+    categories: List<CategoryOut> = CATS,
+    custom: Boolean = true,
+) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected, categories, custom)
 
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable
@@ -119,6 +129,10 @@ private fun ExpensesScreenUnderTest(
     onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (ExpenseOut, (ExpenseOut) -> Unit) -> Unit = { _, _ -> },
     onRestore: (ExpenseOut) -> Unit = {},
+    onCreateCategory: (CategoryIn, (CategoryOut) -> Unit) -> Unit = { _, _ -> },
+    onUpdateCategory: (String, CategoryIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteCategory: (String, (CategoryDeleted) -> Unit) -> Unit = { _, _ -> },
+    onRestoreCategory: (CategoryDeleted) -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -136,6 +150,10 @@ private fun ExpensesScreenUnderTest(
                 onUpdate = onUpdate,
                 onDelete = onDelete,
                 onRestore = onRestore,
+                onCreateCategory = onCreateCategory,
+                onUpdateCategory = onUpdateCategory,
+                onDeleteCategory = onDeleteCategory,
+                onRestoreCategory = onRestoreCategory,
                 onErrorShown = {},
             )
         }
@@ -410,6 +428,110 @@ class ExpensesScreenTest {
         compose.onNodeWithText(string(R.string.expenses_add)).assertIsNotEnabled()
         compose.onNodeWithText(string(SdkR.string.superin_action_retry)).performClick()
         assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun `a renamed category with an emoji shows its name and emoji in the bars and the rows`() {
+        val renamed = listOf(CategoryOut("food", "Eating out", "🍜", true)) + CATS.drop(1)
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(categories = renamed))) }
+        compose.onAllNodesWithText("Eating out", useUnmergedTree = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("🍜", useUnmergedTree = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expense whose key is missing from the list reads as Other`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(items = listOf(GROCERIES.copy(category = "gone")))))
+        }
+        compose.onAllNodesWithText("Other", useUnmergedTree = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expense whose category was deleted opens on Other, and Save sends Other`() {
+        var updated: ExpenseUpdate? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = listOf(GROCERIES.copy(category = "gone")))),
+                onUpdate = { _, body, _ -> updated = body },
+            )
+        }
+        compose.onNodeWithText("Groceries").performClick()
+        compose.onNode(hasText("Other") and isSelected()).assertExists()
+        saveButton().performClick()
+        assertEquals(OTHER_KEY, updated?.category)
+    }
+
+    @Test
+    fun `the editor's chips are the user's categories, and Add creates one inline`() {
+        var created: CategoryIn? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onCreateCategory = { input, done ->
+                    created = input
+                    done(CategoryOut("c9", "Pets", null, false))
+                },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("＋ " + string(R.string.expenses_category_add), useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
+        compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
+            .performTextInput("Pets")
+        compose.onNodeWithText(string(R.string.expenses_category_add)).performClick()
+        assertEquals(CategoryIn(name = "Pets", emoji = null), created)
+    }
+
+    @Test
+    fun `the inline Add is absent while new categories are not allowed`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(custom = false))) }
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("＋ " + string(R.string.expenses_category_add), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `Manage categories opens the sheet, deleting closes it, and Undo sends what DELETE returned`() {
+        val gone = CategoryDeleted(
+            id = "a".repeat(24),
+            position = 2,
+            category = CATS[2],
+            movedExpenseIds = listOf("e1"),
+            movedLimits = emptyList(),
+        )
+        var restored: CategoryDeleted? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onDeleteCategory = { _, done -> done(gone) },
+                onRestoreCategory = { restored = it },
+            )
+        }
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_delete)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_categories_title)).assertDoesNotExist()
+        compose.onNodeWithText("Moved 1 expense to Other").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(gone, restored)
+    }
+
+    @Test
+    fun `an empty month still offers Manage categories`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = emptyList(), totals = emptyList(), selected = null)),
+            )
+        }
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).assertIsDisplayed()
     }
 
     /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
