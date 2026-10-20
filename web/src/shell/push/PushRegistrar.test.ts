@@ -94,3 +94,22 @@ test("a token that arrives after the give-up is not unregistered", async () => {
     vi.useRealTimers();
   }
 });
+
+// Web only: a launch or a grant registers fire-and-forget, and a logout seconds later must not be overtaken by it.
+test("a register still in flight at logout lands before the unregister", async () => {
+  const log: string[] = [];
+  const api: DeviceApi = {
+    register: async (t) => void log.push(`register ${t}`),
+    unregister: async (t) => void log.push(`unregister ${t}`),
+  };
+  const first = Promise.withResolvers<string | null>();
+  let calls = 0;
+  const registrar = new PushRegistrar(api, () => (calls++ === 0 ? first.promise : Promise.resolve("token")));
+  registrar.registerCurrentToken();
+  const logout = registrar.unregisterCurrentToken();
+  await flush();
+  expect(log).toEqual([]);
+  first.resolve("token");
+  await logout;
+  expect(log).toEqual(["register token", "unregister token"]);
+});

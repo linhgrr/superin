@@ -17,6 +17,7 @@ import { SearchField } from "@/platform/ui/SearchField";
 import { SectionTitle } from "@/platform/ui/SectionTitle";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { BUNDLED_BY_ID } from "../bundled";
+import type { Push } from "../push/push";
 import { AppDetailSheetHost, useDetailSheet } from "./AppDetailSheet";
 import type { NotificationsController } from "./NotificationsController";
 import { useStoreState, type StoreController } from "./StoreController";
@@ -33,6 +34,7 @@ import { featuredApp, storeEmptyText, visibleStoreApps, type StoreSegment } from
 export function StoreRoute({
   store,
   notifications,
+  push,
   onOpenApp,
   onPrompt,
   onSheetShown,
@@ -41,6 +43,7 @@ export function StoreRoute({
 }: {
   store: StoreController;
   notifications: NotificationsController;
+  push: Push;
   onOpenApp: (appId: string) => void;
   onPrompt: (text: string, sendNow: boolean) => void;
   onSheetShown: (appId: string | null) => void;
@@ -56,7 +59,7 @@ export function StoreRoute({
   // same key does not replay.
   const [popping, setPopping] = useState<string | null>(null);
   useEffect(() => store.onInstalled(setPopping), [store]);
-  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
+  const detail = useDetailSheet({ store, notifications, push, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
   return (
     <>
       <StoreScreen

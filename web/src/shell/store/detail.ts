@@ -10,3 +10,12 @@ export const shownDetail = (detailsFor: string | null, apps: readonly StoreAppOu
  * matching the My apps status, so a single tap tries to enable (where `NotificationsController.setEnabled` asks for the permission).
  */
 export const notificationSwitchOn = (pref: boolean | undefined, osAllowed: boolean): boolean => (pref ?? true) && osAllowed;
+
+const NO_PREFS: Readonly<Record<string, boolean>> = {};
+
+/**
+ * The prefs the notification switches show: none where push cannot be asked for (Ruling P4-4: no Firebase values,
+ * or a browser tab), since an app absent from the prefs has no switch. A switch there would do nothing.
+ */
+export const offeredPrefs = (prefs: Readonly<Record<string, boolean>>, offered: boolean): Readonly<Record<string, boolean>> =>
+  offered ? prefs : NO_PREFS;

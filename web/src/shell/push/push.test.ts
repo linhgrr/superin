@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { flush } from "@/platform/fakeHttp";
-import { Push, pushStatus, type PushEnv } from "./push";
+import { onNotificationOpen, Push, pushOffered, pushStatus, type PushEnv, type PushStatus } from "./push";
+import { OPEN_MESSAGE } from "./swHandlers";
 
 const ENV: PushEnv = { configured: true, standalone: true, supported: true, permission: "default" };
 
@@ -82,4 +83,49 @@ test("a session start registers only when notifications are already on", () => {
   const off = make(ENV);
   off.push.sessionStarted();
   expect(off.log).toEqual([]);
+});
+
+// Ruling P4-4: where nothing can ask (no Firebase values, a browser tab) a notification switch would do nothing.
+test("only a device that can ask shows the notification switches", () => {
+  const all: PushStatus[] = ["unavailable", "needsInstall", "off", "blocked", "on"];
+  expect(all.map(pushOffered)).toEqual([false, false, true, true, true]);
+});
+
+test("a request that throws inside the tap frees the next tap and never reaches the caller", async () => {
+  const log: string[] = [];
+  const push = new Push({
+    registrar: { registerCurrentToken: () => void log.push("register") },
+    env: () => ENV,
+    request: () => {
+      log.push("request");
+      throw new TypeError("callback-form requestPermission");
+    },
+    onAnswered: () => void log.push("answered"),
+  });
+  expect(() => push.ask()).not.toThrow();
+  await flush();
+  push.ask();
+  await flush();
+  expect(log).toEqual(["request", "answered", "request", "answered"]);
+});
+
+test("a notification tapped while the app is open hands its route over, and nothing else does", () => {
+  const container = Object.assign(new EventTarget(), { startMessages: vi.fn() });
+  vi.stubGlobal("navigator", { serviceWorker: container });
+  try {
+    const routes: string[] = [];
+    const off = onNotificationOpen((r) => routes.push(r));
+    expect(container.startMessages).toHaveBeenCalledOnce();
+    const post = (data: unknown) => container.dispatchEvent(new MessageEvent("message", { data }));
+    post({ type: OPEN_MESSAGE, route: "plugin/todo" });
+    post({ type: "other", route: "chat" });
+    post({ type: OPEN_MESSAGE, route: 7 });
+    post(null);
+    expect(routes).toEqual(["plugin/todo"]);
+    off();
+    post({ type: OPEN_MESSAGE, route: "chat" });
+    expect(routes).toEqual(["plugin/todo"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

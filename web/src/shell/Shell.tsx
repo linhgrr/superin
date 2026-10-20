@@ -226,6 +226,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
               <StoreRoute
                 store={services.storeApps}
                 notifications={services.notifications}
+                push={services.push}
                 onOpenApp={onOpenApp}
                 onPrompt={onPrompt}
                 onSheetShown={setSheetFor}
@@ -235,6 +236,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
               <AppsRoute
                 store={services.storeApps}
                 notifications={services.notifications}
+                push={services.push}
                 activity={services.activity}
                 onOpenApp={onOpenApp}
                 onOpenActivity={() => navigate("activity")}

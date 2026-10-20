@@ -23,6 +23,9 @@ export function pushStatus({ configured, standalone, supported, permission }: Pu
   return permission === "granted" ? "on" : permission === "denied" ? "blocked" : "off";
 }
 
+/** Ruling P4-4: a notification switch or status shows only where push can be asked for, never as a switch that does nothing. */
+export const pushOffered = (status: PushStatus): boolean => status !== "unavailable" && status !== "needsInstall";
+
 export function readPushEnv(): PushEnv {
   const supported = typeof Notification !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
   return {
@@ -70,7 +73,9 @@ export class Push {
   ask(): void {
     if (this.asking || this.status() !== "off") return;
     this.asking = true;
-    void this.request()
+    // The executor runs synchronously, so the dialog still opens inside the tap; a throw or a non-promise (the
+    // legacy callback form) becomes an answer here and never breaks the install or the switch that asked.
+    void new Promise<NotificationPermission>((resolve) => resolve(this.request()))
       .then((answer) => {
         if (answer === "granted") this.registrar.registerCurrentToken();
       })
