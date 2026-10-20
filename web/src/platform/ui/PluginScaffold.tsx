@@ -40,7 +40,8 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
 /**
  * The accessory as a one-line field (FloatingChrome.kt AccessoryField): an optional `leading` circle
  * outside a frosted capsule. Return submits, except the Enter that commits an IME composition (Telex).
- * Offline it rests (spec decision 4: no write starts offline).
+ * Offline the field stays editable (disabling it would drop focus and the keyboard mid-draft): Return still
+ * submits and the write's controller refuses it, and the caller rests its `leading` add circle (spec decision 4).
  */
 export function AccessoryField({ value, onChange, placeholder, onSubmit, leading, disabled }: {
   value: string;
@@ -50,7 +51,6 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
   leading?: ReactNode;
   disabled?: boolean;
 }) {
-  const online = useOnline();
   return (
     <div className="flex items-center gap-2">
       {leading}
@@ -60,7 +60,7 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
           enterKeyHint="done"
           autoCapitalize="sentences"
           value={value}
-          disabled={disabled || !online}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;

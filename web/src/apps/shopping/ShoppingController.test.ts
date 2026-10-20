@@ -353,3 +353,17 @@ test("offline, a tick and a swipe send nothing and keep the row; online the tick
   await flush();
   expect(seen.map((r) => r.method)).toEqual(["GET", "PATCH", "GET"]);
 });
+
+test("offline, Return in the field adds nothing, keeps the draft, and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, { items: [item("i1")] }));
+  const c = new ShoppingController(createShoppingApi(http));
+  c.refresh();
+  await flush();
+  setOnline(false);
+  let cleared = false;
+  c.add("Milk, Eggs", () => void (cleared = true));
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET"]);
+  expect(cleared).toBe(false);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+});

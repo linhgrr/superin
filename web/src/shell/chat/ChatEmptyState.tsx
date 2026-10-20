@@ -26,12 +26,14 @@ const INSTALL_TEXT_INDENT = 16 + INSTALL_TILE + 12;
  * @param installed null is "the catalogue has not answered", not "no apps": neither the cards nor the
  *   installable rows show then, since either would be a guess that flips when the catalogue answers.
  */
-export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, givenName, onPrompt, onInstall }: {
+export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, givenName, online, onPrompt, onInstall }: {
   installed: readonly AppEntry[] | null;
   bundled: Bundled;
   apps: readonly StoreAppOut[];
   pendingInstalls: ReadonlySet<string>;
   givenName: string | null;
+  /** False while the browser is offline: Install rests, as StoreActionButton's does (spec decision 4). */
+  online: boolean;
   onPrompt(text: string, sendNow: boolean): void;
   onInstall(appId: string): void;
 }) {
@@ -101,6 +103,7 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
                       bundled={bundled}
                       separator={i > 0}
                       installing={pendingInstalls.has(app.id)}
+                      online={online}
                       onInstall={() => onInstall(app.id)}
                     />
                   </motion.div>
@@ -114,11 +117,12 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
   );
 }
 
-function InstallableRow({ app, bundled, separator, installing, onInstall }: {
+function InstallableRow({ app, bundled, separator, installing, online, onInstall }: {
   app: StoreAppOut;
   bundled: Bundled;
   separator: boolean;
   installing: boolean;
+  online: boolean;
   onInstall(): void;
 }) {
   const { t } = useT();
@@ -143,7 +147,11 @@ function InstallableRow({ app, bundled, separator, installing, onInstall }: {
           <motion.button
             key="install"
             {...fadeMotion}
+            // Offline it rests at 38% (spec decision 4). Through motion's own target, over `fast`'s 200ms: the
+            // fade's inline opacity would override a disabled: class.
+            animate={{ opacity: online ? 1 : 0.38 }}
             type="button"
+            disabled={!online}
             onClick={onInstall}
             className="min-h-10 shrink-0 rounded-full bg-tint-soft px-4 text-label-large text-tint transition-opacity duration-200 active:opacity-60"
           >

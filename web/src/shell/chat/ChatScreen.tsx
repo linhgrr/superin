@@ -367,6 +367,7 @@ export function ChatScreen({
                   apps={apps}
                   pendingInstalls={pendingInstalls}
                   givenName={givenName}
+                  online={online}
                   onPrompt={onPrompt}
                   onInstall={onInstall}
                 />

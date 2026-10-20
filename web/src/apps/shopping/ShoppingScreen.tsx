@@ -4,6 +4,7 @@ import { AnimatePresence, animate, motion, useMotionValue } from "motion/react";
 import type { IconName } from "@/generated/icons";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
+import { useOnline } from "@/platform/online";
 import { useControllerState, usePluginController, useResume } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
 import { CircleButton } from "@/platform/ui/CircleButton";
@@ -45,6 +46,7 @@ export type ShoppingEditor = { id: string; seed: ItemDraft; draft: ItemDraft; at
 export function ShoppingRoute({ platform }: { platform: PlatformContext; params: Record<string, string> }) {
   const c = usePluginController(() => new ShoppingController(createShoppingApi(platform.http)));
   const state = useControllerState(c);
+  const online = useOnline();
   const { t } = useT();
   const snackbar = useSnackbar();
   const [draft, setDraft] = useState("");
@@ -86,6 +88,7 @@ export function ShoppingRoute({ platform }: { platform: PlatformContext; params:
       state={state}
       refreshing={data?.refreshing === true}
       draft={draft}
+      online={online}
       editor={editor}
       confirmClear={confirmClear}
       onRefresh={() => c.refresh()}
@@ -121,12 +124,14 @@ const sameDraft = (a: ItemDraft, b: ItemDraft) => a.name === b.name && a.quantit
  * @param confirmClear whether "Clear N bought items?" is up.
  */
 export function ShoppingScreen({
-  state, refreshing, draft, editor, confirmClear,
+  state, refreshing, draft, online, editor, confirmClear,
   onRefresh, onDraft, onAdd, onToggle, onOpen, onDelete, onEditorDraft, onSave, onDismissEditor, onAskClear, onClear, onCancelClear,
 }: {
   state: ScreenState<ShoppingContent>;
   refreshing: boolean;
   draft: string;
+  /** False while the browser is offline: the "+" rests; Return still reaches the controller, which refuses it. */
+  online: boolean;
   editor: ShoppingEditor | null;
   confirmClear: boolean;
   onRefresh(): void;
@@ -157,7 +162,7 @@ export function ShoppingScreen({
           onSubmit={onAdd}
           // The "+" circle is the add control, as Todo's; there is no send.
           leading={
-            <CircleButton label={t("shopping_add")} disabled={!canAdd} onClick={onAdd}>
+            <CircleButton label={t("shopping_add")} disabled={!canAdd || !online} onClick={onAdd}>
               <Icon name="superin_ic_add" />
             </CircleButton>
           }
