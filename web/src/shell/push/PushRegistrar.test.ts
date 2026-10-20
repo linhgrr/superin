@@ -113,3 +113,25 @@ test("a register still in flight at logout lands before the unregister", async (
   await logout;
   expect(log).toEqual(["register token", "unregister token"]);
 });
+
+// Web only: a register that never settles (a worker that never activates) gives up on its own clock, so a later
+// logout does not wait out a second five seconds behind it.
+test("a register that never settles does not hold up a logout started after its own give-up", async () => {
+  vi.useFakeTimers();
+  try {
+    const api = new FakeDeviceApi();
+    let calls = 0;
+    const registrar = new PushRegistrar(api, () =>
+      calls++ === 0 ? new Promise<string | null>(() => {}) : Promise.resolve("token"),
+    );
+    registrar.registerCurrentToken();
+    await vi.advanceTimersByTimeAsync(6_000);
+    let done = false;
+    void registrar.unregisterCurrentToken().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(done).toBe(true);
+    expect(api.unregistered).toEqual(["token"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
 import type { Appearance } from "@/platform/theme";
 import { ChoiceDialog, ConfirmDialog } from "@/platform/ui/Dialog";
+import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
@@ -174,15 +175,21 @@ export function ProfileScreen({
             headline in red: the group's last row, easing in and out (ProfileScreen.kt). */}
         <AnimatePresence initial={false}>
           {row && (
-            <motion.div key="notifications" {...rowMotion}>
-              <InsetRow
-                title={t("settings_notifications_off")}
-                subtitle={t(row.bodyKey)}
-                tone="red"
-                chevron={row.tap}
-                separator
-                onClick={row.tap ? onEnableNotifications : undefined}
-              />
+            <motion.div key="notifications" {...rowMotion} className="relative">
+              {/* Off → blocked changes the line and drops the chevron, and the button becomes a plain row (so
+                  nothing inside it survives the swap): the whole row cross-fades, keyed by its line. */}
+              <AnimatePresence mode="popLayout" initial={false}>
+                <FadeSwap key={row.bodyKey}>
+                  <InsetRow
+                    title={t("settings_notifications_off")}
+                    subtitle={t(row.bodyKey)}
+                    tone="red"
+                    chevron={row.tap}
+                    separator
+                    onClick={row.tap ? onEnableNotifications : undefined}
+                  />
+                </FadeSwap>
+              </AnimatePresence>
             </motion.div>
           )}
         </AnimatePresence>

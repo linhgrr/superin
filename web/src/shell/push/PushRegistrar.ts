@@ -6,7 +6,10 @@ import type { DeviceApi } from "./deviceApi";
  * inside getToken, which every registration calls.
  */
 export class PushRegistrar {
-  /** Every register not yet settled: a launch or a grant registers fire-and-forget, and logout waits for them. */
+  /**
+   * Every register not yet settled or given up: a launch or a grant registers fire-and-forget, and logout waits for
+   * them.
+   */
   private inflight: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -20,7 +23,11 @@ export class PushRegistrar {
       const token = await this.currentToken();
       if (token) await this.api.register(token);
     });
-    this.inflight = Promise.all([this.inflight, run]);
+    // Capped by its own give-up: a register that never settles (a worker that never activates) must not hold up
+    // every later logout for the full give-up again.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const capped = Promise.race([run, new Promise<void>((resolve) => (timer = setTimeout(resolve, this.giveUpMs)))]);
+    this.inflight = Promise.all([this.inflight, capped.finally(() => clearTimeout(timer))]);
   }
 
   /**
