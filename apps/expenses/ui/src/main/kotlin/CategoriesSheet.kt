@@ -16,8 +16,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,7 +71,12 @@ private val SheetEdge = Modifier.padding(horizontal = Spacing.screenMargin)
  * editing happens on the second page, not a second sheet. Delete asks first and then closes the
  * whole sheet: its Undo is the screen's snackbar, which a sheet's scrim would hide.
  *
+ * Back, and the edit page's back arrow, return to the list without asking, even with unsaved
+ * edits: nothing has been written, and the page is one tap away. Only leaving the whole sheet
+ * (scrim, swipe) asks "Discard changes?".
+ *
  * @param error a failed save, shown on the edit page; [ExpensesScreen] passes it only once Save was tried.
+ * @param onPageChange called whenever the page changes, so the screen can drop the last page's error.
  */
 @Composable
 internal fun CategoriesSheet(
@@ -80,10 +87,21 @@ internal fun CategoriesSheet(
     onUpdate: (String, CategoryIn, () -> Unit) -> Unit,
     onDelete: (CategoryOut) -> Unit,
     onDismiss: () -> Unit,
+    onPageChange: () -> Unit = {},
 ) {
     // null: the list; NEW_CATEGORY: the add page; else the key being edited. Saved across rotation.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // A failed write's error belongs to the page that tried it, so every page change drops it.
+    val currentOnPageChange by rememberUpdatedState(onPageChange)
+    fun go(to: String?) {
+        if (to == page) return
+        page = to
+        currentOnPageChange()
+    }
     val editing = categories.firstOrNull { it.key == page }
+    // A stored category that left the list (deleted elsewhere, then reloaded) has no page to edit.
+    val vanished = page != null && page != NEW_CATEGORY && editing == null
+    LaunchedEffect(vanished) { if (vanished) go(null) }
     var name by rememberSaveable(page) { mutableStateOf(editing?.name.orEmpty()) }
     var emoji by rememberSaveable(page) { mutableStateOf(editing?.emoji.orEmpty()) }
     val dirty = page != null && (name != editing?.name.orEmpty() || emoji != editing?.emoji.orEmpty())
@@ -91,7 +109,7 @@ internal fun CategoriesSheet(
 
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         // Back on the edit page goes back to the list, as its arrow does; on the list it closes the sheet.
-        BackHandler(enabled = page != null) { page = null }
+        BackHandler(enabled = page != null) { go(null) }
         AnimatedContent(
             page,
             transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
@@ -100,7 +118,7 @@ internal fun CategoriesSheet(
             // The outgoing page only fades on screen; one page is read aloud.
             val pageModifier = Modifier.semanticsOnlyWhen(shown == page)
             if (shown == null) {
-                CategoryList(categories, canAdd, onOpen = { page = it }, modifier = pageModifier)
+                CategoryList(categories, canAdd, onOpen = ::go, modifier = pageModifier)
             } else {
                 CategoryEditPage(
                     key = shown,
@@ -110,16 +128,11 @@ internal fun CategoriesSheet(
                     emoji = emoji,
                     onEmoji = { emoji = it },
                     error = error,
-                    onBack = { page = null },
+                    onBack = { go(null) },
                     onSave = {
                         val input = CategoryIn(name = name.trim().ifEmpty { null }, emoji = emoji.ifEmpty { null })
-                        if (shown ==
-                            NEW_CATEGORY
-                        ) {
-                            onCreate(input) { page = null }
-                        } else {
-                            onUpdate(shown, input) { page = null }
-                        }
+                        val isNew = shown == NEW_CATEGORY
+                        if (isNew) onCreate(input) { go(null) } else onUpdate(shown, input) { go(null) }
                     },
                     onRestoreName = { name = "" },
                     onDelete = { confirming = true },
@@ -169,7 +182,10 @@ internal fun nextEmoji(old: String, typed: String): String = firstGrapheme(typed
 @Composable
 internal fun addCategoryLabel(): String = "＋ " + stringResource(R.string.expenses_category_add)
 
-/** The emoji field: the system emoji keyboard, one grapheme, the glyph the category falls back to as its placeholder. */
+/**
+ * The emoji field. Android cannot force the emoji keyboard, so any text is accepted and
+ * [nextEmoji] keeps one grapheme of it; the placeholder is the glyph the category falls back to.
+ */
 @Composable
 internal fun EmojiField(emoji: String, onEmoji: (String) -> Unit, fallbackGlyph: Int, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.expenses_category_field_emoji)
@@ -305,9 +321,13 @@ private fun CategoryEditPage(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isNew = key == NEW_CATEGORY
+    val titleRes = if (isNew) R.string.expenses_category_new else R.string.expenses_category_edit
     val isDefault = category?.isDefault == true
     val canSave = isDefault || name.isNotBlank()
     val default = DefaultCategory.of(key)
+    // Other is where a deleted category's expenses go, so it stays.
+    val canDelete = !isNew && category != null && key != OTHER_KEY
     Column(
         modifier
             .fillMaxWidth()
@@ -324,15 +344,7 @@ private fun CategoryEditPage(
                 )
             }
             Text(
-                stringResource(
-                    if (category ==
-                        null
-                    ) {
-                        R.string.expenses_category_new
-                    } else {
-                        R.string.expenses_category_edit
-                    },
-                ),
+                stringResource(titleRes),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -372,8 +384,7 @@ private fun CategoryEditPage(
         }
         AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, SheetEdge) }
 
-        // Other is where a deleted category's expenses go, so it stays.
-        if (category != null && category.key != OTHER_KEY) {
+        if (canDelete) {
             TextButton(
                 onClick = onDelete,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

@@ -1,5 +1,8 @@
 package com.superin.apps.expenses
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -129,6 +132,20 @@ class CategoriesSheetTest {
         compose.onNode(hasSetTextAction() and hasText("☕")).performTextReplacement("☕🍜")
         compose.onNodeWithText(string(R.string.expenses_save)).performClick()
         assertEquals(CategoryIn(name = "Coffee", emoji = "🍜"), sent)
+    }
+
+    @Test
+    fun `a category deleted elsewhere while its page is open sends the sheet back to the list`() {
+        var categories by mutableStateOf(cats)
+        compose.setContent {
+            SuperinTheme { CategoriesSheet(categories, true, null, { _, _ -> }, { _, _, _ -> }, {}, {}) }
+        }
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_edit)).assertIsDisplayed()
+
+        categories = cats.filterNot { it.key == "c1a2b3c4" }
+        compose.onNodeWithText(string(R.string.expenses_categories_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_category_edit)).assertDoesNotExist()
     }
 
     @Test

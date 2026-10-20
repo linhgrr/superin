@@ -107,7 +107,8 @@ internal data class ExpenseDraft(
             e.amount,
             e.currency,
             e.title,
-            e.category.takeIf { key -> categories.any { it.key == key } } ?: OTHER_KEY,
+            // An empty list is no evidence: nothing loaded says the key is gone.
+            e.category.takeIf { key -> categories.isEmpty() || categories.any { it.key == key } } ?: OTHER_KEY,
             LocalDate.parse(e.spentOn),
         )
     }
@@ -156,7 +157,8 @@ internal fun ExpenseEditorSheet(
     // The create answers after a round trip: select the new key on the draft as it is then, not as it was.
     val currentDraft by rememberUpdatedState(draft)
 
-    SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
+    // A half-typed new category is an edit too: leaving asks before throwing it away.
+    SuperinEditorSheet(dirty = dirty || newName.isNotBlank(), onDismiss = onDismiss) {
         // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
             Modifier
@@ -229,7 +231,7 @@ internal fun ExpenseEditorSheet(
                     )
                 }
                 if (canAddCategory) {
-                    CapsuleChip(selected = false, onClick = { adding = !adding }, label = addCategoryLabel())
+                    CapsuleChip(selected = adding, onClick = { adding = !adding }, label = addCategoryLabel())
                 }
             }
 

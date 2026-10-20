@@ -198,8 +198,16 @@ fun ExpensesScreen(
         if (actionAttempted) onErrorShown()
     }
 
+    // The same for the categories sheet.
+    fun closeCategories() {
+        managing = false
+        if (categoryAttempted) onErrorShown()
+    }
+
     LaunchedEffect(editExpenseId, items) {
         val expense = items?.find { it.id == editExpenseId } ?: return@LaunchedEffect
+        // Sheets never stack: a card's Edit replaces the categories sheet.
+        if (managing) closeCategories()
         openEditor(expense)
         onEditConsumed()
     }
@@ -342,9 +350,13 @@ fun ExpensesScreen(
                 onUpdateCategory(key, input, done)
             },
             onDelete = ::deleteCategory,
-            onDismiss = {
-                managing = false
-                if (categoryAttempted) onErrorShown()
+            onDismiss = ::closeCategories,
+            // A failed write's error stays on the page that tried it, not on the next one.
+            onPageChange = {
+                if (categoryAttempted) {
+                    onErrorShown()
+                    categoryAttempted = false
+                }
             },
         )
     }

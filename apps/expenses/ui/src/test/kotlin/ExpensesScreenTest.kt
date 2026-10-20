@@ -133,6 +133,7 @@ private fun ExpensesScreenUnderTest(
     onUpdateCategory: (String, CategoryIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDeleteCategory: (String, (CategoryDeleted) -> Unit) -> Unit = { _, _ -> },
     onRestoreCategory: (CategoryDeleted) -> Unit = {},
+    onErrorShown: () -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -154,7 +155,7 @@ private fun ExpensesScreenUnderTest(
                 onUpdateCategory = onUpdateCategory,
                 onDeleteCategory = onDeleteCategory,
                 onRestoreCategory = onRestoreCategory,
-                onErrorShown = {},
+                onErrorShown = onErrorShown,
             )
         }
     }
@@ -462,26 +463,63 @@ class ExpensesScreenTest {
     }
 
     @Test
-    fun `the editor's chips are the user's categories, and Add creates one inline`() {
+    fun `the editor's chips are the user's categories, and Add creates one inline and selects it`() {
         var created: CategoryIn? = null
+        var saved: ExpenseIn? = null
         compose.setContent {
             ExpensesScreenUnderTest(
                 ScreenState.Data(content()),
+                onCreate = { input, _ -> saved = input },
                 onCreateCategory = { input, done ->
                     created = input
                     done(CategoryOut("c9", "Pets", null, false))
                 },
             )
         }
+        val nameField = hasSetTextAction() and hasText(string(R.string.expenses_category_field_name))
         compose.onNodeWithText(string(R.string.expenses_add)).performClick()
         compose.onNodeWithText("Coffee", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("＋ " + string(R.string.expenses_category_add), useUnmergedTree = true)
             .performScrollTo()
             .performClick()
-        compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
-            .performTextInput("Pets")
+        compose.onNode(nameField).performTextInput("Pets")
         compose.onNodeWithText(string(R.string.expenses_category_add)).performClick()
         assertEquals(CategoryIn(name = "Pets", emoji = null), created)
+        // The row closes once the category exists...
+        compose.onNode(nameField).assertDoesNotExist()
+
+        // ...and the expense is saved under it.
+        compose.onNodeWithText(string(R.string.expenses_field_amount)).performTextInput("3")
+        compose.onNodeWithText(string(R.string.expenses_field_title)).performTextInput("Kibble")
+        saveButton().performClick()
+        assertEquals("c9", saved?.category)
+    }
+
+    @Test
+    fun `a failed save's error stays on its page of the categories sheet`() {
+        val limit = UserMessage(R.string.expenses_category_limit)
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                state,
+                // What a failed create looks like from here: no callback, an error on the state.
+                onCreateCategory = { _, _ -> state = ScreenState.Data(content(), error = limit) },
+                onErrorShown = { state = ScreenState.Data(content()) },
+            )
+        }
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).performClick()
+        compose.onNodeWithText("＋ " + string(R.string.expenses_category_add)).performClick()
+        compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
+            .performTextInput("Pets")
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_limit)).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_back)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_edit)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_category_limit)).assertDoesNotExist()
     }
 
     @Test

@@ -26,6 +26,8 @@ class ExpenseEditorTest {
         assertEquals("food", ExpenseDraft.of(lunch, cats).category)
         // Deleted while the month was loaded: the server moved it to Other, and a dead key would fail Save.
         assertEquals(OTHER_KEY, ExpenseDraft.of(lunch.copy(category = "c1a2b3c4"), cats).category)
+        // No categories loaded is no evidence that the key is gone.
+        assertEquals("c1a2b3c4", ExpenseDraft.of(lunch.copy(category = "c1a2b3c4"), emptyList()).category)
     }
 
     @Test
