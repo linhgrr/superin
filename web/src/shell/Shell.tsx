@@ -6,6 +6,7 @@ import { appNameOf } from "@/platform/appIdentity";
 import { toUserMessage } from "@/platform/errors";
 import { clearCardControllers } from "@/platform/PluginController";
 import { routeOf } from "@/platform/routes";
+import { idbKv } from "@/platform/session";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
@@ -28,6 +29,8 @@ import { DetailChrome } from "./DetailChrome";
 import { litTab, screenOf } from "./navigation";
 import { loadLanguage, localesFor, saveLanguage, type Language } from "./profile/language";
 import { ProfileRoute } from "./profile/ProfileScreen";
+import { onNotificationOpen } from "./push/push";
+import { PUSH_LOCALE_KEY } from "./push/swHandlers";
 import { back, navigate, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
@@ -144,6 +147,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     if (sheetFor === null) navigate("billing");
   });
   useEffect(() => services.storeApps.onOpenBilling(onOpenBilling), [services]);
+  // A notification tapped while the app is open (the worker's openRoute). A tab replaces; anything else pushes, so
+  // Back returns where the user was.
+  useEffect(() => onNotificationOpen((r) => navigate(r, { replace: screenOf(r).kind === "tab" })), []);
   const openBilling = useCallback(() => navigate("billing"), []);
   // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
   useEffect(() => {
@@ -221,6 +227,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 {...settings}
                 onSignOut={signOut}
                 onUpgrade={() => navigate("billing")}
+                push={services.push}
               />
             ) : screen.tab === "store" ? (
               <StoreRoute
@@ -336,6 +343,8 @@ export default function Shell() {
   const translator = useMemo(() => makeTranslator(pickLocale(localesFor(language, navigator.languages))), [language]);
   useEffect(() => {
     document.documentElement.lang = translator.locale;
+    // The service worker words pushes in this language, and it cannot read localStorage.
+    idbKv.set(PUSH_LOCALE_KEY, translator.locale).catch(() => {});
   }, [translator]);
   // Mounted once here: it themes the signed-out screens too, and Profile's selector shares it.
   const [appearance, setAppearance] = useAppearance();

@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
+import en from "@/generated/strings/en.json";
+import viJson from "@/generated/strings/vi.json";
 import { flush } from "@/platform/fakeHttp";
-import { onNotificationOpen, Push, pushOffered, pushStatus, type PushEnv, type PushStatus } from "./push";
+import { notificationsRowOf, onNotificationOpen, Push, pushOffered, pushStatus, type PushEnv, type PushStatus } from "./push";
 import { OPEN_MESSAGE } from "./swHandlers";
 
 const ENV: PushEnv = { configured: true, standalone: true, supported: true, permission: "default" };
@@ -127,5 +129,30 @@ test("a notification tapped while the app is open hands its route over, and noth
     expect(routes).toEqual(["plugin/todo"]);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+// ProfileScreenTest.kt's notifications row, as the status it reads (the Compose half is the report checklist).
+test("with notifications off, the row asks for the permission", () => {
+  expect(notificationsRowOf("off")).toEqual({ bodyKey: "settings_notifications_off_body", tap: true });
+});
+
+test("the notifications row is absent while they are on, or while push is not set up", () => {
+  expect(notificationsRowOf("on")).toBeNull();
+  expect(notificationsRowOf("unavailable")).toBeNull();
+});
+
+test("refused, the row says where Settings is and asks nothing", () => {
+  expect(notificationsRowOf("blocked")).toEqual({ bodyKey: "settings_notifications_blocked_body", tap: false });
+});
+
+test("in a browser tab, the row explains Add to Home Screen and asks nothing", () => {
+  expect(notificationsRowOf("needsInstall")).toEqual({ bodyKey: "settings_notifications_install_body", tap: false });
+});
+
+test("every row's words exist in both languages", () => {
+  for (const s of ["off", "blocked", "needsInstall"] as const) {
+    const key = notificationsRowOf(s)!.bodyKey;
+    expect(key in en.strings && key in viJson.strings, key).toBe(true);
   }
 });

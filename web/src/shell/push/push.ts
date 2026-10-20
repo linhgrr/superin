@@ -108,3 +108,20 @@ export function onNotificationOpen(fn: (route: string) => void): () => void {
   container.startMessages();
   return () => container.removeEventListener("message", listener);
 }
+
+/**
+ * Profile's notifications row for a status (ProfileScreen.kt's row, plus the web's other two ways to be off); null
+ * hides it. The headline is always settings_notifications_off. Only `off` is tappable: the web cannot open Settings.
+ */
+export function notificationsRowOf(status: PushStatus): { bodyKey: string; tap: boolean } | null {
+  switch (status) {
+    case "off":
+      return { bodyKey: "settings_notifications_off_body", tap: true };
+    case "blocked":
+      return { bodyKey: "settings_notifications_blocked_body", tap: false };
+    case "needsInstall":
+      return { bodyKey: "settings_notifications_install_body", tap: false };
+    default:
+      return null;
+  }
+}

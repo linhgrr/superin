@@ -112,6 +112,8 @@
     <string name="settings_appearance_dark">Tối</string>
     <string name="settings_notifications_off">Thông báo đang tắt</string>
     <string name="settings_notifications_off_body">Nhắc việc sẽ không đến máy này. Chạm để bật.</string>
+    <string name="settings_notifications_install_body">Thêm Superin vào Màn hình chính để nhận nhắc việc: chạm Chia sẻ, rồi Thêm vào MH chính.</string>
+    <string name="settings_notifications_blocked_body">Bật lại trong Cài đặt, rồi Thông báo, rồi Superin.</string>
     <string name="settings_privacy">Chính sách quyền riêng tư</string>
     <string name="settings_terms">Điều khoản sử dụng</string>
     <string name="legal_lang">vi</string>

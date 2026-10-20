@@ -140,6 +140,8 @@
   "settings_appearance_dark": "Dark",
   "settings_notifications_off": "Notifications are off",
   "settings_notifications_off_body": "Reminders won't reach this device. Tap to turn on.",
+  "settings_notifications_install_body": "Add Superin to your Home Screen to get reminders: tap Share, then Add to Home Screen.",
+  "settings_notifications_blocked_body": "Turn them on in Settings, then Notifications, then Superin.",
   "settings_privacy": "Privacy policy",
   "settings_terms": "Terms of use",
   "legal_lang": "en",
