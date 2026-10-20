@@ -31,7 +31,11 @@ new Serwist({
   clientsClaim: true,
   // Hash routing: every navigation is "/", which the precache answers through its index.html. Anything else falls
   // back to the shell. Only with a manifest: Serwist throws for a fallback it has not precached (`npm run dev`).
-  precacheOptions: manifest?.length ? { navigateFallback: "/index.html" } : undefined,
+  // The page asks for `/favicon.ico?favicon.<hash>.ico`: that parameter is dropped to find the precached
+  // `/favicon.ico` (Serwist's own two defaults kept).
+  precacheOptions: manifest?.length
+    ? { navigateFallback: "/index.html", ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^favicon\./] }
+    : undefined,
 }).addEventListeners();
 
 const locale = async (): Promise<Locale> => {

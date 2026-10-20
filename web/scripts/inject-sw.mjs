@@ -11,8 +11,9 @@ const { count, size, warnings } = await injectManifest({
   // deployment's files, so a chunk left out is one an offline page, or an older one, can never get. The RSC .txt
   // payloads, which a hash-routed export never fetches, stay out.
   globPatterns: ["**/*.{html,js,css,ttf,webp,png,ico,webmanifest}"],
-  // Never the worker itself.
-  globIgnores: ["sw.js"],
+  // Never the worker itself, nor what nothing requests: the not-found pages (hash routing has no 404) and the hashed
+  // favicon copy (the page's `/favicon.ico?favicon.<hash>.ico` is answered by `favicon.ico`, see sw.ts).
+  globIgnores: ["sw.js", "404.html", "_not-found.html", "_next/static/media/favicon*.ico"],
 });
 // A file skipped (over the 2 MiB cap) would break the offline boot without a sound: fail the build instead.
 if (warnings.length > 0) throw new Error(`sw precache: ${warnings.join("; ")}`);

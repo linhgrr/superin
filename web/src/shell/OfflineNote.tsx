@@ -30,7 +30,8 @@ export function OfflineNote() {
           <motion.p
             key="offline"
             initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
+            // Enters a beat behind the 200 ms lift of what sits above the bar, so it never shows under it.
+            animate={{ opacity: 1, y: 0, transition: { ...fast, delay: 0.1 } }}
             exit={{ opacity: 0, y: 8 }}
             transition={fast}
             className="mb-2 h-8 max-w-full truncate rounded-full border border-hairline bg-frosted px-4 text-label-medium leading-8 text-label2 backdrop-blur-xl"
