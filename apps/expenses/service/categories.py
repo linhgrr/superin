@@ -7,6 +7,7 @@ from contextlib import suppress
 
 from beanie import PydanticObjectId
 from beanie.operators import In, Set
+from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
 from server.sdk import AppContext, AppError
@@ -126,8 +127,8 @@ async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
     if key == OTHER:
         raise AppError("expenses_category_locked", status_code=409)
     row = await _row(ctx, key)
-    # The category goes first, so no write after this can validate against the key: the
-    # expenses found below are all there will be.
+    # The category goes first, so a write that starts after this cannot validate against the key.
+    # One already in flight may still keep it; clients render such an expense as Other.
     gone = await ctx.repo(ExpenseCategory).delete(str(row.id))
     if gone is None:
         raise _not_found()
@@ -149,9 +150,22 @@ async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
 async def restore_category(ctx: AppContext, key: str, body: CategoryDeleted) -> ExpenseCategory:
     if body.category.key != key:
         raise _not_found()
+    # The body is the client's word: check all of it before restore() claims the one-time marker.
+    try:
+        fields = CategoryIn(name=body.category.name, emoji=body.category.emoji)
+    except ValidationError:
+        raise AppError("expenses_category_name_required", status_code=422) from None
+    if key not in DEFAULTS and not custom_categories_on():
+        raise AppError("expenses_custom_categories_off", status_code=403)
+    live = await category_keys(ctx)
+    if key in live:
+        # Nothing to bring back: the key is already in use (a second Undo, or another user's marker).
+        raise _not_found()
+    if len(live) >= CATEGORY_CAP:
+        raise AppError("expenses_category_limit", status_code=409)
     # ScopedRepo.restore brings back only a document this user deleted, once (wave-2 §1.4).
     row = await ctx.repo(ExpenseCategory).restore(
-        body.id, key=key, name=body.category.name, emoji=body.category.emoji, position=body.position
+        body.id, key=key, name=fields.name, emoji=fields.emoji, position=body.position
     )
     if row is None:
         raise _not_found()

@@ -145,3 +145,37 @@ async def test_undoing_an_expense_delete_after_its_category_went_lands_in_other(
         f"{EXPENSES}/{row['id']}/restore", json=lunch() | {"spent_on": gone["spent_on"]}
     )
     assert restored.status_code == 200 and restored.json()["category"] == "other"
+
+
+async def _deleted_food(client) -> dict:
+    return (await client.delete(f"{CATS}/food")).json()
+
+
+async def _still_restorable(client, body: dict) -> None:
+    restored = await client.post(f"{CATS}/food/restore", json=body)
+    assert restored.status_code == 200 and restored.json()["key"] == "food"
+
+
+async def test_restore_refuses_a_custom_key_while_the_switch_is_off_and_keeps_the_undo(expenses_client):
+    body = await _deleted_food(expenses_client)
+    forged = body | {"category": body["category"] | {"key": "cabcd1234"}}
+    r = await expenses_client.post(f"{CATS}/cabcd1234/restore", json=forged)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "expenses_custom_categories_off"
+    await _still_restorable(expenses_client, body)
+
+
+@pytest.mark.parametrize("name", ["x" * 41, "   "])
+async def test_restore_refuses_a_bad_name_and_keeps_the_undo(expenses_client, name):
+    body = await _deleted_food(expenses_client)
+    forged = body | {"category": body["category"] | {"name": name}}
+    assert (await expenses_client.post(f"{CATS}/food/restore", json=forged)).status_code == 422
+    await _still_restorable(expenses_client, body)
+
+
+async def test_restore_refuses_a_key_that_is_live_and_keeps_the_undo(expenses_client, custom_on):
+    body = await _deleted_food(expenses_client)
+    await expenses_client.put(f"{CATS}/bills", json={"name": "Rent", "emoji": None})
+    forged = body | {"category": body["category"] | {"key": "bills"}}
+    r = await expenses_client.post(f"{CATS}/bills/restore", json=forged)
+    assert r.status_code == 404
+    await _still_restorable(expenses_client, body)
