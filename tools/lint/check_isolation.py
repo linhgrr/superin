@@ -464,7 +464,9 @@ def check_web_sources(web_src: Path) -> list[str]:
                     continue  # bare package
                 if registry:
                     if not any(_within(target, ok) for ok in ("apps", "platform", "generated")):
-                        out.append(f"{src}: registry web import '{spec}' — registry chỉ được @/apps, @/platform và @/generated")
+                        out.append(
+                            f"{src}: registry web import '{spec}' — registry chỉ được @/apps, @/platform và @/generated"
+                        )
                 elif area == "apps":
                     if not any(_within(target, ok) for ok in ("platform", "generated", own)):
                         out.append(
