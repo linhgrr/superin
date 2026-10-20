@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { deviceTimeZone, formatDateTimeAbbrev, instantOf } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
+import { useOnline } from "@/platform/online";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
 import { CapsuleSegmentedControl } from "@/platform/ui/CapsuleSegmentedControl";
@@ -37,6 +38,7 @@ type Deadline = { task: TodoTask; value: string };
 export function TodoRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
   const c = usePluginController(() => new TodoController(createTodoApi(platform.http)));
   const state = useControllerState(c);
+  const online = useOnline();
   const [filter, setFilter] = useState<TodoFilter>("all");
   const [draft, setDraft] = useState("");
   const [deadline, setDeadline] = useState<Deadline | null>(null);
@@ -74,6 +76,7 @@ export function TodoRoute({ platform, params }: { platform: PlatformContext; par
       timeZone={timeZone}
       filter={filter}
       draft={draft}
+      online={online}
       deadline={deadline}
       onRefresh={() => c.refresh()}
       onFilter={setFilter}
@@ -101,7 +104,7 @@ export function TodoRoute({ platform, params }: { platform: PlatformContext; par
  * @param deadline the task the deadline dialog is open for, with its field's value; null when closed.
  */
 export function TodoScreen({
-  state, refreshing, highlightedTaskId, now, timeZone, filter, draft, deadline,
+  state, refreshing, highlightedTaskId, now, timeZone, filter, draft, online, deadline,
   onRefresh, onFilter, onDraft, onAdd, onToggle, onDelete, onLoadMore,
   onEditDeadline, onClearDeadline, onDeadlineValue, onSaveDeadline, onDismissDeadline,
 }: {
@@ -112,6 +115,8 @@ export function TodoScreen({
   timeZone: string;
   filter: TodoFilter;
   draft: string;
+  /** False while the browser is offline: the "+" rests; Return still reaches the controller, which refuses it. */
+  online: boolean;
   deadline: Deadline | null;
   onRefresh(): void;
   onFilter(f: TodoFilter): void;
@@ -137,7 +142,7 @@ export function TodoScreen({
           placeholder={t("todo_input_placeholder")}
           onSubmit={onAdd}
           leading={
-            <CircleButton label={t("todo_cd_add")} disabled={!canAdd} onClick={onAdd}>
+            <CircleButton label={t("todo_cd_add")} disabled={!canAdd || !online} onClick={onAdd}>
               <Icon name="superin_ic_add" />
             </CircleButton>
           }

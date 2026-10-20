@@ -18,6 +18,11 @@ export class RemindersController extends PluginController<RemindersContent> {
     super(REMINDERS_MESSAGES);
   }
 
+  /** The whole list, kept for offline (Plan 5). */
+  protected override snapshotKey(): string | null {
+    return "reminders";
+  }
+
   /** Replaces the list with the server's own (already sorted) order, unless a mutation landed meanwhile. */
   refresh(): void {
     const expectedRevision = this.mutationRevision;

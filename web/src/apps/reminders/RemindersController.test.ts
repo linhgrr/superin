@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json, noContent } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, noContent } from "@/platform/fakeHttp";
 import type { ScreenState } from "@/platform/screenState";
 import { createRemindersApi, type Reminder } from "./remindersApi";
 import { RemindersController, type RemindersContent } from "./RemindersController";
@@ -171,4 +171,16 @@ test("a failed refresh over a loaded list is a reload failure", async () => {
   await flush();
   expect(data(c).reloadFailed).toBe(true);
   expect(ids(c)).toEqual(["1"]);
+});
+
+test("the list is saved under reminders, and a cold open paints it before the server answers", async () => {
+  const saved = memSnapshots();
+  const first = await make(() => list(reminder("r1", "2026-10-06T09:00:00Z")));
+  first.c.refresh();
+  await flush();
+  expect(saved.get("reminders")).toMatchObject({ value: { items: [{ id: "r1" }] } });
+  const cold = await make(() => new Promise<Response>(() => {}));
+  cold.c.refresh();
+  await flush();
+  expect(ids(cold.c)).toEqual(["r1"]);
 });

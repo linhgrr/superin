@@ -1,4 +1,5 @@
 import { toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { Observable } from "@/platform/PluginController";
 import type { UserMessage } from "@/platform/userMessage";
 import type { TodoApi } from "./todoApi";
@@ -22,6 +23,11 @@ export class TodoCardController extends Observable<TodoCardUi> {
 
   toggle(): void {
     if (this.state.pending) return;
+    // Offline is read-only (spec decision 4): nothing starts, and the card says why.
+    if (!isOnline()) {
+      this.set({ ...this.state, error: OFFLINE_WRITE });
+      return;
+    }
     const target = !this.state.done;
     this.set({ done: target, pending: true, error: null });
     void (async () => {

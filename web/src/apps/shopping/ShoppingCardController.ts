@@ -1,4 +1,5 @@
 import { toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { Observable } from "@/platform/PluginController";
 import type { UserMessage } from "@/platform/userMessage";
 import type { ShoppingApi } from "./shoppingApi";
@@ -27,6 +28,11 @@ export class ShoppingCardController extends Observable<ShoppingCardUi> {
   toggle(id: string): void {
     // One write per row: a second tap while its PATCH is in flight is dropped.
     if (this.state.pending.has(id)) return;
+    // Offline is read-only (spec decision 4): nothing starts, and the card says why.
+    if (!isOnline()) {
+      this.set({ ...this.state, error: OFFLINE_WRITE });
+      return;
+    }
     const target = !this.state.checked.has(id);
     this.set({ checked: toggled(this.state.checked, id, target), pending: toggled(this.state.pending, id, true), error: null });
     void (async () => {

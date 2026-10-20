@@ -50,6 +50,11 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.month = initialMonth !== undefined && initialMonth < current ? initialMonth : current;
   }
 
+  /** One copy per month for offline (Plan 5): a chat card's month opens on its own copy. */
+  protected override snapshotKey(): string | null {
+    return `expenses:${this.month}`;
+  }
+
   refresh(): void {
     this.updateState(refreshing);
     this.load(true);
@@ -120,9 +125,10 @@ export class ExpensesController extends PluginController<ExpensesContent> {
    * load(), which supersedes any older GET in flight so that the newest month wins. One at a time: a write while
    * another is in flight is dropped, so a double tap on Save cannot POST the same expense twice. A failed write
    * reloads nothing and runs no `onSuccess`; a disposed scope reloads nothing: the screen is gone.
+   * Offline it is refused before the flag is taken (refusedOffline): a refused block never runs, so it could not release one.
    */
   private mutate(call: (signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
-    if (this.writing) return;
+    if (this.writing || this.refusedOffline()) return;
     this.writing = true;
     void this.guarded(async (signal) => {
       try {

@@ -1,5 +1,6 @@
 import { createHttp, type Http } from "@/platform/http";
 import { TokenStore, idbKv } from "@/platform/session";
+import { clearSnapshots } from "@/platform/snapshots";
 import { createActivityApi } from "./activity/activityApi";
 import { ActivityController } from "./activity/ActivityController";
 import { AuthService } from "./auth/authService";
@@ -74,6 +75,8 @@ export function wireServices({ store, chat, storeApps, notifications, activity, 
   // spends it: re-read once a turn settles, and when a refusal says it is gone. Each state is compared
   // with the one before it, so subscribing fires nothing.
   let lastChat = chat.getState();
+  // True only through onSessionStart's own call for a page opened signed in.
+  let opening = true;
   const offs = [
     entitlement.subscribe(() => {
       const next = entitlement.getState()?.premium_active ?? null;
@@ -101,9 +104,18 @@ export function wireServices({ store, chat, storeApps, notifications, activity, 
       profile.signOut();
       // The last user's name and email go here too, not at the sign-out button.
       clearIdentity();
+      // And every offline copy: the next account must never see this one's data (Plan 5).
+      void clearSnapshots();
     }),
-    onSessionStart(store, () => entitlement.signIn()),
+    onSessionStart(store, () => {
+      // A fresh sign-in, not this page opening signed in, clears too: a sign-out killed before its clear finished
+      // must not hand the next account the last one's copies. Called before any of the session's loads starts, and
+      // IndexedDB runs one store's transactions in the order they were opened, so no read of theirs sees the old copies.
+      if (!opening) void clearSnapshots();
+      entitlement.signIn();
+    }),
   ];
+  opening = false;
   return () => offs.forEach((off) => off());
 }
 

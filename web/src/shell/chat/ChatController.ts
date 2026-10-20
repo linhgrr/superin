@@ -1,8 +1,10 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { ApiError, toUserMessage } from "@/platform/errors";
-import { failing, type ScreenState } from "@/platform/screenState";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
+import { failing, loadFailed, type ScreenState } from "@/platform/screenState";
 import { serverTimeMillis } from "@/platform/serverTime";
+import { canSnapshot, deleteSnapshot, readSnapshot, snapshotEpoch, writeSnapshot } from "@/platform/snapshots";
 import type { UserMessage } from "@/platform/userMessage";
 import type { ChatApi, ReportReason } from "./chatApi";
 import {
@@ -12,6 +14,12 @@ import {
 
 /** How long a dropped stream waits before asking again: long enough for a network blip to pass. */
 const REATTACH_DELAY_MS = 1000;
+
+/** The history sheet's first page, kept for offline (Plan 5). */
+const HISTORY_SNAPSHOT = "shell:chat-history";
+/** One conversation's transcript, kept for offline: saved when it loads and when a turn in it ends. */
+const conversationKey = (id: string) => `shell:chat:${id}`;
+type SavedConversation = { messages: ChatMessage[]; cursor: string | null };
 
 type HistoryData = Extract<ScreenState<ChatHistoryContent>, { kind: "data" }>;
 
@@ -32,6 +40,8 @@ export class ChatController {
   private listeners = new Set<() => void>();
   private scope = new AbortController();
   private conversationId: string | null = null;
+  /** The transcript on screen is the offline copy, not the server's answer: reconnect reads it again. */
+  private fromCopy = false;
   private generation = 0;
   /** The turn whose answer was lost, for retry(); null once retried or left. */
   private failedTurn: Turn | null = null;
@@ -65,6 +75,11 @@ export class ChatController {
   send(text: string): void {
     // One turn at a time: a second stream would interleave its deltas into the same reply bubble.
     if (this.state.streaming || text.trim() === "") return;
+    // Offline is read-only (spec decision 4): nothing is sent and no bubble appears; the error row says why.
+    if (!isOnline()) {
+      this.update((s) => ({ ...s, error: OFFLINE_WRITE }));
+      return;
+    }
     const trimmed = text.trim();
     // The turn's key first: tests pin it as the first uuid a send draws.
     const key = this.uuid();
@@ -83,6 +98,11 @@ export class ChatController {
   retry(): void {
     const turn = this.failedTurn;
     if (!turn || this.state.streaming) return;
+    // Offline the turn stays failed, its Retry still offered for when the connection is back.
+    if (!isOnline()) {
+      this.update((s) => ({ ...s, error: OFFLINE_WRITE }));
+      return;
+    }
     this.failedTurn = null;
     this.update((s) => ({
       ...s,
@@ -139,6 +159,13 @@ export class ChatController {
               ? s.messages
               : s.messages.map((m) => (m.displayKey === key ? { ...m, steps: failUnresolvedSteps(m.steps) } : m)),
           }));
+          // The transcript as it now stands is its conversation's offline copy, unless the turn failed (its error
+          // row or the quota row is up): an unsent message must not be saved as if it were sent.
+          const id = this.conversationId;
+          const failed = this.state.error !== null || this.state.quotaExhausted;
+          if (id !== null && !failed && this.generation === generation) {
+            void writeSnapshot(conversationKey(id), { messages: this.state.messages, cursor: this.state.messageCursor });
+          }
         }
       }
     });
@@ -201,21 +228,34 @@ export class ChatController {
     this.update((s) => ({ ...s, messages: s.messages.filter((m) => m.displayKey !== key) }));
   }
 
-  /** Opens the history sheet on its first page; also the retry path out of its error state. */
+  /** Opens the history sheet on its first page; also the retry path out of its error state. The list saved last
+   *  time shows at once; offline it is the list. */
   openHistory(): void {
     this.update((s) => ({ ...s, history: { kind: "loading" } }));
     this.launch(async (signal) => {
-      let loaded: ScreenState<ChatHistoryContent>;
+      if (canSnapshot()) {
+        const saved = await readSnapshot<ChatHistoryContent>(HISTORY_SNAPSHOT);
+        if (signal.aborted) return;
+        if (saved !== undefined) {
+          this.update((s) => (s.history?.kind === "loading" ? { ...s, history: { kind: "data", value: saved } } : s));
+        }
+      }
+      let next: (h: ScreenState<ChatHistoryContent>) => ScreenState<ChatHistoryContent>;
+      let loaded: ChatHistoryContent | null = null;
       try {
         const page = await this.api.conversations();
-        loaded = { kind: "data", value: { items: toRows(page), nextCursor: page.next_cursor ?? null } };
+        const content: ChatHistoryContent = { items: toRows(page), nextCursor: page.next_cursor ?? null };
+        loaded = content;
+        next = () => ({ kind: "data", value: content });
       } catch (e) {
-        // Always from loading, so there is no standing content for failing() to keep.
-        loaded = { kind: "error", message: toUserMessage(e) };
+        // From loading this is the sheet's error state; over the saved list, its error line, or nothing offline.
+        const message = toUserMessage(e);
+        next = (h) => loadFailed(h, message, !isOnline(), false);
       }
       if (signal.aborted) return;
       // A sheet closed while the page was in flight stays closed.
-      this.update((s) => (s.history === null ? s : { ...s, history: loaded }));
+      this.update((s) => (s.history === null ? s : { ...s, history: next(s.history) }));
+      if (loaded !== null) void writeSnapshot(HISTORY_SNAPSHOT, loaded);
     });
   }
 
@@ -257,6 +297,11 @@ export class ChatController {
    * on screen is forgotten when it is the one deleted, so the next turn is not sent into a dead id.
    */
   deleteConversation(id: string): void {
+    // Offline the row stays, and the sheet says why over its list, as a failed delete does.
+    if (!isOnline()) {
+      this.update((s) => (s.history?.kind === "data" ? { ...s, history: failing(s.history, OFFLINE_WRITE) } : s));
+      return;
+    }
     this.launch(async (signal) => {
       try {
         await this.api.deleteConversation(id);
@@ -272,38 +317,69 @@ export class ChatController {
         s.history?.kind !== "data"
           ? s
           : { ...s, history: { ...s.history, value: { ...s.history.value, items: s.history.value.items.filter((r) => r.id !== id) } } });
+      // The saved list loses the row too, sheet open or closed, or an offline open would offer it. The epoch is taken
+      // now: a sign-out during the read must not see this write land after its wipe.
+      const since = snapshotEpoch();
+      void readSnapshot<ChatHistoryContent>(HISTORY_SNAPSHOT).then((h) =>
+        h && writeSnapshot(HISTORY_SNAPSHOT, { ...h, items: h.items.filter((r) => r.id !== id) }, since));
+      // and its transcript's copy: the user asked for it to be gone.
+      void deleteSnapshot(conversationKey(id));
       if (this.conversationId === id) this.newConversation();
     });
   }
 
-  /** Replaces the transcript with a stored conversation and adopts its id for the next turn. */
+  /**
+   * Replaces the transcript with a stored conversation and adopts its id for the next turn. Offline, the copy saved
+   * when it last loaded or last had a turn stands in (Plan 5). Online the server's answer is awaited, as before, so
+   * a conversation deleted on another device is never shown back.
+   */
   loadConversation(id: string): void {
     const generation = ++this.generation;
     // The sheet closes now, not on success; its rows are kept to put back if the load fails.
     const kept = this.state.history?.kind === "data" ? this.state.history : null;
     this.update((s) => ({ ...s, loadingOlderMessages: false, history: null }));
     this.launch(async (signal) => {
+      const current = () => !signal.aborted && this.generation === generation;
+      const saved = canSnapshot() && !isOnline() ? await readSnapshot<SavedConversation>(conversationKey(id)) : undefined;
+      if (saved !== undefined && current()) this.showConversation(id, saved.messages, saved.cursor, true);
       try {
         const page = await this.api.messages(id);
         const loaded = page.items.map(toChatMessage);
-        if (signal.aborted || this.generation !== generation) return;
-        this.conversationId = id;
-        this.failedTurn = null;
-        this.update((s) => ({
-          ...s,
-          messages: loaded,
-          error: null,
-          retryable: false,
-          history: null,
-          messageCursor: page.next_cursor ?? null,
-          loadingOlderMessages: false,
-          dismissedSuggestions: [],
-        }));
+        if (!current()) return;
+        this.showConversation(id, loaded, page.next_cursor ?? null, false);
+        void writeSnapshot(conversationKey(id), { messages: loaded, cursor: page.next_cursor ?? null });
       } catch (e) {
-        // The transcript on screen stays exactly as it was: a 404 here is a normal outcome.
-        if (!signal.aborted && this.generation === generation) this.showHistoryError(e, kept, id);
+        // The transcript on screen stays exactly as it was: a 404 here is a normal outcome. Offline over the saved
+        // copy there is nothing to add: the shell's offline note says why.
+        if (current() && !(saved !== undefined && !isOnline())) this.showHistoryError(e, kept, id);
       }
     });
+  }
+
+  /**
+   * Back online: a transcript painted from the offline copy reads the server again, so a message added on another
+   * device shows. Not while the history sheet is open (a load closes it): the user's pick there reads the server.
+   */
+  refreshIfFromCopy(): void {
+    if (this.fromCopy && this.conversationId !== null && this.state.history === null && !this.state.streaming) {
+      this.loadConversation(this.conversationId);
+    }
+  }
+
+  private showConversation(id: string, messages: ChatMessage[], cursor: string | null, fromCopy: boolean): void {
+    this.conversationId = id;
+    this.fromCopy = fromCopy;
+    this.failedTurn = null;
+    this.update((s) => ({
+      ...s,
+      messages,
+      error: null,
+      retryable: false,
+      history: null,
+      messageCursor: cursor,
+      loadingOlderMessages: false,
+      dismissedSuggestions: [],
+    }));
   }
 
   /** Prepends one older page while preserving messages already received live. */
@@ -344,6 +420,7 @@ export class ChatController {
     if (this.conversationId === null && this.state.messages.length === 0) return;
     this.generation++;
     this.conversationId = null;
+    this.fromCopy = false;
     this.failedTurn = null;
     this.update((s) => ({
       ...s,
@@ -369,6 +446,11 @@ export class ChatController {
 
   /** Reports an assistant reply (Play's AI-content policy); the outcome comes back as `notice`. */
   report(messageId: string, reason: ReportReason, note: string): void {
+    // Offline nothing is sent; the outcome line says why.
+    if (!isOnline()) {
+      this.update((s) => ({ ...s, notice: OFFLINE_WRITE }));
+      return;
+    }
     this.launch(async (signal) => {
       let notice: UserMessage;
       try {
@@ -420,6 +502,7 @@ export class ChatController {
     this.scope = new AbortController();
     this.generation++;
     this.conversationId = null;
+    this.fromCopy = false;
     this.failedTurn = null;
     this.update(() => INITIAL_CHAT_STATE);
   }

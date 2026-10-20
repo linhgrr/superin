@@ -21,6 +21,8 @@
   "superin_error_server": "Server error (%1$d).",
   "superin_error_parse": "Could not read the server's response.",
   "superin_error_network": "Connection error.",
+  "superin_offline_banner": "You're offline. Showing saved data.",
+  "superin_offline_write": "Needs a connection.",
   "superin_cd_back": "Back",
   "superin_cd_loading": "Loading",
   "superin_cd_error": "Error",

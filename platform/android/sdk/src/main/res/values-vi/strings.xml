@@ -21,6 +21,8 @@
     <string name="superin_error_server">Lỗi máy chủ (%1$d).</string>
     <string name="superin_error_parse">Lỗi xử lý dữ liệu từ máy chủ.</string>
     <string name="superin_error_network">Lỗi kết nối.</string>
+    <string name="superin_offline_banner">Bạn đang ngoại tuyến. Đang hiện dữ liệu đã lưu.</string>
+    <string name="superin_offline_write">Cần có kết nối mạng.</string>
     <string name="superin_cd_back">Quay lại</string>
     <string name="superin_cd_loading">Đang tải</string>
     <string name="superin_cd_error">Lỗi</string>

@@ -1,5 +1,7 @@
 // Tests only: an Http signed in as "u" over an in-memory session, answering through a handler.
+import { onTestFinished, vi } from "vitest";
 import { createHttp, type Http } from "./http";
+import { setSnapshotTable } from "./snapshots";
 import { TokenStore, type Kv } from "./session";
 
 export const memKv = (): Kv => {
@@ -38,3 +40,23 @@ export async function fakeHttp(
 export const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
+
+/** Stubs navigator.onLine (what isOnline reads) for the rest of the test. */
+export function setOnline(online: boolean): void {
+  vi.stubGlobal("navigator", { onLine: online });
+  onTestFinished(() => void vi.unstubAllGlobals());
+}
+
+/** An in-memory snapshot table for the rest of the test (node has no IndexedDB); returns its entries. */
+export function memSnapshots(): Map<string, unknown> {
+  const map = new Map<string, unknown>();
+  setSnapshotTable({
+    get: async (k) => map.get(k),
+    set: async (k, v) => void map.set(k, v),
+    entries: async () => [...map.entries()],
+    delMany: async (ks) => ks.forEach((k) => map.delete(String(k))),
+    clear: async () => map.clear(),
+  });
+  onTestFinished(() => setSnapshotTable(null));
+  return map;
+}

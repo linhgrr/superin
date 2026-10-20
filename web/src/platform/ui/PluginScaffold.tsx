@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
 import type { IconName } from "@/generated/icons";
+import { useOnline } from "../online";
 import { Icon } from "./Icon";
 
 /**
@@ -8,7 +9,8 @@ import { Icon } from "./Icon";
  * floats 8px above the tab bar, and a spacer lets the last row scroll clear of it. With an iOS keyboard
  * up (`data-keyboard`, useVisualViewport) the tab bar hides and the accessory rides 8px above the
  * keyboard instead, as Android's `ime.union` does. While mounted with an accessory it sets
- * `data-accessory` on <html>, so the shell's snackbar sits above the accessory, not over it.
+ * `data-accessory` on <html>, so the shell's snackbar sits above the accessory, not over it. Offline it
+ * rides above the shell's offline note (`--offline-note`).
  */
 export function PluginScaffold({ accessory, children }: { accessory?: ReactNode; children: ReactNode }) {
   const hasAccessory = !!accessory;
@@ -26,7 +28,7 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
       {hasAccessory && (
         <>
           <div aria-hidden className="h-16 shrink-0" />
-          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] z-10 transition-[bottom] duration-200 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
+          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] z-10 transition-[bottom] duration-200 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
             {accessory}
           </div>
         </>
@@ -38,6 +40,8 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
 /**
  * The accessory as a one-line field (FloatingChrome.kt AccessoryField): an optional `leading` circle
  * outside a frosted capsule. Return submits, except the Enter that commits an IME composition (Telex).
+ * Offline the field stays editable (disabling it would drop focus and the keyboard mid-draft): Return still
+ * submits and the write's controller refuses it, and the caller rests its `leading` add circle (spec decision 4).
  */
 export function AccessoryField({ value, onChange, placeholder, onSubmit, leading, disabled }: {
   value: string;
@@ -73,18 +77,22 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
   );
 }
 
-/** The accessory as one action (FloatingChrome.kt AccessoryButton): "⊕ Add expense" in a frosted capsule. */
+/**
+ * The accessory as one action (FloatingChrome.kt AccessoryButton): "⊕ Add expense" in a frosted capsule.
+ * Offline it rests (spec decision 4: no write starts offline).
+ */
 export function AccessoryButton({ icon, label, onClick, disabled }: {
   icon: IconName;
   label: string;
   onClick(): void;
   disabled?: boolean;
 }) {
+  const online = useOnline();
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
+      disabled={disabled || !online}
       className="group flex min-h-12 w-full items-center gap-2 rounded-full border border-hairline bg-frosted px-5 text-tint backdrop-blur-xl"
     >
       {/* The icon and the label ease to 38%, not the capsule. */}

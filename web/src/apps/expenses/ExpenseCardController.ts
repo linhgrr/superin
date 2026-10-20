@@ -1,4 +1,5 @@
 import { toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { Observable } from "@/platform/PluginController";
 import type { UserMessage } from "@/platform/userMessage";
 import type { Expense, ExpensesApi } from "./expensesApi";
@@ -43,6 +44,11 @@ export class ExpenseCardController extends Observable<ExpenseCardUi> {
   // The pending guard, not a disabled button, absorbs a repeat tap: a write is never doubled.
   private run(block: () => Promise<void>): void {
     if (this.state.pending) return;
+    // Offline is read-only (spec decision 4): nothing starts, and the card says why.
+    if (!isOnline()) {
+      this.set({ ...this.state, error: OFFLINE_WRITE });
+      return;
+    }
     this.set({ ...this.state, pending: true, error: null });
     void (async () => {
       try {

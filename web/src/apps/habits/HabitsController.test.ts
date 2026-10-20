@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json, noContent } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, noContent, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createHabitsApi, type Habit } from "./habitsApi";
 import { doneToday, HabitsController, type HabitsContent } from "./HabitsController";
@@ -319,4 +320,38 @@ test("a reload that lands after a newer one is dropped", async () => {
   await flush();
 
   expect(ids(c)).toEqual(["new"]);
+});
+
+test("offline, a check-in sends nothing, says it needs a connection, and the next one online still goes out", async () => {
+  const { http, seen } = await fakeHttp((req) => json(200, req.method === "GET" ? [habit("1")] : habit("1", { checked_today: true })));
+  const c = new HabitsController(createHabitsApi(http), () => "2026-10-07");
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.toggle("1", "2026-10-07", true);
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET"]);
+  expect(c.getState()).toMatchObject({ kind: "data", error: OFFLINE_WRITE });
+  setOnline(true);
+  c.toggle("1", "2026-10-07", true);
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET", "PUT", "GET"]);
+});
+
+test("the list is saved under habits without the open sheet, and a cold open paints it", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp((req) => json(200, new URL(req.url).pathname.endsWith("/stats") ? STATS : [habit("1")]));
+  const c = new HabitsController(createHabitsApi(http), () => "2026-10-07");
+  c.refresh();
+  await flush();
+  c.openHabit("1");
+  await flush();
+  c.refresh();
+  await flush();
+  expect(saved.get("habits")).toMatchObject({ value: { habits: [{ id: "1" }], today: "2026-10-07", detail: null } });
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new HabitsController(createHabitsApi(silent), () => "2026-10-07");
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toMatchObject({ kind: "data", value: { habits: [{ id: "1" }], detail: null } });
 });

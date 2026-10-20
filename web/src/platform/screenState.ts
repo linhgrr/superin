@@ -21,3 +21,12 @@ export function refreshing<T>(s: ScreenState<T>): ScreenState<T> {
 export function errorShown<T>(s: ScreenState<T>): ScreenState<T> {
   return s.kind === "data" ? { ...s, error: undefined, reloadFailed: false } : s;
 }
+
+/**
+ * A load's failure. Offline over standing content (what the last load or the offline copy showed) it keeps that
+ * content, says nothing and stops the pull's spinner: the shell's offline note already says why (spec decision 4).
+ * Anything else is failing(), with Retry by default.
+ */
+export function loadFailed<T>(s: ScreenState<T>, message: UserMessage, offline: boolean, reload = true): ScreenState<T> {
+  return offline && s.kind === "data" ? { ...s, refreshing: false } : failing(s, message, reload);
+}

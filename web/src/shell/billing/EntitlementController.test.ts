@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { ApiError } from "@/platform/errors";
+import { memSnapshots } from "@/platform/fakeHttp";
 import type { BillingApi, EntitlementOut } from "./billingApi";
 import { EntitlementController } from "./EntitlementController";
 
@@ -91,4 +92,16 @@ test("a newer plan read wins over an older one still in flight", async () => {
   await flush();
 
   expect(c.getState()?.premium_active).toBe(true);
+});
+
+test("until the server answers, the plan saved last time stands; a failed read keeps it", async () => {
+  const saved = memSnapshots();
+  const first = make(async () => PREMIUM_PLAN);
+  first.c.signIn();
+  await flush();
+  expect(saved.get("shell:entitlement")).toMatchObject({ value: PREMIUM_PLAN });
+  const cold = make(() => Promise.reject(new TypeError("Failed to fetch")));
+  cold.c.signIn();
+  await flush();
+  expect(cold.c.getState()).toEqual(PREMIUM_PLAN);
 });

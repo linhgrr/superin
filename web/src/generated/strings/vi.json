@@ -21,6 +21,8 @@
   "superin_error_server": "Lỗi máy chủ (%1$d).",
   "superin_error_parse": "Lỗi xử lý dữ liệu từ máy chủ.",
   "superin_error_network": "Lỗi kết nối.",
+  "superin_offline_banner": "Bạn đang ngoại tuyến. Đang hiện dữ liệu đã lưu.",
+  "superin_offline_write": "Cần có kết nối mạng.",
   "superin_cd_back": "Quay lại",
   "superin_cd_loading": "Đang tải",
   "superin_cd_error": "Lỗi",

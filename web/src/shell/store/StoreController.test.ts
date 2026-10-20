@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import { ApiError } from "@/platform/errors";
+import { memSnapshots, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import { createHttp } from "@/platform/http";
 import type { ScreenState } from "@/platform/screenState";
 import { TokenStore, type Kv, type TokenPair } from "@/platform/session";
@@ -731,4 +733,46 @@ test("installing an app that notifies asks for the notification permission insid
   expect(asks).toBe(0);
   c.install("reminders");
   expect(asks).toBe(1); // before any await
+});
+
+test("offline, an install sends nothing, nothing goes pending, and the catalogue says it needs a connection", async () => {
+  const { api, calls } = fakeApi();
+  const c = make(api);
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.install("todo");
+  expect(calls.install).toEqual([]);
+  expect(data(c).value.pending.size).toBe(0);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+test("a cold open paints the catalogue saved last time, and offline it stays, quietly", async () => {
+  const saved = memSnapshots();
+  const first = make(fakeApi({ listApps: () => Promise.resolve(INSTALLED) }).api);
+  first.refresh();
+  await flush();
+  expect(saved.get("shell:store")).toMatchObject({ value: INSTALLED });
+  setOnline(false);
+  const cold = make(fakeApi({ listApps: () => Promise.reject(new TypeError("Failed to fetch")) }).api);
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toMatchObject({ kind: "data", value: { apps: INSTALLED } });
+  expect(data(cold).error).toBeUndefined();
+  expect(cold.entitledAppIds()).toEqual(new Set(["todo"]));
+});
+
+test("an install keeps the saved catalogue current, so an offline cold open shows the app installed", async () => {
+  const saved = memSnapshots();
+  const first = make(fakeApi().api);
+  first.refresh();
+  await flush();
+  first.install("todo");
+  await flush();
+  expect(saved.get("shell:store")).toMatchObject({ value: INSTALLED });
+  setOnline(false);
+  const cold = make(fakeApi({ listApps: () => Promise.reject(new TypeError("Failed to fetch")) }).api);
+  cold.refresh();
+  await flush();
+  expect(cold.entitledAppIds()).toEqual(new Set(["todo"]));
 });

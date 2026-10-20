@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { ApiError, ChatStreamTruncatedError } from "@/platform/errors";
+import { memSnapshots, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ChatApi } from "./chatApi";
 import { ChatController } from "./ChatController";
 import { INITIAL_CHAT_STATE } from "./chatLogic";
@@ -823,4 +825,185 @@ test("a load-more page that lands after the sheet was closed does not reopen it"
   await flush();
 
   expect(c.getState().history).toBeNull();
+});
+
+test("offline, a send sends nothing, adds no bubble, and says it needs a connection", async () => {
+  const api = fakeApi(() => events({ type: "done" } as ChatEvent));
+  const c = make(api);
+  setOnline(false);
+  c.send("hi");
+  await flush();
+  expect(api.sends).toHaveLength(0);
+  expect(c.getState().messages).toEqual([]);
+  expect(c.getState().streaming).toBe(false);
+  expect(c.getState().error).toEqual(OFFLINE_WRITE);
+});
+
+test("offline, Retry sends nothing and stays offered for when the connection is back", async () => {
+  let attempt = 0;
+  const api = fakeApi(async function* () {
+    attempt++;
+    if (attempt <= 2) throw new ChatStreamTruncatedError();
+    yield { type: "done" } as ChatEvent;
+  });
+  const c = make(api);
+  c.send("x");
+  await flush();
+  await flush();
+  setOnline(false);
+  c.retry();
+  await flush();
+  expect(api.sends).toHaveLength(2);
+  expect(c.getState()).toMatchObject({ retryable: true, error: OFFLINE_WRITE });
+  setOnline(true);
+  c.retry();
+  await flush();
+  expect(api.sends).toHaveLength(3);
+  expect(api.sends[2][2]).toBe(api.sends[0][2]);
+});
+
+test("offline, a report and a delete send nothing and say they need a connection", async () => {
+  let reports = 0;
+  let deletes = 0;
+  const api = fakeApi(() => events(), {
+    conversations: async () => ({ items: [{ id: "c1", title: "Milk", updated_at: "2026-10-04T01:00:00Z" }], next_cursor: null }) as never,
+    report: async () => void reports++,
+    deleteConversation: async () => void deletes++,
+  });
+  const c = make(api);
+  c.openHistory();
+  await flush();
+  setOnline(false);
+  c.report("m1", "other", "");
+  c.deleteConversation("c1");
+  await flush();
+  expect([reports, deletes]).toEqual([0, 0]);
+  expect(c.getState().notice).toEqual(OFFLINE_WRITE);
+  expect(c.getState().history).toMatchObject({ kind: "data", value: { items: [{ id: "c1" }] }, error: OFFLINE_WRITE });
+});
+
+test("the history saved last time shows at once; offline it stays, quietly", async () => {
+  const saved = memSnapshots();
+  const rows = { items: [{ id: "c1", title: "Milk", updated_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const first = make(fakeApi(() => events(), { conversations: async () => rows as never }));
+  first.openHistory();
+  await flush();
+  expect(saved.get("shell:chat-history")).toMatchObject({ value: { items: [{ id: "c1", title: "Milk" }], nextCursor: null } });
+  setOnline(false);
+  const cold = make(fakeApi(() => events(), { conversations: () => Promise.reject(new TypeError("Failed to fetch")) }));
+  cold.openHistory();
+  await flush();
+  expect(cold.getState().history).toMatchObject({ kind: "data", value: { items: [{ id: "c1", title: "Milk" }] } });
+  expect(cold.getState().history).not.toHaveProperty("error");
+});
+
+test("offline, a conversation opened before shows its saved transcript", async () => {
+  const saved = memSnapshots();
+  const stored = { items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const first = make(fakeApi(() => events(), { messages: async () => stored as never }));
+  first.loadConversation("c1");
+  await flush();
+  expect(saved.get("shell:chat:c1")).toMatchObject({ value: { messages: [{ id: "m1", text: "hi" }], cursor: null } });
+  setOnline(false);
+  const cold = make(fakeApi(() => events(), { messages: () => Promise.reject(new TypeError("Failed to fetch")) }));
+  cold.loadConversation("c1");
+  await flush();
+  expect(cold.getState().messages.map((m) => m.text)).toEqual(["hi"]);
+  expect(cold.getState().error).toBeNull();
+  expect(cold.getState().history).toBeNull();
+});
+
+test("a finished turn saves the transcript under its conversation", async () => {
+  const saved = memSnapshots();
+  const c = make(fakeApi(() =>
+    events({ type: "text", text: "a" } as ChatEvent, { type: "done", conversation_id: "c9", message_id: "m2" } as ChatEvent)));
+  c.send("hi");
+  await flush();
+  expect(saved.get("shell:chat:c9")).toMatchObject({ value: { messages: [{ text: "hi" }, { text: "a", id: "m2" }] } });
+});
+
+test("online, a saved conversation waits for the server: one deleted elsewhere is never shown back", async () => {
+  memSnapshots();
+  const first = make(fakeApi(() => events(), {
+    messages: async () => ({ items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null }) as never,
+  }));
+  first.loadConversation("c1");
+  await flush();
+  const cold = make(fakeApi(() => events(), { messages: () => new Promise(() => {}) }));
+  cold.loadConversation("c1");
+  await flush();
+  expect(cold.getState().messages).toEqual([]);
+});
+
+test("a failed turn leaves the saved transcript as it was: an unsent message is never saved as sent", async () => {
+  const saved = memSnapshots();
+  const stored = { items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const c = make(fakeApi(() => {
+    throw new TypeError("Failed to fetch");
+  }, { messages: async () => stored as never }));
+  c.loadConversation("c1");
+  await flush();
+  c.send("lost");
+  await flush();
+  expect(c.getState().retryable).toBe(true);
+  expect(saved.get("shell:chat:c1")).toMatchObject({ value: { messages: [{ text: "hi" }] } });
+  expect((saved.get("shell:chat:c1") as { value: { messages: unknown[] } }).value.messages).toHaveLength(1);
+});
+
+test("deleting a conversation forgets its saved transcript and its row in the saved list, even with the sheet closed", async () => {
+  const saved = memSnapshots();
+  const rows = {
+    items: [
+      { id: "c1", title: "Milk", updated_at: "2026-10-04T01:00:00Z" },
+      { id: "c2", title: "Eggs", updated_at: "2026-10-04T00:00:00Z" },
+    ],
+    next_cursor: null,
+  };
+  const stored = { items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const gate = Promise.withResolvers<void>();
+  const c = make(fakeApi(() => events(), {
+    conversations: async () => rows as never,
+    messages: async () => stored as never,
+    deleteConversation: () => gate.promise,
+  }));
+  c.loadConversation("c1");
+  c.openHistory();
+  await flush();
+  expect(saved.has("shell:chat:c1")).toBe(true);
+  c.deleteConversation("c1");
+  c.closeHistory();
+  gate.resolve();
+  await flush();
+  expect(saved.has("shell:chat:c1")).toBe(false);
+  expect(saved.get("shell:chat-history")).toMatchObject({ value: { items: [{ id: "c2" }] } });
+  expect((saved.get("shell:chat-history") as { value: { items: unknown[] } }).value.items).toHaveLength(1);
+});
+
+test("back online, a transcript shown from the saved copy reads the server again; one the server sent does not", async () => {
+  memSnapshots();
+  const msg = (id: string, content: string) => ({ id, role: "user", content, created_at: "2026-10-04T01:00:00Z" });
+  let server = [msg("m1", "hi")];
+  let reads = 0;
+  const c = make(fakeApi(() => events(), {
+    messages: async () => {
+      reads++;
+      if (navigator.onLine === false) throw new TypeError("Failed to fetch");
+      return { items: server, next_cursor: null } as never;
+    },
+  }));
+  c.loadConversation("c1");
+  await flush();
+  setOnline(false);
+  c.loadConversation("c1");
+  await flush();
+  // Meanwhile the owner's Android added a message.
+  server = [msg("m1", "hi"), msg("m2", "from the phone")];
+  setOnline(true);
+  c.refreshIfFromCopy();
+  await flush();
+  expect(c.getState().messages.map((m) => m.text)).toEqual(["hi", "from the phone"]);
+  expect(reads).toBe(3);
+  c.refreshIfFromCopy();
+  await flush();
+  expect(reads).toBe(3);
 });

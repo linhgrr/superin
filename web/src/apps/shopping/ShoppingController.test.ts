@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createShoppingApi, type ShoppingItem, type ShoppingPatch } from "./shoppingApi";
 import { bought, ShoppingController, toBuy, type ShoppingContent } from "./ShoppingController";
@@ -332,4 +333,51 @@ test("a write's reload cancels an older GET still in flight, so the stale list n
   await flush();
 
   expect(ids(c)).toEqual(["fresh"]);
+});
+
+test("offline, a tick and a swipe send nothing and keep the row; online the tick still goes out", async () => {
+  const listed = [item("i1")];
+  const { http, seen } = await fakeHttp((req) =>
+    json(200, req.method === "GET" ? { items: listed } : item("i1", "Item i1", { checked: true })));
+  const c = new ShoppingController(createShoppingApi(http));
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.setChecked("i1", true);
+  expect(c.delete(listed[0])).toBe(false);
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET"]);
+  expect(c.getState()).toMatchObject({ kind: "data", value: { items: listed }, error: OFFLINE_WRITE });
+  setOnline(true);
+  c.setChecked("i1", true);
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET", "PATCH", "GET"]);
+});
+
+test("offline, Return in the field adds nothing, keeps the draft, and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, { items: [item("i1")] }));
+  const c = new ShoppingController(createShoppingApi(http));
+  c.refresh();
+  await flush();
+  setOnline(false);
+  let cleared = false;
+  c.add("Milk, Eggs", () => void (cleared = true));
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET"]);
+  expect(cleared).toBe(false);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+test("the list is saved under shopping, and a cold open paints it before the server answers", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp(() => json(200, { items: [item("i1")] }));
+  const c = new ShoppingController(createShoppingApi(http));
+  c.refresh();
+  await flush();
+  expect(saved.get("shopping")).toMatchObject({ value: { items: [{ id: "i1" }] } });
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new ShoppingController(createShoppingApi(silent));
+  cold.refresh();
+  await flush();
+  expect(ids(cold)).toEqual(["i1"]);
 });

@@ -1,6 +1,10 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { canSnapshot, readSnapshot, writeSnapshot } from "@/platform/snapshots";
 import type { BillingApi, EntitlementOut } from "./billingApi";
+
+/** The plan as last read, kept for offline (Plan 5): a premium app stays open with no network. */
+const SNAPSHOT = "shell:entitlement";
 
 /**
  * BillingViewModel.kt's plan read (refreshEntitlement, signIn, signOut), framework-free. The state is
@@ -42,11 +46,19 @@ export class EntitlementController {
     if (!this.active) return;
     const id = ++this.readId;
     const signal = this.scope.signal;
+    const current = () => !signal.aborted && id === this.readId;
     void (async () => {
+      // Until the server answers, the plan saved last time.
+      if (canSnapshot() && this.plan === null) {
+        const saved = await readSnapshot<EntitlementOut>(SNAPSHOT);
+        if (!current()) return;
+        if (saved !== undefined && this.plan === null) this.set(saved);
+      }
       try {
         const plan = await this.api.entitlement();
-        if (signal.aborted || id !== this.readId) return;
+        if (!current()) return;
         this.set(plan);
+        void writeSnapshot(SNAPSHOT, plan);
       } catch {
         // Keep the last known plan; see the KDoc.
       }

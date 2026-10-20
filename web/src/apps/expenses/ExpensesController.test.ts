@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createExpensesApi, type CurrencyTotal, type Expense } from "./expensesApi";
 import { canGoNext, currencies, ExpensesController, selectedTotal, type ExpensesContent } from "./ExpensesController";
@@ -347,4 +348,36 @@ test("initialMonth is the first month loaded, and a future one is clamped to the
   await flush();
   expect(content(future).month).toBe("2026-10");
   expect(seen.map((r) => new URL(r.url).searchParams.get("month"))).toEqual(["2026-08", "2026-10"]);
+});
+
+test("offline, a save sends nothing, says it needs a connection, and the next save online still goes out", async () => {
+  const { c, log } = await server();
+  c.refresh();
+  await flush();
+  const input = { amount: "5", currency: "USD", title: "Tea", category: "food", spent_on: "2026-10-05" } as const;
+  setOnline(false);
+  c.create(input);
+  await flush();
+  expect(log.filter((l) => !l.startsWith("GET"))).toEqual([]);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+  setOnline(true);
+  c.create(input);
+  await flush();
+  expect(log.filter((l) => l.startsWith("POST"))).toHaveLength(1);
+});
+
+test("each month is saved under its own key, and a cold open on that month paints it", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp(() => month([row("1", "5")]));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  c.previousMonth();
+  await flush();
+  expect([...saved.keys()].sort()).toEqual(["expenses:2026-09", "expenses:2026-10"]);
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new ExpensesController(createExpensesApi(silent), clock, "2026-09");
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toMatchObject({ kind: "data", value: { month: "2026-09", items: [{ id: "1" }] } });
 });

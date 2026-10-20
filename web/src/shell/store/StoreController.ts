@@ -1,8 +1,10 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { ApiError, toUserMessage } from "@/platform/errors";
-import { errorShown, failing, refreshing, type ScreenState } from "@/platform/screenState";
-import type { StoreApi } from "./storeApi";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
+import { errorShown, failing, loadFailed, refreshing, type ScreenState } from "@/platform/screenState";
+import { canSnapshot, readSnapshot, writeSnapshot } from "@/platform/snapshots";
+import type { StoreApi, StoreAppOut } from "./storeApi";
 import { catalogueApps, entitledApps, type StoreContent } from "./storeLogic";
 
 /**
@@ -20,6 +22,8 @@ type Snapshot = { screen: ScreenState<StoreContent>; pending: ReadonlySet<string
 
 const NONE: ReadonlySet<string> = new Set();
 const SIGNED_OUT: Snapshot = { screen: { kind: "loading" }, pending: NONE, premium: null };
+/** The catalogue's offline copy (Plan 5): its rows only, never the in-flight set. */
+const SNAPSHOT = "shell:store";
 
 /**
  * What the screen reads: the payload carrying the in-flight set, so a row and its spinner come out of
@@ -176,6 +180,11 @@ export class StoreController {
   private mutate(appId: string, installed: boolean, block: () => Promise<void>): void {
     // Per-app guard, not a global lock: installing Todo must not block installing Notes.
     if (this.snap.pending.has(appId)) return;
+    // Offline is read-only (spec decision 4): nothing goes pending, and the catalogue says why, as a failed install would.
+    if (!isOnline()) {
+      this.write((s) => ({ ...s, screen: failing(s.screen, OFFLINE_WRITE) }));
+      return;
+    }
     // Claiming the id and clearing the last attempt's error in one write: no stale failure under a fresh spinner.
     this.write((s) => ({ ...s, screen: clearingError(s.screen), pending: new Set([...s.pending, appId]) }));
     const signal = this.scope.signal;
@@ -199,6 +208,8 @@ export class StoreController {
       if (signal.aborted) return;
       // Applied rather than re-read: a GET could only disagree with the response by being older.
       this.write((s) => ({ ...s, screen: withInstalled(s.screen, appId, installed), pending: without(s.pending, appId) }));
+      // The offline copy follows, or an offline cold open shows the catalogue from before this install.
+      if (this.snap.screen.kind === "data") void writeSnapshot(SNAPSHOT, this.snap.screen.value.apps);
       // A pull issued while the POST was in flight asked about pre-mutation state: ask again.
       if (this.loading) this.refresh();
       if (installed) {
@@ -225,19 +236,30 @@ export class StoreController {
     await Promise.resolve();
     const current = () => !signal.aborted && id === this.loadId;
     if (!current()) return;
+    // With nothing to show yet, the catalogue saved last time first, so My apps and the chat cards work offline.
+    if (canSnapshot() && this.snap.screen.kind === "loading") {
+      const saved = await readSnapshot<StoreAppOut[]>(SNAPSHOT);
+      if (!current()) return;
+      if (saved !== undefined && this.snap.screen.kind === "loading") {
+        this.write((s) => ({ ...s, screen: { kind: "data", value: { apps: saved, pending: NONE } } }));
+      }
+    }
     let screen: (s: ScreenState<StoreContent>) => ScreenState<StoreContent>;
+    let loaded: StoreAppOut[] | null = null;
     try {
       const apps = await this.api.listApps();
+      loaded = apps;
       // The catalogue replaced, `pending` kept: a mutation still in flight is not this response's business.
       screen = () => ({ kind: "data", value: { apps, pending: NONE } });
     } catch (e) {
-      // failing(), so a refresh that fails over a standing catalogue keeps it, and offers Retry.
+      // A refresh that fails over a standing catalogue keeps it and offers Retry; offline it says nothing.
       const message = toUserMessage(e);
-      screen = (s) => failing(s, message, true);
+      screen = (s) => loadFailed(s, message, !isOnline());
     }
     if (!current()) return;
     this.loading = false;
     this.write((s) => ({ ...s, screen: screen(s.screen) }));
+    if (loaded !== null) void writeSnapshot(SNAPSHOT, loaded);
   }
 
   /** The snackbar showing the data error has gone; forget it so it is not shown again. */

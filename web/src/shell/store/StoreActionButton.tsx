@@ -1,6 +1,7 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
+import { useOnline } from "@/platform/online";
 import { Icon } from "@/platform/ui/Icon";
 import { fast } from "@/platform/ui/motion";
 import type { StoreAction } from "./storeLogic";
@@ -39,14 +40,17 @@ export function StoreActionButton({
 }) {
   const { t } = useT();
   const name = t(LABEL[action]);
+  const online = useOnline();
+  // Offline, Install rests (spec decision 4); Open and Upgrade only navigate, so they stay. Dimmed, unlike busy, which keeps its colours under the spinner.
+  const resting = action === "install" && !online;
   return (
     <button
       type="button"
-      disabled={busy}
+      disabled={busy || resting}
       aria-label={name}
       aria-busy={busy}
       onClick={() => onAction(action)}
-      className={`relative z-10 grid min-h-10 shrink-0 place-items-center rounded-full px-5 text-label-large ${colors(variant, action)}`}
+      className={`relative z-10 grid min-h-10 shrink-0 place-items-center rounded-full px-5 text-label-large transition-opacity duration-200 ${resting ? "opacity-38" : ""} ${colors(variant, action)}`}
     >
       <motion.span aria-hidden animate={{ opacity: busy ? 0 : 1 }} transition={fast} className="col-start-1 row-start-1">
         {name}

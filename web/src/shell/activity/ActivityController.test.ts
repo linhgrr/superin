@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { ApiError } from "@/platform/errors";
+import { memSnapshots, setOnline } from "@/platform/fakeHttp";
 import type { ScreenState } from "@/platform/screenState";
 import type { ActivityApi, ActivityPage } from "./activityApi";
 import { ActivityController, latestActivity, type ActivityContent } from "./ActivityController";
@@ -160,4 +161,18 @@ test("signOut returns to Loading and a late response is dropped", async () => {
   gate.resolve();
   await flush();
   expect(c.getState().kind).toBe("loading");
+});
+
+test("a cold open paints the first page saved last time, and offline it stays, quietly", async () => {
+  const saved = memSnapshots();
+  const first = vm(async () => page("a1", null));
+  first.c.refresh();
+  await flush();
+  expect(saved.get("shell:activity")).toMatchObject({ value: { items: [{ id: "a1" }], nextCursor: null } });
+  setOnline(false);
+  const cold = vm(() => Promise.reject(new TypeError("Failed to fetch")));
+  cold.c.refresh();
+  await flush();
+  expect(ids(cold.c)).toEqual(["a1"]);
+  expect(data(cold.c).error).toBeUndefined();
 });

@@ -32,3 +32,11 @@ export function litTab(screen: Screen, lastTab: TabRoute): TabRoute {
   if (screen.kind === "detail") return DETAIL_TABS[screen.name] ?? lastTab;
   return lastTab;
 }
+
+/**
+ * A notification for the plugin already on screen (Plan 4 final review #6): it opens afresh, so its data is read
+ * again. `navigate` de-duplicates the same route, so the Shell remounts it instead. A tab never reopens: Chat's draft
+ * lives in its screen. A push names only Chat or a plugin.
+ */
+export const reopensInPlace = (route: string, current: string): boolean =>
+  route === current && screenOf(route).kind === "plugin";

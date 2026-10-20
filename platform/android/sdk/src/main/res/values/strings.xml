@@ -23,6 +23,10 @@
     <string name="superin_error_server">Server error (%1$d).</string>
     <string name="superin_error_parse">Could not read the server\'s response.</string>
     <string name="superin_error_network">Connection error.</string>
+    <!-- Web client only (web/src/platform/online.ts, web/src/shell/OfflineNote.tsx): the web app's offline mode.
+         Android has none, so it never shows these. -->
+    <string name="superin_offline_banner">You\'re offline. Showing saved data.</string>
+    <string name="superin_offline_write">Needs a connection.</string>
     <string name="superin_cd_back">Back</string>
     <string name="superin_cd_loading">Loading</string>
     <string name="superin_cd_error">Error</string>

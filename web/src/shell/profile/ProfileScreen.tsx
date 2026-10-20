@@ -77,7 +77,7 @@ export function ProfileRoute({
       }}
       onClearDeleteError={() => profile.clearDeleteError()}
       onUpgrade={onUpgrade}
-      version={process.env.NEXT_PUBLIC_APP_VERSION!}
+      version={`${process.env.NEXT_PUBLIC_APP_VERSION!} (${process.env.NEXT_PUBLIC_BUILD!})`}
       notifications={notifications}
       // Synchronous inside the row's tap: iOS shows the dialog only to a user gesture.
       onEnableNotifications={() => push.ask()}

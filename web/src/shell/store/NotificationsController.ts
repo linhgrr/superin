@@ -1,9 +1,13 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { isOnline } from "@/platform/online";
+import { canSnapshot, readSnapshot, writeSnapshot } from "@/platform/snapshots";
 import type { NotificationApi } from "./storeApi";
 
 type Prefs = Readonly<Record<string, boolean>>;
 const NONE: Prefs = {};
+/** The switches as last read, kept for offline (Plan 5). */
+const SNAPSHOT = "shell:notifications";
 
 /**
  * NotificationsViewModel.kt, framework-free: per-app proactive-notification prefs. Optimistic with a
@@ -37,12 +41,22 @@ export class NotificationsController {
   refresh(): void {
     const id = ++this.loadId;
     const signal = this.scope.signal;
+    const current = () => !signal.aborted && id === this.loadId;
     void (async () => {
+      // Until the server answers, the switches saved last time. `loaded` stays false, so the next visit asks again;
+      // a switch flipped meanwhile is newer than the copy.
+      if (canSnapshot() && !this.loaded) {
+        const saved = await readSnapshot<Prefs>(SNAPSHOT);
+        if (!current()) return;
+        if (saved !== undefined && !this.loaded && this.pending.size === 0) this.update(() => saved);
+      }
       try {
         const out = await this.api.prefs();
-        if (signal.aborted || id !== this.loadId) return;
-        this.update(() => Object.fromEntries(out.prefs.map((p) => [p.app_id, p.enabled])));
+        if (!current()) return;
+        const prefs: Prefs = Object.fromEntries(out.prefs.map((p) => [p.app_id, p.enabled]));
+        this.update(() => prefs);
         this.loaded = true;
+        void writeSnapshot(SNAPSHOT, prefs);
       } catch {
         // The Apps tab keeps working without toggles when this optional list fails.
       }
@@ -50,6 +64,9 @@ export class NotificationsController {
   }
 
   setEnabled(appId: string, enabled: boolean): void {
+    // Offline is read-only (spec decision 4): the switch stays where it was, nothing is asked or sent, and the shell's
+    // offline note says why; this controller has no error line (NotificationsViewModel.kt has none either).
+    if (!isOnline()) return;
     // MainActivity's onToggleNotifications: switching one on asks for the OS permission first, inside the tap.
     // The switch records the intent whatever the answer.
     if (enabled) this.askNotifications();
@@ -74,6 +91,9 @@ export class NotificationsController {
           else next[appId] = previous;
           return next;
         });
+      } else if (this.loaded) {
+        // The offline copy follows; before the list has loaded, the switches shown are not all of them.
+        void writeSnapshot(SNAPSHOT, this.prefs);
       }
       this.pending.delete(appId);
     })();

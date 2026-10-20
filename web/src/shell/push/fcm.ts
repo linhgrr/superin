@@ -17,6 +17,16 @@ export const pushConfigured = (): boolean =>
 export const SW_URL = "/sw.js";
 
 /**
+ * Registers the worker at boot, push or not (Plan 5): it precaches the app shell, so the next cold open works offline.
+ * Production only: `next dev` serves files a precache would pin. Registering the URL fcmToken registers too is a
+ * no-op. Never `updateViaCache: "all"`: the default re-checks sw.js past the HTTP cache on every navigation.
+ */
+export function registerServiceWorker(production = process.env.NODE_ENV === "production"): void {
+  if (!production || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register(SW_URL).catch((e: unknown) => console.error("service worker registration failed", e));
+}
+
+/**
  * This install's FCM registration token, or null while push is not set up or not allowed. Firebase keeps the token
  * in its own IndexedDB and rotates it inside getToken, so each call answers the current one. Firebase loads only
  * here, on first use; the worker never loads it.

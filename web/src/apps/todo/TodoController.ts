@@ -21,6 +21,15 @@ export class TodoController extends PluginController<TodoContent> {
     super(TODO_MESSAGES);
   }
 
+  /** The first page, kept for offline (Plan 5); saved without Load more, since its cursor is not kept. */
+  protected override snapshotKey(): string | null {
+    return "todo";
+  }
+
+  protected override snapshotOf(content: TodoContent): TodoContent {
+    return { ...content, hasMore: false };
+  }
+
   refresh(): void {
     const expectedRevision = this.mutationRevision;
     const generation = ++this.listGeneration;

@@ -10,6 +10,8 @@ import type { ChatApi } from "./chat/chatApi";
 import { ChatController } from "./chat/ChatController";
 import { INITIAL_CHAT_STATE } from "./chat/chatLogic";
 import { ProfileController } from "./profile/ProfileController";
+import { memSnapshots } from "@/platform/fakeHttp";
+import { writeSnapshot } from "@/platform/snapshots";
 import { onSessionEnd, wireServices } from "./services";
 import { NotificationsController } from "./store/NotificationsController";
 import type { NotificationApi, StoreApi, StoreAppOut } from "./store/storeApi";
@@ -220,4 +222,41 @@ test("signing in loads the plan; a token refresh does not", async () => {
   s.store.compareAndSet(s.store.snapshot()!, pair(2));
   await flush();
   expect(s.reads()).toBe(1);
+});
+
+test("the session end forgets every offline copy", async () => {
+  const saved = memSnapshots();
+  const s = await wired();
+  s.storeApps.refresh();
+  await flush();
+  expect(saved.has("shell:store")).toBe(true);
+  s.store.clearSession(s.store.snapshot()!);
+  await flush();
+  expect(saved.size).toBe(0);
+});
+
+test("a fresh sign-in forgets copies a cut-off sign-out left; opening already signed in keeps them", async () => {
+  const saved = memSnapshots();
+  await writeSnapshot("shell:store", [app("old")]);
+  await wired();
+  await flush();
+  expect(saved.has("shell:store")).toBe(true);
+
+  const s = await wired({ signedIn: false });
+  await flush();
+  expect(saved.has("shell:store")).toBe(true);
+  s.store.save(pair(1));
+  await flush();
+  expect(saved.has("shell:store")).toBe(false);
+});
+
+test("a refresh the server refused ends the session and forgets every offline copy", async () => {
+  const saved = memSnapshots();
+  const s = await wired();
+  s.storeApps.refresh();
+  await flush();
+  expect(saved.has("shell:store")).toBe(true);
+  s.store.compareAndSet(s.store.snapshot()!, null);
+  await flush();
+  expect(saved.size).toBe(0);
 });

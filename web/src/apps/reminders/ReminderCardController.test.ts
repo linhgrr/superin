@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { fakeHttp, flush, json, noContent } from "@/platform/fakeHttp";
+import { fakeHttp, flush, json, noContent, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import { ReminderCardController } from "./ReminderCardController";
 import { createRemindersApi } from "./remindersApi";
 
@@ -102,4 +103,14 @@ test("a second tap while a request is in flight is ignored", async () => {
   c.undo();
   await flush();
   expect(methods).toEqual(["GET", "DELETE", "POST"]);
+});
+
+test("offline, Delete reads and sends nothing and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, { items: [] }));
+  const c = new ReminderCardController(createRemindersApi(http), "r1");
+  setOnline(false);
+  c.delete();
+  await flush();
+  expect(seen).toHaveLength(0);
+  expect(c.getState()).toEqual({ id: "r1", deleted: false, canUndo: false, pending: false, error: OFFLINE_WRITE });
 });

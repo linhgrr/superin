@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json, noContent } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, noContent, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createTodoApi, type TodoTask } from "./todoApi";
 import { TodoController, type TodoContent } from "./TodoController";
@@ -321,4 +322,29 @@ test("a page response whose cursor chain a refresh replaced is dropped", async (
 
   expect(data(c).value.tasks.map((t) => t.id)).toEqual(["1"]);
   expect(data(c).value.hasMore).toBe(true);
+});
+
+test("offline, Return in the field adds nothing, keeps the draft, and says it needs a connection", async () => {
+  const { c, seen } = await make(() => page([task("1", "a")]));
+  c.refresh();
+  await flush();
+  setOnline(false);
+  let cleared = false;
+  c.add("b", () => void (cleared = true));
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET"]);
+  expect(cleared).toBe(false);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+test("the list is saved under todo without its Load more, and a cold open paints it before the server answers", async () => {
+  const saved = memSnapshots();
+  const first = await make(() => page([task("1", "a")], "c1"));
+  first.c.refresh();
+  await flush();
+  expect(saved.get("todo")).toMatchObject({ value: { tasks: [{ id: "1", title: "a" }], hasMore: false } });
+  const cold = await make(() => new Promise<Response>(() => {}));
+  cold.c.refresh();
+  await flush();
+  expect(cold.c.getState()).toEqual({ kind: "data", value: { tasks: [task("1", "a")], hasMore: false } });
 });

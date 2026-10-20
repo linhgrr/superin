@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { createHttp } from "@/platform/http";
+import { memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { TokenStore, type Kv, type TokenPair } from "@/platform/session";
 import { NotificationsController } from "./NotificationsController";
 import { createNotificationApi } from "./storeApi";
@@ -116,4 +117,47 @@ test("switching notifications on asks for the permission first; switching off as
   c.setEnabled("todo", true); // still pending: the write is guarded, the ask is not
   expect(asks).toBe(1);
   await flush();
+});
+
+test("offline, a switch does not move, asks nothing and sends nothing", async () => {
+  const seen: string[] = [];
+  let asked = 0;
+  const c = await controller(
+    (req) => (seen.push(req.method), req.method === "GET" ? json(200, PREFS_BODY) : noContent()),
+    () => void asked++,
+  );
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.setEnabled("calendar", true);
+  await flush();
+  expect(c.getState()).toEqual({ todo: true, calendar: false });
+  expect(seen).toEqual(["GET"]);
+  expect(asked).toBe(0);
+});
+
+test("until the server answers, the switches saved last time show, and the next visit asks again", async () => {
+  const saved = memSnapshots();
+  const first = await controller(() => json(200, PREFS_BODY));
+  first.refresh();
+  await flush();
+  expect(saved.get("shell:notifications")).toMatchObject({ value: { todo: true, calendar: false } });
+  let asks = 0;
+  const cold = await controller(() => (asks++, Promise.reject(new TypeError("Failed to fetch"))));
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toEqual({ todo: true, calendar: false });
+  cold.refreshIfUnloaded();
+  await flush();
+  expect(asks).toBe(2);
+});
+
+test("a switch the server took is saved too", async () => {
+  const saved = memSnapshots();
+  const c = await controller((req) => (req.method !== "PUT" ? json(200, PREFS_BODY) : new Response(null, { status: 204 })));
+  c.refresh();
+  await flush();
+  c.setEnabled("calendar", true);
+  await flush();
+  expect(saved.get("shell:notifications")).toMatchObject({ value: { todo: true, calendar: true } });
 });

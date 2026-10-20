@@ -44,6 +44,17 @@ export class NotesController extends PluginController<NotesContent> {
     super(NOTES_MESSAGES);
   }
 
+  /** Only the unfiltered list is kept for offline: a search or a tag must not stand in for it on the next open. */
+  protected override snapshotKey(): string | null {
+    return this.query === "" && this.tag === null ? "notes" : null;
+  }
+
+  /** Saved without Load more, since its cursor is not kept, and without the filter: the key already says the rows are
+   *  unfiltered, while a search typed during the debounce is already in `query` when such a load lands. */
+  protected override snapshotOf(content: NotesContent): NotesContent {
+    return { ...content, hasMore: false, query: "", tag: null };
+  }
+
   private get knownTags(): string[] {
     return this.state.kind === "data" ? this.state.value.tags : [];
   }

@@ -30,6 +30,11 @@ export class ShoppingController extends PluginController<ShoppingContent> {
     super(SHOPPING_MESSAGES);
   }
 
+  /** The whole list, kept for offline (Plan 5). */
+  protected override snapshotKey(): string | null {
+    return "shopping";
+  }
+
   refresh(): void {
     this.updateState(refreshing);
     this.load(true);
@@ -57,10 +62,10 @@ export class ShoppingController extends PluginController<ShoppingContent> {
 
   /**
    * Off the list at once, as the swipe ends. `onDeleted` gets the row DELETE returned, which Undo restores.
-   * False when dropped (a write on the item is in flight): the row stays, so a swiped one goes back in place.
+   * False when dropped (a write on the item is in flight, or offline): the row stays, so a swiped one goes back in place.
    */
   delete(item: ShoppingItem, onDeleted?: (row: ShoppingItem) => void): boolean {
-    if (this.writing.has(item.id)) return false;
+    if (this.writing.has(item.id) || this.refusedOffline()) return false;
     this.edit((c) => ({ items: c.items.filter((i) => i.id !== item.id) }));
     this.mutate(item.id, async (signal) => {
       const row = await this.api.delete(item.id);
@@ -95,9 +100,10 @@ export class ShoppingController extends PluginController<ShoppingContent> {
    * A write is never superseded: it may already have happened. Its reload goes through `load`, which
    * supersedes any older GET in flight, so the list ends on what the server holds. The reload follows a
    * failed write too. A disposed scope reloads nothing: the screen is gone.
+   * Offline it is refused before the flag is taken (refusedOffline): a refused block never runs, so it could not release one.
    */
   private mutate(key: string, call: (signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
-    if (this.writing.has(key)) return;
+    if (this.writing.has(key) || this.refusedOffline()) return;
     this.writing.add(key);
     void this.guarded(async (signal) => {
       try {

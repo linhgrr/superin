@@ -6,7 +6,9 @@ import { appNameOf } from "@/platform/appIdentity";
 import { toUserMessage } from "@/platform/errors";
 import { clearCardControllers } from "@/platform/PluginController";
 import { routeOf } from "@/platform/routes";
+import { onReconnect } from "@/platform/online";
 import { idbKv } from "@/platform/session";
+import { pruneSnapshots } from "@/platform/snapshots";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
@@ -26,12 +28,14 @@ import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
 import { DetailChrome } from "./DetailChrome";
-import { litTab, screenOf } from "./navigation";
+import { litTab, reopensInPlace, screenOf } from "./navigation";
+import { OfflineNote } from "./OfflineNote";
 import { loadLanguage, localesFor, saveLanguage, type Language } from "./profile/language";
 import { ProfileRoute } from "./profile/ProfileScreen";
+import { registerServiceWorker } from "./push/fcm";
 import { onNotificationOpen } from "./push/push";
 import { PUSH_LOCALE_KEY } from "./push/swHandlers";
-import { back, navigate, useRoute } from "./router";
+import { back, navigate, parseRoute, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
 import { FirstAppsGate } from "./store/FirstAppsScreen";
@@ -54,6 +58,8 @@ type Boot =
 let booting: Promise<Boot> | null = null;
 function boot(): Promise<Boot> {
   booting ??= (async () => {
+    // Once per page load: the offline copies past their 7 days go (they would never be shown).
+    void pruneSnapshots();
     const redirect = consumeGoogleRedirect(location.hash);
     // The id_token leaves the URL and history on every path, success or not.
     if (redirect) navigate("chat", { replace: true });
@@ -102,7 +108,7 @@ function Fade({ children }: { children: ReactNode }) {
 }
 
 const TAB_SCROLL =
-  "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]";
+  "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] transition-[padding] duration-200";
 
 /** The root's two settings, which Profile shows and changes. */
 type Settings = {
@@ -148,8 +154,17 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   });
   useEffect(() => services.storeApps.onOpenBilling(onOpenBilling), [services]);
   // A notification tapped while the app is open (the worker's openRoute). A tab replaces; anything else pushes, so
-  // Back returns where the user was.
-  useEffect(() => onNotificationOpen((r) => navigate(r, { replace: screenOf(r).kind === "tab" })), []);
+  // Back returns where the user was. The plugin already on screen opens afresh instead (a new visit remounts it,
+  // its saved copy painted first), so what the notification is about is read again.
+  const [visit, setVisit] = useState(0);
+  useEffect(
+    () =>
+      onNotificationOpen((r) => {
+        if (reopensInPlace(r, parseRoute(location.hash))) setVisit((v) => v + 1);
+        else navigate(r, { replace: screenOf(r).kind === "tab" });
+      }),
+    [],
+  );
   const openBilling = useCallback(() => navigate("billing"), []);
   // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
   useEffect(() => {
@@ -159,6 +174,19 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [services]);
+  // Back online: what showed from the offline copy reads the server again. A plugin screen re-reads its own
+  // (usePluginController); Chat re-reads a transcript it showed from the copy.
+  useEffect(
+    () =>
+      onReconnect(() => {
+        services.storeApps.refresh();
+        services.notifications.refresh();
+        services.activity.refresh();
+        services.entitlement.refresh();
+        services.chat.refreshIfFromCopy();
+      }),
+    [services],
+  );
   // The catalogue and the plan Chat is handed, as MainActivity hands them to ChatRoute.
   const storeState = useStoreState(services.storeApps);
   const entitlement = useEntitlement(services.entitlement);
@@ -202,8 +230,10 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     navigate("chat", { replace: true });
     services.chat.loadConversation(target.id);
   };
-  // A plugin keys on its whole route, params too: a card opening another item of the same app mounts a fresh screen.
-  const key = screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}`;
+  // A plugin keys on its whole route, params too, and on its visit: a card opening another item of the same app, or a
+  // notification for the one on screen, mounts a fresh screen.
+  const key =
+    screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}:${visit}`;
   return (
     <div className="relative h-full">
       <AnimatePresence mode="wait" initial={false}>
@@ -282,14 +312,16 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
       <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
+        <OfflineNote />
         <CapsuleTabBar selected={litTab(screen, lastTab)} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
       {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
           iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
           the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself).
           Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
-          accessory, not over it; the both-at-once rule is the more specific, so it wins either order. */}
-      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
+          accessory, not over it; the both-at-once rule is the more specific, so it wins either order.
+          While offline it also clears the offline note (`--offline-note`, OfflineNote). */}
+      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px+var(--offline-note,0px))] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
     </div>
   );
 }
@@ -359,6 +391,8 @@ export default function Shell() {
   };
   useEffect(() => {
     void boot().then(setState);
+    // The offline app shell (Plan 5): once per page load, push or not.
+    registerServiceWorker();
   }, []);
   return (
     <I18nProvider value={translator}>
