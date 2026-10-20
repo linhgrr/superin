@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json, setOnline } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createJournalApi, type Entry } from "./journalApi";
@@ -410,4 +410,17 @@ test("offline, a save sends nothing, says it needs a connection, and the next sa
   c.create(RUN);
   await flush();
   expect(log.filter((l) => l.startsWith("POST"))).toHaveLength(1);
+});
+
+test("each month is saved under its own key, and a cold open on that month paints it", async () => {
+  const saved = memSnapshots();
+  const { c } = await server({ "2026-10": [row("1")] });
+  c.refresh();
+  await flush();
+  expect([...saved.keys()]).toEqual(["journal:2026-10"]);
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new JournalController(createJournalApi(silent), clock);
+  cold.refresh();
+  await flush();
+  expect(content(cold).entries.map((e) => e.id)).toEqual(["1"]);
 });

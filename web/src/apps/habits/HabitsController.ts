@@ -36,6 +36,15 @@ export class HabitsController extends PluginController<HabitsContent> {
     super(HABITS_MESSAGES);
   }
 
+  /** The list, kept for offline (Plan 5); saved with no sheet open, or the next open would reopen it. */
+  protected override snapshotKey(): string | null {
+    return "habits";
+  }
+
+  protected override snapshotOf(content: HabitsContent): HabitsContent {
+    return { ...content, detail: null };
+  }
+
   refresh(): void {
     this.updateState(refreshing);
     this.load(true);

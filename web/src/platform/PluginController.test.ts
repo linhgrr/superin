@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { ApiError } from "./errors";
-import { setOnline } from "./fakeHttp";
+import { memSnapshots, setOnline } from "./fakeHttp";
 import { OFFLINE_WRITE } from "./online";
 import { cardControllerFor, clearCardControllers, PluginController } from "./PluginController";
+import { clearSnapshots, writeSnapshot } from "./snapshots";
 
 type Rows = { rows: string[] };
 const msg = { plug_gone: { key: "plug_gone" } };
@@ -177,4 +178,67 @@ test("offline, a first load that fails is still the connection error, with nothi
   c.refresh();
   await flush();
   expect(c.getState()).toEqual({ kind: "error", message: { key: "superin_error_network" } });
+});
+
+/** A Probe saved under "probe", keeping only its first row (snapshotOf). */
+class Kept extends Probe {
+  protected override snapshotKey(): string | null {
+    return "probe";
+  }
+  protected override snapshotOf(content: Rows): Rows {
+    return { rows: content.rows.slice(0, 1) };
+  }
+}
+
+test("a cold open paints the saved content, then the server's answer replaces it and is saved", async () => {
+  const saved = memSnapshots();
+  await writeSnapshot("probe", { rows: ["old"] });
+  const gate = Promise.withResolvers<string[]>();
+  const c = new Kept(() => gate.promise);
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "data", value: { rows: ["old"] } });
+  gate.resolve(["new", "more"]);
+  await flush();
+  expect(c.getState()).toEqual({ kind: "data", value: { rows: ["new", "more"] } });
+  expect(saved.get("probe")).toMatchObject({ value: { rows: ["new"] } });
+});
+
+test("offline, a cold open shows the saved content and no error", async () => {
+  memSnapshots();
+  await writeSnapshot("probe", { rows: ["old"] });
+  setOnline(false);
+  const c = new Kept(() => Promise.reject(new TypeError("Failed to fetch")));
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "data", value: { rows: ["old"] }, refreshing: false });
+});
+
+test("online, a failed load over the saved content says why and offers Retry", async () => {
+  memSnapshots();
+  await writeSnapshot("probe", { rows: ["old"] });
+  const c = new Kept(() => Promise.reject(new ApiError("internal_error", 500)));
+  c.refresh();
+  await flush();
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["old"] }, error: { key: expect.any(String) }, reloadFailed: true });
+});
+
+test("a controller with no key reads and saves nothing", async () => {
+  const saved = memSnapshots();
+  const c = new Probe(async () => ["a"]);
+  c.refresh();
+  await flush();
+  expect(saved.size).toBe(0);
+});
+
+test("a load that lands after the session ended saves nothing", async () => {
+  const saved = memSnapshots();
+  const gate = Promise.withResolvers<string[]>();
+  const c = new Kept(() => gate.promise);
+  c.refresh();
+  await flush();
+  await clearSnapshots();
+  gate.resolve(["a"]);
+  await flush();
+  expect(saved.size).toBe(0);
 });

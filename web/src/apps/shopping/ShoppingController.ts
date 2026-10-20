@@ -30,6 +30,11 @@ export class ShoppingController extends PluginController<ShoppingContent> {
     super(SHOPPING_MESSAGES);
   }
 
+  /** The whole list, kept for offline (Plan 5). */
+  protected override snapshotKey(): string | null {
+    return "shopping";
+  }
+
   refresh(): void {
     this.updateState(refreshing);
     this.load(true);

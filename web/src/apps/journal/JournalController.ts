@@ -33,6 +33,11 @@ export class JournalController extends PluginController<JournalContent> {
     this.month = initialMonth !== undefined && initialMonth < current ? initialMonth : current;
   }
 
+  /** One copy per month for offline (Plan 5): a chat card's month opens on its own copy. */
+  protected override snapshotKey(): string | null {
+    return `journal:${this.month}`;
+  }
+
   refresh(): void {
     this.updateState(refreshing);
     this.load(true);

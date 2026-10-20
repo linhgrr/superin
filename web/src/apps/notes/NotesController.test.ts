@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { envelope, fakeHttp, flush, json, noContent } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, noContent } from "@/platform/fakeHttp";
 import type { ScreenState } from "@/platform/screenState";
 import { createNotesApi } from "./notesApi";
 import { NotesController, type NotesContent } from "./NotesController";
@@ -409,4 +409,19 @@ test("dispose cancels a pending search, so no request goes out after unmount", a
   c.dispose();
   await vi.runAllTimersAsync();
   expect(calls).toBe(1);
+});
+
+test("only the unfiltered list is saved, without its Load more", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp(() => page([note("1")], "c1"));
+  const c = new NotesController(createNotesApi(http), 0);
+  c.refresh();
+  await flush();
+  expect(saved.get("notes")).toMatchObject({ value: { notes: [{ id: "1" }], hasMore: false, query: "", tag: null } });
+  saved.clear();
+  c.search("milk");
+  await flush();
+  c.selectTag("home");
+  await flush();
+  expect(saved.size).toBe(0);
 });

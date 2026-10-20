@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react
 import { toUserMessage } from "./errors";
 import { isOnline, OFFLINE_WRITE } from "./online";
 import { errorShown, failing, loadFailed, type ScreenState } from "./screenState";
+import { canSnapshot, readSnapshot, snapshotEpoch, writeSnapshot } from "./snapshots";
 import type { UserMessage } from "./userMessage";
 
 /** A framework-free state holder: `getState` is stable between writes, so `useSyncExternalStore` can read it. */
@@ -104,9 +105,24 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
     }
   }
 
+  /**
+   * The key this screen's content is saved under for offline (spec §4), or null to save nothing: a plugin opts in,
+   * and a key per month or per filter keeps one content from standing in for another. Read once, as a load starts,
+   * so the copy a load paints and the one it saves are the same.
+   */
+  protected snapshotKey(): string | null {
+    return null;
+  }
+
+  /** What of the content is worth saving: an open sheet or a page cursor means nothing on the next open. */
+  protected snapshotOf(content: C): C {
+    return content;
+  }
+
   /** `guarded` as the screen's one load: it supersedes the load before it, and `block`'s signal also
-   *  aborts when a later load starts, so a stale response is dropped at its next signal check.
-   *  Never refused offline: a load that fails offline over content keeps it, quietly. */
+   *  aborts when a later load starts, so a stale response is dropped at its next signal check. Never refused
+   *  offline: a load that fails offline over content keeps it, quietly. A first load paints the saved copy
+   *  (snapshotKey) before it asks, and a load that lands saves what it shows. */
   protected async launchLoad(block: (signal: AbortSignal) => Promise<void>, { reload = false } = {}): Promise<boolean> {
     this.loadJob?.abort();
     const job = new AbortController();
@@ -115,8 +131,18 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
     const scope = this.scope.signal;
     if (scope.aborted) job.abort();
     else scope.addEventListener("abort", () => job.abort(), { once: true, signal: job.signal });
+    const key = canSnapshot() ? this.snapshotKey() : null;
+    const epoch = snapshotEpoch();
     try {
-      return await this.attempt(() => block(job.signal), { reload, current: () => !job.signal.aborted }, true);
+      // Before the request, never beside it: offline, iOS rejects a fetch before IndexedDB has even opened.
+      if (key !== null && this.state.kind === "loading") {
+        const saved = await readSnapshot<C>(key);
+        if (job.signal.aborted) return false;
+        if (saved !== undefined && this.state.kind === "loading") this.set({ kind: "data", value: saved });
+      }
+      const ok = await this.attempt(() => block(job.signal), { reload, current: () => !job.signal.aborted }, true);
+      if (ok && key !== null && this.state.kind === "data") void writeSnapshot(key, this.snapshotOf(this.state.value), epoch);
+      return ok;
     } finally {
       if (this.loadJob === job) this.loadJob = null;
     }

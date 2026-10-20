@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json, setOnline } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createShoppingApi, type ShoppingItem, type ShoppingPatch } from "./shoppingApi";
@@ -366,4 +366,18 @@ test("offline, Return in the field adds nothing, keeps the draft, and says it ne
   expect(seen.map((r) => r.method)).toEqual(["GET"]);
   expect(cleared).toBe(false);
   expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+test("the list is saved under shopping, and a cold open paints it before the server answers", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp(() => json(200, { items: [item("i1")] }));
+  const c = new ShoppingController(createShoppingApi(http));
+  c.refresh();
+  await flush();
+  expect(saved.get("shopping")).toMatchObject({ value: { items: [{ id: "i1" }] } });
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new ShoppingController(createShoppingApi(silent));
+  cold.refresh();
+  await flush();
+  expect(ids(cold)).toEqual(["i1"]);
 });
