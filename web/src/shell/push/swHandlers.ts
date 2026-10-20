@@ -16,8 +16,8 @@ export type ClientsLike = {
 
 /**
  * One push in, exactly one notification out, whatever arrives: iOS revokes the push subscription of a site whose
- * pushes show nothing. An unreadable payload, an unreadable language or a builder that throws ends in the fallback,
- * where Android's runCatching would show nothing.
+ * pushes show nothing. An unreadable payload, an unreadable or hung language or a builder that throws ends in the
+ * fallback (logged), where Android's runCatching would show nothing.
  */
 export async function showPush(
   read: () => unknown,
@@ -30,16 +30,25 @@ export async function showPush(
   let data: Record<string, string> = {};
   try {
     data = pushData(read());
-  } catch {}
+  } catch (e) {
+    console.error(e);
+  }
   let locale: Locale = "en";
   try {
-    locale = await deps.locale();
-  } catch {}
+    // A hung IndexedDB open (WebKit has shipped them) must not swallow the push: give up on the language after 1s.
+    locale = await Promise.race([
+      deps.locale(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("push locale timed out")), 1000)),
+    ]);
+  } catch (e) {
+    console.error(e);
+  }
   const { t } = makeTranslator(locale);
   let content: PushContent;
   try {
     content = pushContent(data, t, deps.notifiers);
-  } catch {
+  } catch (e) {
+    console.error(e);
     content = fallbackContent(t);
   }
   await deps.show(content.title, { body: content.body ?? undefined, data: { route: content.route } });
@@ -54,8 +63,9 @@ export async function showPush(
 export async function openRoute(route: string | null, clients: ClientsLike): Promise<void> {
   const [open] = await clients.matchAll({ type: "window", includeUncontrolled: true });
   if (open) {
-    await open.focus();
+    // Post first: focus() can reject outside the click's activation window, and the route must not be lost with it.
     if (route !== null) open.postMessage({ type: OPEN_MESSAGE, route });
+    await open.focus();
     return;
   }
   await clients.openWindow(route === null ? "/" : `/#/${route}`);
