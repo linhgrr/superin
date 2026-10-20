@@ -12,11 +12,14 @@ import { Separator } from "./InsetGroup";
  * @param inputRef a one-line field's input, for the caller's focus moves (Next to the following field).
  */
 export function InsetTextField({
-  label, value, onChange, multiline, minRows, maxLength, help, inputMode, enterKeyHint, autoCapitalize, onEnter, separator, inputRef,
+  label, value, onChange, multiline, minRows, maxLength, help, placeholder, inputMode, enterKeyHint, autoCapitalize, onEnter, separator,
+  inputRef,
 }: {
   label: string;
   value: string;
   onChange(v: string): void;
+  /** What an empty field stands for (a default category's own name), in the label's secondary colour. */
+  placeholder?: string;
   multiline?: boolean;
   minRows?: number;
   maxLength?: number;
@@ -37,8 +40,9 @@ export function InsetTextField({
     inputMode,
     enterKeyHint,
     autoCapitalize,
+    placeholder,
     "aria-describedby": help ? helpId : undefined,
-    className: "w-full resize-none bg-transparent text-body-large text-label outline-none",
+    className: "w-full resize-none bg-transparent text-body-large text-label outline-none placeholder:text-label2",
   };
   return (
     <div className="relative px-4 py-2">

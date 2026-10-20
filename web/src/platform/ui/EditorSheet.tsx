@@ -14,12 +14,15 @@ import { Sheet } from "./Sheet";
  * @param onDismiss called once the sheet should go: a clean implicit dismissal, or Discard. The caller
  *   sets `open` false in response and keeps this mounted, so it slides out. That outside close does not
  *   reach Sheet's `onClosed`, so nothing here offers it.
+ * @param onEscapeKeyDown seen first: a dialog of the caller's, nested in `children`, takes that Escape for itself
+ *   with preventDefault, and then the sheet neither closes nor asks.
  */
-export function EditorSheet({ open, title, dirty, onDismiss, children }: {
+export function EditorSheet({ open, title, dirty, onDismiss, onEscapeKeyDown, children }: {
   open: boolean;
   title: string;
   dirty: boolean;
   onDismiss(): void;
+  onEscapeKeyDown?: (e: KeyboardEvent) => void;
   children: ReactNode;
 }) {
   const { t } = useT();
@@ -39,6 +42,8 @@ export function EditorSheet({ open, title, dirty, onDismiss, children }: {
       // Radix sees a document-level Escape before the nested dialog: while the dialog is up, that
       // Escape is the dialog's, and reads as Keep editing.
       onEscapeKeyDown={(e) => {
+        onEscapeKeyDown?.(e);
+        if (e.defaultPrevented) return;
         if (!confirmDiscard) return ask(e);
         e.preventDefault();
         setConfirmDiscard(false);

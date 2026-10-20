@@ -4,7 +4,7 @@ import type { Accent } from "@/platform/AppEntry";
 import { dayOrNull } from "@/platform/dates";
 import type { Locale } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
-import type { Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
+import type { CategoryOut, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
 
@@ -21,14 +21,43 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_category_locked: { key: "expenses_category_locked" },
 };
 
-/** The server's category codes (apps/expenses/service/models.py `Category`), in its order (ExpenseCategory.kt). */
-export const CATEGORIES = ["food", "transport", "shopping", "bills", "entertainment", "health", "other"] as const;
-export type Category = (typeof CATEGORIES)[number];
+/** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */
+export const OTHER_KEY = "other";
+/**
+ * The seven seeded defaults (categories.py `DEFAULTS`, ExpenseCategory.kt DefaultCategory), in their order: the keys
+ * that carry a label and a glyph of their own until the user renames them or gives them an emoji.
+ */
+export const DEFAULT_KEYS = ["food", "transport", "shopping", "bills", "entertainment", "health", "other"] as const;
+const isDefault = (key: string): key is (typeof DEFAULT_KEYS)[number] => (DEFAULT_KEYS as readonly string[]).includes(key);
 
-/** A newer server's code an older client does not know still renders, as Other. */
-export const categoryOf = (wire: string): Category => CATEGORIES.find((c) => c === wire) ?? "other";
-export const categoryLabelKey = (c: Category): string => `expenses_category_${c}`;
-export const categoryIcon = (c: Category): IconName => `expenses_ic_${c}`;
+/** A default's own label key; any other key reads as Other's. */
+export const defaultLabelKey = (key: string): string => `expenses_category_${isDefault(key) ? key : OTHER_KEY}`;
+export const defaultIcon = (key: string): IconName => `expenses_ic_${isDefault(key) ? key : OTHER_KEY}`;
+
+/** One category as the screen draws it: a label, and an emoji or else a glyph. */
+export type CategoryLook = { label: string; emoji: string | null; icon: IconName };
+
+/**
+ * ExpenseCategory.kt lookOf: `key` as the user named it, or as the default reads. A key missing from the list (deleted
+ * while this month was loaded) reads as Other, where its expenses now are. A custom category with no emoji takes
+ * Other's glyph.
+ */
+export function lookOf(key: string, categories: readonly CategoryOut[], t: (key: string) => string): CategoryLook {
+  const row = categories.find((c) => c.key === key) ?? categories.find((c) => c.key === OTHER_KEY);
+  const shown = row?.key ?? key;
+  return { label: row?.name ?? t(defaultLabelKey(shown)), emoji: row?.emoji ?? null, icon: defaultIcon(shown) };
+}
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** One emoji (CategoriesSheet.kt firstGrapheme): the first grapheme of what was typed, so a skin tone or a flag stays whole. */
+export const firstGrapheme = (text: string): string => GRAPHEMES.segment(text)[Symbol.iterator]().next().value?.segment ?? "";
+
+/**
+ * What the emoji field keeps when typing turns `old` into `typed` (CategoriesSheet.kt nextEmoji): the emoji just
+ * typed, before or after the old one, so picking a second emoji replaces the first instead of being cut.
+ */
+export const nextEmoji = (old: string, typed: string): string =>
+  firstGrapheme((typed.startsWith(old) ? typed.slice(old.length) : "") || typed);
 
 // Intl's ISO 4217 list, read once: Java's Currency.getInstance refuses a code it does not know, and so does this.
 const KNOWN_CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
@@ -58,7 +87,7 @@ export function formatMoney(amount: string, currency: string, locale: string): s
 }
 
 /** What the editor's fields hold, as typed (ExpenseEditor.kt ExpenseDraft). `day` is "YYYY-MM-DD". */
-export type ExpenseDraft = { amount: string; currency: string; title: string; category: Category; day: string };
+export type ExpenseDraft = { amount: string; currency: string; title: string; category: string; day: string };
 
 // The server's bounds (apps/expenses/service/models.py): > 0, 2 decimals, 12 digits; a 1..120 title.
 // Ruling: a regex, not BigDecimal. It refuses ".5", "+5" and exponents, which the decimal keypad cannot type.
@@ -91,8 +120,16 @@ const EXPANDED = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFra
 const plainAmount = (amount: string): string =>
   /[eE]/.test(amount) ? EXPANDED.format(amount as Intl.StringNumericLiteral) : amount;
 
-export const draftOf = (e: Expense): ExpenseDraft =>
-  ({ amount: plainAmount(e.amount), currency: e.currency, title: e.title, category: categoryOf(e.category), day: e.spent_on });
+/**
+ * `e` as the editor opens it (ExpenseEditor.kt ExpenseDraft.of). A category missing from `categories` was deleted while
+ * the month was loaded: the server has moved the expense to Other, so the draft says so too, a chip is selected, and
+ * Save does not send a dead key. An empty list is no evidence: nothing loaded says the key is gone.
+ */
+export const draftOf = (e: Expense, categories: readonly CategoryOut[]): ExpenseDraft => ({
+  amount: plainAmount(e.amount), currency: e.currency, title: e.title,
+  category: categories.length === 0 || categories.some((c) => c.key === e.category) ? e.category : OTHER_KEY,
+  day: e.spent_on,
+});
 
 /**
  * `recent` = currencies of the loaded month, newest expense first. The web app language carries no region, so the
@@ -139,10 +176,12 @@ export const expenseToInput = (e: Expense): ExpenseIn =>
 /**
  * What expenses.log / expenses.update put in their card (apps/expenses/service/tools.py `_card`). `spentOn` is
  * "YYYY-MM-DD"; `cardId` is the platform's id for this one card, null on cards stored before it existed.
+ * `categoryName`/`categoryEmoji` are the category as the user named it when the card was made: null for a default's
+ * own name, and on a card stored before categories were the user's.
  */
 export type ExpenseCard = {
-  expenseId: string; title: string; amount: string; currency: string; category: Category;
-  spentOn: string; monthTotal: string; event: "logged" | "updated"; cardId: string | null;
+  expenseId: string; title: string; amount: string; currency: string; categoryKey: string;
+  categoryName: string | null; categoryEmoji: string | null; spentOn: string; monthTotal: string; event: "logged" | "updated"; cardId: string | null;
 };
 
 /** Kotlin's toBigDecimalOrNull: a plain or exponent-form decimal. */
@@ -161,7 +200,9 @@ export function expenseCardOf(card: components["schemas"]["ChatCard"]): ExpenseC
     return null;
   }
   return {
-    expenseId, title: card.title, amount, currency, category: categoryOf(category), spentOn, monthTotal,
+    expenseId, title: card.title, amount, currency, categoryKey: category,
+    // An empty string is no name: the server writes "" for a default's.
+    categoryName: p.categoryName || null, categoryEmoji: p.categoryEmoji || null, spentOn, monthTotal,
     event: p.event === "updated" ? "updated" : "logged", cardId: card.id ?? null,
   };
 }

@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
+import type { CategoryOut } from "./expensesApi";
 import {
-  categoryOf, comparisonOf, defaultCurrency, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid, expenseCardOf, formatMoney,
-  relativeDay, type ExpenseCard, type ExpenseDraft,
+  comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
+  expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, lookOf, nextEmoji, relativeDay, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -32,9 +33,68 @@ test("relative day", () => {
   expect(relativeDay("2026-10-03", "2026-10-05")).toBe("other");
   expect(relativeDay("2026-10-06", "2026-10-05")).toBe("other");
 });
-test("every server category maps to its own entry, and an unknown one to Other", () => {
-  for (const c of ["food", "transport", "shopping", "bills", "entertainment", "health", "other"]) expect(categoryOf(c)).toBe(c);
-  expect(categoryOf("rent")).toBe("other");
+// ExpenseCategoryTest.kt
+const cats: CategoryOut[] = [
+  { key: "food", name: null, emoji: null, is_default: true },
+  { key: "c1a2b3c4", name: "Coffee", emoji: "☕", is_default: false },
+  { key: "other", name: "Misc", emoji: null, is_default: true },
+];
+const t = (key: string) => `t:${key}`;
+
+test("lookOf: a default reads its label and glyph, a custom its name and emoji", () => {
+  expect(lookOf("food", cats, t)).toEqual({ label: "t:expenses_category_food", emoji: null, icon: "expenses_ic_food" });
+  expect(lookOf("c1a2b3c4", cats, t)).toEqual({ label: "Coffee", emoji: "☕", icon: "expenses_ic_other" });
+});
+
+test("lookOf: a key missing from the list reads as Other, as the user named it", () => {
+  expect(lookOf("gone", cats, t)).toEqual({ label: "Misc", emoji: null, icon: "expenses_ic_other" });
+});
+
+// Not in the Kotlin file: a list with no Other (nothing loaded yet) still reads, by the default's own label.
+test("lookOf with no Other in the list reads a default by its label and anything else as Other's label", () => {
+  expect(lookOf("transport", [], t)).toEqual({ label: "t:expenses_category_transport", emoji: null, icon: "expenses_ic_transport" });
+  expect(lookOf("c9", [], t)).toEqual({ label: "t:expenses_category_other", emoji: null, icon: "expenses_ic_other" });
+  expect(defaultLabelKey("c9")).toBe("expenses_category_other");
+  expect(defaultIcon("health")).toBe("expenses_ic_health");
+});
+
+test("firstGrapheme keeps one emoji, flags and skin tones whole", () => {
+  expect(firstGrapheme("☕🍜")).toBe("☕");
+  expect(firstGrapheme("👍🏽x")).toBe("👍🏽");
+  expect(firstGrapheme("🇻🇳")).toBe("🇻🇳");
+  expect(firstGrapheme("")).toBe("");
+});
+
+// CategoriesSheetTest.kt nextEmoji
+test("a second emoji replaces the first, typed before or after it, and clearing empties the field", () => {
+  expect(nextEmoji("", "☕")).toBe("☕");
+  expect(nextEmoji("☕", "☕🍜")).toBe("🍜");
+  expect(nextEmoji("☕", "🍜☕")).toBe("🍜");
+  expect(nextEmoji("☕", "")).toBe("");
+  expect(nextEmoji("☕", "☕")).toBe("☕");
+});
+
+test("expenseCardOf reads the category's name and emoji, empty as null, and old cards without them", () => {
+  const base = { expenseId: "e1", amount: "14", currency: "USD", category: "c1a2b3c4", spentOn: "2026-10-05", monthTotal: "14", event: "logged" };
+  const card = { app_id: "expenses", title: "Latte", params: { ...base, categoryName: "Coffee", categoryEmoji: "☕" } };
+  expect(expenseCardOf(card)).toMatchObject({ categoryKey: "c1a2b3c4", categoryName: "Coffee", categoryEmoji: "☕" });
+  expect(expenseCardOf({ ...card, params: { ...base, categoryName: "", categoryEmoji: "" } }))
+    .toMatchObject({ categoryName: null, categoryEmoji: null });
+  expect(expenseCardOf({ ...card, params: base })).toMatchObject({ categoryName: null, categoryEmoji: null });
+});
+
+test("every tool in tools.py has a label", () => {
+  for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete"]) {
+    expect(expensesToolLabel(tool)).not.toBeNull();
+  }
+});
+
+// ExpenseEditorTest.kt ExpenseDraft.of
+test("an expense whose category left the list opens on Other, and an empty list keeps its key", () => {
+  const row = { id: "e1", amount: "14", currency: "USD", title: "Lunch", category: "gone", spent_on: day, created_at: "x" };
+  expect(draftOf(row, cats).category).toBe("other");
+  expect(draftOf({ ...row, category: "c1a2b3c4" }, cats).category).toBe("c1a2b3c4");
+  expect(draftOf(row, []).category).toBe("gone");
 });
 
 // Not in the Kotlin file: the money rulings on the web side. A decimal string is never routed through a float,
@@ -89,17 +149,17 @@ test("the amount field takes up to ten whole digits and two decimals, and nothin
 // plain number it can save, worked out from the string, never through a float.
 test("an exponent-form server amount opens in the editor as a plain number", () => {
   const row = { id: "e1", amount: "1E+2", currency: "USD", title: "Lunch", category: "food", spent_on: day, created_at: "x" } as const;
-  expect(draftOf(row).amount).toBe("100");
-  expect(draftValid(draftOf(row))).toBe(true);
-  expect(draftOf({ ...row, amount: "1.5E-1" }).amount).toBe("0.15");
-  expect(draftOf({ ...row, amount: "12345678901.5E-1" }).amount).toBe("1234567890.15");
-  expect(draftOf({ ...row, amount: "14.50" }).amount).toBe("14.50");
+  expect(draftOf(row, []).amount).toBe("100");
+  expect(draftValid(draftOf(row, []))).toBe(true);
+  expect(draftOf({ ...row, amount: "1.5E-1" }, []).amount).toBe("0.15");
+  expect(draftOf({ ...row, amount: "12345678901.5E-1" }, []).amount).toBe("1234567890.15");
+  expect(draftOf({ ...row, amount: "14.50" }, []).amount).toBe("14.50");
 });
 
 // ExpensesChatCardTest.kt
 const LUNCH: ExpenseCard = {
-  expenseId: "e1", title: "Lunch", amount: "14", currency: "USD", category: "food", spentOn: "2026-10-05",
-  monthTotal: "326.50", event: "logged", cardId: null,
+  expenseId: "e1", title: "Lunch", amount: "14", currency: "USD", categoryKey: "food", categoryName: null, categoryEmoji: null,
+  spentOn: "2026-10-05", monthTotal: "326.50", event: "logged", cardId: null,
 };
 const without = (p: Record<string, string>, key: string) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== key));
 

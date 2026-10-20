@@ -12,7 +12,7 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve } from "@/platform/userMessage";
 import { ExpenseCardController } from "./ExpenseCardController";
 import { createExpensesApi } from "./expensesApi";
-import { categoryLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, type ExpenseCard } from "./expensesLogic";
+import { defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, type ExpenseCard } from "./expensesLogic";
 import { dayLabel } from "./ExpensesScreen";
 
 const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
@@ -51,7 +51,8 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
   const ui = useControllerState(c);
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
   const titleId = useId();
-  const category = t(categoryLabelKey(card.category));
+  // The name the card was made with: the chat keeps no category list, and a default's own name is its label.
+  const category = card.categoryName ?? t(defaultLabelKey(card.categoryKey));
   const line = ui.deleted ? t("expenses_deleted") : monthLine(card, today, category, translator);
   return (
     <ActionCard

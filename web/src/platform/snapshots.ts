@@ -11,7 +11,8 @@ export const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Bump it whenever a snapshotted content type changes shape: a copy of another version reads as none and is pruned,
  *  so a deploy never paints an old-shape copy that its screen cannot render. */
-const SNAPSHOT_VERSION = 1;
+// 2: Expenses' month gained the user's categories.
+const SNAPSHOT_VERSION = 2;
 
 type Saved = { v: number; savedAt: number; value: unknown };
 

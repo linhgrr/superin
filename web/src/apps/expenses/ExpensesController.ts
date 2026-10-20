@@ -1,16 +1,20 @@
 import { addMonths, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
 import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
-import type { CurrencyTotal, Expense, ExpenseIn, ExpenseMonth, ExpensesApi, ExpenseUpdate } from "./expensesApi";
+import type {
+  CategoryDeleted, CategoryIn, CategoryOut, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth, ExpensesApi, ExpenseUpdate,
+} from "./expensesApi";
 import { EXPENSES_MESSAGES, expenseToInput } from "./expensesLogic";
 
 /**
  * One month ("YYYY-MM") of expenses as the server sums it. Totals are never recomputed here: a mutation reloads the
- * month (<= 500 rows, unpaginated), so the screen and the server cannot disagree about a sum.
+ * month (<= 500 rows, unpaginated), so the screen and the server cannot disagree about a sum. `categories` are the
+ * user's in their order; `customCategories` is the server's rollout switch for adding one.
  */
 export type ExpensesContent = {
   month: string; currentMonth: string; items: Expense[]; totals: CurrencyTotal[];
   previousTotals: CurrencyTotal[]; selectedCurrency: string | null;
+  categories: CategoryOut[]; customCategories: boolean;
 };
 
 export const currencies = (c: ExpensesContent): string[] => c.totals.map((t) => t.currency);
@@ -102,6 +106,31 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.mutate(async () => void (await this.api.restore(row.id, expenseToInput(row))));
   }
 
+  /** `onCreated` gets the stored row, so the editor's inline add can select it. */
+  createCategory(input: CategoryIn, onCreated?: (row: CategoryOut) => void): void {
+    this.mutate(async (signal) => {
+      const row = await this.api.createCategory(input);
+      if (!signal.aborted) onCreated?.(row);
+    });
+  }
+
+  /** Both fields, always: null puts a default's name or emoji back. */
+  updateCategory(key: string, input: CategoryIn, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.updateCategory(key, input)), onSuccess);
+  }
+
+  /** `onDeleted` gets what DELETE returned; Undo restores that. */
+  deleteCategory(key: string, onDeleted?: (d: CategoryDeleted) => void): void {
+    this.mutate(async (signal) => {
+      const d = await this.api.deleteCategory(key);
+      if (!signal.aborted) onDeleted?.(d);
+    });
+  }
+
+  restoreCategory(d: CategoryDeleted): void {
+    this.mutate(async () => void (await this.api.restoreCategory(d)));
+  }
+
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
   private load(reload: boolean): void {
     const target = this.month;
@@ -148,7 +177,8 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     const selectedCurrency = chosen !== null && codes.includes(chosen) ? chosen : mostFrequent(page.items);
     const value: ExpensesContent = {
       month: target, currentMonth: monthOf(this.today()), items: page.items, totals: page.totals,
-      previousTotals: page.previous_totals, selectedCurrency,
+      previousTotals: page.previous_totals, selectedCurrency, categories: page.categories,
+      customCategories: page.custom_categories,
     };
     // Keep an error a mutation raised while this load was in flight.
     this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));

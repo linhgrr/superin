@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthName, monthOf, ymdIn } from "@/platform/dates";
@@ -9,9 +9,8 @@ import type { ScreenState } from "@/platform/screenState";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
-import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
+import { InsetGroup, InsetRow, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { itemMotion, medium } from "@/platform/ui/motion";
 import { MonthSwitcher } from "@/platform/ui/MonthSwitcher";
@@ -20,14 +19,18 @@ import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
-import { createExpensesApi, type CurrencyTotal, type Expense } from "./expensesApi";
+import type { UserMessage } from "@/platform/userMessage";
+import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
+import {
+  createExpensesApi, type CategoryDeleted, type CategoryIn, type CategoryOut, type CurrencyTotal, type Expense,
+} from "./expensesApi";
 import {
   canGoNext, currencies, ExpensesController, previousTotal, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
 import {
-  categoryIcon, categoryLabelKey, categoryOf, comparisonOf, defaultCurrency, draftOf, draftToInputOrNull,
-  draftToUpdate, draftValid, formatMoney, relativeDay, type ExpenseDraft,
+  comparisonOf, defaultCurrency, draftOf, draftToInputOrNull, draftToUpdate, draftValid, formatMoney, lookOf, OTHER_KEY,
+  relativeDay, type ExpenseDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
@@ -49,7 +52,7 @@ const sameDraft = (a: ExpenseDraft, b: ExpenseDraft) =>
 /**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
  * in, its methods out, so ExpensesScreen stays a pure function of its props. It owns what is not the controller's:
- * the editor and the Undo snackbar a delete offers. `params.spentOn` and `params.expenseId` are Expenses' own keys,
+ * the editor, the categories sheet and the Undo snackbar a delete offers. `params.spentOn` and `params.expenseId` are Expenses' own keys,
  * set by its chat card (apps/expenses/service/tools.py `_card`): that month is shown once, then that expense's
  * editor opens once it is in the loaded month.
  */
@@ -60,19 +63,32 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     return new ExpensesController(createExpensesApi(platform.http), undefined, day === null ? undefined : monthOf(day));
   });
   const state = useControllerState(c);
-  const { t, locale } = useT();
+  const { t, locale, plural } = useT();
   const snackbar = useSnackbar();
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
   const [editor, setEditor] = useState<ExpenseEditor | null>(null);
+  // The categories sheet, and whether it tried a write: only then is the standing error its own. The ref is what a
+  // write's callback reads, landing a round trip after the render that sent it.
+  const [managing, setManaging] = useState(false);
+  const [categoryAttempted, setCategoryAttemptedState] = useState(false);
+  const categoryAttemptedNow = useRef(false);
+  const setCategoryAttempted = (attempted: boolean) => {
+    categoryAttemptedNow.current = attempted;
+    setCategoryAttemptedState(attempted);
+  };
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   const items = data?.value.items;
+  const categories = data?.value.categories ?? [];
 
   function openEditor(expense: Expense | null) {
     const seed: ExpenseDraft = expense
-      ? draftOf(expense)
+      ? draftOf(expense, categories)
       // The server sends the month newest first, so the first currency is the newest expense's.
-      : { amount: "", currency: defaultCurrency((items ?? []).map((e) => e.currency), locale), title: "", category: "food", day: today };
+      : {
+        amount: "", currency: defaultCurrency((items ?? []).map((e) => e.currency), locale), title: "",
+        category: categories[0]?.key ?? OTHER_KEY, day: today,
+      };
     setEditor({ target: expense?.id ?? NEW_EXPENSE, seed, draft: seed, attempted: false, open: true });
   }
   // Closing forgets an attempt's failure, so it does not resurface as a snackbar; a failed refresh's Retry was
@@ -81,6 +97,12 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     if (attempted) c.errorShown();
     setEditor((e) => e && { ...e, open: false });
   };
+  // The same for the categories sheet.
+  const closeCategories = () => {
+    if (categoryAttemptedNow.current) c.errorShown();
+    setManaging(false);
+    setCategoryAttempted(false);
+  };
 
   // The card's expense opens once it is in the loaded month, then never again: a later reload does not reopen it.
   // Kept until then, so the card's month landing opens it. Adjusted while rendering, so the sheet opens with the month.
@@ -88,12 +110,16 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const arrived = pendingEdit !== null ? items?.find((e) => e.id === pendingEdit) : undefined;
   if (arrived) {
     setPendingEdit(null);
+    // Sheets never stack: a card's Edit replaces the categories sheet.
+    setManaging(false);
+    setCategoryAttemptedState(false);
     openEditor(arrived);
   }
 
-  // The sheet draws its own save or delete failure inline; a snackbar would sit behind its scrim, saying it twice.
+  // A sheet draws its own write's failure inline; a snackbar would sit behind its scrim, saying it twice.
+  const inlineError = (editor?.open === true && editor.attempted) || (managing && categoryAttempted);
   useErrorSnackbar({
-    error: editor?.open === true && editor.attempted ? undefined : data?.error,
+    error: inlineError ? undefined : data?.error,
     reloadFailed: data?.reloadFailed === true,
     onRetry: () => c.refresh(),
     onErrorShown: () => c.errorShown(),
@@ -118,6 +144,30 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       snackbar.show({ text: t("expenses_deleted"), action: { label: t("expenses_undo"), onClick: () => c.restore(row) }, long: true });
     });
   };
+
+  // Deleting a category closes the sheet first: its scrim would hide the Undo. Undo restores exactly what DELETE
+  // returned, the moved expense ids with it, so they go back too.
+  const deleteCategory = (category: CategoryOut) => {
+    setCategoryAttempted(true);
+    c.deleteCategory(category.key, (deleted: CategoryDeleted) => {
+      setManaging(false);
+      setCategoryAttempted(false);
+      const moved = deleted.moved_expense_ids.length;
+      const text = moved === 0
+        ? t("expenses_category_deleted")
+        : plural("expenses_category_moved", moved, moved, lookOf(OTHER_KEY, categories, t).label);
+      snackbar.show({ text, action: { label: t("expenses_undo"), onClick: () => c.restoreCategory(deleted) }, long: true });
+    });
+  };
+  // The editor's inline add: a failure shows in the editor, as a failed save does. The new category is selected on
+  // the draft as it is when the create lands, not as it was when Add was tapped.
+  const addCategory = (input: CategoryIn, onCreated: () => void) => {
+    setEditor((e) => e && { ...e, attempted: true });
+    c.createCategory(input, (row) => {
+      setEditor((e) => e && { ...e, draft: { ...e.draft, category: row.key } });
+      onCreated();
+    });
+  };
   return (
     <ExpensesScreen
       state={state}
@@ -133,6 +183,29 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       onSave={save}
       onDelete={remove}
       onDismissEditor={() => close(editor?.attempted === true)}
+      onAddCategory={addCategory}
+      managing={managing}
+      categoryAttempted={categoryAttempted}
+      onManage={() => {
+        setCategoryAttempted(false);
+        setManaging(true);
+      }}
+      onCreateCategory={(input, done) => {
+        setCategoryAttempted(true);
+        c.createCategory(input, () => done());
+      }}
+      onUpdateCategory={(key, input, done) => {
+        setCategoryAttempted(true);
+        c.updateCategory(key, input, done);
+      }}
+      onDeleteCategory={deleteCategory}
+      onDismissCategories={closeCategories}
+      // A failed write's error stays on the page that tried it, not on the next one.
+      onCategoryPageChange={() => {
+        if (!categoryAttemptedNow.current) return;
+        c.errorShown();
+        setCategoryAttempted(false);
+      }}
     />
   );
 }
@@ -144,15 +217,22 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
  * @param today what "Today" and "Yesterday" mean, and the date picker's last day.
  * @param editor the editor sheet's state; null until the first open.
  * @param onOpen an expense to edit, or null for a new one.
+ * @param managing whether the categories sheet is up, and `categoryAttempted` whether it tried a write: only then
+ *   is the standing error its own.
+ * @param onCreateCategory creates a category from the categories sheet; `onAddCategory` from the editor's inline row.
+ * @param onDeleteCategory hands what DELETE returned to the route's Undo.
  */
 export function ExpensesScreen({
-  state, refreshing, today, editor,
+  state, refreshing, today, editor, managing, categoryAttempted,
   onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onDraft, onSave, onDelete, onDismissEditor,
+  onAddCategory, onManage, onCreateCategory, onUpdateCategory, onDeleteCategory, onDismissCategories, onCategoryPageChange,
 }: {
   state: ScreenState<ExpensesContent>;
   refreshing: boolean;
   today: string;
   editor: ExpenseEditor | null;
+  managing: boolean;
+  categoryAttempted: boolean;
   onRefresh(): void;
   onPreviousMonth(): void;
   onNextMonth(): void;
@@ -162,9 +242,17 @@ export function ExpensesScreen({
   onSave(): void;
   onDelete(expense: Expense): void;
   onDismissEditor(): void;
+  onAddCategory(input: CategoryIn, onCreated: () => void): void;
+  onManage(): void;
+  onCreateCategory(input: CategoryIn, done: () => void): void;
+  onUpdateCategory(key: string, input: CategoryIn, done: () => void): void;
+  onDeleteCategory(category: CategoryOut): void;
+  onDismissCategories(): void;
+  onCategoryPageChange(): void;
 }) {
   const { t } = useT();
   const data = state.kind === "data" ? state : null;
+  const error: UserMessage | null = data?.error ?? null;
   // Only an expense still in the loaded month can be deleted and put back.
   const editing = editor && editor.target !== NEW_EXPENSE ? data?.value.items.find((e) => e.id === editor.target) : undefined;
   return (
@@ -184,6 +272,7 @@ export function ExpensesScreen({
               onNextMonth={onNextMonth}
               onSelectCurrency={onSelectCurrency}
               onOpen={onOpen}
+              onManage={onManage}
             />
           </PullToRefresh>
         )}
@@ -195,13 +284,30 @@ export function ExpensesScreen({
           draft={editor.draft}
           dirty={!sameDraft(editor.draft, editor.seed)}
           currencies={data ? currencies(data.value) : []}
+          categories={data?.value.categories ?? []}
+          canAddCategory={data?.value.customCategories === true}
+          onAddCategory={onAddCategory}
           today={today}
-          // Only once Save or Delete was tried in this editor: before that, a standing error is a refresh's.
-          error={editor.attempted ? (data?.error ?? null) : null}
+          // Only once Save, Delete or Add was tried in this editor: before that, a standing error is a refresh's.
+          error={editor.attempted ? error : null}
           onDraft={onDraft}
           onSave={onSave}
           onDelete={editing ? () => onDelete(editing) : null}
           onDismiss={onDismissEditor}
+        />
+      )}
+      {/* Mounted once a month stands, and kept while closed, so it slides out still showing its page. */}
+      {data && (
+        <CategoriesSheet
+          open={managing}
+          categories={data.value.categories}
+          canAdd={data.value.customCategories}
+          error={categoryAttempted ? error : null}
+          onCreate={onCreateCategory}
+          onUpdate={onUpdateCategory}
+          onDelete={onDeleteCategory}
+          onDismiss={onDismissCategories}
+          onPageChange={onCategoryPageChange}
         />
       )}
     </PluginScaffold>
@@ -231,15 +337,16 @@ function daysOf(content: ExpensesContent): [string, Expense[]][] {
 
 /**
  * The loaded month as one column: the large title, the month capsule, then the empty state, or the summary and
- * the days as inset groups. Every item moves with rowMotion.
+ * the days as inset groups, and last the way into the categories sheet. Every item moves with rowMotion.
  */
-function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen }: {
+function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage }: {
   content: ExpensesContent;
   today: string;
   onPreviousMonth(): void;
   onNextMonth(): void;
   onSelectCurrency(code: string): void;
   onOpen(expense: Expense): void;
+  onManage(): void;
 }) {
   const translator = useT();
   const { t } = translator;
@@ -272,13 +379,19 @@ function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCu
               <AnimatePresence initial={false} mode="popLayout">
                 {rows.map((row, i) => (
                   <motion.div key={row.id} {...itemMotion}>
-                    <ExpenseRow expense={row} separator={i > 0} onOpen={() => onOpen(row)} />
+                    <ExpenseRow expense={row} categories={content.categories} separator={i > 0} onOpen={() => onOpen(row)} />
                   </motion.div>
                 ))}
               </AnimatePresence>
             </InsetGroup>
           </motion.div>
         ))}
+        {/* Last, after the days or the empty state: the way into the categories sheet (spec §1.5). */}
+        <motion.div key="manage" {...itemMotion} className="pt-8 pb-4">
+          <InsetGroup>
+            <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
+          </InsetGroup>
+        </motion.div>
       </AnimatePresence>
     </div>
   );
@@ -328,14 +441,14 @@ function MonthSummary({ content, onSelectCurrency }: { content: ExpensesContent;
         </AnimatePresence>
       </AnimatedRow>
       <AnimatedRow shown={total !== null && total.by_category.length > 0} className="pt-4 pb-2">
-        {total && <CategoryCard total={total} />}
+        {total && <CategoryCard total={total} categories={content.categories} />}
       </AnimatedRow>
     </div>
   );
 }
 
 /** One row per category with spending, largest first as the server sorts them, each with an amount / max bar. */
-function CategoryCard({ total }: { total: CurrencyTotal }) {
+function CategoryCard({ total, categories }: { total: CurrencyTotal; categories: readonly CategoryOut[] }) {
   const { t, locale } = useT();
   // A layout fraction, not money: the one place a float is right.
   const max = Math.max(...total.by_category.map((c) => Number(c.total)));
@@ -344,17 +457,19 @@ function CategoryCard({ total }: { total: CurrencyTotal }) {
       <h2 className="text-title-small text-label">{t("expenses_by_category")}</h2>
       <AnimatePresence initial={false} mode="popLayout">
         {total.by_category.map((row) => {
-          const category = categoryOf(row.category);
+          const look = lookOf(row.category, categories, t);
           const fraction = max > 0 ? Number(row.total) / max : 0;
-          const label = t(categoryLabelKey(category));
           const amount = formatMoney(row.total, total.currency, locale);
           return (
-            <motion.div key={category} {...itemMotion} className="flex flex-col gap-1">
+            // By the key, never the look: two keys can read alike (a deleted one reads as Other).
+            <motion.div key={row.category} {...itemMotion} className="flex flex-col gap-1">
               {/* One stop for assistive tech, "Food $326.50", as Habits' StatTile: the drawn pair is hidden from it. */}
-              <span className="sr-only">{`${label} ${amount}`}</span>
+              <span className="sr-only">{`${look.label} ${amount}`}</span>
               <div aria-hidden className="flex items-center gap-2">
-                <Icon name={categoryIcon(category)} className="shrink-0 text-tint" />
-                <span className="min-w-0 flex-1 text-body-medium text-label">{label}</span>
+                <span className="grid shrink-0 place-items-center text-tint">
+                  <CategoryGlyph look={look} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-body-medium text-label">{look.label}</span>
                 <span className="shrink-0 text-label-large text-label">{amount}</span>
               </div>
               <div aria-hidden className="h-1 rounded-full bg-gray-fill">
@@ -376,9 +491,14 @@ function CategoryCard({ total }: { total: CurrencyTotal }) {
 }
 
 /** One expense, a row of its day's inset group: the whole row opens the editor, this screen's route to editing and deleting. */
-function ExpenseRow({ expense, separator, onOpen }: { expense: Expense; separator: boolean; onOpen(): void }) {
+function ExpenseRow({ expense, categories, separator, onOpen }: {
+  expense: Expense;
+  categories: readonly CategoryOut[];
+  separator: boolean;
+  onOpen(): void;
+}) {
   const { t, locale } = useT();
-  const category = categoryOf(expense.category);
+  const look = lookOf(expense.category, categories, t);
   return (
     <div className="relative">
       {separator && <Separator indent={TEXT_INDENT} />}
@@ -389,11 +509,11 @@ function ExpenseRow({ expense, separator, onOpen }: { expense: Expense; separato
       >
         {/* Decorative: the category's name is the row's second line. */}
         <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-md bg-tint-soft text-tint">
-          <Icon name={categoryIcon(category)} />
+          <CategoryGlyph look={look} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-title-small text-label">{expense.title}</span>
-          <span className="text-body-medium text-label2">{t(categoryLabelKey(category))}</span>
+          <span className="truncate text-body-medium text-label2">{look.label}</span>
         </span>
         <span className="shrink-0 text-title-small text-label">{formatMoney(expense.amount, expense.currency, locale)}</span>
       </button>
