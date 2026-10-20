@@ -397,7 +397,7 @@ export default function Shell() {
   return (
     <I18nProvider value={translator}>
       <MotionConfig reducedMotion="user">
-        <div className="fixed inset-0 bg-grouped">
+        <div className="fixed inset-x-0 top-0 bottom-[calc(-1*var(--vp-extend,0px))] bg-grouped">
           {state && <Gates boot={state} settings={settings} />}
         </div>
       </MotionConfig>
