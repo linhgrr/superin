@@ -22,6 +22,7 @@ backend() {
   SUPERIN_MONGODB_URI=mongodb://localhost:27019 "$UV" run pytest -q -p no:cacheprovider || { [ -n "$started" ] && docker stop superin-gate-mongo >/dev/null; return 1; }
   [ -n "$started" ] && docker stop superin-gate-mongo >/dev/null
   "$UV" run python tools/lint/check_isolation.py
+  "$UV" run python tools/lint/check_parity.py
   "$UV" run python tools/lint/check_composable_strings.py
   "$UV" run python tools/lint/check_utc_millis.py
   "$UV" run python tools/codegen/generate.py

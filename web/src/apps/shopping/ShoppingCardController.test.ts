@@ -6,6 +6,8 @@ import { createShoppingApi } from "./shoppingApi";
 import { ShoppingCardController } from "./ShoppingCardController";
 import { shoppingCardKey, shoppingCardOf } from "./shoppingLogic";
 
+// ShoppingChatCardTest.kt
+
 const EGGS = "0123456789abcdef01234567";
 const MILK = "0123456789abcdef01234568";
 const ITEMS = "/v1/apps/shopping/items";

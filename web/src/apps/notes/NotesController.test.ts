@@ -4,6 +4,8 @@ import type { ScreenState } from "@/platform/screenState";
 import { createNotesApi } from "./notesApi";
 import { NotesController, type NotesContent } from "./NotesController";
 
+// NotesViewModelTest.kt
+
 const NOTES = "/v1/apps/notes/notes";
 const AT = "2026-10-05T09:00:00Z";
 const note = (id: string, opts: { title?: string; tags?: string[]; at?: string; updatedAt?: string } = {}) => ({

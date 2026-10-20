@@ -4,6 +4,8 @@ import { OFFLINE_WRITE } from "@/platform/online";
 import { createExpensesApi } from "./expensesApi";
 import { ExpenseCardController } from "./ExpenseCardController";
 
+// ExpensesChatCardTest.kt
+
 const RESTORED_E1 = {
   id: "e1", amount: "14", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", created_at: "2026-10-05T08:00:00Z",
 };

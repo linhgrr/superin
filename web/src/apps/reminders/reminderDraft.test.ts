@@ -3,6 +3,8 @@ import { instantOf } from "@/platform/dates";
 import { draftFrom, draftProblem, draftToInput, newDraft, type ReminderDraft } from "./reminderDraft";
 import type { Reminder, Repeat } from "./remindersApi";
 
+// ReminderDraftTest.kt
+
 const zone = "Asia/Ho_Chi_Minh";
 const at = (day: string, hm: string) => instantOf(day, hm, zone);
 const now = at("2026-09-24", "14:15");

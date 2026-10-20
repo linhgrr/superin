@@ -5,6 +5,8 @@ import type { ScreenState } from "@/platform/screenState";
 import { createTodoApi, type TodoTask } from "./todoApi";
 import { TodoController, type TodoContent } from "./TodoController";
 
+// TodoViewModelTest.kt
+
 const task = (id: string, title: string, done = false, due_at: string | null = null): TodoTask =>
   ({ id, title, done, due_at, created_at: "now" });
 const page = (items: TodoTask[], next_cursor: string | null = null) => json(200, { items, next_cursor });

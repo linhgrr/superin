@@ -4,6 +4,8 @@ import type { ScreenState } from "@/platform/screenState";
 import { createRemindersApi, type Reminder } from "./remindersApi";
 import { RemindersController, type RemindersContent } from "./RemindersController";
 
+// RemindersViewModelTest.kt
+
 type Data = Extract<ScreenState<RemindersContent>, { kind: "data" }>;
 const data = (c: RemindersController): Data => {
   const s = c.getState();
