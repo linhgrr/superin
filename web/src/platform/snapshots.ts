@@ -56,14 +56,25 @@ const fresh = (s: unknown): s is Saved =>
   typeof s === "object" && s !== null && (s as Saved).v === SNAPSHOT_VERSION && typeof (s as Saved).savedAt === "number" &&
   Date.now() - (s as Saved).savedAt < SNAPSHOT_MAX_AGE_MS;
 
-/** What was saved under `key`, or undefined: nothing saved, saved 7 days ago or more, by another version, or IndexedDB failed. */
+/** How long a read waits: a load awaits it before its request, and a hung IndexedDB open (WebKit has shipped them)
+ *  must not hold every first load in loading. */
+const READ_GIVE_UP_MS = 1500;
+
+/** What was saved under `key`, or undefined: nothing saved, saved 7 days ago or more, by another version, or IndexedDB
+ *  failed or gave no answer within 1.5 s. */
 export async function readSnapshot<T>(key: string): Promise<T | undefined> {
   if (!canSnapshot()) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const saved = await table.get(key);
+    const saved = await Promise.race([
+      table.get(key),
+      new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), READ_GIVE_UP_MS))),
+    ]);
     return fresh(saved) ? (saved.value as T) : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

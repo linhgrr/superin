@@ -81,3 +81,21 @@ test("a snapshot of another version reads as none and is pruned", async () => {
   await pruneSnapshots();
   expect([...saved.keys()]).toEqual(["todo"]);
 });
+
+test("a read IndexedDB never answers gives up after 1.5 s, so the first load is not held in loading", async () => {
+  vi.useFakeTimers();
+  const hung = (): Promise<never> => new Promise(() => {});
+  setSnapshotTable({ get: hung, set: hung, entries: hung, delMany: hung, clear: hung });
+  onTestFinished(() => setSnapshotTable(null));
+  let read: unknown = "pending";
+  void readSnapshot("todo").then((v) => (read = v));
+  await vi.advanceTimersByTimeAsync(1499);
+  expect(read).toBe("pending");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read).toBeUndefined();
+  // A read that answers leaves no timer behind.
+  memSnapshots();
+  await writeSnapshot("todo", 1);
+  expect(await readSnapshot("todo")).toBe(1);
+  expect(vi.getTimerCount()).toBe(0);
+});

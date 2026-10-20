@@ -40,6 +40,8 @@ export class ChatController {
   private listeners = new Set<() => void>();
   private scope = new AbortController();
   private conversationId: string | null = null;
+  /** The transcript on screen is the offline copy, not the server's answer: reconnect reads it again. */
+  private fromCopy = false;
   private generation = 0;
   /** The turn whose answer was lost, for retry(); null once retried or left. */
   private failedTurn: Turn | null = null;
@@ -339,12 +341,12 @@ export class ChatController {
     this.launch(async (signal) => {
       const current = () => !signal.aborted && this.generation === generation;
       const saved = canSnapshot() && !isOnline() ? await readSnapshot<SavedConversation>(conversationKey(id)) : undefined;
-      if (saved !== undefined && current()) this.showConversation(id, saved.messages, saved.cursor);
+      if (saved !== undefined && current()) this.showConversation(id, saved.messages, saved.cursor, true);
       try {
         const page = await this.api.messages(id);
         const loaded = page.items.map(toChatMessage);
         if (!current()) return;
-        this.showConversation(id, loaded, page.next_cursor ?? null);
+        this.showConversation(id, loaded, page.next_cursor ?? null, false);
         void writeSnapshot(conversationKey(id), { messages: loaded, cursor: page.next_cursor ?? null });
       } catch (e) {
         // The transcript on screen stays exactly as it was: a 404 here is a normal outcome. Offline over the saved
@@ -354,8 +356,19 @@ export class ChatController {
     });
   }
 
-  private showConversation(id: string, messages: ChatMessage[], cursor: string | null): void {
+  /**
+   * Back online: a transcript painted from the offline copy reads the server again, so a message added on another
+   * device shows. Not while the history sheet is open (a load closes it): the user's pick there reads the server.
+   */
+  refreshIfFromCopy(): void {
+    if (this.fromCopy && this.conversationId !== null && this.state.history === null && !this.state.streaming) {
+      this.loadConversation(this.conversationId);
+    }
+  }
+
+  private showConversation(id: string, messages: ChatMessage[], cursor: string | null, fromCopy: boolean): void {
     this.conversationId = id;
+    this.fromCopy = fromCopy;
     this.failedTurn = null;
     this.update((s) => ({
       ...s,
@@ -407,6 +420,7 @@ export class ChatController {
     if (this.conversationId === null && this.state.messages.length === 0) return;
     this.generation++;
     this.conversationId = null;
+    this.fromCopy = false;
     this.failedTurn = null;
     this.update((s) => ({
       ...s,
@@ -488,6 +502,7 @@ export class ChatController {
     this.scope = new AbortController();
     this.generation++;
     this.conversationId = null;
+    this.fromCopy = false;
     this.failedTurn = null;
     this.update(() => INITIAL_CHAT_STATE);
   }

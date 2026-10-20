@@ -978,3 +978,32 @@ test("deleting a conversation forgets its saved transcript and its row in the sa
   expect(saved.get("shell:chat-history")).toMatchObject({ value: { items: [{ id: "c2" }] } });
   expect((saved.get("shell:chat-history") as { value: { items: unknown[] } }).value.items).toHaveLength(1);
 });
+
+test("back online, a transcript shown from the saved copy reads the server again; one the server sent does not", async () => {
+  memSnapshots();
+  const msg = (id: string, content: string) => ({ id, role: "user", content, created_at: "2026-10-04T01:00:00Z" });
+  let server = [msg("m1", "hi")];
+  let reads = 0;
+  const c = make(fakeApi(() => events(), {
+    messages: async () => {
+      reads++;
+      if (navigator.onLine === false) throw new TypeError("Failed to fetch");
+      return { items: server, next_cursor: null } as never;
+    },
+  }));
+  c.loadConversation("c1");
+  await flush();
+  setOnline(false);
+  c.loadConversation("c1");
+  await flush();
+  // Meanwhile the owner's Android added a message.
+  server = [msg("m1", "hi"), msg("m2", "from the phone")];
+  setOnline(true);
+  c.refreshIfFromCopy();
+  await flush();
+  expect(c.getState().messages.map((m) => m.text)).toEqual(["hi", "from the phone"]);
+  expect(reads).toBe(3);
+  c.refreshIfFromCopy();
+  await flush();
+  expect(reads).toBe(3);
+});

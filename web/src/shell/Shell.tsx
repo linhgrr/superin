@@ -175,7 +175,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [services]);
   // Back online: what showed from the offline copy reads the server again. A plugin screen re-reads its own
-  // (usePluginController); Chat's live transcript has nothing to re-read.
+  // (usePluginController); Chat re-reads a transcript it showed from the copy.
   useEffect(
     () =>
       onReconnect(() => {
@@ -183,6 +183,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
         services.notifications.refresh();
         services.activity.refresh();
         services.entitlement.refresh();
+        services.chat.refreshIfFromCopy();
       }),
     [services],
   );
