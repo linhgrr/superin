@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 !.env.example
+
+# service worker, built from src/shell/push/sw.ts by `npm run sw`
+/public/sw.js
