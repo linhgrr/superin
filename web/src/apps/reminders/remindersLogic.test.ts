@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
-import { formatDate, formatTime } from "@/platform/dates";
+import { formatTime } from "@/platform/dates";
 import { makeTranslator } from "@/platform/i18n";
 import type { Reminder } from "./remindersApi";
 import { cardWhen, nextFireText, reminderCardOf, reminderSummary, remindersNotification, repeatSummary } from "./remindersLogic";
 
 const zone = "Asia/Ho_Chi_Minh";
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 const en = makeTranslator("en");
 const vi = makeTranslator("vi");
 const reminder = (repeat: Reminder["repeat"], at: string | null = null): Reminder =>
@@ -85,11 +86,16 @@ test("the card shows when it fires next and how it repeats", () => {
   const next = 1_789_291_800_000; // 2026-09-13 16:30
   expect(cardWhen(next, now, en, zone)).toBe(en.t("reminders_card_when", "Tomorrow", formatTime("16:30", "en")));
   expect(cardWhen(next, now, vi, zone)).toBe(vi.t("reminders_card_when", "Ngày mai", formatTime("16:30", "vi")));
-  // Further out within the week, the day count; a week or more, the date.
   expect(cardWhen(next + 2 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", "In 3 days", formatTime("16:30", "en")));
-  expect(cardWhen(next + 7 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", formatDate("2026-09-20", "en"), formatTime("16:30", "en")));
+  // DateUtils' cutoff is a week of time, not of calendar days: 6 days 19 hours on is still "In 7 days".
+  const sep19at10 = now + 6 * DAY + 19 * HOUR;
+  expect(cardWhen(sep19at10, now, en, zone)).toBe(en.t("reminders_card_when", "In 7 days", formatTime("10:00", "en")));
+  // A week or more on, the date, without this year.
+  expect(cardWhen(next + 7 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", "Sep 20", formatTime("16:30", "en")));
 });
 test("a moment already past shows its date, not a relative span", () => {
   const next = 1_789_291_800_000;
-  expect(cardWhen(next, next + 3 * DAY, en, zone)).toBe(en.t("reminders_card_when", formatDate("2026-09-13", "en"), formatTime("16:30", "en")));
+  expect(cardWhen(next, next + 3 * DAY, en, zone)).toBe(en.t("reminders_card_when", "Sep 13", formatTime("16:30", "en")));
+  // Another year's moment keeps its year.
+  expect(cardWhen(next, next + 365 * DAY, en, zone)).toBe(en.t("reminders_card_when", "Sep 13, 2026", formatTime("16:30", "en")));
 });

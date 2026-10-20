@@ -41,6 +41,7 @@ function ReminderChatCardView({ card, platform, onOpen }: { card: ReminderCard; 
   const repeat = card.repeat;
   // Delete turns into Undo on the same button, so focus stays on it; Edit goes while the reminder is gone.
   // Described by the words, so a chat of reminder cards does not read as a row of identical Deletes.
+  // No disabled state while pending (Kotlin passes no `enabled`): the controller's pending guard absorbs a repeat tap.
   const actions = [
     !ui.deleted && onOpen && <CardAction key="edit" label={t("reminders_card_edit")} onClick={onOpen} describedBy={textId} />,
     (!ui.deleted || ui.canUndo) && (
@@ -48,7 +49,6 @@ function ReminderChatCardView({ card, platform, onOpen }: { card: ReminderCard; 
         key="delete"
         label={t(ui.deleted ? "reminders_undo" : "reminders_card_delete")}
         onClick={() => (ui.deleted ? c.undo() : c.delete())}
-        disabled={ui.pending}
         destructive={!ui.deleted}
         describedBy={textId}
       />

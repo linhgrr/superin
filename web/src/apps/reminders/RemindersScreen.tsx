@@ -52,8 +52,11 @@ export function RemindersRoute({ platform, params }: { platform: PlatformContext
   const { t } = useT();
   const snackbar = useSnackbar();
   const [timeZone] = useState(deviceTimeZone);
-  // What "Today" and "Tomorrow" mean in the day headers (RemindersRoute's LocalDate.now()).
-  const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
+  // What "Today" and "Tomorrow" mean in the day headers (RemindersRoute's LocalDate.now()), re-read on every state
+  // change as a recomposition reads it: a list left open past midnight moves on at its next load or write.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => c.subscribe(() => setNow(Date.now())), [c]);
+  const today = ymdIn(now, timeZone);
   const [editor, setEditor] = useState<ReminderEditor | null>(null);
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;

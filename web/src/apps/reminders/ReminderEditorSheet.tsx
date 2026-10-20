@@ -172,7 +172,7 @@ export function ReminderEditorSheet({ open, isNew, draft, dirty, problem, error,
 
 /**
  * A `− value +` row (ReminderEditor.kt StepperRow), shared by the interval and the day of month: Android's plain
- * IconButtons, disabled at the bounds. Each button is described by what it changes, so two Increases on one sheet
+ * IconButtons, inert at the bounds. Each button is described by what it changes, so two Increases on one sheet
  * say which is which.
  */
 function Stepper({ label, value, min, max, describedBy, onChange }: {
@@ -186,20 +186,28 @@ function Stepper({ label, value, min, max, describedBy, onChange }: {
   const { t } = useT();
   const valueId = useId();
   const described = describedBy ? `${describedBy} ${valueId}` : valueId;
-  const button = "grid size-12 shrink-0 place-items-center text-tint transition-opacity duration-200 disabled:opacity-38";
+  // aria-disabled, not disabled, as CardAction: a button disabled under the finger at its bound would drop focus.
+  const step = (label: string, icon: "superin_ic_remove" | "superin_ic_add", off: boolean, to: number) => (
+    <button
+      type="button"
+      aria-label={label}
+      aria-describedby={described}
+      aria-disabled={off || undefined}
+      onClick={() => !off && onChange(to)}
+      className="grid size-12 shrink-0 place-items-center text-tint transition-opacity duration-200 aria-disabled:opacity-38"
+    >
+      <Icon name={icon} />
+    </button>
+  );
   return (
     <div className="flex items-center">
-      <button type="button" aria-label={t("reminders_decrease")} aria-describedby={described} disabled={value <= min} onClick={() => onChange(value - 1)} className={button}>
-        <Icon name="superin_ic_remove" />
-      </button>
+      {step(t("reminders_decrease"), "superin_ic_remove", value <= min, value - 1)}
       <div id={valueId} className="relative grid min-w-0 flex-1 justify-items-center">
         <AnimatePresence mode="popLayout" initial={false}>
           <FadeSwap key={label} className="text-center text-body-large text-label">{label}</FadeSwap>
         </AnimatePresence>
       </div>
-      <button type="button" aria-label={t("reminders_increase")} aria-describedby={described} disabled={value >= max} onClick={() => onChange(value + 1)} className={button}>
-        <Icon name="superin_ic_add" />
-      </button>
+      {step(t("reminders_increase"), "superin_ic_add", value >= max, value + 1)}
     </div>
   );
 }

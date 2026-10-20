@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  addDays, addMonths, clampDay, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
+  addDays, addMonths, clampDay, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateAbbrev, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
   monthName, monthOf, monthYearLabel, relativeDay, weekdayName, ymdIn,
 } from "./dates";
 
@@ -83,4 +83,11 @@ test("an abbreviated date and time drops the year only when it is the current on
   expect(formatDateTimeAbbrev(Date.UTC(2000, 0, 2, 3, 4), now, "en", "UTC")).toBe("Jan 2, 2000, 3:04 AM");
   // 2026-12-31T20:00Z is already 2027 in Ho Chi Minh City: a year that is not the current one there.
   expect(formatDateTimeAbbrev(Date.UTC(2026, 11, 31, 20), now, "en", "Asia/Ho_Chi_Minh")).toBe("Jan 1, 2027, 3:00 AM");
+});
+// Android's DateUtils.formatDateTime(SHOW_DATE | ABBREV_ALL): the same year rule, no time.
+test("an abbreviated date drops the year only when it is the current one, in the zone", () => {
+  const now = Date.UTC(2026, 9, 20, 5);
+  expect(formatDateAbbrev(Date.UTC(2026, 9, 17, 2, 30), now, "en", "Asia/Ho_Chi_Minh")).toBe("Oct 17");
+  expect(formatDateAbbrev(Date.UTC(2025, 9, 17, 2, 30), now, "en", "Asia/Ho_Chi_Minh")).toBe("Oct 17, 2025");
+  expect(formatDateAbbrev(Date.UTC(2026, 11, 31, 20), now, "en", "Asia/Ho_Chi_Minh")).toBe("Jan 1, 2027");
 });

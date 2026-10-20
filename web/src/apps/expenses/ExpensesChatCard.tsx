@@ -62,13 +62,13 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
       onClick={ui.deleted ? null : onOpen}
       // Delete turns into Undo on the same button, so focus stays on it; Edit goes while the expense is gone.
       // Described by the title, so a chat of expense cards does not read as a row of identical Deletes.
+      // No disabled state while pending (Kotlin passes no `enabled`): the controller's pending guard absorbs a repeat tap.
       actions={[
         !ui.deleted && onOpen && <CardAction key="edit" label={t("expenses_card_edit")} onClick={onOpen} describedBy={titleId} />,
         <CardAction
           key="delete"
           label={t(ui.deleted ? "expenses_undo" : "expenses_delete")}
           onClick={() => (ui.deleted ? c.undo() : c.delete())}
-          disabled={ui.pending}
           destructive={!ui.deleted}
           describedBy={titleId}
         />,

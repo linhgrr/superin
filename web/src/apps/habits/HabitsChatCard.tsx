@@ -45,12 +45,12 @@ function HabitsChatCardView({ card, platform, onOpen }: { card: HabitCard; platf
       // A card whose day is before today - 6 offers no action: the server would refuse it with habits_bad_day.
       // One button whose label flips between Undo and Check in, as Kotlin's: focus stays on it across a toggle.
       // Described by the habit, so a chat of habit cards does not read as a row of identical Undos.
+      // No disabled state while pending (Kotlin passes no `enabled`): the controller's pending guard absorbs a repeat tap.
       actions={
         habitCardActionable(card, today) && (
           <CardAction
             label={t(ui.checked ? "habits_undo" : "habits_check_in")}
             onClick={() => c.toggle()}
-            disabled={ui.pending}
             describedBy={nameId}
           />
         )

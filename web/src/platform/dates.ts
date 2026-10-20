@@ -92,9 +92,17 @@ export const formatDateTime = (ms: number, locale: string, timeZone?: string): s
  * only when it is not `now`'s year in the zone. A deadline's form; `formatDateTime` always prints the year.
  */
 export function formatDateTimeAbbrev(ms: number, now: number, locale: string, timeZone: string): string {
-  const year = ymdIn(ms, timeZone).slice(0, 4) === ymdIn(now, timeZone).slice(0, 4) ? undefined : "numeric";
+  const year = yearUnlessCurrent(ms, now, timeZone);
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year, hour: "numeric", minute: "2-digit", timeZone }).format(ms);
 }
+
+/** formatDateTimeAbbrev without the time, DateUtils.formatDateTime(SHOW_DATE | ABBREV_ALL): "Oct 21", or "Oct 21, 2025". */
+export const formatDateAbbrev = (ms: number, now: number, locale: string, timeZone: string): string =>
+  new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: yearUnlessCurrent(ms, now, timeZone), timeZone }).format(ms);
+
+/** DateUtils' year rule: shown only when it is not `now`'s year in the zone. */
+const yearUnlessCurrent = (ms: number, now: number, timeZone: string) =>
+  ymdIn(ms, timeZone).slice(0, 4) === ymdIn(now, timeZone).slice(0, 4) ? undefined : "numeric";
 
 export const monthYearLabel = (ym: string, locale: Locale): string =>
   titled(inUtc(utcOf(`${ym}-01`), locale, { month: "long", year: "numeric" }), locale);

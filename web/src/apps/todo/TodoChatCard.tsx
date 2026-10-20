@@ -43,12 +43,12 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
       onClick={onOpen}
       actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} describedBy={titleId} />}
     >
-      {/* The row is the toggle, so the title is the checkbox's name. `relative`: above the card's open overlay. */}
+      {/* The row is the toggle, so the title is the checkbox's name. `relative`: above the card's open overlay.
+          Never disabled while pending (Kotlin's toggleable has no `enabled`): the controller's pending guard absorbs a repeat tap. */}
       <button
         type="button"
         role="checkbox"
         aria-checked={ui.done}
-        disabled={ui.pending}
         onClick={(e) => {
           e.stopPropagation();
           c.toggle();

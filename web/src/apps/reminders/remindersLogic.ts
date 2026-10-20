@@ -1,6 +1,6 @@
 import type { components } from "@/generated/api";
 import type { Accent, AppNotification } from "@/platform/AppEntry";
-import { daysBetween, formatDate, formatDateTime, formatTime, hmIn, weekdayName, ymdIn } from "@/platform/dates";
+import { daysBetween, formatDateAbbrev, formatDateTime, formatTime, hmIn, weekdayName, ymdIn } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type { Reminder, Repeat } from "./remindersApi";
@@ -89,17 +89,19 @@ export function reminderCardOf(card: components["schemas"]["ChatCard"]): Reminde
   return { reminderId, text: card.title, nextFireAt, repeat, cardId: card.id ?? null };
 }
 
+const WEEK = 7 * 86_400_000;
+
 /**
  * The card's "Tomorrow · 4:30 PM" (RemindersChatCard.kt): the day relative to `now` (DateUtils' day resolution, so
- * "Today", "Tomorrow", "In 3 days"), then the time. A day a week or more out, or a moment already past (a card
- * reopened from history), reads as its date, not as "3 days ago" under a label that says it is next.
+ * "Today", "Tomorrow", "In 3 days"), then the time. A week of time or more out, or a moment already past (a card
+ * reopened from history), reads as its date, the year only when it is not this one, not as "3 days ago" under a
+ * label that says it is next.
  */
 export function cardWhen(nextFireAt: number, now: number, { t, locale }: Translator, timeZone: string): string {
-  const day = ymdIn(nextFireAt, timeZone);
-  const days = daysBetween(ymdIn(now, timeZone), day);
   let when: string;
-  if (nextFireAt < now || days >= 7) when = formatDate(day, locale);
+  if (nextFireAt < now || nextFireAt - now >= WEEK) when = formatDateAbbrev(nextFireAt, now, locale, timeZone);
   else {
+    const days = daysBetween(ymdIn(now, timeZone), ymdIn(nextFireAt, timeZone));
     const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
     when = relative.charAt(0).toLocaleUpperCase(locale) + relative.slice(1);
   }

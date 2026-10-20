@@ -1,13 +1,13 @@
 "use client";
 import { Children, isValidElement, useId, type MouseEvent, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { components } from "@/generated/api";
 import type { Accent } from "../AppEntry";
 import type { AppIcon } from "../appIdentity";
 import { useT } from "../i18n";
 import { AppTile } from "./AppTile";
 import { Icon } from "./Icon";
-import { fadeMotion } from "./motion";
+import { fadeMotion, fast } from "./motion";
 
 /**
  * A result card in chat (ActionCard.kt, spec §3): which app, what happened, the thing itself, and at
@@ -62,19 +62,42 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
       <div id={bodyId} className="contents">
         {children}
       </div>
-      {/* Each action fades in and out, and the others slide to their new places (an Edit that goes as Delete
-          turns into Undo). Pass two actions as a keyed array, not a fragment: a fragment moves as one. */}
-      {actions && (
-        <div className="relative flex items-center justify-end gap-2">
-          <AnimatePresence initial={false} mode="popLayout">
-            {Children.toArray(actions).map((action, i) => (
-              <motion.div key={isValidElement(action) ? action.key : i} {...fadeMotion} layout="position">
-                {action}
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </div>
-      )}
+      {/* The footer itself grows in and shrinks out when actions come or go as a whole (a deleted card with
+          nothing to undo), and the column's 8px gap closes with it rather than jumping at the end. */}
+      <AnimatePresence initial={false}>
+        {actions && (
+          <motion.div
+            key="footer"
+            initial={{ opacity: 0, height: 0, marginTop: -8, overflow: "hidden" }}
+            animate={{ opacity: 1, height: "auto", marginTop: 0, overflow: "hidden", transitionEnd: { overflow: "visible" } }}
+            exit={{ opacity: 0, height: 0, marginTop: -8, overflow: "hidden" }}
+            transition={fast}
+            className="relative"
+          >
+            <Footer>{actions}</Footer>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/**
+ * The footer's actions, right-aligned. Each fades in and out and the others slide to their new places (an Edit that
+ * goes as Delete turns into Undo); pass two as a keyed array, not a fragment, which moves as one. While the whole
+ * footer leaves, the held actions are neither spoken nor tappable.
+ */
+function Footer({ children }: { children: ReactNode }) {
+  const present = useIsPresent();
+  return (
+    <div aria-hidden={present ? undefined : true} className={`relative flex items-center justify-end gap-2 ${present ? "" : "pointer-events-none"}`}>
+      <AnimatePresence initial={false} mode="popLayout">
+        {Children.toArray(children).map((action, i) => (
+          <motion.div key={isValidElement(action) ? action.key : i} {...fadeMotion} layout="position">
+            {action}
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }
