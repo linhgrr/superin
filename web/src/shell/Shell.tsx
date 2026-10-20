@@ -208,7 +208,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
           exit={{ opacity: 0 }}
           transition={fast}
           // Chat scrolls its transcript itself and a detail inside its chrome; the other tabs share this scroll.
-          className={screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}
+          // Isolated, so a z-indexed control in a screen (a row's Install, z-10) never paints or takes taps
+          // over the tab bar and snackbar below, which, as on Android, always draw above the content.
+          className={`isolate ${screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}`}
         >
           {screen.kind === "tab" ? (
             screen.tab === "profile" ? (
