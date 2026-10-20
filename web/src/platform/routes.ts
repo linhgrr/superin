@@ -37,3 +37,21 @@ export function appIdOfRoute(route: string): string | null {
   const id = path.slice("apps/".length);
   return id.trim() !== "" && !id.includes("/") ? id : null;
 }
+
+/**
+ * Rejects a plugin set that cannot be registered unambiguously, and returns it sorted by app id so
+ * the Apps list has a stable order (AppRegistry.validate).
+ */
+export function validateEntries<T extends { appId: string }>(entries: readonly T[]): T[] {
+  const blank = entries.findIndex((e) => e.appId.trim() === "");
+  if (blank !== -1) throw new Error(`AppEntry #${blank} has a blank appId`);
+  const ids = entries.map((e) => e.appId);
+  const duplicates = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))].sort();
+  if (duplicates.length > 0) {
+    throw new Error(
+      `duplicate appId(s) [${duplicates.join(", ")}] — each plugin must have a unique id; two plugins ` +
+        "claiming one id would resolve to one route and one would silently win",
+    );
+  }
+  return [...entries].sort((a, b) => (a.appId < b.appId ? -1 : a.appId > b.appId ? 1 : 0));
+}

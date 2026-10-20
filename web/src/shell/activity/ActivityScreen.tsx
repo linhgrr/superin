@@ -8,7 +8,7 @@ import { serverTimeMillis } from "@/platform/serverTime";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { rowMotion } from "@/platform/ui/motion";
+import { itemMotion, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
@@ -21,9 +21,6 @@ import type { ActivityOut } from "./activityApi";
 import { useActivityState, type ActivityContent, type ActivityController } from "./ActivityController";
 import { activityDays, activityTarget, type ActivityTarget } from "./activityPresentation";
 import { ActivityRow } from "./ActivityRow";
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /** The controller is the shell's, like the Store's; every visit refreshes, so a return shows what happened since. */
 export function ActivityRoute({
@@ -136,16 +133,16 @@ function ActivityList({ content, bundled, apps, timeZone, now, onLoadMore, onRow
   return (
     <div className="relative flex flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("activity_title")}</LargeTitle>
         </motion.div>
         {days.length === 0 && (
-          <motion.div key="empty" {...ITEM} className="flex min-h-[50dvh] flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex min-h-[50dvh] flex-col justify-center">
             <IllustratedState pose="rest" title={t("activity_empty_title")} body={t("activity_empty_body")} />
           </motion.div>
         )}
         {days.map(({ day, rows }) => (
-          <motion.div key={`day-${day}`} {...ITEM}>
+          <motion.div key={`day-${day}`} {...itemMotion}>
             <SectionHeader>{dayLabel(day)}</SectionHeader>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
@@ -166,7 +163,7 @@ function ActivityList({ content, bundled, apps, timeZone, now, onLoadMore, onRow
           </motion.div>
         ))}
         {content.nextCursor !== null && (
-          <motion.div key="more" {...ITEM} className="flex justify-center pt-2">
+          <motion.div key="more" {...itemMotion} className="flex justify-center pt-2">
             <button type="button" onClick={onLoadMore} className="min-h-12 px-4 text-label-large text-tint">
               {t("superin_action_load_more")}
             </button>

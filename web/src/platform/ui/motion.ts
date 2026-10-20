@@ -11,5 +11,8 @@ export const rowMotion = {
   transition: fast,
 } as const;
 
+/** Spread onto a top-level item of a screen's list: fades in and out, and slides when one above it comes or goes. */
+export const itemMotion = { ...rowMotion, layout: "position" } as const;
+
 /** Spread onto a motion.* element that only fades in and out (AnimatedVisibility's fadeIn/fadeOut). */
 export const fadeMotion = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: fast } as const;

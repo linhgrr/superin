@@ -1,0 +1,141 @@
+import { expect, test } from "vitest";
+import { ApiError } from "./errors";
+import { cardControllerFor, clearCardControllers, PluginController } from "./PluginController";
+
+type Rows = { rows: string[] };
+const msg = { plug_gone: { key: "plug_gone" } };
+
+/** The smallest PluginController: refresh loads through `load`, which the test controls, by the one-load rule. */
+class Probe extends PluginController<Rows> {
+  constructor(public load: () => Promise<string[]>) { super(msg); }
+  refresh(): void {
+    this.updateState((s) => (s.kind === "data" ? { ...s, refreshing: true } : s));
+    void this.launchLoad(async (signal) => {
+      const rows = await this.load();
+      if (signal.aborted) return;
+      this.updateState(() => ({ kind: "data", value: { rows } }));
+    }, { reload: true });
+  }
+  get inFlight(): boolean { return this.loadInFlight; }
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test("loadInFlight holds from a load's start until it settles, and a dispose clears it", async () => {
+  const first = Promise.withResolvers<string[]>();
+  const c = new Probe(() => first.promise);
+  expect(c.inFlight).toBe(false);
+  c.refresh();
+  expect(c.inFlight).toBe(true);
+  first.resolve(["a"]);
+  await flush();
+  expect(c.inFlight).toBe(false);
+  c.load = () => new Promise(() => {});
+  c.refresh();
+  c.dispose();
+  expect(c.inFlight).toBe(false);
+});
+
+test("a load that lands after dispose writes nothing", async () => {
+  const gate = Promise.withResolvers<string[]>();
+  const c = new Probe(() => gate.promise);
+  c.refresh();
+  c.dispose();
+  gate.resolve(["a"]);
+  await flush();
+  expect(c.getState()).toEqual({ kind: "loading" });
+});
+
+test("a disposed controller works again once its scope is renewed", async () => {
+  const c = new Probe(async () => ["a"]);
+  c.dispose();
+  c.refreshIfUnloaded();
+  await flush();
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["a"] } });
+});
+
+test("a failure is the screen over nothing and the content's error over data", async () => {
+  let fail = true;
+  const c = new Probe(async () => {
+    if (fail) throw new ApiError("internal_error", 500);
+    return ["a"];
+  });
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "error", message: { key: "superin_error_server_down" } });
+  fail = false;
+  c.refreshIfUnloaded();
+  await flush();
+  fail = true;
+  c.refresh();
+  await flush();
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["a"] }, reloadFailed: true, error: { key: "superin_error_server_down" } });
+  c.errorShown();
+  expect(c.getState()).toMatchObject({ kind: "data", error: undefined, reloadFailed: false });
+});
+
+test("a plugin's own code reads its own message", async () => {
+  const c = new Probe(async () => { throw new ApiError("plug_gone", 404); });
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "error", message: { key: "plug_gone" } });
+});
+
+test("refreshIfUnloaded never reloads standing data", async () => {
+  let calls = 0;
+  const c = new Probe(async () => (calls++, ["a"]));
+  c.refreshIfUnloaded();
+  await flush();
+  c.refreshIfUnloaded();
+  await flush();
+  expect(calls).toBe(1);
+});
+
+test("the same card key hands back the same controller, another key another", () => {
+  const a = cardControllerFor("todo-card:1", () => ({ n: 1 }));
+  expect(cardControllerFor("todo-card:1", () => ({ n: 2 }))).toBe(a);
+  expect(cardControllerFor("todo-card:2", () => ({ n: 3 }))).not.toBe(a);
+});
+
+test("a load that throws after dispose writes nothing", async () => {
+  const gate = Promise.withResolvers<string[]>();
+  const c = new Probe(() => gate.promise);
+  c.refresh();
+  c.dispose();
+  gate.reject(new ApiError("internal_error", 500));
+  await flush();
+  expect(c.getState()).toEqual({ kind: "loading" });
+});
+
+test("a second load supersedes the first, so the older response landing last is ignored", async () => {
+  const gates = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+  let n = 0;
+  const c = new Probe(() => gates[n++].promise);
+  c.refresh();
+  c.refresh();
+  gates[1].resolve(["new"]);
+  await flush();
+  gates[0].resolve(["old"]);
+  await flush();
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["new"] } });
+});
+
+test("refreshIfUnloaded during loading is a no-op", async () => {
+  let calls = 0;
+  const gate = Promise.withResolvers<string[]>();
+  const c = new Probe(() => (calls++, gate.promise));
+  c.refreshIfUnloaded();
+  c.refreshIfUnloaded();
+  gate.resolve(["a"]);
+  await flush();
+  expect(calls).toBe(1);
+  expect(c.getState()).toMatchObject({ kind: "data", value: { rows: ["a"] } });
+});
+
+test("clearCardControllers disposes every card controller and forgets it", () => {
+  let disposed = 0;
+  const a = cardControllerFor("todo-card:9", () => ({ dispose: () => void disposed++ }));
+  cardControllerFor("plain-card:9", () => ({ n: 1 }));
+  clearCardControllers();
+  expect(disposed).toBe(1);
+  expect(cardControllerFor("todo-card:9", () => ({ dispose() {} }))).not.toBe(a);
+});

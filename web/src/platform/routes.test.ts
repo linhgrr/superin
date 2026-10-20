@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { appIdOfRoute, decodeParams, encodeParams, routeOf } from "./routes";
+import { appIdOfRoute, decodeParams, encodeParams, routeOf, validateEntries } from "./routes";
 
 test("a token Kotlin produced decodes (AppRegistry.encodeParams of {task_id=abc})", () => {
   expect(decodeParams("dGFza19pZD1hYmM")).toEqual({ task_id: "abc" });
@@ -36,4 +36,17 @@ test("appIdOfRoute matches AppRegistry.appIdOfRoute exactly", () => {
   expect(appIdOfRoute("apps/")).toBeNull();
   expect(appIdOfRoute("apps/ ")).toBeNull();
   expect(appIdOfRoute("apps/%20")).toBe("%20");
+});
+
+test("duplicate app ids fail loudly instead of one silently winning", () => {
+  expect(() => validateEntries([{ appId: "todo" }, { appId: "notes" }, { appId: "todo" }])).toThrow(/todo/);
+});
+
+test("distinct app ids validate and come back sorted", () => {
+  expect(validateEntries([{ appId: "todo" }, { appId: "expenses" }, { appId: "notes" }]).map((e) => e.appId))
+    .toEqual(["expenses", "notes", "todo"]);
+});
+
+test("a blank app id is rejected", () => {
+  expect(() => validateEntries([{ appId: "  " }])).toThrow(/blank/);
 });

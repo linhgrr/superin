@@ -5,13 +5,15 @@ import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
+import { CapsuleSegmentedControl } from "@/platform/ui/CapsuleSegmentedControl";
 import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, medium, rowMotion } from "@/platform/ui/motion";
+import { fast, itemMotion, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { SearchField } from "@/platform/ui/SearchField";
 import { SectionTitle } from "@/platform/ui/SectionTitle";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { BUNDLED_BY_ID } from "../bundled";
@@ -34,6 +36,7 @@ export function StoreRoute({
   onOpenApp,
   onPrompt,
   onSheetShown,
+  onOpenBilling,
   bundled = BUNDLED_BY_ID,
 }: {
   store: StoreController;
@@ -41,6 +44,7 @@ export function StoreRoute({
   onOpenApp: (appId: string) => void;
   onPrompt: (text: string, sendNow: boolean) => void;
   onSheetShown: (appId: string | null) => void;
+  onOpenBilling: () => void;
   /** The plugins this build ships (StoreRoute.kt's `bundled`); previews pass their own. */
   bundled?: Bundled;
 }) {
@@ -48,7 +52,11 @@ export function StoreRoute({
   useEffect(() => {
     notifications.refreshIfUnloaded();
   }, [notifications]);
-  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown });
+  // The app whose tile pops: the last one installed, kept until its pop ends so a re-render with the
+  // same key does not replay.
+  const [popping, setPopping] = useState<string | null>(null);
+  useEffect(() => store.onInstalled(setPopping), [store]);
+  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
   return (
     <>
       <StoreScreen
@@ -60,14 +68,13 @@ export function StoreRoute({
         onErrorShown={() => store.errorShown()}
         onOpenApp={onOpenApp}
         onOpenDetails={detail.open}
+        popping={popping}
+        onPopped={() => setPopping(null)}
       />
-      <AppDetailSheetHost {...detail.hostProps} />
+      <AppDetailSheetHost {...detail.hostProps} popping={popping} onPopped={() => setPopping(null)} />
     </>
   );
 }
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 const SEGMENTS: { value: StoreSegment; labelKey: string }[] = [
   { value: "all", labelKey: "store_filter_all" },
@@ -88,6 +95,8 @@ export function StoreScreen({
   onErrorShown,
   onOpenApp,
   onOpenDetails,
+  popping,
+  onPopped,
 }: {
   state: ScreenState<StoreContent>;
   bundled: Bundled;
@@ -98,6 +107,9 @@ export function StoreScreen({
   onErrorShown: () => void;
   onOpenApp: (appId: string) => void;
   onOpenDetails: (appId: string) => void;
+  /** The app just installed: its row's tile pops, then onPopped clears it. */
+  popping: string | null;
+  onPopped: () => void;
 }) {
   const { t } = useT();
   // The Screen's own state, not the controller's (spec §3).
@@ -161,6 +173,8 @@ export function StoreScreen({
             onInstall={onInstall}
             onOpenApp={onOpenApp}
             onOpenDetails={onOpenDetails}
+            popping={popping}
+            onPopped={onPopped}
           />
         )}
       </ScreenContent>
@@ -181,6 +195,8 @@ function StoreList({
   onInstall,
   onOpenApp,
   onOpenDetails,
+  popping,
+  onPopped,
 }: {
   content: StoreContent;
   refreshing: boolean;
@@ -195,6 +211,8 @@ function StoreList({
   onInstall: (appId: string) => void;
   onOpenApp: (appId: string) => void;
   onOpenDetails: (appId: string) => void;
+  popping: string | null;
+  onPopped: () => void;
 }) {
   const { t, plural } = useT();
   const query = search ?? "";
@@ -208,60 +226,27 @@ function StoreList({
     <PullToRefresh refreshing={refreshing} onRefresh={onRefresh}>
       <div className="relative flex flex-col">
         <AnimatePresence initial={false} mode="popLayout">
-          <motion.div key="title" {...ITEM}>
+          <motion.div key="title" {...itemMotion}>
             <LargeTitle>{t("store_title")}</LargeTitle>
           </motion.div>
           {search !== null && (
-            <motion.div key="search" {...ITEM} className="px-4 py-1">
-              <label className="flex min-h-12 items-center gap-2 rounded-full bg-gray-fill px-3">
-                <Icon name="superin_ic_search" size={20} className="shrink-0 text-label2" />
-                <input
-                  ref={field}
-                  type="search"
-                  enterKeyHint="search"
-                  value={search}
-                  onChange={(e) => onQueryChange(e.target.value)}
-                  // Results update as the user types, so Search only puts the keyboard away; an Enter that
-                  // commits an IME composition (Telex) is the keyboard's, not a search.
-                  onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.currentTarget.blur()}
-                  placeholder={t("store_search")}
-                  aria-label={t("store_search")}
-                  className="min-w-0 flex-1 bg-transparent text-base text-label outline-none placeholder:text-label2 [&::-webkit-search-cancel-button]:hidden"
-                />
-              </label>
+            <motion.div key="search" {...itemMotion} className="px-4 py-1">
+              <SearchField value={search} onChange={onQueryChange} placeholder={t("store_search")} inputRef={field} />
               {/* Mounted with the field, so each new count is announced. */}
               <p aria-live="polite" className="text-body-small text-label2">
                 {count && <span className="block ps-4 pt-1">{count}</span>}
               </p>
             </motion.div>
           )}
-          <motion.div key="segments" {...ITEM} role="tablist" className="relative mx-4 my-2 flex min-h-12">
-            {/* The 36px track and its sliding thumb, drawn inside the 48px touch row. */}
-            <span aria-hidden className="absolute inset-x-0 inset-y-1.5 rounded-full bg-gray-fill" />
-            <motion.span
-              aria-hidden
-              initial={false}
-              animate={{ x: segment === "all" ? "0%" : "100%" }}
-              transition={medium}
-              className="absolute inset-y-1.5 start-0 w-1/2 p-0.5"
-            >
-              <span className="block h-full rounded-full border border-hairline bg-segment-thumb" />
-            </motion.span>
-            {SEGMENTS.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                role="tab"
-                aria-selected={segment === s.value}
-                onClick={() => onSegment(s.value)}
-                className="relative flex-1 text-label-large text-label"
-              >
-                {t(s.labelKey)}
-              </button>
-            ))}
+          <motion.div key="segments" {...itemMotion} className="mx-4 my-2">
+            <CapsuleSegmentedControl
+              options={SEGMENTS.map((s) => ({ value: s.value, label: t(s.labelKey) }))}
+              selected={segment}
+              onSelect={onSegment}
+            />
           </motion.div>
           {featured && (
-            <motion.div key="featured" {...ITEM}>
+            <motion.div key="featured" {...itemMotion}>
               <StoreFeatured
                 app={featured}
                 entry={bundled[featured.id]}
@@ -273,7 +258,7 @@ function StoreList({
             </motion.div>
           )}
           {browsing && (
-            <motion.div key="all-apps" {...ITEM}>
+            <motion.div key="all-apps" {...itemMotion}>
               <SectionTitle>{t("store_all_apps")}</SectionTitle>
             </motion.div>
           )}
@@ -296,7 +281,7 @@ function StoreList({
             </AnimatePresence>
           </motion.div>
           {visible.length > 0 && (
-            <motion.div key="rows" {...ITEM}>
+            <motion.div key="rows" {...itemMotion}>
               <InsetGroup className="relative">
                 <AnimatePresence initial={false} mode="popLayout">
                   {visible.map((app, i) => (
@@ -306,6 +291,8 @@ function StoreList({
                         bundled={bundled}
                         separator={i > 0}
                         busy={content.pending.has(app.id)}
+                        popKey={popping === app.id ? popping : null}
+                        onPopped={onPopped}
                         onOpenDetails={() => onOpenDetails(app.id)}
                         onAction={(action) => (action === "open" ? onOpenApp(app.id) : onInstall(app.id))}
                       />

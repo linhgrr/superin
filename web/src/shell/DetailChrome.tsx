@@ -47,7 +47,11 @@ export function DetailChrome({
           </CircleButton>
         )}
       </div>
-      <div className="flex h-full flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+62px)] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
+      {/* Each child is at least its content's height, so the column scrolls it: unshrinkable, and sized from
+          its content (basis auto), not from 0 as flex-1 would. Otherwise an overflow-hidden child (an
+          InsetGroup) shrinks and clips its rows, and ScreenContent's `min-h-0 flex-1` root stops at the
+          screen's height while its rows overflow it. They still grow into spare height (an error state). */}
+      <div className="flex h-full flex-col overflow-y-auto *:shrink-0 *:basis-auto pt-[calc(env(safe-area-inset-top)+62px)] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]">
         {children}
       </div>
     </div>

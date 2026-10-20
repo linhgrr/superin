@@ -5,9 +5,8 @@ import type { AppEntry, Bundled } from "@/platform/AppEntry";
 import { appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
 import { useOsNotificationsAllowed } from "@/platform/notificationPermission";
-import { AppTile } from "@/platform/ui/AppTile";
 import { Icon } from "@/platform/ui/Icon";
-import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
+import { InsetGroup, InsetRow, Separator } from "@/platform/ui/InsetGroup";
 import { fast } from "@/platform/ui/motion";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
@@ -16,6 +15,7 @@ import { PremiumPill } from "@/platform/ui/StatusPill";
 import { SwitchRow } from "@/platform/ui/Switch";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { notificationSwitchOn, shownDetail } from "./detail";
+import { PoppingAppTile } from "./InstallMoment";
 import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import { StoreActionButton } from "./StoreActionButton";
 import type { StoreAppOut } from "./storeApi";
@@ -29,14 +29,19 @@ const NONE: ReadonlySet<string> = new Set();
  * The detail sheet's Route-level owner, shared by the Store and My apps tabs: which app it is open for,
  * and the controller reads and calls behind it. The Route renders `<AppDetailSheetHost {...hostProps} />`,
  * opens it with `open(appId)`, and hands `sheetOpen` to its Screen, whose snackbar steps aside for it.
+ *
+ * @param onOpenBilling an Install refused with premium_required while the sheet is up: the sheet slides
+ *   away first and this runs once it is gone, so billing never unmounts it mid-air. With no sheet up the
+ *   Shell opens billing itself.
  */
-export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown }: {
+export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling }: {
   store: StoreController;
   notifications: NotificationsController;
   bundled: Bundled;
   onOpenApp(appId: string): void;
   onPrompt(text: string, sendNow: boolean): void;
   onSheetShown(appId: string | null): void;
+  onOpenBilling(): void;
 }): { sheetOpen: boolean; open(appId: string): void; hostProps: ComponentProps<typeof AppDetailSheetHost> } {
   const state = useStoreState(store);
   const prefs = useNotificationPrefs(notifications);
@@ -45,6 +50,11 @@ export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPro
   const apps = data?.value.apps ?? [];
   const sheetOpen = shownDetail(detailsFor, apps, bundled) !== null;
   const reloadFailed = data?.reloadFailed === true;
+  const [leaveWith, setLeaveWith] = useState<(() => void) | null>(null);
+  // A sheet gone without its own close (the app left the catalogue) never reaches onDismiss: the next
+  // sheet must not inherit the hand-off and leave at once.
+  if (!sheetOpen && leaveWith !== null) setLeaveWith(null);
+  useEffect(() => (sheetOpen ? store.onOpenBilling(() => setLeaveWith(() => onOpenBilling)) : undefined), [sheetOpen, store, onOpenBilling]);
   return {
     sheetOpen,
     open: setDetailsFor,
@@ -64,7 +74,11 @@ export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPro
       error: sheetOpen && !reloadFailed ? data?.error : undefined,
       reloadFailed,
       onErrorShown: () => store.errorShown(),
-      onDismiss: () => setDetailsFor(null),
+      leaveWith,
+      onDismiss: () => {
+        setDetailsFor(null);
+        setLeaveWith(null);
+      },
     },
   };
 }
@@ -78,6 +92,7 @@ export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPro
  * @param reloadFailed `error` is a failed reload, which the sheet never shows and a close must not clear.
  * @param onSheetShown the app whose sheet is on screen, or null when none is: the Shell skips the
  *   install banner for that app, as the sheet's own *Try saying* chips already do its job.
+ * @param popping the app just installed, whose hero tile pops while its sheet is open.
  */
 export function AppDetailSheetHost({
   detailsFor,
@@ -94,6 +109,9 @@ export function AppDetailSheetHost({
   error,
   reloadFailed,
   onErrorShown,
+  leaveWith,
+  popping = null,
+  onPopped = () => {},
   onDismiss,
 }: {
   detailsFor: string | null;
@@ -110,6 +128,9 @@ export function AppDetailSheetHost({
   error: UserMessage | undefined;
   reloadFailed: boolean;
   onErrorShown(): void;
+  leaveWith: (() => void) | null;
+  popping?: string | null;
+  onPopped?: () => void;
   onDismiss(): void;
 }) {
   // The user flips it in Settings, so it is re-read on every return: the same source the My apps
@@ -138,6 +159,9 @@ export function AppDetailSheetHost({
       onPrompt={onPrompt}
       onToggleNotifications={(enabled) => onToggleNotifications(shown, enabled)}
       onUninstall={() => onUninstall(shown)}
+      leaveWith={leaveWith}
+      popKey={popping === shown ? popping : null}
+      onPopped={onPopped}
       // Closing clears the failure the sheet showed inline, so it does not pop up as a snackbar
       // afterwards. A failed reload was never shown there, so it survives the close and gets the
       // screen's snackbar with Retry. Pending: a request still out owns its outcome.
@@ -172,6 +196,9 @@ const REVEAL = {
  *
  * @param notificationsEnabled this app's server pref, undefined when it has no switch.
  * @param error a failed tap, shown inline: the screen's snackbar would draw under the sheet's scrim.
+ * @param leaveWith set: slide away, then run it from onClosed. Clearing the sheet from outside would
+ *   skip onClosed, which vaul fires only for a close the sheet itself made.
+ * @param popKey the app just installed, when it is this one: the hero tile pops.
  */
 export function AppDetailSheet({
   app,
@@ -185,6 +212,9 @@ export function AppDetailSheet({
   onPrompt,
   onToggleNotifications,
   onUninstall,
+  leaveWith,
+  popKey,
+  onPopped,
   onDismiss,
 }: {
   app: StoreAppOut;
@@ -198,6 +228,9 @@ export function AppDetailSheet({
   onPrompt(text: string, sendNow: boolean): void;
   onToggleNotifications(enabled: boolean): void;
   onUninstall(): void;
+  leaveWith: (() => void) | null;
+  popKey: string | null;
+  onPopped(): void;
   onDismiss(): void;
 }) {
   const translator = useT();
@@ -208,12 +241,23 @@ export function AppDetailSheet({
   // The effect that is taking the sheet away, run once it has slid out. Set means leaving: the sheet
   // stays tappable while it slides, and a second tap must not send a prompt or navigate twice.
   const leaving = useRef<(() => void) | null>(null);
+  // vaul's close timer can outlive the sheet (a sign-out unmounts it mid-slide): the effect must not run then.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const slideAway = (effect: () => void) => {
     if (leaving.current) return;
     leaving.current = effect;
     // Through the sheet's own close, the one that slides it out and then calls onClosed.
     close.current?.click();
   };
+  useEffect(() => {
+    if (leaveWith) slideAway(leaveWith);
+  }, [leaveWith]);
   const name = t(entry.titleKey);
   // This sheet only opens for an app the build bundles, so the rule never returns null here.
   const action = storeAction(app, true);
@@ -224,7 +268,7 @@ export function AppDetailSheet({
       onOpenChange={setOpen}
       onClosed={() => {
         onDismiss();
-        leaving.current?.();
+        if (mounted.current) leaving.current?.();
       }}
       title={name}
       bare
@@ -241,7 +285,13 @@ export function AppDetailSheet({
       <div className="flex flex-col">
         {/* A 72px squircle, the name in Title 2, and the capsule action. */}
         <div className="flex items-start gap-4 px-4">
-          <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={entry.accent} size={72} />
+          <PoppingAppTile
+            icon={appIconOf(app.id, bundled, app.icon)}
+            accent={entry.accent}
+            size={72}
+            popKey={popKey}
+            onPopped={onPopped}
+          />
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-headline-medium text-label">{name}</span>
@@ -312,7 +362,7 @@ export function AppDetailSheet({
         <InsetGroup>
           {entry.dataUse.map((line, i) => (
             <div key={line} className="relative px-4 py-3 text-body-medium text-label2">
-              {i > 0 && <div aria-hidden className="absolute end-0 start-4 top-0 h-px bg-hairline" />}
+              {i > 0 && <Separator />}
               {t(line)}
             </div>
           ))}

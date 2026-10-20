@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
@@ -10,9 +10,9 @@ import { AppTile } from "@/platform/ui/AppTile";
 import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
+import { InsetGroup, InsetRow, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, rowMotion } from "@/platform/ui/motion";
+import { fast, itemMotion, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
@@ -48,6 +48,7 @@ export function AppsRoute({
   onBrowseStore,
   onPrompt,
   onSheetShown,
+  onOpenBilling,
   bundled = BUNDLED_BY_ID,
 }: {
   store: StoreController;
@@ -58,6 +59,7 @@ export function AppsRoute({
   onBrowseStore: () => void;
   onPrompt: (text: string, sendNow: boolean) => void;
   onSheetShown: (appId: string | null) => void;
+  onOpenBilling: () => void;
   /** The plugins this build ships; previews pass their own. */
   bundled?: Bundled;
 }) {
@@ -74,7 +76,15 @@ export function AppsRoute({
   useEffect(() => {
     activity.refresh();
   }, [activity]);
-  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown });
+  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
+  // Only the open sheet's tile pops here. A Suggested row has already left by the time the install is
+  // announced (the catalogue is written first), so a key taken with no sheet up would never be cleared,
+  // and would pop that app's sheet, or its row back after a Remove, long after the install.
+  const [popping, setPopping] = useState<string | null>(null);
+  const onInstalled = useEffectEvent((id: string) => {
+    if (detail.sheetOpen) setPopping(id);
+  });
+  useEffect(() => store.onInstalled(onInstalled), [store]);
   return (
     <>
       <AppsScreen
@@ -100,13 +110,10 @@ export function AppsRoute({
         onDetails={detail.open}
         onOpenActivity={onOpenActivity}
       />
-      <AppDetailSheetHost {...detail.hostProps} />
+      <AppDetailSheetHost {...detail.hostProps} popping={popping} onPopped={() => setPopping(null)} />
     </>
   );
 }
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /**
  * @param bundled app id to that plugin's AppEntry. An installed app absent from it has no destination
@@ -277,11 +284,11 @@ function AppsData({
         <AnimatePresence initial={false} mode="popLayout">
           {/* pb-2: the floating "+" reaches just below the title, so whatever comes first (the strip or a
               card) starts clear of it. */}
-          <motion.div key="title" {...ITEM} className="pb-2">
+          <motion.div key="title" {...itemMotion} className="pb-2">
             <LargeTitle>{t("apps_title")}</LargeTitle>
           </motion.div>
           {empty && (
-            <motion.div key="empty" {...ITEM}>
+            <motion.div key="empty" {...itemMotion}>
               <IllustratedState
                 pose="present"
                 title={t("apps_empty_title")}
@@ -291,7 +298,7 @@ function AppsData({
             </motion.div>
           )}
           {!empty && latestActivity && (
-            <motion.div key="activity" {...ITEM} className="mb-3">
+            <motion.div key="activity" {...itemMotion} className="mb-3">
               <RecentActivityRow latest={latestActivity} bundled={bundled} apps={content.apps} onClick={onOpenActivity} />
             </motion.div>
           )}
@@ -299,7 +306,7 @@ function AppsData({
             gridRows(installed, columns).map((row) => (
               <motion.div
                 key={row[0] === "add" ? "add-row" : `row-${row[0].id}`}
-                {...ITEM}
+                {...itemMotion}
                 // A row of `columns` equal tracks, so an incomplete last row keeps its tile widths; its
                 // cells stretch to the tallest, so the row's cards share one height.
                 className="mx-4 mb-3 grid gap-3"
@@ -307,7 +314,7 @@ function AppsData({
               >
                 <AnimatePresence initial={false} mode="popLayout">
                   {row.map((cell) => (
-                    <motion.div key={cell === "add" ? "add" : cell.id} {...ITEM} className="flex flex-col">
+                    <motion.div key={cell === "add" ? "add" : cell.id} {...itemMotion} className="flex flex-col">
                       {cell === "add" ? (
                         <AddMoreTile onClick={onBrowseStore} />
                       ) : (
@@ -327,12 +334,12 @@ function AppsData({
               </motion.div>
             ))}
           {!empty && suggested.length > 0 && (
-            <motion.div key="suggested-title" {...ITEM}>
+            <motion.div key="suggested-title" {...itemMotion}>
               <SectionHeader>{t("apps_suggested")}</SectionHeader>
             </motion.div>
           )}
           {!empty && suggested.length > 0 && (
-            <motion.div key="suggested" {...ITEM}>
+            <motion.div key="suggested" {...itemMotion}>
               <InsetGroup className="relative">
                 <AnimatePresence initial={false} mode="popLayout">
                   {suggested.map((app, i) => (
@@ -558,7 +565,7 @@ export function AppMenuSheet({
         {canShowDetails && <InsetRow title={t("apps_action_details")} onClick={() => slideAway(onDetails)} />}
         {notificationsEnabled !== undefined && (
           <div className="relative">
-            {canShowDetails && <div aria-hidden className="absolute end-0 start-4 top-0 h-px bg-hairline" />}
+            {canShowDetails && <Separator />}
             <SwitchRow label={t("apps_proactive_notifications")} checked={on} onChange={onToggleNotifications} />
           </div>
         )}

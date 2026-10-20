@@ -1,8 +1,10 @@
 "use client";
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import type { PlatformContext } from "@/platform/AppEntry";
 import { appNameOf } from "@/platform/appIdentity";
 import { toUserMessage } from "@/platform/errors";
+import { clearCardControllers } from "@/platform/PluginController";
 import { routeOf } from "@/platform/routes";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
@@ -109,7 +111,8 @@ type Settings = {
 
 function SignedIn({ services, settings }: { services: Services; settings: Settings }) {
   const route = useRoute();
-  const screen = screenOf(route);
+  // One params object per route (PluginDestinations.kt remember(raw)): a plugin's effects keyed on it stay put.
+  const screen = useMemo(() => screenOf(route), [route]);
   const [identity] = useState(loadIdentity);
   // The tab a detail or plugin was opened from: adjusted while rendering, so the pill never lags a frame.
   const [lastTab, setLastTab] = useState<TabRoute>("chat");
@@ -120,10 +123,14 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   const { t } = useT();
   const snackbar = useSnackbar();
   const onChatTab = litTab(screen, lastTab) === "chat";
+  const platform = useMemo<PlatformContext>(() => ({ http: services.http }), [services]);
+  // Session end unmounts this: a second account must never see the first one's card state.
+  useEffect(() => clearCardControllers, []);
   // Here, beside the tab bar it hides; unmounting on sign-out clears the attribute and variables.
   useVisualViewport();
+  const Entry = screen.kind === "plugin" && Object.hasOwn(BUNDLED_BY_ID, screen.appId) ? BUNDLED_BY_ID[screen.appId] : null;
   // MainActivity's deep-link rule: a plugin this build does not bundle lands on the Store.
-  const strayPlugin = screen.kind === "plugin" && !Object.hasOwn(BUNDLED_BY_ID, screen.appId) ? screen.appId : null;
+  const strayPlugin = screen.kind === "plugin" && !Entry ? screen.appId : null;
   useEffect(() => {
     if (strayPlugin) navigate("store", { replace: true });
   }, [strayPlugin]);
@@ -131,8 +138,13 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   useEffect(() => {
     services.storeApps.refreshIfUnloaded();
   }, [services]);
-  // An Install refused with premium_required opens the paywall.
-  useEffect(() => services.storeApps.onOpenBilling(() => navigate("billing")), [services]);
+  // An Install refused with premium_required opens the paywall. From inside a detail sheet the Store or My
+  // apps Route opens it instead, once the sheet has slid away.
+  const onOpenBilling = useEffectEvent(() => {
+    if (sheetFor === null) navigate("billing");
+  });
+  useEffect(() => services.storeApps.onOpenBilling(onOpenBilling), [services]);
+  const openBilling = useCallback(() => navigate("billing"), []);
   // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
   useEffect(() => {
     const onVisible = () => {
@@ -150,6 +162,11 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   const onPrompt = (text: string, sendNow: boolean) => {
     navigate("chat", { replace: true });
     services.chat.requestPrompt(text, sendNow);
+  };
+  // A plugin's avatar circle: Chat, with the composer focused.
+  const askSuperin = () => {
+    navigate("chat", { replace: true });
+    services.chat.requestComposerFocus();
   };
   // "Superin can now use X" (MainActivity's install banner): the install lands as an ability, its first
   // example one tap from Chat. Skipped on Chat itself, whose own card already says it; read at fire time,
@@ -179,8 +196,8 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     navigate("chat", { replace: true });
     services.chat.loadConversation(target.id);
   };
-  const key =
-    screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${screen.appId}`;
+  // A plugin keys on its whole route, params too: a card opening another item of the same app mounts a fresh screen.
+  const key = screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}`;
   return (
     <div className="relative h-full">
       <AnimatePresence mode="wait" initial={false}>
@@ -191,7 +208,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
           exit={{ opacity: 0 }}
           transition={fast}
           // Chat scrolls its transcript itself and a detail inside its chrome; the other tabs share this scroll.
-          className={screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}
+          // Isolated, so a z-indexed control in a screen (a row's Install, z-10) never paints or takes taps
+          // over the tab bar and snackbar below, which, as on Android, always draw above the content.
+          className={`isolate ${screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}`}
         >
           {screen.kind === "tab" ? (
             screen.tab === "profile" ? (
@@ -210,6 +229,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 onOpenApp={onOpenApp}
                 onPrompt={onPrompt}
                 onSheetShown={setSheetFor}
+                onOpenBilling={openBilling}
               />
             ) : screen.tab === "apps" ? (
               <AppsRoute
@@ -221,10 +241,12 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 onBrowseStore={() => navigate("store", { replace: true })}
                 onPrompt={onPrompt}
                 onSheetShown={setSheetFor}
+                onOpenBilling={openBilling}
               />
             ) : (
               <ChatRoute
                 controller={services.chat}
+                platform={platform}
                 givenName={identity?.givenName ?? null}
                 storeState={storeState}
                 entitledAppIds={services.storeApps.entitledAppIds()}
@@ -242,7 +264,11 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 <BillingRoute entitlement={services.entitlement} />
               )}
             </DetailChrome>
-          ) : null /* Plan 3 renders bundled plugins; an unbundled one is leaving for the Store. */}
+          ) : Entry ? (
+            <DetailChrome onBack={back} onAskSuperin={askSuperin}>
+              <Entry.Content platform={platform} params={screen.params} />
+            </DetailChrome>
+          ) : null /* an unbundled plugin is leaving for the Store */}
         </motion.div>
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
@@ -251,8 +277,10 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
       </div>
       {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
           iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
-          the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself). */}
-      <SnackbarHost className="absolute inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]" />
+          the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself).
+          Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
+          accessory, not over it; the both-at-once rule is the more specific, so it wins either order. */}
+      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
     </div>
   );
 }

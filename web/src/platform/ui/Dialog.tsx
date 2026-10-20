@@ -5,6 +5,9 @@ import { fast } from "./motion";
 import { Icon } from "./Icon";
 
 const BUTTON = "min-h-12 rounded-full px-3 py-2 text-label-large disabled:opacity-50";
+/** The button row. Its 48px targets reach 12px into the card's 24px padding, where M3's 40dp buttons
+ *  sit on it: otherwise the target's lower half plus the full padding left a tall band under the labels. */
+const ACTIONS = "-mb-3 flex flex-wrap justify-end gap-2";
 
 /**
  * A modal on the native `<dialog>` (showModal, iOS 15.4+): the browser owns the focus trap, inertness
@@ -93,7 +96,7 @@ export function ConfirmDialog({
     <ModalDialog open={open} dismissible={!busy} onCancel={onCancel} titleId={`${id}t`} bodyId={body ? `${id}b` : undefined}>
       <h2 id={`${id}t`} className="text-title-large">{title}</h2>
       {body && <p id={`${id}b`} className="mt-4 text-body-medium text-label2">{body}</p>}
-      <div className="mt-6 flex flex-wrap justify-end gap-2">
+      <div className={`mt-6 ${ACTIONS}`}>
         <button type="button" onClick={onCancel} disabled={busy} className={`${BUTTON} text-tint`}>{cancelLabel}</button>
         <button
           type="button"
@@ -162,8 +165,44 @@ export function ChoiceDialog<T extends string>({
           );
         })}
       </div>
-      <div className="mt-4 flex justify-end">
+      <div className={`mt-4 ${ACTIONS}`}>
         <button type="button" onClick={onCancel} className={`${BUTTON} text-tint`}>{cancelLabel}</button>
+      </div>
+    </ModalDialog>
+  );
+}
+
+/**
+ * A question with fields (Todo's due date): the title, the caller's
+ * `children`, then Cancel and Confirm. A backdrop tap or Escape is Cancel.
+ */
+export function FormDialog({
+  open, title, confirmLabel, cancelLabel, confirmDisabled, onConfirm, onCancel, children,
+}: {
+  open: boolean;
+  title: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  confirmDisabled?: boolean;
+  onConfirm(): void;
+  onCancel(): void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <ModalDialog open={open} dismissible onCancel={onCancel} titleId={id}>
+      <h2 id={id} className="text-title-large">{title}</h2>
+      <div className="mt-4">{children}</div>
+      <div className={`mt-6 ${ACTIONS}`}>
+        <button type="button" onClick={onCancel} className={`${BUTTON} text-tint`}>{cancelLabel}</button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={confirmDisabled}
+          className={`${BUTTON} text-tint transition-opacity duration-200`}
+        >
+          {confirmLabel}
+        </button>
       </div>
     </ModalDialog>
   );

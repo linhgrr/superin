@@ -1,0 +1,101 @@
+import { expect, test } from "vitest";
+import { formatTime } from "@/platform/dates";
+import { makeTranslator } from "@/platform/i18n";
+import type { Reminder } from "./remindersApi";
+import { cardWhen, nextFireText, reminderCardOf, reminderSummary, remindersNotification, repeatSummary } from "./remindersLogic";
+
+const zone = "Asia/Ho_Chi_Minh";
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const en = makeTranslator("en");
+const vi = makeTranslator("vi");
+const reminder = (repeat: Reminder["repeat"], at: string | null = null): Reminder =>
+  ({ id: "r1", text: "Gym", at, repeat, next_fire_at: at ?? "2026-09-25T00:00:00Z" });
+
+// ReminderSummaryTest.kt
+test("a daily reminder at interval 1 reads as Every day at the localized short time", () => {
+  const s = reminderSummary(reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone }), en, zone);
+  // From the same formatter, not a literal: the space before "AM" has changed between CLDR releases.
+  expect(s).toBe(`Every day at ${formatTime("07:00", "en")}`);
+});
+test("a daily reminder at interval 3 reads as Every 3 days", () => {
+  const s = reminderSummary(reminder({ every: "day", interval: 3, time: "07:00", start: "2026-09-24", tz: zone }), en, zone);
+  expect(s.startsWith("Every 3 days at")).toBe(true);
+});
+test("a weekly reminder names its weekdays by their short display name", () => {
+  const s = reminderSummary(reminder({ every: "week", interval: 1, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2] }), en, zone);
+  expect(s).toContain("Mon");
+  expect(s).toContain("Wed");
+});
+test("a monthly reminder names its day of month", () => {
+  const s = reminderSummary(reminder({ every: "month", interval: 1, time: "09:00", start: "2026-09-15", tz: zone, month_day: 15 }), en, zone);
+  expect(s.startsWith("Monthly on day 15 at")).toBe(true);
+});
+test("repeatSummary says what the list row says", () => {
+  const r = reminder({ every: "week", interval: 2, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2] });
+  expect(repeatSummary(en, "week", 2, [0, 2], null, "07:00")).toBe(reminderSummary(r, en, zone));
+});
+test("a one-shot reminder starts with Once", () => {
+  expect(reminderSummary(reminder(null, "2026-09-25T00:00:00Z"), en, zone).startsWith("Once · ")).toBe(true);
+});
+test("a daily reminder in Vietnamese starts with the Vietnamese phrase", () => {
+  expect(reminderSummary(reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone }), vi, zone)
+    .startsWith("Hàng ngày lúc")).toBe(true);
+});
+test("nextFireText renders a non-empty localized local date-time", () => {
+  expect(nextFireText(reminder(null, "2026-09-25T00:00:00Z"), "en", zone)).toContain("2026");
+});
+
+// Web-only: the next fire is read in the given zone, on each side of a New York DST change.
+test("nextFireText shows the zone's own wall time either side of a DST change", () => {
+  const ny = "America/New_York";
+  const nine = formatTime("09:00", "en");
+  expect(nextFireText(reminder(null, "2026-03-07T14:00:00Z"), "en", ny)).toContain(nine);
+  expect(nextFireText(reminder(null, "2026-03-08T13:00:00Z"), "en", ny)).toContain(nine);
+});
+
+// RemindersAppEntryTest.kt
+test("a reminder push resolves to the reminder title and the user's own text", () => {
+  expect(remindersNotification({ type: "reminder", text: "Đi tắm" })).toEqual({
+    titleKey: "reminders_push_title", bodyKey: "reminders_push_body", bodyArgs: ["Đi tắm"], params: {},
+  });
+});
+test("a push of another type is not this plugin's", () => {
+  expect(remindersNotification({ type: "todo_due", text: "Đi tắm" })).toBeNull();
+});
+test("a reminder push with no text is dropped rather than shown blank", () => {
+  expect(remindersNotification({ type: "reminder" })).toBeNull();
+});
+
+// RemindersChatCardTest.kt
+test("params become the card, a repeat included", () => {
+  const card = {
+    app_id: "reminders", title: "Đi tắm",
+    params: { reminderId: "r1", nextFireAt: "1789291800000", every: "week", interval: "2", time: "07:00", weekdays: "0,2" },
+  };
+  expect(reminderCardOf(card)).toEqual({
+    reminderId: "r1", text: "Đi tắm", nextFireAt: 1_789_291_800_000,
+    repeat: { every: "week", interval: 2, weekdays: [0, 2], monthDay: null, time: "07:00" }, cardId: null,
+  });
+  expect(reminderCardOf({ app_id: "reminders", title: "x", params: {} })).toBeNull();
+  expect(reminderCardOf({ app_id: "reminders", title: "x", params: { reminderId: "r1" } })).toBeNull();
+});
+// The when line of RemindersChatCardTest.kt's two rendering titles; the card draws exactly this string.
+test("the card shows when it fires next and how it repeats", () => {
+  const now = 1_789_200_000_000; // 2026-09-12 15:00 in Ho Chi Minh
+  const next = 1_789_291_800_000; // 2026-09-13 16:30
+  expect(cardWhen(next, now, en, zone)).toBe(en.t("reminders_card_when", "Tomorrow", formatTime("16:30", "en")));
+  expect(cardWhen(next, now, vi, zone)).toBe(vi.t("reminders_card_when", "Ngày mai", formatTime("16:30", "vi")));
+  expect(cardWhen(next + 2 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", "In 3 days", formatTime("16:30", "en")));
+  // DateUtils' cutoff is a week of time, not of calendar days: 6 days 19 hours on is still "In 7 days".
+  const sep19at10 = now + 6 * DAY + 19 * HOUR;
+  expect(cardWhen(sep19at10, now, en, zone)).toBe(en.t("reminders_card_when", "In 7 days", formatTime("10:00", "en")));
+  // A week or more on, the date, without this year.
+  expect(cardWhen(next + 7 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", "Sep 20", formatTime("16:30", "en")));
+});
+test("a moment already past shows its date, not a relative span", () => {
+  const next = 1_789_291_800_000;
+  expect(cardWhen(next, next + 3 * DAY, en, zone)).toBe(en.t("reminders_card_when", "Sep 13", formatTime("16:30", "en")));
+  // Another year's moment keeps its year.
+  expect(cardWhen(next, next + 365 * DAY, en, zone)).toBe(en.t("reminders_card_when", "Sep 13, 2026", formatTime("16:30", "en")));
+});
