@@ -37,6 +37,9 @@ class NotesAppEntry : AppEntry {
     override fun toolLabel(tool: String): Int? = when (tool) {
         "notes.add" -> R.string.notes_tool_add
         "notes.search" -> R.string.notes_tool_search
+        "notes.list" -> R.string.notes_tool_list
+        "notes.update" -> R.string.notes_tool_update
+        "notes.delete" -> R.string.notes_tool_delete
         else -> null
     }
 

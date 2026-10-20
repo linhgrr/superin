@@ -365,6 +365,9 @@
   "notes_data_items": "Ghi chú và thẻ của bạn, lưu trong tài khoản Superin",
   "notes_tool_add": "Đã lưu ghi chú",
   "notes_tool_search": "Đã tìm trong ghi chú",
+  "notes_tool_list": "Đã xem ghi chú",
+  "notes_tool_update": "Đã cập nhật ghi chú",
+  "notes_tool_delete": "Đã xoá ghi chú",
   "reminders_title": "Nhắc nhở",
   "reminders_empty": "Chưa có lời nhắc nào",
   "reminders_empty_body": "Bấm Thêm lời nhắc hoặc nói với Superin: “7h mỗi sáng nhắc tôi …”",
@@ -497,6 +500,7 @@
   "todo_tool_add": "Đã thêm việc",
   "todo_tool_list": "Đã xem danh sách việc",
   "todo_tool_update": "Đã cập nhật việc",
+  "todo_tool_delete": "Đã xoá việc",
   "todo_card_added": "Đã thêm việc",
   "todo_card_completed": "Đã xong việc",
   "todo_card_reopened": "Đã mở lại việc"

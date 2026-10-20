@@ -1,10 +1,11 @@
 import asyncio
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from server.sdk import AppContext
+from server.models import ScheduledJob
+from server.sdk import AppContext, utc_now
 from server.tests.conftest import auth_headers
 
 
@@ -108,7 +109,7 @@ async def test_todo_requires_install(todo_client):
 async def test_todo_tools_registered(todo_client):
     tools = (await todo_client.get("/v1/debug/tools")).json()
     names = {t["name"] for t in tools}
-    assert {"todo.add", "todo.list", "todo.update"} <= names
+    assert {"todo.add", "todo.list", "todo.update", "todo.delete"} <= names
     assert "todo.complete" not in names
 
 
@@ -148,20 +149,18 @@ async def test_todo_add_tool_accepts_due_at(todo_client):
     assert listed[0]["due_at"] == "2026-09-13T09:30:00Z"
 
 
-async def test_todo_update_tool_raises_for_unknown_task(todo_client):
-    # A tool raises on failure and the platform's dispatcher turns that into a
-    # structured error for the model. This asserts the raising half, by calling
-    # the plain async function -- the dispatcher's half is server-side, in
-    # server/tests/test_tool_dispatch.py.
+async def test_todo_update_tool_reports_not_found_for_unknown_task(todo_client):
+    # A code the model can act on (list again, ask), like every other plugin's tools -- a
+    # raise reached the model as a bare tool_failed, indistinguishable from a crash.
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
-    with pytest.raises(LookupError):
-        await tools_mod.todo_update(AppContext(user_id="anyone"), "000000000000000000000000", done=True)
+    result = await tools_mod.todo_update(AppContext(user_id="anyone"), "000000000000000000000000", done=True)
+    assert result == {"error": "not_found"}
 
 
-async def test_todo_update_tool_raises_for_malformed_id(todo_client):
+async def test_todo_update_tool_reports_not_found_for_malformed_id(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
-    with pytest.raises(LookupError):
-        await tools_mod.todo_update(AppContext(user_id="anyone"), "not-an-object-id", done=True)
+    result = await tools_mod.todo_update(AppContext(user_id="anyone"), "not-an-object-id", done=True)
+    assert result == {"error": "not_found"}
 
 
 async def test_rest_update_explicit_null_clears_due_at_without_changing_other_fields(todo_client):
@@ -244,15 +243,15 @@ async def test_created_at_identical_string_between_create_and_read(todo_client):
     assert created_at_from_post.endswith("+00:00") or created_at_from_post.endswith("Z")
 
 
-async def test_todo_update_tool_raises_for_another_users_task(todo_client):
-    # A foreign task must raise the same way a missing task does -- it must
+async def test_todo_update_tool_reports_another_users_task_as_not_found(todo_client):
+    # A foreign task must fail the same way a missing task does -- it must
     # not be distinguishable as "exists but isn't yours".
     created = await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})
     task_id = created.json()["id"]
 
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
-    with pytest.raises(LookupError):
-        await tools_mod.todo_update(AppContext(user_id="someone-else"), task_id, done=True)
+    result = await tools_mod.todo_update(AppContext(user_id="someone-else"), task_id, done=True)
+    assert result == {"error": "not_found"}
 
 
 async def test_task_list_is_paginated_and_walks_without_gaps(todo_client):
@@ -371,3 +370,57 @@ async def test_todo_update_emits_a_card_only_when_done_changes(todo_client):
     assert reopened["display"]["params"]["event"] == "reopened"
     assert reopened["display"]["params"]["done"] == "false"
     assert "display" not in renamed
+
+
+async def _due_job(task_id: str):
+    return await ScheduledJob.find_one(ScheduledJob.app_id == "todo", ScheduledJob.key == f"due:{task_id}")
+
+
+async def _task_due_in(client, title: str, hours: int) -> dict:
+    due = (utc_now() + timedelta(hours=hours)).isoformat()
+    return (await client.post("/v1/apps/todo/tasks", json={"title": title, "due_at": due})).json()
+
+
+async def test_todo_update_clear_due_removes_the_deadline_and_its_push(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    task = await _task_due_in(todo_client, "Nộp báo cáo", 2)
+    assert await _due_job(task["id"]) is not None
+
+    updated = await tools_mod.todo_update(AppContext(user_id="dev-todo", app_id="todo"), task["id"], clear_due=True)
+
+    assert updated["due_at"] is None
+    assert await _due_job(task["id"]) is None
+
+
+async def test_todo_delete_tool_removes_the_task_and_its_push(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    task = await _task_due_in(todo_client, "Bỏ", 2)
+
+    assert await tools_mod.todo_delete(AppContext(user_id="dev-todo", app_id="todo"), task["id"]) == {
+        "deleted": task["id"]
+    }
+
+    assert (await todo_client.get("/v1/apps/todo/tasks")).json()["items"] == []
+    assert await _due_job(task["id"]) is None
+
+
+async def test_todo_delete_tool_reports_another_users_task_as_not_found(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    task = (await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})).json()
+
+    assert await tools_mod.todo_delete(AppContext(user_id="someone-else"), task["id"]) == {"error": "not_found"}
+    assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 1
+
+
+async def test_todo_list_due_before_returns_only_earlier_deadlines_soonest_first(todo_client):
+    # "What is due today?" -- created-order with a cap of 20 could leave the answer off the page.
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    for title, hours in [("later", 30), ("soon", 2), ("overdue", -3), ("tomorrow", 20)]:
+        await _task_due_in(todo_client, title, hours)
+    await todo_client.post("/v1/apps/todo/tasks", json={"title": "no deadline"})
+    done = await _task_due_in(todo_client, "done", 1)
+    await todo_client.patch(f"/v1/apps/todo/tasks/{done['id']}", json={"done": True})
+
+    listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), due_before=utc_now() + timedelta(hours=24))
+
+    assert [t["title"] for t in listed] == ["overdue", "soon", "tomorrow"]

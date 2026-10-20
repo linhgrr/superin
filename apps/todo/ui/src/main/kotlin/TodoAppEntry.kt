@@ -43,6 +43,7 @@ class TodoAppEntry : AppEntry {
         "todo.add" -> R.string.todo_tool_add
         "todo.list" -> R.string.todo_tool_list
         "todo.update" -> R.string.todo_tool_update
+        "todo.delete" -> R.string.todo_tool_delete
         else -> null
     }
 

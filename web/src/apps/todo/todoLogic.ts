@@ -66,6 +66,7 @@ export function todoToolLabel(tool: string): string | null {
     case "todo.add": return "todo_tool_add";
     case "todo.list": return "todo_tool_list";
     case "todo.update": return "todo_tool_update";
+    case "todo.delete": return "todo_tool_delete";
     default: return null;
   }
 }

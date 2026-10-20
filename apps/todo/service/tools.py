@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 from server.sdk import AppContext, UtcMillis, as_utc, tool
 
 from .models import TaskTitle, TodoTask, to_out
-from .schedule import sync_due_schedule
+from .schedule import drop_due_schedule, sync_due_schedule
 
 _DUE = " due_at is the user's local date-time, as on their clock; results echo it as due_local."
 
@@ -46,23 +46,35 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
 
 @tool(
     "todo.list",
-    "List the user's tasks. Returns only unfinished tasks unless include_done is true. limit is capped at 50.",
+    "List the user's tasks, newest first. Returns only unfinished tasks unless include_done is true."
+    " limit is capped at 50. due_before (the user's local date-time) returns only tasks with a deadline"
+    " before it, soonest first, overdue included: use it for what is due today, this week or overdue.",
     read_only=True,
 )
-async def todo_list(ctx: AppContext, include_done: bool = False, limit: int = 20) -> list[dict]:
+async def todo_list(
+    ctx: AppContext, include_done: bool = False, limit: int = 20, due_before: UtcMillis | None = None
+) -> list[dict]:
     # Bounded on purpose: an unbounded list goes straight into the model's
     # context on every turn that calls this.
     capped = max(1, min(limit, 50))
     query = ctx.repo(TodoTask).find()
     if not include_done:
         query = query.find(TodoTask.done == False)  # noqa: E712
-    tasks = await query.sort("-created_at", "-_id").limit(capped).to_list()
+    if due_before is None:
+        query = query.sort("-created_at", "-_id")
+    else:
+        # ponytail: no due_at index, so this scans the user's own tasks; add
+        # (user_id, due_at) if one user's list ever grows into the thousands.
+        # $lt never matches a missing or null due_at (BSON type bracketing).
+        query = query.find({"due_at": {"$lt": due_before}}).sort("due_at", "_id")
+    tasks = await query.limit(capped).to_list()
     return [_out(ctx, t) for t in tasks]
 
 
 @tool(
     "todo.update",
-    "Update a task by id: change its title, mark it done/undone, or set its deadline." + _DUE,
+    "Update a task by id: change its title, mark it done/undone, or set its deadline;"
+    " clear_due=true removes the deadline." + _DUE,
 )
 async def todo_update(
     ctx: AppContext,
@@ -70,19 +82,22 @@ async def todo_update(
     title: TaskTitle | None = None,
     done: bool | None = None,
     due_at: UtcMillis | None = None,
+    clear_due: bool = False,
 ) -> dict:
     fields = {}
     if title is not None:
         fields["title"] = title
     if done is not None:
         fields["done"] = done
-    # Tool v1 has no explicit-null sentinel: None means unchanged. Deadline
-    # clearing remains available through REST and the UI.
-    if due_at is not None:
+    # None means unchanged, so clearing is its own flag: a model cannot be relied on to
+    # tell an explicit null from a left-out argument.
+    if clear_due:
+        fields["due_at"] = None
+    elif due_at is not None:
         fields["due_at"] = due_at
     task = await ctx.repo(TodoTask).update(task_id, fields) if fields else await ctx.repo(TodoTask).get(task_id)
     if task is None:
-        raise LookupError(f"no such task: {task_id}")
+        return {"error": "not_found"}
     await sync_due_schedule(ctx, task)
     out = _out(ctx, task)
     # A card only when the call (un)did the task: a rename or a new deadline is not an
@@ -92,4 +107,14 @@ async def todo_update(
     return out
 
 
-TOOLS = [todo_add, todo_list, todo_update]
+@tool("todo.delete", "Delete a task by its id (from todo.list). To finish a task, use todo.update with done instead.")
+async def todo_delete(ctx: AppContext, task_id: str) -> dict:
+    task = await ctx.repo(TodoTask).delete(task_id)
+    if task is None:
+        return {"error": "not_found"}
+    await drop_due_schedule(ctx, str(task.id))
+    # The stored id, whatever spelling of it the model passed.
+    return {"deleted": str(task.id)}
+
+
+TOOLS = [todo_add, todo_list, todo_update, todo_delete]

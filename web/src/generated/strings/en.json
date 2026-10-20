@@ -371,6 +371,9 @@
   "notes_data_items": "Your notes and tags, stored in your Superin account",
   "notes_tool_add": "Saved a note",
   "notes_tool_search": "Searched your notes",
+  "notes_tool_list": "Checked your notes",
+  "notes_tool_update": "Updated a note",
+  "notes_tool_delete": "Deleted a note",
   "reminders_title": "Reminders",
   "reminders_empty": "No reminders yet",
   "reminders_empty_body": "Tap Add reminder or tell Superin: “remind me every day at 7:00 to …”",
@@ -504,6 +507,7 @@
   "todo_tool_add": "Added a task",
   "todo_tool_list": "Checked your tasks",
   "todo_tool_update": "Updated a task",
+  "todo_tool_delete": "Deleted a task",
   "todo_card_added": "Task added",
   "todo_card_completed": "Task completed",
   "todo_card_reopened": "Task reopened"

@@ -358,7 +358,7 @@ async def test_limit_is_clamped(notes_client):
 
 async def test_notes_tools_are_registered(notes_client):
     tools = (await notes_client.get("/v1/debug/tools")).json()
-    assert {"notes.add", "notes.search"} <= {t["name"] for t in tools}
+    assert {"notes.add", "notes.search", "notes.list", "notes.update", "notes.delete"} <= {t["name"] for t in tools}
 
 
 async def test_notes_add_tool_schema_shares_the_rest_constraints(notes_client):
@@ -492,3 +492,74 @@ async def test_an_empty_note_card_has_no_excerpt_or_tags(notes_client, notes_use
     added = await _tools().notes_add(AppContext(user_id=notes_user), title="Trống")
 
     assert added["display"]["params"] == {"noteId": added["id"]}
+
+
+async def test_notes_list_tool_returns_the_newest_notes_excerpted(notes_client, notes_user):
+    tools_mod = _tools()
+    for i in range(tools_mod.SEARCH_LIMIT + 1):
+        await _create(notes_client, title=f"n{i}", body="x" * 500)
+
+    rows = await tools_mod.notes_list(AppContext(user_id=notes_user))
+
+    assert [r["title"] for r in rows] == [f"n{i}" for i in range(tools_mod.SEARCH_LIMIT, 0, -1)]
+    assert all(len(r["body"]) == tools_mod.EXCERPT_CHARS + 1 for r in rows)
+
+
+async def test_notes_list_tool_filters_by_tag_and_stays_per_user(notes_client, notes_user):
+    await _create(notes_client, title="w", tags=["work"])
+    await _create(notes_client, title="h", tags=["home"])
+
+    assert [r["title"] for r in await _tools().notes_list(AppContext(user_id=notes_user), tag="work")] == ["w"]
+    assert await _tools().notes_list(AppContext(user_id="someone-else")) == []
+
+
+async def test_notes_update_tool_appends_to_the_body_on_a_new_line(notes_client, notes_user):
+    note = await _create(notes_client, title="Ý tưởng", body="một")
+
+    updated = await _tools().notes_update(AppContext(user_id=notes_user), note["id"], append="hai")
+
+    assert updated["body"] == "một\nhai"
+    assert updated["title"] == "Ý tưởng"
+    assert updated["updated_at"] > note["updated_at"]
+    assert updated["display"]["params"] == {"noteId": note["id"], "excerpt": "một\nhai"}
+
+
+async def test_notes_update_tool_appends_to_an_empty_body_without_a_blank_line(notes_client, notes_user):
+    note = await _create(notes_client, title="Trống")
+
+    updated = await _tools().notes_update(AppContext(user_id=notes_user), note["id"], append="mới")
+
+    assert updated["body"] == "mới"
+
+
+async def test_notes_update_tool_changes_title_and_tags(notes_client, notes_user):
+    note = await _create(notes_client, title="cũ", body="giữ", tags=["a"])
+
+    updated = await _tools().notes_update(AppContext(user_id=notes_user), note["id"], title="mới", tags=["b"])
+
+    assert (updated["title"], updated["body"], updated["tags"]) == ("mới", "giữ", ["b"])
+
+
+async def test_notes_update_tool_refuses_an_append_past_the_body_cap(notes_client, notes_user):
+    note = await _create(notes_client, title="đầy", body="x" * 19_999)
+
+    result = await _tools().notes_update(AppContext(user_id=notes_user), note["id"], append="yy")
+
+    assert result == {"error": "too_long"}
+    assert (await notes_client.get(NOTES)).json()["items"][0]["body"] == "x" * 19_999
+
+
+async def test_notes_update_and_delete_tools_report_another_users_note_as_not_found(notes_client):
+    note = await _create(notes_client, title="riêng tư")
+    stranger = AppContext(user_id="someone-else")
+
+    assert await _tools().notes_update(stranger, note["id"], title="hack") == {"error": "not_found"}
+    assert await _tools().notes_delete(stranger, note["id"]) == {"error": "not_found"}
+    assert [n["title"] for n in (await notes_client.get(NOTES)).json()["items"]] == ["riêng tư"]
+
+
+async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):
+    note = await _create(notes_client, title="bỏ")
+
+    assert await _tools().notes_delete(AppContext(user_id=notes_user), note["id"]) == {"deleted": note["id"]}
+    assert (await notes_client.get(NOTES)).json()["items"] == []
