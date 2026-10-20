@@ -1,14 +1,15 @@
 "use client";
-import { useEffect, useRef, useState, type Ref } from "react";
-import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import { useControllerState, usePluginController, useResume } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
+import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fadeMotion, rowMotion } from "@/platform/ui/motion";
+import { rowMotion } from "@/platform/ui/motion";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
@@ -227,7 +228,10 @@ function HabitList({ content, scrollToHabitId, onOpenHabit, onToggle }: {
           // A check-in changes the count: the line cross-fades rather than snapping.
           <motion.div key="done" {...ITEM} className="relative grid px-4 py-3">
             <AnimatePresence mode="popLayout" initial={false}>
-              <DoneLine key={line} text={line} />
+              {/* Only the incoming count is spoken. */}
+              <FadeSwap key={line} presentProps={{ "aria-live": "polite" }} className="text-title-medium text-label">
+                {line}
+              </FadeSwap>
             </AnimatePresence>
           </motion.div>
         )}
@@ -254,22 +258,6 @@ function HabitList({ content, scrollToHabitId, onOpenHabit, onToggle }: {
         )}
       </AnimatePresence>
     </div>
-  );
-}
-
-/** The outgoing count only fades on screen: only the incoming one is spoken. `ref` is popLayout's. */
-function DoneLine({ text, ref }: { text: string; ref?: Ref<HTMLSpanElement> }) {
-  const present = useIsPresent();
-  return (
-    <motion.span
-      ref={ref}
-      {...fadeMotion}
-      aria-live={present ? "polite" : undefined}
-      aria-hidden={present ? undefined : true}
-      className="text-title-medium text-label"
-    >
-      {text}
-    </motion.span>
   );
 }
 

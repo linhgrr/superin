@@ -1,4 +1,5 @@
 "use client";
+import { useId } from "react";
 import type { ChatCardProps } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import { ActionCard, CardAction, DefaultChatCard } from "@/platform/ui/ActionCard";
@@ -15,6 +16,7 @@ const ICON = { kind: "glyph", name: "notes_ic_app" } as const;
 export function NotesChatCard({ card, onOpen }: ChatCardProps) {
   const { t } = useT();
   const note = chatNoteOf(card);
+  const titleId = useId();
   if (note === null) return <DefaultChatCard icon={ICON} accent={NOTES_ACCENT} appName={t("notes_title")} card={card} onOpen={onOpen} />;
   return (
     <ActionCard
@@ -23,9 +25,9 @@ export function NotesChatCard({ card, onOpen }: ChatCardProps) {
       appName={t("notes_title")}
       event={t("notes_card_saved")}
       onClick={onOpen}
-      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} />}
+      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} describedBy={titleId} />}
     >
-      <span className="line-clamp-2 text-title-large break-words text-label">{note.title}</span>
+      <span id={titleId} className="line-clamp-2 text-title-large break-words text-label">{note.title}</span>
       {/* No line at all for a note with no body: tools.py leaves the excerpt out then. */}
       {note.excerpt !== null && (
         <span className="line-clamp-2 text-body-medium break-words whitespace-pre-line text-label2">{note.excerpt}</span>

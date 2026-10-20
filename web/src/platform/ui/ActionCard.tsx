@@ -67,23 +67,28 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
 
 /**
  * A chat card's footer action: a tinted capsule ("Edit", "Open"), or with `destructive` a red-soft one
- * ("Delete"), 48px tall for touch. A tap never reaches the card around it.
+ * ("Delete"), 48px tall for touch. A tap never reaches the card around it. Its label may change (Undo, Check
+ * in) on the same button, so focus stays on it.
  */
-export function CardAction({ label, onClick, disabled, destructive }: {
+export function CardAction({ label, onClick, disabled, destructive, describedBy }: {
   label: string;
   onClick(): void;
   disabled?: boolean;
   destructive?: boolean;
+  /** The id of what the card is about (its title), so a rotor of "Open"s or "Undo"s says which card each is. */
+  describedBy?: string;
 }) {
   return (
     <button
       type="button"
-      disabled={disabled}
+      // aria-disabled, not disabled: a disabled button drops its focus, and a pending action must keep it.
+      aria-disabled={disabled || undefined}
+      aria-describedby={describedBy}
       onClick={(e: MouseEvent) => {
         e.stopPropagation();
-        onClick();
+        if (!disabled) onClick();
       }}
-      className={`min-h-12 rounded-full px-4 text-label-large transition-opacity duration-200 disabled:opacity-38 ${
+      className={`min-h-12 rounded-full px-4 text-label-large transition-opacity duration-200 aria-disabled:opacity-38 ${
         destructive ? "bg-red-soft text-red" : "bg-tint-soft text-tint"
       }`}
     >
@@ -110,6 +115,7 @@ export function DefaultChatCard({ icon, accent, appName, card, onOpen }: {
   onOpen: (() => void) | null;
 }) {
   const { t } = useT();
+  const titleId = useId();
   return (
     <ActionCard
       icon={icon}
@@ -117,9 +123,9 @@ export function DefaultChatCard({ icon, accent, appName, card, onOpen }: {
       appName={appName}
       event={null}
       onClick={onOpen}
-      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} />}
+      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} describedBy={titleId} />}
     >
-      <span className="line-clamp-2 text-title-large text-label">{card.title}</span>
+      <span id={titleId} className="line-clamp-2 text-title-large text-label">{card.title}</span>
       {card.subtitle && <span className="text-body-medium text-label2">{card.subtitle}</span>}
     </ActionCard>
   );

@@ -1,12 +1,12 @@
 "use client";
-import { useState, type ReactNode, type Ref } from "react";
-import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { firstDayOfWeek } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { ConfirmDialog } from "@/platform/ui/Dialog";
 import { Icon } from "@/platform/ui/Icon";
-import { fadeMotion } from "@/platform/ui/motion";
+import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { Sheet } from "@/platform/ui/Sheet";
@@ -65,15 +65,15 @@ export function HabitSheet({ habit, detail, today, error, onRename, onDelete, on
               arrived, so a refetch updates in place. No initial={false}: a spinner mounted under it never turns. */}
           <AnimatePresence mode="popLayout">
             {stats ? (
-              <Faded key="stats">
+              <FadeSwap key="stats">
                 <StatsBlock stats={stats} today={today} />
-              </Faded>
+              </FadeSwap>
             ) : (
-              <Faded key="loading">
+              <FadeSwap key="loading">
                 <span role="progressbar" aria-label={t("superin_cd_loading")} className="grid place-items-center py-4 text-tint">
                   <Icon name="superin_ic_progress_activity" size={32} className="animate-spin" />
                 </span>
-              </Faded>
+              </FadeSwap>
             )}
           </AnimatePresence>
         </AnimatedRow>
@@ -117,17 +117,6 @@ export function HabitSheet({ habit, detail, today, error, onRename, onDelete, on
   );
 }
 
-/** A cross-fading child: the outgoing one only fades on screen, so the spinner and the stats are never spoken
- *  together. `ref` is popLayout's, which measures the outgoing child to pop it out of the flow. */
-function Faded({ children, ref }: { children: ReactNode; ref?: Ref<HTMLDivElement> }) {
-  const present = useIsPresent();
-  return (
-    <motion.div ref={ref} {...fadeMotion} aria-hidden={present ? undefined : true}>
-      {children}
-    </motion.div>
-  );
-}
-
 function StatsBlock({ stats, today }: { stats: HabitStats; today: string }) {
   const { t } = useT();
   return (
@@ -143,12 +132,16 @@ function StatsBlock({ stats, today }: { stats: HabitStats; today: string }) {
   );
 }
 
-/** "12 / Current streak" on the sheet's card colour: the label2 caption on gray-fill fails AA. */
+/**
+ * "12 / Current streak" on the sheet's card colour: the label2 caption on gray-fill fails AA. One stop for a
+ * screen reader, "12 Current streak" (Kotlin's mergeDescendants): one text run, the drawn pair hidden from it.
+ */
 function StatTile({ value, label }: { value: number; label: string }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1 rounded-md bg-card p-3">
-      <span className="text-headline-small text-label">{value}</span>
-      <span className="text-label-medium text-label2">{label}</span>
+      <span className="sr-only">{`${value} ${label}`}</span>
+      <span aria-hidden className="text-headline-small text-label">{value}</span>
+      <span aria-hidden className="text-label-medium text-label2">{label}</span>
     </div>
   );
 }

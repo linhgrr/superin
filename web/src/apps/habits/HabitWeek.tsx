@@ -13,16 +13,19 @@ import { weekDays } from "./habitsLogic";
  * @param week seven booleans, oldest first, ending at `anchor`, true where checked in.
  * @param anchor the last dot's day, drawn in tint: today on the screen, the check-in day on a card.
  * @param onToggle omitted draws the dots read-only (the chat card); otherwise each dot toggles its own day.
+ * @param nameId the name's element id, for a caller that describes its own controls by it (the card's action).
  */
-export function HabitBody({ name, streak, week, anchor, onToggle }: {
+export function HabitBody({ name, nameId: givenId, streak, week, anchor, onToggle }: {
   name: string;
+  nameId?: string;
   streak: number;
   week: readonly boolean[];
   anchor: string;
   onToggle?(day: string, checked: boolean): void;
 }) {
   const { plural } = useT();
-  const nameId = useId();
+  const ownId = useId();
+  const nameId = givenId ?? ownId;
   return (
     <div className="flex flex-col gap-2">
       <span id={nameId} className="line-clamp-2 text-title-medium break-words text-label">{name}</span>
@@ -78,15 +81,11 @@ function DayDot({ day, checked, anchor, nameId, onToggle }: {
   if (!onToggle) {
     return <span {...common} aria-readonly className={column}>{face}</span>;
   }
-  // `relative`, above the row's open button. Seven share ~311px at 375, so each reaches 2px into its neighbours'
-  // gutter: a 48px target, as Compose's minimum touch bounds give the Kotlin dot.
+  // `relative`, above the row's open button. Its whole column is the target: about 44px wide at 375 (seven share
+  // the row) and 57px tall, Apple's 44pt minimum. A press dims the dot at once (Kotlin's ripple), since the dot's
+  // own change waits for the server's answer.
   return (
-    <button
-      type="button"
-      {...common}
-      onClick={() => onToggle(!checked)}
-      className={`relative ${column} min-h-12 before:absolute before:inset-y-0 before:-inset-x-0.5`}
-    >
+    <button type="button" {...common} onClick={() => onToggle(!checked)} className={`group relative ${column} min-h-12`}>
       {face}
     </button>
   );
@@ -101,7 +100,7 @@ function DotFace({ checked, anchor }: { checked: boolean; anchor: boolean }) {
   const fill = checked ? (anchor ? "bg-tint" : "bg-tint-soft") : anchor ? "bg-card" : "bg-gray-fill";
   return (
     <span
-      className={`grid size-8 place-items-center rounded-full border-2 transition-colors duration-200 ${fill} ${
+      className={`grid size-8 place-items-center rounded-full border-2 transition-[background-color,border-color,opacity,scale] duration-200 group-active:scale-90 group-active:opacity-60 ${fill} ${
         anchor && !checked ? "border-tint" : "border-transparent"
       } ${anchor ? "text-grouped" : "text-tint"}`}
     >

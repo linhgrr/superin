@@ -1,13 +1,11 @@
 "use client";
-import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useId, useState } from "react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
 import { deviceTimeZone, ymdIn } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { useCardController, useControllerState } from "@/platform/PluginController";
 import { ActionCard, CardAction, DefaultChatCard } from "@/platform/ui/ActionCard";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
-import { fadeMotion } from "@/platform/ui/motion";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve } from "@/platform/userMessage";
 import { createHabitsApi } from "./habitsApi";
@@ -36,6 +34,7 @@ function HabitsChatCardView({ card, platform, onOpen }: { card: HabitCard; platf
   const c = useCardController(habitCardKey(card), () => new HabitCardController(createHabitsApi(platform.http), card));
   const ui = useControllerState(c);
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
+  const nameId = useId();
   return (
     <ActionCard
       icon={ICON}
@@ -44,18 +43,20 @@ function HabitsChatCardView({ card, platform, onOpen }: { card: HabitCard; platf
       event={t(card.event === "checked_in" ? "habits_card_checked_in" : "habits_card_created")}
       onClick={onOpen}
       // A card whose day is before today - 6 offers no action: the server would refuse it with habits_bad_day.
-      // Undo and Check in cross-fade into each other as the card's day flips.
+      // One button whose label flips between Undo and Check in, as Kotlin's: focus stays on it across a toggle.
+      // Described by the habit, so a chat of habit cards does not read as a row of identical Undos.
       actions={
         habitCardActionable(card, today) && (
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div key={ui.checked ? "undo" : "check_in"} {...fadeMotion}>
-              <CardAction label={t(ui.checked ? "habits_undo" : "habits_check_in")} onClick={() => c.toggle()} disabled={ui.pending} />
-            </motion.div>
-          </AnimatePresence>
+          <CardAction
+            label={t(ui.checked ? "habits_undo" : "habits_check_in")}
+            onClick={() => c.toggle()}
+            disabled={ui.pending}
+            describedBy={nameId}
+          />
         )
       }
     >
-      <HabitBody name={card.name} streak={ui.streak} week={ui.week} anchor={card.day} />
+      <HabitBody name={card.name} nameId={nameId} streak={ui.streak} week={ui.week} anchor={card.day} />
       <AnimatedRow shown={ui.error !== null}>
         {ui.error && <InlineError text={resolve(translator, ui.error)} />}
       </AnimatedRow>

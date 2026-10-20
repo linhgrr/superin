@@ -1,4 +1,5 @@
 "use client";
+import { useId } from "react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
 import { useCardController, useControllerState } from "@/platform/PluginController";
@@ -32,6 +33,7 @@ function ShoppingChatCardView({ card, platform, onOpen }: { card: ShoppingCard; 
   const c = useCardController(shoppingCardKey(card), () => new ShoppingCardController(createShoppingApi(platform.http)));
   const ui = useControllerState(c);
   const more = shoppingCardMore(card);
+  const titleId = useId();
   return (
     <ActionCard
       icon={ICON}
@@ -39,9 +41,9 @@ function ShoppingChatCardView({ card, platform, onOpen }: { card: ShoppingCard; 
       appName={t("shopping_title")}
       event={card.count > 0 ? plural("shopping_card_added", card.count, card.count) : t("shopping_card_already")}
       onClick={onOpen}
-      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} />}
+      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} describedBy={titleId} />}
     >
-      <h3 className="text-title-large text-label">{t("shopping_list_title")}</h3>
+      <h3 id={titleId} className="text-title-large text-label">{t("shopping_list_title")}</h3>
       {card.rows.map((row) => {
         const checked = ui.checked.has(row.id);
         const pending = ui.pending.has(row.id);

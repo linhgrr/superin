@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
 import { deviceTimeZone, formatDateTimeAbbrev } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
@@ -33,6 +33,7 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
   const c = useCardController(todoCardKey(card), () => new TodoCardController(createTodoApi(platform.http), card.taskId, card.done));
   const ui = useControllerState(c);
   const [now] = useState(Date.now);
+  const titleId = useId();
   return (
     <ActionCard
       icon={ICON}
@@ -40,7 +41,7 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
       appName={t("todo_title")}
       event={t(card.event === "completed" ? "todo_card_completed" : card.event === "reopened" ? "todo_card_reopened" : "todo_card_added")}
       onClick={onOpen}
-      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} />}
+      actions={onOpen && <CardAction label={t("superin_action_open")} onClick={onOpen} describedBy={titleId} />}
     >
       {/* The row is the toggle, so the title is the checkbox's name. `relative`: above the card's open overlay. */}
       <button
@@ -55,7 +56,7 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
         className="relative flex min-h-12 items-center gap-2 text-start"
       >
         <CheckRing checked={ui.done} />
-        <span className={`line-clamp-2 text-title-medium text-label ${ui.done ? "line-through" : ""}`}>{card.title}</span>
+        <span id={titleId} className={`line-clamp-2 text-title-medium text-label ${ui.done ? "line-through" : ""}`}>{card.title}</span>
       </button>
       {card.dueAt !== null && <CardPill>{t("todo_due_at", formatDateTimeAbbrev(card.dueAt, now, locale, deviceTimeZone()))}</CardPill>}
       <AnimatedRow shown={ui.error !== null}>

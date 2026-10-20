@@ -1,10 +1,9 @@
 "use client";
-import type { Ref } from "react";
-import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { monthYearLabel } from "../dates";
 import { useT } from "../i18n";
 import { Icon } from "./Icon";
-import { fadeMotion } from "./motion";
+import { FadeSwap } from "./FadeSwap";
 
 const CHEVRON = "grid size-12 shrink-0 place-items-center text-label transition-opacity duration-200 disabled:opacity-38";
 
@@ -29,7 +28,10 @@ export function MonthSwitcher({ month, canGoNext, onPrevious, onNext }: {
         {/* A month change cross-fades the label, so stepping reads as a move, not a redraw. */}
         <div className="relative grid min-w-0 flex-1 place-items-center">
           <AnimatePresence mode="popLayout" initial={false}>
-            <MonthLabel key={month} text={monthYearLabel(month, locale)} />
+            {/* One month spoken, and only it is the heading. */}
+            <FadeSwap key={month} presentProps={{ role: "heading" }} className="text-center text-title-small text-label">
+              {monthYearLabel(month, locale)}
+            </FadeSwap>
           </AnimatePresence>
         </div>
         <button type="button" aria-label={t("superin_month_next")} disabled={!canGoNext} onClick={onNext} className={CHEVRON}>
@@ -37,22 +39,5 @@ export function MonthSwitcher({ month, canGoNext, onPrevious, onNext }: {
         </button>
       </div>
     </div>
-  );
-}
-
-/** The outgoing label only fades on screen: one month spoken, and only it is the heading. `ref` is
- *  popLayout's, which measures the outgoing label to pop it out of the flow. */
-function MonthLabel({ text, ref }: { text: string; ref?: Ref<HTMLSpanElement> }) {
-  const present = useIsPresent();
-  return (
-    <motion.span
-      ref={ref}
-      {...fadeMotion}
-      role={present ? "heading" : undefined}
-      aria-hidden={present ? undefined : true}
-      className="text-center text-title-small text-label"
-    >
-      {text}
-    </motion.span>
   );
 }
