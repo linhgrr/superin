@@ -27,6 +27,7 @@ import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
 import { DetailChrome } from "./DetailChrome";
 import { litTab, screenOf } from "./navigation";
+import { OfflineNote } from "./OfflineNote";
 import { loadLanguage, localesFor, saveLanguage, type Language } from "./profile/language";
 import { ProfileRoute } from "./profile/ProfileScreen";
 import { onNotificationOpen } from "./push/push";
@@ -102,7 +103,7 @@ function Fade({ children }: { children: ReactNode }) {
 }
 
 const TAB_SCROLL =
-  "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))]";
+  "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] transition-[padding] duration-200";
 
 /** The root's two settings, which Profile shows and changes. */
 type Settings = {
@@ -282,14 +283,16 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
       <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
+        <OfflineNote />
         <CapsuleTabBar selected={litTab(screen, lastTab)} onSelect={(r) => navigate(r, { replace: true })} />
       </div>
       {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
           iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
           the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself).
           Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
-          accessory, not over it; the both-at-once rule is the more specific, so it wins either order. */}
-      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
+          accessory, not over it; the both-at-once rule is the more specific, so it wins either order.
+          While offline it also clears the offline note (`--offline-note`, OfflineNote). */}
+      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px+var(--offline-note,0px))] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
     </div>
   );
 }

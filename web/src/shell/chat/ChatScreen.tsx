@@ -423,7 +423,7 @@ export function ChatScreen({
       </motion.div>
 
       {/* Clears the floating tab bar exactly as the shell's shared scroll container does; under a keyboard, which hides the bar, a gap. */}
-      <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px)))] [[data-keyboard]_&]:pb-2">
+      <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] transition-[padding] duration-200 [[data-keyboard]_&]:pb-2 [[data-keyboard]_&]:transition-none">
         <AnimatePresence initial={false}>
           {/* Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that comes, goes, or
               turns from low to out crossfades. Position only: the out card grows when its apps line arrives. */}
