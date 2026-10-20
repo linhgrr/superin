@@ -1,7 +1,7 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent } from "@/platform/AppEntry";
-import { addDays } from "@/platform/dates";
+import { dayOrNull } from "@/platform/dates";
 import type { Locale } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type { Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
@@ -143,9 +143,6 @@ export type ExpenseCard = {
 /** Kotlin's toBigDecimalOrNull: a plain or exponent-form decimal. */
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const decimalOrNull = (s: string | undefined): string | null => (s !== undefined && DECIMAL.test(s) ? s : null);
-/** Kotlin's LocalDate.parse: an ISO day that is on the calendar (no Feb 30th). */
-export const dayOrNull = (s: string | undefined): string | null =>
-  s !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s ? s : null;
 
 /** null for anything that is not a well-formed Expenses card; the caller then draws the default card. */
 export function expenseCardOf(card: components["schemas"]["ChatCard"]): ExpenseCard | null {

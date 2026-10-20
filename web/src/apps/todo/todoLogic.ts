@@ -1,6 +1,7 @@
 import type { components } from "@/generated/api";
 import type { Accent, AppNotification } from "@/platform/AppEntry";
-import { hmIn, ymdIn } from "@/platform/dates";
+import { hmIn, nextWholeHour, ymdIn } from "@/platform/dates";
+import { intOrNull } from "@/platform/numbers";
 import type { UserMessage } from "@/platform/userMessage";
 import type { TodoTask } from "./todoApi";
 
@@ -22,19 +23,13 @@ export function visibleTasks(tasks: readonly TodoTask[], filter: TodoFilter): To
   }
 }
 
-const MINUTE = 60_000;
-const HOUR = 3_600_000;
-
 /**
  * The deadline dialog's `datetime-local` value: the task's deadline, else the next whole hour on the
- * zone's own clock (a whole UTC hour is a half hour in +05:30). Rounded on the instant line (the zone's
- * minutes off the floored minute, plus an hour), so the repeated fall-back hour never yields a time
- * already past. An unreadable deadline falls back too, as TodoScreen.kt's runCatching does.
+ * zone's own clock (nextWholeHour). An unreadable deadline falls back too, as TodoScreen.kt's runCatching does.
  */
 export function deadlineFieldValue(dueAt: string | null, now: number, zone: string): string {
   const due = dueAt === null ? NaN : Date.parse(dueAt);
-  const nextHour = Math.floor(now / MINUTE) * MINUTE - Number(hmIn(now, zone).slice(3)) * MINUTE + HOUR;
-  const ms = Number.isNaN(due) ? nextHour : due;
+  const ms = Number.isNaN(due) ? nextWholeHour(now, zone) : due;
   return `${ymdIn(ms, zone)}T${hmIn(ms, zone)}`;
 }
 
@@ -57,9 +52,8 @@ export function todoCardOf(card: components["schemas"]["ChatCard"]): TodoCard | 
   const taskId = params.taskId;
   if (taskId === undefined) return null;
   const event: TodoCardEvent = params.event === "completed" || params.event === "reopened" ? params.event : "added";
-  // Kotlin's toLongOrNull: an integer, else null.
-  const parsed = params.dueAt !== undefined && /^[+-]?\d+$/.test(params.dueAt) ? Number(params.dueAt) : NaN;
-  const dueAt = Number.isSafeInteger(parsed) ? parsed : null;
+  // Kotlin's toLongOrNull.
+  const dueAt = intOrNull(params.dueAt);
   return { taskId, title: card.title, done: params.done === "true", dueAt, event, cardId: card.id ?? null };
 }
 

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { clampDay, formatDate, formatTime } from "../dates";
 import { useT } from "../i18n";
+import { Separator } from "./InsetGroup";
 import { fadeMotion } from "./motion";
 
 /**
@@ -18,7 +19,7 @@ function PickerRow({ label, shown, separator, children }: {
 }) {
   return (
     <div className="relative flex min-h-12 items-center gap-2 px-4 py-3">
-      {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
+      {separator && <Separator />}
       {/* The label may change in place too (Reminders' "Starts on" becomes "Date"): it cross-fades as the value does. */}
       <span aria-hidden className="relative grid min-w-0 flex-1">
         <AnimatePresence mode="popLayout" initial={false}>

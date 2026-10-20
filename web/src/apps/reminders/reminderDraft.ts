@@ -1,4 +1,4 @@
-import { hmIn, instantOf, isoWeekday, ymdIn } from "@/platform/dates";
+import { hmIn, instantOf, isoWeekday, nextWholeHour, ymdIn } from "@/platform/dates";
 import type { Reminder, ReminderIn, Repeat } from "./remindersApi";
 
 export type RepeatKind = "once" | "day" | "week" | "month";
@@ -22,17 +22,9 @@ export type DraftProblem = "empty_text" | "text_too_long" | "in_past" | "no_week
 export const TEXT_MAX = 200;
 export const INTERVAL_MAX = 99;
 
-const MINUTE = 60_000;
-const HOUR = 3_600_000;
-
-/**
- * A daily repeat from the next whole hour of `nowMs`'s wall clock. Rounded on the instant line, not on date and
- * time separately: 23:30 rolls into tomorrow, and a DST change moves one real hour (01:15 EST on the spring-forward
- * night gives 03:00 EDT), as Kotlin's `truncatedTo(HOURS).plusHours(1)` does. Every zone's offset is a whole
- * number of minutes, so taking the zone's minutes off the floored minute is its hour.
- */
+/** A daily repeat from the next whole hour of `nowMs`'s wall clock (nextWholeHour: 23:30 rolls into tomorrow). */
 export function newDraft(nowMs: number, timeZone: string): ReminderDraft {
-  const next = Math.floor(nowMs / MINUTE) * MINUTE - Number(hmIn(nowMs, timeZone).slice(3)) * MINUTE + HOUR;
+  const next = nextWholeHour(nowMs, timeZone);
   const date = ymdIn(next, timeZone);
   return {
     text: "",

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { deviceTimeZone, relativeTimeOf } from "@/platform/dates";
@@ -9,12 +9,13 @@ import type { ScreenState } from "@/platform/screenState";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup, LoadMoreRow } from "@/platform/ui/InsetGroup";
+import { InsetGroup, LoadMoreRow, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fadeMotion, rowMotion } from "@/platform/ui/motion";
+import { fadeMotion, itemMotion } from "@/platform/ui/motion";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { useRevealOnce } from "@/platform/ui/scroll";
 import { SearchField } from "@/platform/ui/SearchField";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { createNotesApi } from "./notesApi";
@@ -24,9 +25,6 @@ import { NOTE_QUERY_MAX, parseTags, type NoteRow } from "./notesLogic";
 
 /** How many tags a card shows before the rest become a "+n". */
 const CARD_TAGS = 3; // also the repeat count in NoteTagRow's grid
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /**
  * The editor (NotesScreen.kt's `target`, drafts and `actionAttempted`): which note it opened on ("new" for one
@@ -228,28 +226,21 @@ function NotesList({
   const [emptyTitle, emptyBody] = emptyLine(content, t);
   // Once per screen: a create or an edit moves rows to the head, and a filter round trip remounts the row;
   // neither pulls the viewport back to the deep-linked note, away from the one just written.
-  const scrolled = useRef(false);
-  const scrollOnce = (el: HTMLElement | null) => {
-    if (!el || scrolled.current) return;
-    scrolled.current = true;
-    // Animated so the move is legible (animateScrollToItem), unless the user asked for less motion.
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-  };
+  const scrollOnce = useRevealOnce("center");
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("notes_title")}</LargeTitle>
         </motion.div>
         {/* Every keystroke goes out; the debounce is the controller's, a fact about the request. */}
-        <motion.div key="search" {...ITEM} className="px-4 py-2">
+        <motion.div key="search" {...itemMotion} className="px-4 py-2">
           <SearchField value={content.query} onChange={onSearch} placeholder={t("notes_search_placeholder")} maxLength={NOTE_QUERY_MAX} />
         </motion.div>
         {/* Always an item, so the row's arrival moves the notes down rather than jumping them. Scrolls
             sideways rather than wrapping: a note may carry twenty tags. Padded inside the scroll, so a chip
             scrolls out to the screen's edge. */}
-        <motion.div key="tags" {...ITEM}>
+        <motion.div key="tags" {...itemMotion}>
           <AnimatedRow shown={tags.length > 0}>
             <div role="radiogroup" className="flex gap-2 overflow-x-auto px-4 pb-2">
               <CapsuleChip single selected={selected === null} onClick={() => onSelectTag(null)} label={t("notes_filter_all")} />
@@ -267,20 +258,20 @@ function NotesList({
         {notes.length === 0 && (
           // Keyed on the sentence, so a search miss and a tag miss cross-fade; centred in the spare height,
           // and inside the pull, as the shell's empty states are.
-          <motion.div key={`empty:${emptyTitle}`} {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key={`empty:${emptyTitle}`} {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={emptyTitle} body={emptyBody} />
           </motion.div>
         )}
         {notes.length > 0 && (
           // One inset group (flat-frosted, NotesScreen.kt insetGroupItem), its rows moving inside it.
-          <motion.div key="notes" {...ITEM}>
+          <motion.div key="notes" {...itemMotion}>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
                 {notes.map((note, i) => {
                   // Against the loaded, filtered rows: a filter that hides the note neither tints nor scrolls to it.
                   const highlighted = note.id === highlightedNoteId;
                   return (
-                    <motion.div key={note.id} {...ITEM}>
+                    <motion.div key={note.id} {...itemMotion}>
                       <NoteListRow
                         note={note}
                         separator={i > 0}
@@ -299,7 +290,7 @@ function NotesList({
         )}
         {/* The client half of the cursor paging: without it the screen shows the first page, for good. */}
         {notes.length > 0 && content.hasMore && (
-          <motion.div key="more" {...ITEM}>
+          <motion.div key="more" {...itemMotion}>
             <LoadMoreRow onClick={onLoadMore} />
           </motion.div>
         )}
@@ -323,7 +314,7 @@ function NoteListRow({ note, separator, highlighted, scrollRef, now, timeZone, o
   return (
     // The tint is drawn under the group's clip, so it keeps the group's corners.
     <div className={`relative transition-colors duration-200 ${highlighted ? "bg-tint-soft" : "bg-transparent"}`}>
-      {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
+      {separator && <Separator />}
       <button
         ref={scrollRef}
         type="button"

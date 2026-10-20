@@ -3,6 +3,7 @@ import { useId } from "react";
 import type { Bundled } from "@/platform/AppEntry";
 import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
+import { Separator } from "@/platform/ui/InsetGroup";
 import { PremiumPill } from "@/platform/ui/StatusPill";
 import { PoppingAppTile } from "./InstallMoment";
 import { StoreActionButton } from "./StoreActionButton";
@@ -47,7 +48,7 @@ export function StoreAppRow({
   const nameId = useId();
   return (
     <div className="relative flex items-center gap-3 px-4 py-3">
-      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <Separator indent={TEXT_INDENT} />}
       <PoppingAppTile
         icon={appIconOf(app.id, bundled, app.icon)}
         accent={accentOf(app.id, bundled)}

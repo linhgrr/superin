@@ -29,7 +29,10 @@ function mostFrequent(items: readonly Expense[]): string | null {
   return best;
 }
 
-/** ExpensesViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"). */
+/**
+ * ExpensesViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"); `initialMonth`
+ * ("YYYY-MM") is the month a chat card opens on.
+ */
 export class ExpensesController extends PluginController<ExpensesContent> {
   private month: string;
   private chosenCurrency: string | null = null;
@@ -39,9 +42,12 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   constructor(
     private readonly api: ExpensesApi,
     private readonly today: () => string = () => ymdIn(Date.now(), deviceTimeZone()),
+    initialMonth?: string,
   ) {
     super(EXPENSES_MESSAGES);
-    this.month = monthOf(today());
+    const current = monthOf(today());
+    // A chat card's month, clamped as showMonth clamps; the first load (refreshIfUnloaded) shows it.
+    this.month = initialMonth !== undefined && initialMonth < current ? initialMonth : current;
   }
 
   refresh(): void {

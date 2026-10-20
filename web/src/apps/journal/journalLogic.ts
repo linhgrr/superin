@@ -1,7 +1,7 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent } from "@/platform/AppEntry";
-import { addDays, hmIn, ymdIn } from "@/platform/dates";
+import { dayOrNull, hmIn, ymdIn } from "@/platform/dates";
 import { serverTimeMillis } from "@/platform/serverTime";
 import type { UserMessage } from "@/platform/userMessage";
 import type { Entry } from "./journalApi";
@@ -117,9 +117,6 @@ export type EntryCard = {
   entryId: string; mood: Mood; day: string; excerpt: string; event: "saved" | "updated"; title: string; cardId: string | null;
 };
 
-/** Kotlin's LocalDate.parse: an ISO day that is on the calendar (no Feb 30th). */
-export const dayOrNull = (s: string | undefined): string | null =>
-  s !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s ? s : null;
 
 /** null for anything that is not a well-formed Journal card; the caller then draws the default card. */
 export function entryCardOf(card: components["schemas"]["ChatCard"]): EntryCard | null {

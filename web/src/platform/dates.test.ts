@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import {
-  addDays, addMonths, clampDay, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateAbbrev, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
-  monthName, monthOf, monthYearLabel, relativeDay, weekdayName, ymdIn,
+  addDays, addMonths, clampDay, dayOrNull, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateAbbrev, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
+  monthName, monthOf, monthYearLabel, nextWholeHour, relativeDay, weekdayName, ymdIn,
 } from "./dates";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -26,6 +26,21 @@ test("daylight saving resolves as java.time does: an overlap takes the earlier o
   expect(instantOf("2026-03-08", "02:30", "America/New_York")).toBe(Date.UTC(2026, 2, 8, 7, 30)); // 03:30 EDT
   expect(instantOf("2026-10-25", "02:30", "Europe/Berlin")).toBe(Date.UTC(2026, 9, 25, 0, 30)); // CEST, first 02:30
   expect(instantOf("2026-03-29", "02:30", "Europe/Berlin")).toBe(Date.UTC(2026, 2, 29, 1, 30)); // 03:30 CEST
+});
+
+test("the next whole hour is the zone's, rounded on the instant line", () => {
+  expect(nextWholeHour(Date.UTC(2026, 9, 20, 2, 15, 30), "Asia/Ho_Chi_Minh")).toBe(Date.UTC(2026, 9, 20, 3, 0));
+  expect(nextWholeHour(Date.UTC(2026, 9, 20, 3, 45), "Asia/Kolkata")).toBe(Date.UTC(2026, 9, 20, 4, 30)); // 09:15 -> 10:00 IST
+  expect(ymdIn(nextWholeHour(Date.UTC(2026, 9, 20, 16, 30), "Asia/Ho_Chi_Minh"), "Asia/Ho_Chi_Minh")).toBe("2026-10-21");
+  expect(nextWholeHour(Date.UTC(2026, 2, 8, 6, 15), "America/New_York")).toBe(Date.UTC(2026, 2, 8, 7, 0)); // 01:15 EST -> 03:00 EDT
+  expect(nextWholeHour(Date.UTC(2026, 10, 1, 5, 30), "America/New_York")).toBe(Date.UTC(2026, 10, 1, 6, 0)); // 01:30 EDT -> 01:00 EST
+  expect(nextWholeHour(Date.UTC(2026, 10, 1, 6, 30), "America/New_York")).toBe(Date.UTC(2026, 10, 1, 7, 0)); // 01:30 EST -> 02:00 EST
+});
+
+test("a day parses as Kotlin's LocalDate.parse: ISO and on the calendar", () => {
+  expect(dayOrNull("2026-10-05")).toBe("2026-10-05");
+  expect(dayOrNull("2028-02-29")).toBe("2028-02-29");
+  for (const bad of [undefined, "", "2026-02-30", "2026-13-01", "2026-1-05", "2026-10-05T00:00", "05/10/2026"]) expect(dayOrNull(bad)).toBeNull();
 });
 
 test("calendar arithmetic crosses months and years", () => {

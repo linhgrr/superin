@@ -1,6 +1,7 @@
 import type { components } from "@/generated/api";
 import type { Accent } from "@/platform/AppEntry";
-import { addDays, daysBetween, isoWeekday } from "@/platform/dates";
+import { addDays, dayOrNull, daysBetween, isoWeekday } from "@/platform/dates";
+import { INT_MAX, intOrNull } from "@/platform/numbers";
 import type { UserMessage } from "@/platform/userMessage";
 
 /** Habits' hue (spec §1), one value for the entry, the screen and the card so they cannot drift apart. */
@@ -48,27 +49,16 @@ export type HabitCard = {
 };
 
 const WEEK_BITS = /^[01]{7}$/;
-const INT_MIN = -2_147_483_648;
-const INT_MAX = 2_147_483_647;
-
-/** Kotlin's LocalDate.parse: an ISO day that is on the calendar (no Feb 30th). */
-const isDay = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
-
-/** Kotlin's toIntOrNull. */
-function intOrNull(s: string | undefined): number | null {
-  if (s === undefined || !/^[+-]?\d+$/.test(s)) return null;
-  const n = Number(s);
-  return n >= INT_MIN && n <= INT_MAX ? n : null;
-}
 
 /** null for anything that is not a well-formed Habits card; the caller then draws the default card. */
 export function habitCardOf(card: components["schemas"]["ChatCard"]): HabitCard | null {
   const params = card.params ?? {};
   const event = params.event;
   if (event !== "checked_in" && event !== "created") return null;
-  const { week, habitId, day } = params;
-  const streak = intOrNull(params.streak);
-  if (week === undefined || !WEEK_BITS.test(week) || habitId === undefined || day === undefined || !isDay(day) || streak === null) {
+  const { week, habitId } = params;
+  const day = dayOrNull(params.day);
+  const streak = intOrNull(params.streak, INT_MAX);
+  if (week === undefined || !WEEK_BITS.test(week) || habitId === undefined || day === null || streak === null) {
     return null;
   }
   return { habitId, name: card.title, day, streak, week: [...week].map((b) => b === "1"), event, cardId: card.id ?? null };

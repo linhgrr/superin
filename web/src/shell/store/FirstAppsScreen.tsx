@@ -6,7 +6,7 @@ import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
 import { AppTile } from "@/platform/ui/AppTile";
 import { Icon } from "@/platform/ui/Icon";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { Mascot } from "@/platform/ui/Mascot";
 import { fadeMotion, fast, rowMotion } from "@/platform/ui/motion";
 import { PremiumPill } from "@/platform/ui/StatusPill";
@@ -181,7 +181,7 @@ function FirstAppRow({
       onClick={() => onToggle(app.id)}
       className="relative flex min-h-18 w-full items-center gap-3 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
     >
-      {separator && <span aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <Separator indent={TEXT_INDENT} />}
       <span className={dim}>
         <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={TILE} />
       </span>

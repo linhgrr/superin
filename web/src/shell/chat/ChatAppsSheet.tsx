@@ -7,7 +7,7 @@ import { useT } from "@/platform/i18n";
 import { AppTile } from "@/platform/ui/AppTile";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { Sheet, SheetClose } from "@/platform/ui/Sheet";
 import type { StoreAppOut } from "../store/storeApi";
 
@@ -80,7 +80,7 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
           <InsetGroup>
             {installed.map((entry, i) => (
               <div key={entry.appId} className="relative flex flex-col gap-2 p-4">
-                {i > 0 && <div aria-hidden className="absolute end-0 start-4 top-0 h-px bg-hairline" />}
+                {i > 0 && <Separator />}
                 <div className="flex items-center gap-3">
                   <AppTile
                     icon={appIconOf(entry.appId, bundled, apps.find((a) => a.id === entry.appId)?.icon)}

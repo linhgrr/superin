@@ -8,9 +8,9 @@ import { useControllerState, usePluginController } from "@/platform/PluginContro
 import type { ScreenState } from "@/platform/screenState";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { rowMotion } from "@/platform/ui/motion";
+import { itemMotion } from "@/platform/ui/motion";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
@@ -24,9 +24,6 @@ import { nextFireText, reminderSummary } from "./remindersLogic";
 
 /** The editor's target while adding: a stored id is a uuid4 hex, never empty (RemindersScreen.kt NEW_REMINDER). */
 const NEW_REMINDER = "";
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /**
  * The editor (RemindersScreen.kt's `target`, the draft and `actionAttempted`): which reminder (NEW_REMINDER to add
@@ -223,23 +220,23 @@ function RemindersList({ items, today, timeZone, onOpen, onDelete }: {
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("reminders_title")}</LargeTitle>
         </motion.div>
         {items.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("reminders_empty")} body={t("reminders_empty_body")} />
           </motion.div>
         )}
         {/* "day-", so a day's key can never equal a reminder's id or the keys above. */}
         {daysOf(items, timeZone).map(([day, rows]) => (
-          <motion.div key={`day-${day}`} {...ITEM}>
+          <motion.div key={`day-${day}`} {...itemMotion}>
             <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
                 {rows.map((r, i) => (
-                  <motion.div key={r.id} {...ITEM}>
+                  <motion.div key={r.id} {...itemMotion}>
                     <ReminderRow reminder={r} separator={i > 0} timeZone={timeZone} onOpen={() => onOpen(r)} onDelete={() => onDelete(r)} />
                   </motion.div>
                 ))}
@@ -270,7 +267,7 @@ function ReminderRow({ reminder, separator, timeZone, onOpen, onDelete }: {
   const linesId = useId();
   return (
     <div className="relative flex items-center gap-2 p-4">
-      {separator && <div aria-hidden className="pointer-events-none absolute start-4 end-0 top-0 h-px bg-hairline" />}
+      {separator && <Separator />}
       <button
         type="button"
         aria-labelledby={textId}

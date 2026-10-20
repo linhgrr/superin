@@ -7,6 +7,14 @@ export function InsetGroup({ children, className }: { children: ReactNode; class
   return <div className={`mx-4 overflow-hidden rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
 }
 
+/**
+ * The hairline over a row of an inset group, from `indent` px off the start edge to the end; the row must be
+ * `relative`. A span, so it is valid inside a button row; inert, so it never takes the row's taps.
+ */
+export function Separator({ indent = 16 }: { indent?: number }) {
+  return <span aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />;
+}
+
 const TONES = { default: "text-label", red: "text-red", tint: "text-tint" } as const;
 
 /**
@@ -46,7 +54,7 @@ export function InsetRow({
   const cls = "flex min-h-12 w-full items-center gap-2 px-4 py-3 text-start";
   return (
     <div className="relative">
-      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />}
+      {separator && <Separator indent={indent} />}
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cls}>
           {body}

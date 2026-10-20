@@ -13,7 +13,10 @@ export type JournalContent = { month: string; currentMonth: string; entries: Ent
 
 export const canGoNext = (c: JournalContent): boolean => c.month < c.currentMonth;
 
-/** JournalViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"). */
+/**
+ * JournalViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"); `initialMonth`
+ * ("YYYY-MM") is the month a chat card opens on.
+ */
 export class JournalController extends PluginController<JournalContent> {
   private month: string;
   // The write in flight, if any; see mutate().
@@ -22,9 +25,12 @@ export class JournalController extends PluginController<JournalContent> {
   constructor(
     private readonly api: JournalApi,
     private readonly today: () => string = () => ymdIn(Date.now(), deviceTimeZone()),
+    initialMonth?: string,
   ) {
     super(JOURNAL_MESSAGES);
-    this.month = monthOf(today());
+    const current = monthOf(today());
+    // A chat card's month, clamped as showMonth clamps; the first load (refreshIfUnloaded) shows it.
+    this.month = initialMonth !== undefined && initialMonth < current ? initialMonth : current;
   }
 
   refresh(): void {

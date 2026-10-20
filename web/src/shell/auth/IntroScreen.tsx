@@ -41,11 +41,13 @@ export function IntroScreen({ onFinish }: { onFinish: () => void }) {
         </button>
         <div role="img" aria-label={t("intro_page", page + 1, PAGES.length)} className="flex items-center gap-2">
           {PAGES.map((_, i) => (
+            // A layout (transform) animation, so reduced motion snaps it; a scaleX would squash the pill's ends.
             <motion.span
               key={i}
-              animate={{ width: i === page ? 20 : 8 }}
+              layout
               transition={medium}
-              className={`h-2 rounded-full transition-colors duration-200 ${i === page ? "bg-tint" : "bg-outline"}`}
+              style={{ borderRadius: 4 }}
+              className={`h-2 transition-colors duration-200 ${i === page ? "w-5 bg-tint" : "w-2 bg-outline"}`}
             />
           ))}
         </div>

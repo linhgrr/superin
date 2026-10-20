@@ -333,3 +333,18 @@ test("a superseded month switch that fails does not pull the month back", async 
   expect(content(c).month).toBe("2026-07");
   expect(data(c).error).toBeUndefined();
 });
+
+test("initialMonth is the first month loaded, and a future one is clamped to the current one", async () => {
+  const { http, seen } = await fakeHttp(() => month([]));
+  const past = new ExpensesController(createExpensesApi(http), clock, "2026-08");
+  past.refreshIfUnloaded();
+  await flush();
+  expect(content(past).month).toBe("2026-08");
+  expect(canGoNext(content(past))).toBe(true);
+
+  const future = new ExpensesController(createExpensesApi(http), clock, "2027-01");
+  future.refreshIfUnloaded();
+  await flush();
+  expect(content(future).month).toBe("2026-10");
+  expect(seen.map((r) => new URL(r.url).searchParams.get("month"))).toEqual(["2026-08", "2026-10"]);
+});

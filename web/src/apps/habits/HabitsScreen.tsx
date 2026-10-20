@@ -7,12 +7,13 @@ import { useControllerState, usePluginController, useResume } from "@/platform/P
 import type { ScreenState } from "@/platform/screenState";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { rowMotion } from "@/platform/ui/motion";
+import { itemMotion } from "@/platform/ui/motion";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { useRevealOnce } from "@/platform/ui/scroll";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { createHabitsApi, type Habit } from "./habitsApi";
 import { doneToday, HabitsController, type HabitsContent } from "./HabitsController";
@@ -22,9 +23,6 @@ import { HabitBody } from "./HabitWeek";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (HabitsScreen.kt NEW_HABIT). */
 const NEW_HABIT = "";
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /**
  * The name editor (HabitsScreen.kt's `target`, `seed`, `name` and `editAttempted`): which habit (NEW_HABIT to
@@ -203,30 +201,23 @@ function HabitList({ content, scrollToHabitId, onOpenHabit, onToggle }: {
   const { t, plural } = useT();
   const { habits, today } = content;
   // Once per screen: a reload that remounts the row does not pull the list back to it.
-  const scrolled = useRef(false);
-  const scrollOnce = (el: HTMLElement | null) => {
-    if (!el || scrolled.current) return;
-    scrolled.current = true;
-    // Animated so the move is legible (animateScrollToItem), unless the user asked for less motion.
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
-  };
+  const scrollOnce = useRevealOnce("start");
   const line = plural("habits_done_today", habits.length, doneToday(content), habits.length);
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("habits_title")}</LargeTitle>
         </motion.div>
         {habits.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("habits_empty_title")} body={t("habits_empty_body")} />
           </motion.div>
         )}
         {habits.length > 0 && (
           // A check-in changes the count: the line cross-fades rather than snapping.
-          <motion.div key="done" {...ITEM} className="relative grid px-4 py-3">
+          <motion.div key="done" {...itemMotion} className="relative grid px-4 py-3">
             <AnimatePresence mode="popLayout" initial={false}>
               {/* Only the incoming count is spoken. */}
               <FadeSwap key={line} presentProps={{ "aria-live": "polite" }} className="text-title-medium text-label">
@@ -237,11 +228,11 @@ function HabitList({ content, scrollToHabitId, onOpenHabit, onToggle }: {
         )}
         {habits.length > 0 && (
           // One inset group (flat-frosted, HabitsScreen.kt insetGroupItem), its rows moving inside it.
-          <motion.div key="habits" {...ITEM}>
+          <motion.div key="habits" {...itemMotion}>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
                 {habits.map((habit, i) => (
-                  <motion.div key={habit.id} {...ITEM}>
+                  <motion.div key={habit.id} {...itemMotion}>
                     <HabitRow
                       habit={habit}
                       today={today}
@@ -276,7 +267,7 @@ function HabitRow({ habit, today, separator, scrollRef, onOpen, onToggle }: {
 }) {
   return (
     <div ref={scrollRef} className="relative scroll-mt-[calc(env(safe-area-inset-top)+62px)]">
-      {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
+      {separator && <Separator />}
       <button
         type="button"
         aria-label={habit.name}

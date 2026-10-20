@@ -8,7 +8,7 @@ import { DateRow } from "@/platform/ui/DateTimeRows";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { Icon } from "@/platform/ui/Icon";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { InsetTextField } from "@/platform/ui/InsetTextField";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
@@ -138,7 +138,7 @@ function CurrencySelect({ label, value, options, onChange }: {
 }) {
   return (
     <div className="relative flex min-h-12 items-center px-4 py-2">
-      <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />
+      <Separator />
       <div aria-hidden className="flex min-w-0 flex-1 flex-col">
         <span className="text-body-small text-label2">{label}</span>
         {/* A pick cross-fades the code, as DateRow's value. */}

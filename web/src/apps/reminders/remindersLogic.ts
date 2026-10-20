@@ -2,6 +2,7 @@ import type { components } from "@/generated/api";
 import type { Accent, AppNotification } from "@/platform/AppEntry";
 import { daysBetween, formatDateAbbrev, formatDateTime, formatTime, hmIn, weekdayName, ymdIn } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
+import { intOrNull } from "@/platform/numbers";
 import type { UserMessage } from "@/platform/userMessage";
 import type { Reminder, Repeat } from "./remindersApi";
 
@@ -64,26 +65,19 @@ export type ReminderCard = {
 
 const EVERY: readonly Repeat["every"][] = ["day", "week", "month"];
 
-/** Kotlin's toLongOrNull / toIntOrNull: an integer, else null. */
-function integerOf(s: string | undefined): number | null {
-  if (s === undefined || !/^[+-]?\d+$/.test(s)) return null;
-  const n = Number(s);
-  return Number.isSafeInteger(n) ? n : null;
-}
-
 /** null when the card lacks its reminder id or next fire: it is not Reminders' to draw. A repeat whose kind is
  *  unknown or whose time is missing is dropped, not the card. */
 export function reminderCardOf(card: components["schemas"]["ChatCard"]): ReminderCard | null {
   const params = card.params ?? {};
   const reminderId = params.reminderId;
-  const nextFireAt = integerOf(params.nextFireAt);
+  const nextFireAt = intOrNull(params.nextFireAt);
   if (reminderId === undefined || nextFireAt === null) return null;
   const every = EVERY.find((e) => e === params.every);
   const repeat = every === undefined || params.time === undefined ? null : {
     every,
-    interval: integerOf(params.interval) ?? 1,
-    weekdays: (params.weekdays?.split(",") ?? []).map(integerOf).filter((d) => d !== null),
-    monthDay: integerOf(params.monthDay),
+    interval: intOrNull(params.interval) ?? 1,
+    weekdays: (params.weekdays?.split(",") ?? []).map((d) => intOrNull(d)).filter((d) => d !== null),
+    monthDay: intOrNull(params.monthDay),
     time: params.time,
   };
   return { reminderId, text: card.title, nextFireAt, repeat, cardId: card.id ?? null };

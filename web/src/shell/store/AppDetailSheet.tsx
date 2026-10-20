@@ -6,7 +6,7 @@ import { appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
 import { useOsNotificationsAllowed } from "@/platform/notificationPermission";
 import { Icon } from "@/platform/ui/Icon";
-import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
+import { InsetGroup, InsetRow, Separator } from "@/platform/ui/InsetGroup";
 import { fast } from "@/platform/ui/motion";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
@@ -362,7 +362,7 @@ export function AppDetailSheet({
         <InsetGroup>
           {entry.dataUse.map((line, i) => (
             <div key={line} className="relative px-4 py-3 text-body-medium text-label2">
-              {i > 0 && <div aria-hidden className="absolute end-0 start-4 top-0 h-px bg-hairline" />}
+              {i > 0 && <Separator />}
               {t(line)}
             </div>
           ))}

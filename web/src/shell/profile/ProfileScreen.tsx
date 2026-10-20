@@ -376,10 +376,12 @@ function AllowanceLines({ entitlement }: { entitlement: EntitlementOut }) {
         {t("profile_messages_used", countText(used, locale), countText(limit, locale))}
       </p>
       <div aria-hidden className="mt-1 h-1 overflow-hidden rounded-full bg-gray-fill">
+        {/* A transform, so reduced motion snaps it. */}
         <motion.div
-          className="h-full rounded-full bg-tint"
+          className="h-full w-full rounded-full bg-tint"
           initial={false}
-          animate={{ width: `${allowanceFraction(used, limit) * 100}%` }}
+          animate={{ scaleX: allowanceFraction(used, limit) }}
+          style={{ originX: 0 }}
           transition={medium}
         />
       </div>

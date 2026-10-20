@@ -1,6 +1,7 @@
 "use client";
 import { useId, useRef, type RefObject } from "react";
 import { useAutosize } from "./autosize";
+import { Separator } from "./InsetGroup";
 
 /**
  * A text field as a row of an InsetGroup (FloatingChrome.kt insetFieldColors): no fill or outline of
@@ -41,7 +42,7 @@ export function InsetTextField({
   };
   return (
     <div className="relative px-4 py-2">
-      {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
+      {separator && <Separator />}
       <label className="flex flex-col">
         <span className="text-body-small text-label2">{label}</span>
         {/* minRows is the floor, as Kotlin's minLines: the field grows with its text, and the sheet scrolls. */}

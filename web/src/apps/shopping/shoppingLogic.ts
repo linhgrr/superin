@@ -1,6 +1,7 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent } from "@/platform/AppEntry";
+import { INT_MAX, intOrNull } from "@/platform/numbers";
 import type { UserMessage } from "@/platform/userMessage";
 import type { Aisle, ShoppingItem, ShoppingPatch } from "./shoppingApi";
 
@@ -60,7 +61,6 @@ export const itemPatchOf = (d: ItemDraft): ShoppingPatch => ({ name: d.name.trim
 const CARD_ROWS = 8;
 /** "<24-hex id>:<name>": split at the id's fixed width, so a ':' or ',' in the name stays in the name. */
 const CARD_ROW = /^([0-9a-f]{24}):([\s\S]+)$/;
-const INT_MAX = 2_147_483_647;
 
 /** What shopping.add puts in its card (tools.py `_card`). `count` is added plus restored: 0 when every name was
  *  already listed. `cardId` is the platform's id for this one card; null on cards stored before it existed. */
@@ -71,8 +71,8 @@ export function shoppingCardOf(card: components["schemas"]["ChatCard"]): Shoppin
   const params = card.params ?? {};
   if (params.event !== "added") return null;
   // Kotlin's toIntOrNull, then >= 0.
-  const count = params.count !== undefined && /^[+-]?\d+$/.test(params.count) ? Number(params.count) : NaN;
-  if (!(count >= 0 && count <= INT_MAX)) return null;
+  const count = intOrNull(params.count, INT_MAX);
+  if (count === null || count < 0) return null;
   const rows: ShoppingCard["rows"] = [];
   for (let n = 0; n < CARD_ROWS; n++) {
     const packed = params[`i${n}`];

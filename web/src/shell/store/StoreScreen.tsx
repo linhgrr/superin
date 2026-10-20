@@ -10,7 +10,7 @@ import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, rowMotion } from "@/platform/ui/motion";
+import { fast, itemMotion, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SearchField } from "@/platform/ui/SearchField";
@@ -75,9 +75,6 @@ export function StoreRoute({
     </>
   );
 }
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 const SEGMENTS: { value: StoreSegment; labelKey: string }[] = [
   { value: "all", labelKey: "store_filter_all" },
@@ -229,11 +226,11 @@ function StoreList({
     <PullToRefresh refreshing={refreshing} onRefresh={onRefresh}>
       <div className="relative flex flex-col">
         <AnimatePresence initial={false} mode="popLayout">
-          <motion.div key="title" {...ITEM}>
+          <motion.div key="title" {...itemMotion}>
             <LargeTitle>{t("store_title")}</LargeTitle>
           </motion.div>
           {search !== null && (
-            <motion.div key="search" {...ITEM} className="px-4 py-1">
+            <motion.div key="search" {...itemMotion} className="px-4 py-1">
               <SearchField value={search} onChange={onQueryChange} placeholder={t("store_search")} inputRef={field} />
               {/* Mounted with the field, so each new count is announced. */}
               <p aria-live="polite" className="text-body-small text-label2">
@@ -241,7 +238,7 @@ function StoreList({
               </p>
             </motion.div>
           )}
-          <motion.div key="segments" {...ITEM} className="mx-4 my-2">
+          <motion.div key="segments" {...itemMotion} className="mx-4 my-2">
             <CapsuleSegmentedControl
               options={SEGMENTS.map((s) => ({ value: s.value, label: t(s.labelKey) }))}
               selected={segment}
@@ -249,7 +246,7 @@ function StoreList({
             />
           </motion.div>
           {featured && (
-            <motion.div key="featured" {...ITEM}>
+            <motion.div key="featured" {...itemMotion}>
               <StoreFeatured
                 app={featured}
                 entry={bundled[featured.id]}
@@ -261,7 +258,7 @@ function StoreList({
             </motion.div>
           )}
           {browsing && (
-            <motion.div key="all-apps" {...ITEM}>
+            <motion.div key="all-apps" {...itemMotion}>
               <SectionTitle>{t("store_all_apps")}</SectionTitle>
             </motion.div>
           )}
@@ -284,7 +281,7 @@ function StoreList({
             </AnimatePresence>
           </motion.div>
           {visible.length > 0 && (
-            <motion.div key="rows" {...ITEM}>
+            <motion.div key="rows" {...itemMotion}>
               <InsetGroup className="relative">
                 <AnimatePresence initial={false} mode="popLayout">
                   {visible.map((app, i) => (

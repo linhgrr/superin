@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
-import { addMonths, deviceTimeZone, formatDate, monthName, monthOf, ymdIn } from "@/platform/dates";
+import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthName, monthOf, ymdIn } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
@@ -11,9 +11,9 @@ import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup, RaisedCard } from "@/platform/ui/InsetGroup";
+import { InsetGroup, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { medium, rowMotion } from "@/platform/ui/motion";
+import { itemMotion, medium } from "@/platform/ui/motion";
 import { MonthSwitcher } from "@/platform/ui/MonthSwitcher";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
@@ -26,15 +26,12 @@ import {
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
 import {
-  categoryIcon, categoryLabelKey, categoryOf, comparisonOf, dayOrNull, defaultCurrency, draftOf, draftToInputOrNull,
+  categoryIcon, categoryLabelKey, categoryOf, comparisonOf, defaultCurrency, draftOf, draftToInputOrNull,
   draftToUpdate, draftValid, formatMoney, relativeDay, type ExpenseDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
 const NEW_EXPENSE = "";
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /** Where a row's text starts: the row's 16px inset, the 40px category tile, the 12px gap. The separator lines up on it. */
 const TEXT_INDENT = 68;
@@ -57,20 +54,17 @@ const sameDraft = (a: ExpenseDraft, b: ExpenseDraft) =>
  * editor opens once it is in the loaded month.
  */
 export function ExpensesRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
-  const c = usePluginController(() => new ExpensesController(createExpensesApi(platform.http)));
+  // A card's Edit lands here with the expense's day: the controller opens on its month.
+  const c = usePluginController(() => {
+    const day = dayOrNull(params.spentOn);
+    return new ExpensesController(createExpensesApi(platform.http), undefined, day === null ? undefined : monthOf(day));
+  });
   const state = useControllerState(c);
   const { t, locale } = useT();
   const snackbar = useSnackbar();
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
   const [editor, setEditor] = useState<ExpenseEditor | null>(null);
-  // A card's Edit lands here with the expense's day: its month is shown once per arrival (a ref, not the effect's re-run).
-  const pendingMonth = useRef(dayOrNull(params.spentOn));
-  useEffect(() => {
-    const day = pendingMonth.current;
-    pendingMonth.current = null;
-    if (day !== null) c.showMonth(monthOf(day));
-    else c.refreshIfUnloaded();
-  }, [c]);
+  useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   const items = data?.value.items;
 
@@ -252,32 +246,32 @@ function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCu
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("expenses_title")}</LargeTitle>
         </motion.div>
         {/* There on an empty month too: one the user can step back from. */}
-        <motion.div key="month" {...ITEM} className="px-4">
+        <motion.div key="month" {...itemMotion} className="px-4">
           <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
         </motion.div>
         {content.items.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
           </motion.div>
         )}
         {content.items.length > 0 && (
-          <motion.div key="summary" {...ITEM} className="px-4">
+          <motion.div key="summary" {...itemMotion} className="px-4">
             <MonthSummary content={content} onSelectCurrency={onSelectCurrency} />
           </motion.div>
         )}
         {/* A day is never an ObjectId or one of the keys above, so the keys cannot collide. */}
         {content.items.length > 0 && daysOf(content).map(([day, rows]) => (
-          <motion.div key={day} {...ITEM}>
+          <motion.div key={day} {...itemMotion}>
             <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
                 {rows.map((row, i) => (
-                  <motion.div key={row.id} {...ITEM}>
+                  <motion.div key={row.id} {...itemMotion}>
                     <ExpenseRow expense={row} separator={i > 0} onOpen={() => onOpen(row)} />
                   </motion.div>
                 ))}
@@ -355,7 +349,7 @@ function CategoryCard({ total }: { total: CurrencyTotal }) {
           const label = t(categoryLabelKey(category));
           const amount = formatMoney(row.total, total.currency, locale);
           return (
-            <motion.div key={category} {...ITEM} className="flex flex-col gap-1">
+            <motion.div key={category} {...itemMotion} className="flex flex-col gap-1">
               {/* One stop for assistive tech, "Food $326.50", as Habits' StatTile: the drawn pair is hidden from it. */}
               <span className="sr-only">{`${label} ${amount}`}</span>
               <div aria-hidden className="flex items-center gap-2">
@@ -364,11 +358,13 @@ function CategoryCard({ total }: { total: CurrencyTotal }) {
                 <span className="shrink-0 text-label-large text-label">{amount}</span>
               </div>
               <div aria-hidden className="h-1 rounded-full bg-gray-fill">
+                {/* A transform, so reduced motion snaps it. */}
                 <motion.div
                   initial={false}
-                  animate={{ width: `${fraction * 100}%` }}
+                  animate={{ scaleX: fraction }}
+                  style={{ originX: 0 }}
                   transition={medium}
-                  className="h-full rounded-full bg-tint"
+                  className="h-full w-full rounded-full bg-tint"
                 />
               </div>
             </motion.div>
@@ -385,7 +381,7 @@ function ExpenseRow({ expense, separator, onOpen }: { expense: Expense; separato
   const category = categoryOf(expense.category);
   return (
     <div className="relative">
-      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <Separator indent={TEXT_INDENT} />}
       <button
         type="button"
         onClick={onOpen}

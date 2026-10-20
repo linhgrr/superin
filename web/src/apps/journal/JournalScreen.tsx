@@ -2,34 +2,32 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
-import { deviceTimeZone, formatDate, formatTime, monthOf, ymdIn } from "@/platform/dates";
+import { dayOrNull, deviceTimeZone, formatDate, formatTime, monthOf, ymdIn } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { rowMotion } from "@/platform/ui/motion";
+import { itemMotion } from "@/platform/ui/motion";
 import { MonthSwitcher } from "@/platform/ui/MonthSwitcher";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { reveal } from "@/platform/ui/scroll";
 import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
 import { createJournalApi, type Entry } from "./journalApi";
 import { canGoNext, JournalController, type JournalContent } from "./JournalController";
 import { EntryEditorSheet } from "./EntryEditorSheet";
 import {
-  blankDraft, dayOrNull, draftOf, draftToInput, draftToUpdate, moodHeadingKey, moodIcon, moodTileClass, relativeDay,
+  blankDraft, draftOf, draftToInput, draftToUpdate, moodHeadingKey, moodIcon, moodTileClass, relativeDay,
   shownTime, type EntryDraft, type Mood,
 } from "./journalLogic";
 import { MoodTrendCard } from "./MoodTrendCard";
 
 /** The editor's target while writing: a stored id is a Mongo ObjectId, never empty (JournalScreen.kt NEW_ENTRY). */
 const NEW_ENTRY = "";
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /** Where a row's text starts: the row's 16px inset, the 40px mood tile, the 12px gap. The separator lines up on it. */
 const TEXT_INDENT = 68;
@@ -51,25 +49,19 @@ const sameDraft = (a: EntryDraft, b: EntryDraft) => a.text === b.text && a.mood 
  * once it is loaded.
  */
 export function JournalRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
-  const c = usePluginController(() => new JournalController(createJournalApi(platform.http)));
+  // The card's month: the controller opens on it.
+  const [focusMonth] = useState(() => {
+    const day = dayOrNull(params.day);
+    return day === null ? null : monthOf(day);
+  });
+  const c = usePluginController(() => new JournalController(createJournalApi(platform.http), undefined, focusMonth ?? undefined));
   const state = useControllerState(c);
   const { t } = useT();
   const snackbar = useSnackbar();
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
   const [timeZone] = useState(deviceTimeZone);
   const [editor, setEditor] = useState<EntryEditor | null>(null);
-  // The card's month, shown once per arrival (a ref, not the effect's re-run).
-  const [focusMonth] = useState(() => {
-    const day = dayOrNull(params.day);
-    return day === null ? null : monthOf(day);
-  });
-  const pendingMonth = useRef(focusMonth);
-  useEffect(() => {
-    const month = pendingMonth.current;
-    pendingMonth.current = null;
-    if (month !== null) c.showMonth(month);
-    else c.refreshIfUnloaded();
-  }, [c]);
+  useEffect(() => c.refreshIfUnloaded(), [c]);
   // Spent by the Screen once the card's month is in, found or not: a later reload does not scroll there again.
   const [pendingFocus, setPendingFocus] = useState<string | null>(params.entryId ?? null);
   const data = state.kind === "data" ? state : null;
@@ -256,41 +248,39 @@ function JournalList({
     // month, as the controller clamps it).
     if (focusMonth !== null && content.month !== (focusMonth < content.currentMonth ? focusMonth : content.currentMonth)) return;
     const row = list.current?.querySelector(`[data-entry-id="${CSS.escape(focusEntryId)}"]`);
-    // Animated so the move is legible (animateScrollToItem), unless the user asked for less motion.
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    row?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    if (row) reveal(row, "center");
     // Spent either way: an entry deleted since the card must not linger across reloads.
     onFocusConsumed();
   }, [focusEntryId, focusMonth, content, onFocusConsumed]);
   return (
     <div ref={list} className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("journal_title")}</LargeTitle>
         </motion.div>
         {/* There on an empty month too: one the user can step back from. */}
-        <motion.div key="month" {...ITEM} className="px-4">
+        <motion.div key="month" {...itemMotion} className="px-4">
           <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
         </motion.div>
         {entries.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("journal_empty_title")} body={t("journal_empty_body")} />
           </motion.div>
         )}
         {entries.length > 0 && (
           // Kept through a month step, so its one summary is all a screen reader hears.
-          <motion.div key="trend" {...ITEM} className="px-4 py-2">
+          <motion.div key="trend" {...itemMotion} className="px-4 py-2">
             <MoodTrendCard month={content.month} entries={entries} />
           </motion.div>
         )}
         {entries.length > 0 && (
           // One inset group (flat-frosted, JournalScreen.kt insetGroupItem), its rows moving inside it.
-          <motion.div key="entries" {...ITEM}>
+          <motion.div key="entries" {...itemMotion}>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
                 {entries.map((entry, i) => (
-                  <motion.div key={entry.id} {...ITEM}>
+                  <motion.div key={entry.id} {...itemMotion}>
                     <EntryRow entry={entry} separator={i > 0} today={today} timeZone={timeZone} onOpen={() => onOpen(entry)} />
                   </motion.div>
                 ))}
@@ -317,7 +307,7 @@ function EntryRow({ entry, separator, today, timeZone, onOpen }: {
   const time = shownTime(entry, timeZone);
   return (
     <div className="relative">
-      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <Separator indent={TEXT_INDENT} />}
       <button
         type="button"
         data-entry-id={entry.id}

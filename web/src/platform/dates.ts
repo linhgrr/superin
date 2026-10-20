@@ -50,7 +50,20 @@ export function instantOf(ymd: string, hm: string, timeZone: string): number {
   return readsBack(after) ? after : before; // neither reads back: a gap, which java.time moves later
 }
 
+/**
+ * The next whole hour of `ms`'s wall clock in `timeZone`. Rounded on the instant line, not on date and time
+ * separately: 23:30 rolls into tomorrow, and a DST change moves one real hour (01:15 EST on the spring-forward night
+ * gives 03:00 EDT; the repeated fall-back hour never yields a time already past), as Kotlin's
+ * `truncatedTo(HOURS).plusHours(1)` does. Every zone's offset is a whole number of minutes, so taking the zone's
+ * minutes off the floored minute is its hour, and a whole UTC hour is a half hour in +05:30.
+ */
+export const nextWholeHour = (ms: number, timeZone: string): number =>
+  Math.floor(ms / MINUTE) * MINUTE - Number(hmIn(ms, timeZone).slice(3)) * MINUTE + 3_600_000;
+
 export const addDays = (ymd: string, n: number): string => ymdOfUtc(utcOf(ymd) + n * DAY);
+/** Kotlin's LocalDate.parse: an ISO day that is on the calendar (no Feb 30th), else null. */
+export const dayOrNull = (s: string | undefined): string | null =>
+  s !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s ? s : null;
 export const daysBetween = (from: string, to: string): number => Math.round((utcOf(to) - utcOf(from)) / DAY);
 /** 1 Monday … 7 Sunday. */
 export const isoWeekday = (ymd: string): number => new Date(utcOf(ymd)).getUTCDay() || 7;

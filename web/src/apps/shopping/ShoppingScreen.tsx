@@ -10,9 +10,9 @@ import { CircleButton } from "@/platform/ui/CircleButton";
 import { ConfirmDialog } from "@/platform/ui/Dialog";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup } from "@/platform/ui/InsetGroup";
+import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, medium, rowMotion } from "@/platform/ui/motion";
+import { fast, itemMotion, medium } from "@/platform/ui/motion";
 import { AccessoryField, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
@@ -21,9 +21,6 @@ import { createShoppingApi, type ShoppingItem } from "./shoppingApi";
 import { bought, ShoppingController, toBuy, type ShoppingContent } from "./ShoppingController";
 import { ShoppingEditorSheet } from "./ShoppingEditorSheet";
 import { aisleIcon, aisleLabelKey, itemDraftOf, itemPatchOf, splitItems, type ItemDraft } from "./shoppingLogic";
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /** Where a row's name starts: the checkbox's 48px target and the row's 4px gap. The separator lines up on it. */
 const TEXT_INDENT = 52;
@@ -218,7 +215,7 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
     <InsetGroup className="relative">
       <AnimatePresence initial={false} mode="popLayout">
         {items.map((item, i) => (
-          <motion.div key={item.id} {...ITEM}>
+          <motion.div key={item.id} {...itemMotion}>
             <ItemRow
               item={item}
               separator={i > 0}
@@ -234,24 +231,24 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("shopping_title")}</LargeTitle>
         </motion.div>
         {content.items.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("shopping_empty_title")} body={t("shopping_empty_body")} />
           </motion.div>
         )}
         {/* An aisle's code is never "title", "empty" or "bought", so the keys cannot collide. */}
         {toBuy(content).map(({ aisle, rows: items }) => (
-          <motion.div key={aisle} {...ITEM}>
+          <motion.div key={aisle} {...itemMotion}>
             <ListHeader text={t(aisleLabelKey(aisle))} icon={aisleIcon(aisle)} />
             {rows(items)}
           </motion.div>
         ))}
         {done.length > 0 && (
-          <motion.div key="bought" {...ITEM}>
+          <motion.div key="bought" {...itemMotion}>
             <ListHeader
               text={t("shopping_bought", done.length)}
               action={
@@ -313,8 +310,13 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
   };
   return (
     <div>
-      {/* Above the sliding part, not over it: it stays put while the row slides. */}
-      {separator && <div aria-hidden className="h-px bg-hairline" style={{ marginInlineStart: TEXT_INDENT }} />}
+      {/* Above the sliding part, not over it: it stays put while the row slides. In flow, so the row's opaque fill
+          cannot cover it. */}
+      {separator && (
+        <div className="relative h-px">
+          <Separator indent={TEXT_INDENT} />
+        </div>
+      )}
       <div className="relative overflow-hidden">
         <div aria-hidden className="absolute inset-0 flex items-center justify-end bg-red-soft px-4 text-red">
           <Icon name="superin_ic_delete" />
@@ -329,11 +331,13 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
           onDirectionLock={(axis) => {
             if (axis === "x") dragged.current = true;
           }}
-          // A frame after the release, so after the click a mouse drag ends in. A committed swipe settles
-          // off the row's end and the row leaves from there (SwipeToDismissBox's Dismissed); anything else,
-          // and a delete the controller drops (a write on the row in flight), springs back.
+          // `dragged` clears a frame after the release, so after the click a mouse drag ends in. A committed
+          // swipe settles off the row's end and the row leaves from there (SwipeToDismissBox's Dismissed);
+          // anything else, and a delete the controller drops (a write on the row in flight), springs back.
           onDragEnd={(_, info) => {
-            dragged.current = false;
+            requestAnimationFrame(() => {
+              dragged.current = false;
+            });
             const gone = info.offset.x < SWIPE_DELETES_AT && onDelete();
             void animate(x, gone ? -(row.current?.offsetWidth ?? 0) : 0, medium);
           }}

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { deviceTimeZone, formatDateTimeAbbrev, instantOf } from "@/platform/dates";
@@ -11,12 +11,13 @@ import { CircleButton } from "@/platform/ui/CircleButton";
 import { FormDialog } from "@/platform/ui/Dialog";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
-import { InsetGroup, LoadMoreRow, RaisedCard } from "@/platform/ui/InsetGroup";
+import { InsetGroup, LoadMoreRow, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, medium, rowMotion } from "@/platform/ui/motion";
+import { fast, itemMotion, medium } from "@/platform/ui/motion";
 import { AccessoryField, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
+import { useRevealOnce } from "@/platform/ui/scroll";
 import { useErrorSnackbar } from "@/platform/ui/Snackbar";
 import { createTodoApi, type TodoTask } from "./todoApi";
 import { TodoController, type TodoContent } from "./TodoController";
@@ -27,9 +28,6 @@ const flatten = (text: string) => text.replace(/\s*\n\s*/g, " ").trim();
 
 /** The task the deadline dialog is open for, and its field's `datetime-local` value. */
 type Deadline = { task: TodoTask; value: string };
-
-/** A top-level item of the list: fades in and out, and slides when one above it comes or goes. */
-const ITEM = { ...rowMotion, layout: "position" } as const;
 
 /**
  * Todo's integration half (TodoScreen.kt TodoRoute, TodoAppEntry.kt Content): the controller's state in,
@@ -207,34 +205,27 @@ function TodoList({
   const done = tasks.filter((task) => task.done).length;
   const visible = visibleTasks(tasks, filter);
   // Once per screen: a row that remounts (a filter round trip) does not pull the list back to it.
-  const scrolled = useRef(false);
-  const scrollOnce = (el: HTMLElement | null) => {
-    if (!el || scrolled.current) return;
-    scrolled.current = true;
-    // Animated so the move is legible (animateScrollToItem), unless the user asked for less motion.
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-  };
+  const scrollOnce = useRevealOnce("center");
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...ITEM}>
+        <motion.div key="title" {...itemMotion}>
           <LargeTitle>{t("todo_title")}</LargeTitle>
         </motion.div>
         {tasks.length === 0 && (
           // Centred in the spare height, as the shell's empty states are; the pull still reaches it.
-          <motion.div key="empty" {...ITEM} className="flex flex-1 flex-col justify-center">
+          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("todo_empty")} body={t("todo_empty_body")} />
           </motion.div>
         )}
         {tasks.length > 0 && (
-          <motion.div key="progress" {...ITEM} className="mx-4">
+          <motion.div key="progress" {...itemMotion} className="mx-4">
             <TodoProgressCard done={done} total={tasks.length} />
           </motion.div>
         )}
         {tasks.length > 0 && (
           // Counts stay (spec §4): on a task list they are information, not noise.
-          <motion.div key="filter" {...ITEM} className="mx-4 my-2">
+          <motion.div key="filter" {...itemMotion} className="mx-4 my-2">
             <CapsuleSegmentedControl
               role="tab"
               options={[
@@ -248,14 +239,14 @@ function TodoList({
           </motion.div>
         )}
         {tasks.length > 0 && (
-          <motion.div key="tasks" {...ITEM}>
+          <motion.div key="tasks" {...itemMotion}>
             <InsetGroup className="relative">
               <AnimatePresence initial={false} mode="popLayout">
                 {visible.map((task, i) => {
                   // Against the visible rows: a filter that hides the task neither tints nor scrolls to it.
                   const highlighted = task.id === highlightedTaskId;
                   return (
-                    <motion.div key={task.id} {...ITEM}>
+                    <motion.div key={task.id} {...itemMotion}>
                       <TodoTaskRow
                         task={task}
                         separator={i > 0}
@@ -276,7 +267,7 @@ function TodoList({
           </motion.div>
         )}
         {tasks.length > 0 && content.hasMore && (
-          <motion.div key="more" {...ITEM}>
+          <motion.div key="more" {...itemMotion}>
             <LoadMoreRow onClick={onLoadMore} />
           </motion.div>
         )}
@@ -288,14 +279,20 @@ function TodoList({
 /** "2 / 5 done" over a bar (the approved mock, option A). The card's accessible name says it all. */
 function TodoProgressCard({ done, total }: { done: number; total: number }) {
   const { t, plural } = useT();
-  const pct = total > 0 ? (done / total) * 100 : 0;
+  const fraction = total > 0 ? done / total : 0;
   return (
     <RaisedCard className="p-4">
       <div role="img" aria-label={plural("todo_progress_cd", total, done, total)} className="flex flex-col gap-2">
         <span className="text-title-medium text-label">{t("todo_progress", done, total)}</span>
         <div className="h-1 overflow-hidden rounded-full bg-gray-fill">
-          {/* A check-off moves the bar rather than snapping it. */}
-          <motion.div initial={false} animate={{ width: `${pct}%` }} transition={medium} className="h-full rounded-full bg-accent-green" />
+          {/* A check-off moves the bar rather than snapping it; a transform, so reduced motion snaps it. */}
+          <motion.div
+            initial={false}
+            animate={{ scaleX: fraction }}
+            style={{ originX: 0 }}
+            transition={medium}
+            className="h-full w-full rounded-full bg-accent-green"
+          />
         </div>
       </div>
     </RaisedCard>
@@ -332,7 +329,7 @@ function TodoTaskRow({
       }`}
     >
       {separator && (
-        <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />
+        <Separator indent={TEXT_INDENT} />
       )}
       {/* The ring and the title are one checkbox (Android's toggleable row); delete and the deadline sit outside it. */}
       <button
