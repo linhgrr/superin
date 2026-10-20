@@ -159,7 +159,7 @@ async def test_users_never_see_or_touch_each_others_rows(expenses_client, entitl
     row = (await expenses_client.post(BASE, json=lunch())).json()
     other = await entitled_user("dev-expenses-other")
     seen = (await expenses_client.get(BASE, params={"month": "2026-10"}, headers=other)).json()
-    assert seen == {"items": [], "totals": [], "previous_totals": []}
+    assert (seen["items"], seen["totals"], seen["previous_totals"]) == ([], [], [])
     assert (await expenses_client.patch(f"{BASE}/{row['id']}", json={"title": "x"}, headers=other)).status_code == 404
     assert (await expenses_client.delete(f"{BASE}/{row['id']}", headers=other)).status_code == 404
 

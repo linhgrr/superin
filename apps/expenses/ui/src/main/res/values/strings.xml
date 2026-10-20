@@ -4,6 +4,7 @@
     <string name="expenses_store_description">Log what you spend by text and see where your money goes each month.</string>
     <string name="expenses_tool_list">Looked at your expenses</string>
     <string name="expenses_not_found">That expense no longer exists.</string>
+    <string name="expenses_unknown_category">That category no longer exists.</string>
     <string name="expenses_category_food">Food</string>
     <string name="expenses_category_transport">Transport</string>
     <string name="expenses_category_shopping">Shopping</string>

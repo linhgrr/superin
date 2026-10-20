@@ -1,9 +1,9 @@
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated
 
 from beanie import DecimalAnnotation, Document
 from beanie.odm.utils.encoder import Encoder
-from pydantic import BaseModel, Field, WithJsonSchema
+from pydantic import BaseModel, Field, StringConstraints, WithJsonSchema
 from pymongo import IndexModel
 
 from server.sdk import UtcMillis, utc_now
@@ -22,9 +22,15 @@ Money = Annotated[DecimalAnnotation, *_STRING]
 Amount = Annotated[DecimalAnnotation, Field(gt=0, max_digits=12, decimal_places=2), *_STRING]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 ExpenseTitle = Annotated[str, Field(min_length=1, max_length=120)]
-# Adding a value breaks every installed client older than the change (the generated Kotlin enum is
-# closed): ship the client first, or make the output models' `category` a plain `str`.
-Category = Literal["food", "transport", "shopping", "bills", "entertainment", "health", "other"]
+# A category is the user's own (spec §1): a stable key into expenses.categories. Output models
+# carry it as a plain str. Pre-Phase-1 Android builds decode it as a closed enum, which is why
+# categories.CUSTOM_CATEGORIES keeps every key one of the seven defaults until their successor ships.
+CategoryKey = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,32}$")]
+# What a tool may say instead of a key: the user's name for it (categories.find_category).
+CategoryRef = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+# One grapheme, which the clients check; the server only bounds the length.
+CategoryEmoji = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
 
@@ -34,7 +40,7 @@ class Expense(Document):
     amount: Amount
     currency: str
     title: str
-    category: Category
+    category: str
     # The user's local calendar date. Beanie stores a date as midnight UTC, and its
     # encoder converts query values the same way, so range queries compare like with like.
     spent_on: date
@@ -46,11 +52,65 @@ class Expense(Document):
         indexes = [IndexModel([("user_id", 1), ("spent_on", -1), ("_id", -1)])]
 
 
+class ExpenseCategory(Document):
+    user_id: str
+    key: str
+    # None: the default's label, which the clients localize (expenses_category_<key>).
+    name: str | None = None
+    # None: the default's glyph, or Other's for a custom category.
+    emoji: str | None = None
+    position: int
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.categories"
+        # One row per key per user: it also makes a concurrent first-read seed insert each default once.
+        indexes = [IndexModel([("user_id", 1), ("key", 1)], unique=True)]
+
+
+class CategoryIn(BaseModel):
+    # Both keys required, either may be null: the edit sheet always sends both, so null can mean
+    # "back to the default" (spec §1.3).
+    name: CategoryName | None
+    emoji: CategoryEmoji | None
+
+
+class CategoryOut(BaseModel):
+    key: str
+    name: str | None
+    emoji: str | None
+    is_default: bool
+
+
+class MovedLimit(BaseModel):
+    currency: str
+    from_month: str
+    amount: Money
+
+
+ObjectIdStr = Annotated[str, Field(pattern=r"^[0-9a-f]{24}$")]
+
+
+class CategoryDeleted(BaseModel):
+    """What DELETE /categories/{key} answers and the only body its restore takes (wave-2 §1.4).
+
+    Every field required: it is both a response and a request body, and a defaulted field would
+    split it into -Input/-Output schemas.
+    """
+
+    id: ObjectIdStr
+    position: int
+    category: CategoryOut
+    moved_expense_ids: list[ObjectIdStr]
+    # Always empty until plan 2 folds limits into Other.
+    moved_limits: list[MovedLimit]
+
+
 class ExpenseIn(BaseModel):
     amount: Amount
     currency: Currency
     title: ExpenseTitle
-    category: Category
+    category: CategoryKey
     spent_on: date
 
 
@@ -59,7 +119,7 @@ class ExpenseUpdate(BaseModel):
     amount: Amount | None = None
     currency: Currency | None = None
     title: ExpenseTitle | None = None
-    category: Category | None = None
+    category: CategoryKey | None = None
     spent_on: date | None = None
 
 
@@ -68,13 +128,13 @@ class ExpenseOut(BaseModel):
     amount: Money
     currency: str
     title: str
-    category: Category
+    category: str
     spent_on: date
     created_at: UtcMillis
 
 
 class CategoryTotal(BaseModel):
-    category: Category
+    category: str
     total: Money
 
 
@@ -88,6 +148,8 @@ class ExpenseMonth(BaseModel):
     items: list[ExpenseOut]
     totals: list[CurrencyTotal]
     previous_totals: list[CurrencyTotal]
+    categories: list[CategoryOut]
+    custom_categories: bool
 
 
 def to_out(expense: Expense) -> ExpenseOut:
@@ -109,4 +171,4 @@ def to_mongo(fields: dict) -> dict:
     return Encoder().encode(fields)
 
 
-DOCUMENTS = [Expense]
+DOCUMENTS = [Expense, ExpenseCategory]

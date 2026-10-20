@@ -14,6 +14,7 @@ export const EXPENSES_ACCENT: Accent = "sky";
 /** Expenses' own error codes (apps/expenses/service/api.py) and their same-named strings. */
 export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_not_found: { key: "expenses_not_found" },
+  expenses_unknown_category: { key: "expenses_unknown_category" },
 };
 
 /** The server's category codes (apps/expenses/service/models.py `Category`), in its order (ExpenseCategory.kt). */

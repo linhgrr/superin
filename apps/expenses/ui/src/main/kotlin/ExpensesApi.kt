@@ -18,7 +18,10 @@ import java.time.YearMonth
 private const val EXPENSES_PATH = "/v1/apps/expenses/expenses"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
-internal val EXPENSES_MESSAGES = mapOf("expenses_not_found" to UserMessage(R.string.expenses_not_found))
+internal val EXPENSES_MESSAGES = mapOf(
+    "expenses_not_found" to UserMessage(R.string.expenses_not_found),
+    "expenses_unknown_category" to UserMessage(R.string.expenses_unknown_category),
+)
 
 // Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
 // PlatformHttp turns a non-2xx into an ApiException carrying the backend code.

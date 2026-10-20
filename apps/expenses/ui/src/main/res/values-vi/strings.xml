@@ -4,6 +4,7 @@
     <string name="expenses_store_description">Nhắn để ghi chi tiêu và xem tiền của bạn đi đâu mỗi tháng.</string>
     <string name="expenses_tool_list">Đã xem các khoản chi</string>
     <string name="expenses_not_found">Khoản chi này không còn nữa.</string>
+    <string name="expenses_unknown_category">Danh mục này không còn nữa.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
     <string name="expenses_category_shopping">Mua sắm</string>

@@ -1,13 +1,16 @@
 import re
 import unicodedata
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, tool
 
 from .ledger import month_of, month_range, previous_month, totals
-from .models import Amount, Category, Currency, Expense, ExpenseTitle, Month, to_mongo, to_out
+from .models import Amount, Currency, Expense, ExpenseTitle, Month, to_mongo, to_out
 
+# ponytail: the seven defaults until Task 3 swaps this for the user's own categories (CategoryRef).
+Category = Literal["food", "transport", "shopping", "bills", "entertainment", "health", "other"]
 _CURRENCY = (
     " currency is the ISO 4217 code of the currency the user named in this message."
     " currency_evidence is the amount with its currency exactly as the user typed it, such as"

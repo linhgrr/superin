@@ -2,4 +2,4 @@ id = "expenses"
 name = "Expenses"
 icon = "💸"
 premium = true
-collections = ["expenses.expenses"]
+collections = ["expenses.expenses", "expenses.categories"]

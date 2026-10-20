@@ -4,8 +4,19 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from server.sdk import AppContext, AppError, get_app_context
 
+from .categories import OTHER, category_keys, custom_categories_on, require_key, to_category_out, user_categories
 from .ledger import month_range, previous_month, totals
-from .models import MONTH_PATTERN, Expense, ExpenseIn, ExpenseMonth, ExpenseOut, ExpenseUpdate, to_mongo, to_out
+from .models import (
+    MONTH_PATTERN,
+    CategoryOut,
+    Expense,
+    ExpenseIn,
+    ExpenseMonth,
+    ExpenseOut,
+    ExpenseUpdate,
+    to_mongo,
+    to_out,
+)
 
 router = APIRouter()
 # Identity only: the platform gates every route here on install + entitlement at the mount.
@@ -13,6 +24,11 @@ Ctx = Depends(get_app_context)
 ExpenseId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 # ponytail: one unpaginated month, capped; move to a cursor if someone logs more than this in a month.
 MONTH_CAP = 500
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+async def read_categories(ctx: AppContext = Ctx) -> list[CategoryOut]:
+    return [to_category_out(r) for r in await user_categories(ctx)]
 
 
 @router.get("/expenses", response_model=ExpenseMonth)
@@ -29,16 +45,21 @@ async def read_month(month: Annotated[str, Query(pattern=MONTH_PATTERN)], ctx: A
         items=[to_out(r) for r in rows],
         totals=await totals(ctx, month),
         previous_totals=await totals(ctx, previous_month(month)),
+        categories=[to_category_out(r) for r in await user_categories(ctx)],
+        custom_categories=custom_categories_on(),
     )
 
 
 @router.post("/expenses", response_model=ExpenseOut, status_code=201)
 async def create_expense(body: ExpenseIn, ctx: AppContext = Ctx) -> ExpenseOut:
+    await require_key(ctx, body.category)
     return to_out(await ctx.repo(Expense).insert(**body.model_dump()))
 
 
 @router.patch("/expenses/{expense_id}", response_model=ExpenseOut)
 async def update_expense(expense_id: str, body: ExpenseUpdate, ctx: AppContext = Ctx) -> ExpenseOut:
+    if body.category is not None:
+        await require_key(ctx, body.category)
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     repo = ctx.repo(Expense)
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
@@ -60,7 +81,11 @@ async def delete_expense(expense_id: str, ctx: AppContext = Ctx) -> ExpenseOut:
 async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContext = Ctx) -> ExpenseOut:
     # Only an expense this user deleted can come back under its id (ScopedRepo.restore); any
     # other id is the same 404, so restore can neither probe nor squat ids.
-    expense = await ctx.repo(Expense).restore(expense_id, **body.model_dump())
+    fields = body.model_dump()
+    # The category may have been deleted since; its expenses live in Other now, and so does this one.
+    if fields["category"] not in await category_keys(ctx):
+        fields["category"] = OTHER
+    expense = await ctx.repo(Expense).restore(expense_id, **fields)
     if expense is None:
         raise AppError("expenses_not_found", status_code=404)
     return to_out(expense)
