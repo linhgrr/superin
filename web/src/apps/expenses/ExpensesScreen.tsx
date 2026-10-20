@@ -385,7 +385,7 @@ function ExpenseRow({ expense, separator, onOpen }: { expense: Expense; separato
   const category = categoryOf(expense.category);
   return (
     <div className="relative">
-      {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
       <button
         type="button"
         onClick={onOpen}

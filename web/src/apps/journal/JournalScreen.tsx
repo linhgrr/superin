@@ -317,7 +317,7 @@ function EntryRow({ entry, separator, today, timeZone, onOpen }: {
   const time = shownTime(entry, timeZone);
   return (
     <div className="relative">
-      {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
       <button
         type="button"
         data-entry-id={entry.id}

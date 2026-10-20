@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { daysInMonth } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
@@ -48,6 +48,8 @@ export function MoodTrendCard({ month, entries }: { month: string; entries: read
 function MoodLine({ points, days }: { points: readonly [number, number][]; days: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  // MotionConfig's reducedMotion spares only transforms; a drawn path must stop too.
+  const still = useReducedMotion() ?? false;
   useEffect(() => {
     const observer = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
     observer.observe(box.current!);
@@ -73,7 +75,7 @@ function MoodLine({ points, days }: { points: readonly [number, number][]; days:
             <motion.g key={`${days}:${points.join(";")}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast}>
               <motion.polyline
                 points={points.map(([d, s]) => `${x(d, size.w)},${y(s, size.h)}`).join(" ")}
-                initial={{ pathLength: 0 }}
+                initial={still ? false : { pathLength: 0 }}
                 animate={{ pathLength: 1 }}
                 transition={DRAW}
                 strokeWidth={2}

@@ -46,7 +46,7 @@ export function InsetRow({
   const cls = "flex min-h-12 w-full items-center gap-2 px-4 py-3 text-start";
   return (
     <div className="relative">
-      {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />}
+      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: indent }} />}
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cls}>
           {body}

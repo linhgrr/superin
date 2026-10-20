@@ -124,7 +124,7 @@ function InstallableRow({ app, bundled, separator, installing, onInstall }: {
   const { t } = useT();
   return (
     <div className="relative flex items-center gap-3 px-4 py-2">
-      {separator && <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: INSTALL_TEXT_INDENT }} />}
+      {separator && <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: INSTALL_TEXT_INDENT }} />}
       <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={INSTALL_TILE} />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2">

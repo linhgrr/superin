@@ -181,7 +181,7 @@ function FirstAppRow({
       onClick={() => onToggle(app.id)}
       className="relative flex min-h-18 w-full items-center gap-3 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
     >
-      {separator && <span aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
+      {separator && <span aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />}
       <span className={dim}>
         <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={TILE} />
       </span>

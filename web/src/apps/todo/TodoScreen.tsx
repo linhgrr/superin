@@ -332,7 +332,7 @@ function TodoTaskRow({
       }`}
     >
       {separator && (
-        <div aria-hidden className="absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />
+        <div aria-hidden className="pointer-events-none absolute end-0 top-0 h-px bg-hairline" style={{ insetInlineStart: TEXT_INDENT }} />
       )}
       {/* The ring and the title are one checkbox (Android's toggleable row); delete and the deadline sit outside it. */}
       <button
