@@ -1,5 +1,4 @@
-import { expect, test } from "vitest";
-import { deviceTimeZone } from "@/platform/dates";
+import { expect, test, vi } from "vitest";
 import { fakeHttp, noContent } from "@/platform/fakeHttp";
 import { createDeviceApi } from "./deviceApi";
 
@@ -21,11 +20,19 @@ test("register posts the web token", async () => {
 });
 
 test("register sends the device locale and timezone", async () => {
-  const { api, seen } = await make("vi-VN");
-  await api.register("fcm-token");
-  const body = await seen[0].json();
-  expect(body.locale).toBe("vi-VN");
-  expect(body.timezone).toBe(deviceTimeZone());
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+    ...new Intl.DateTimeFormat().resolvedOptions(),
+    timeZone: "Asia/Ho_Chi_Minh",
+  });
+  try {
+    const { api, seen } = await make("vi-VN");
+    await api.register("fcm-token");
+    const body = await seen[0].json();
+    expect(body.locale).toBe("vi-VN");
+    expect(body.timezone).toBe("Asia/Ho_Chi_Minh");
+  } finally {
+    vi.restoreAllMocks();
+  }
 });
 
 test("unregister posts the token", async () => {

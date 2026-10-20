@@ -78,3 +78,19 @@ test("logout unregistration gives up after five seconds, so sign-out never hangs
     vi.useRealTimers();
   }
 });
+
+// Web only: the token that lands after the give-up belongs to a session that has already ended.
+test("a token that arrives after the give-up is not unregistered", async () => {
+  vi.useFakeTimers();
+  try {
+    const api = new FakeDeviceApi();
+    let deliver: (t: string) => void = () => {};
+    void new PushRegistrar(api, () => new Promise<string | null>((r) => (deliver = r))).unregisterCurrentToken();
+    await vi.advanceTimersByTimeAsync(5_000);
+    deliver("late-token");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.unregisterAttempts).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

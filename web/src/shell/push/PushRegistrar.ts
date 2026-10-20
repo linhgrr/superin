@@ -24,11 +24,20 @@ export class PushRegistrar {
    * a service worker that never activates must not leave the user unable to sign out.
    */
   unregisterCurrentToken(): Promise<void> {
+    // After the give-up, a late token must not unregister under the next session's bearer.
+    let gaveUp = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const work = this.bestEffort(async () => {
       const token = await this.currentToken();
-      if (token) await this.api.unregister(token);
+      if (token && !gaveUp) await this.api.unregister(token);
     });
-    return Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, this.giveUpMs))]);
+    const giveUp = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        gaveUp = true;
+        resolve();
+      }, this.giveUpMs);
+    });
+    return Promise.race([work, giveUp]).finally(() => clearTimeout(timer));
   }
 
   private async bestEffort(block: () => Promise<void>): Promise<void> {

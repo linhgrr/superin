@@ -9,6 +9,7 @@ const KEYS = [
 ];
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetModules();
 });
 
@@ -27,5 +28,9 @@ test("push stays out of sight until every Firebase value is set", async () => {
 });
 
 test("with nothing configured there is no token, and nothing is asked of the browser", async () => {
+  const register = vi.fn(async () => ({}));
+  vi.stubGlobal("Notification", { permission: "granted" });
+  vi.stubGlobal("navigator", { serviceWorker: { register, ready: Promise.resolve({}) } });
   expect(await (await fcmWith({})).fcmToken()).toBeNull();
+  expect(register).not.toHaveBeenCalled();
 });
