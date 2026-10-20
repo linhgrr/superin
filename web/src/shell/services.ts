@@ -8,7 +8,12 @@ import { createBillingApi } from "./billing/billingApi";
 import { EntitlementController } from "./billing/EntitlementController";
 import { createChatApi } from "./chat/chatApi";
 import { ChatController } from "./chat/ChatController";
+import { loadLanguage, localesFor } from "./profile/language";
 import { ProfileController } from "./profile/ProfileController";
+import { createDeviceApi } from "./push/deviceApi";
+import { fcmToken } from "./push/fcm";
+import { Push } from "./push/push";
+import { PushRegistrar } from "./push/PushRegistrar";
 import { NotificationsController } from "./store/NotificationsController";
 import { createNotificationApi, createStoreApi } from "./store/storeApi";
 import { StoreController } from "./store/StoreController";
@@ -23,6 +28,7 @@ export type Services = {
   activity: ActivityController;
   entitlement: EntitlementController;
   profile: ProfileController;
+  push: Push;
 };
 
 /**
@@ -52,7 +58,7 @@ export function onSessionStart(store: TokenStore, fn: () => void): () => void {
   });
 }
 
-type Parts = Omit<Services, "http" | "auth">;
+type Parts = Omit<Services, "http" | "auth" | "push">;
 
 /**
  * MainActivity's wiring between the shell-scoped controllers: no controller reaches into another, so
@@ -107,18 +113,25 @@ export function getServices(): Promise<Services> {
   services ??= (async () => {
     const store = await TokenStore.open(idbKv);
     const http = createHttp({ baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL!, store });
-    const auth = new AuthService(http, store, { beforeLogout: async () => {} });
+    // The app language's tag, the one the server writes proactive pushes in (Android: Locale.getDefault()).
+    const deviceLocale = () => localesFor(loadLanguage(), navigator.languages)[0] ?? navigator.language;
+    const registrar = new PushRegistrar(createDeviceApi(http, deviceLocale), fcmToken);
+    const push = new Push({ registrar });
+    // Logout unregisters this device first, while the bearer that call needs is still there.
+    const auth = new AuthService(http, store, { beforeLogout: () => registrar.unregisterCurrentToken() });
     const parts: Parts = {
       store,
       chat: new ChatController(createChatApi(http)),
-      storeApps: new StoreController(createStoreApi(http), http.onEntitlementRejected),
-      notifications: new NotificationsController(createNotificationApi(http)),
+      storeApps: new StoreController(createStoreApi(http), http.onEntitlementRejected, () => push.ask()),
+      notifications: new NotificationsController(createNotificationApi(http), () => push.ask()),
       activity: new ActivityController(createActivityApi(http)),
       entitlement: new EntitlementController(createBillingApi(http)),
       profile: new ProfileController(() => auth.deleteAccount()),
     };
     wireServices(parts);
-    return { ...parts, http, auth };
+    // Every sign-in, and every launch already signed in, registers again: the token may have rotated.
+    onSessionStart(store, () => push.sessionStarted());
+    return { ...parts, http, auth, push };
   })();
   return services;
 }

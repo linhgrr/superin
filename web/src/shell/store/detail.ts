@@ -7,6 +7,6 @@ export const shownDetail = (detailsFor: string | null, apps: readonly StoreAppOu
 
 /**
  * The switch's effective state: a pref of on still reads off while the OS permission is denied,
- * matching the My apps status, so a single tap tries to enable (where Plan 4 asks for the permission).
+ * matching the My apps status, so a single tap tries to enable (where `NotificationsController.setEnabled` asks for the permission).
  */
 export const notificationSwitchOn = (pref: boolean | undefined, osAllowed: boolean): boolean => (pref ?? true) && osAllowed;

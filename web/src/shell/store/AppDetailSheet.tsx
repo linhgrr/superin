@@ -372,8 +372,7 @@ export function AppDetailSheet({
           {app.installed && notificationsEnabled !== undefined && (
             <motion.div key="notifications" {...REVEAL}>
               <InsetGroup className="mt-6">
-                {/* Turning it on from an OS-denied off routes through onToggleNotifications, which is
-                    where the permission is asked (Plan 4). */}
+                {/* Turning it on routes through onToggleNotifications → NotificationsController.setEnabled, which asks for the OS permission inside the tap. */}
                 <SwitchRow label={t("apps_proactive_notifications")} checked={on} onChange={onToggleNotifications} />
               </InsetGroup>
             </motion.div>
