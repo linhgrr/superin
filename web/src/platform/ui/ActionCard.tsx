@@ -1,11 +1,13 @@
 "use client";
-import { useId, type MouseEvent, type ReactNode } from "react";
+import { Children, isValidElement, useId, type MouseEvent, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import type { components } from "@/generated/api";
 import type { Accent } from "../AppEntry";
 import type { AppIcon } from "../appIdentity";
 import { useT } from "../i18n";
 import { AppTile } from "./AppTile";
 import { Icon } from "./Icon";
+import { fadeMotion } from "./motion";
 
 /**
  * A result card in chat (ActionCard.kt, spec §3): which app, what happened, the thing itself, and at
@@ -17,7 +19,7 @@ import { Icon } from "./Icon";
  *   in a button. It is the card's first child: anything interactive in `children` needs only `relative`
  *   to sit above it, and the footer already does.
  * @param openLabel that button's accessible name (the card's content describes it); default "Open".
- * @param actions the footer: at most two `CardAction`s, right-aligned.
+ * @param actions the footer: at most two `CardAction`s, right-aligned; two go as a keyed array, so each animates.
  */
 export function ActionCard({ icon, accent, appName, event, onClick, openLabel, actions, children }: {
   icon: AppIcon;
@@ -60,7 +62,19 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
       <div id={bodyId} className="contents">
         {children}
       </div>
-      {actions && <div className="relative flex items-center justify-end gap-2">{actions}</div>}
+      {/* Each action fades in and out, and the others slide to their new places (an Edit that goes as Delete
+          turns into Undo). Pass two actions as a keyed array, not a fragment: a fragment moves as one. */}
+      {actions && (
+        <div className="relative flex items-center justify-end gap-2">
+          <AnimatePresence initial={false} mode="popLayout">
+            {Children.toArray(actions).map((action, i) => (
+              <motion.div key={isValidElement(action) ? action.key : i} {...fadeMotion} layout="position">
+                {action}
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 }
@@ -88,7 +102,7 @@ export function CardAction({ label, onClick, disabled, destructive, describedBy 
         e.stopPropagation();
         if (!disabled) onClick();
       }}
-      className={`min-h-12 rounded-full px-4 text-label-large transition-opacity duration-200 aria-disabled:opacity-38 ${
+      className={`min-h-12 rounded-full px-4 text-label-large transition-[opacity,background-color,color] duration-200 aria-disabled:opacity-38 ${
         destructive ? "bg-red-soft text-red" : "bg-tint-soft text-tint"
       }`}
     >

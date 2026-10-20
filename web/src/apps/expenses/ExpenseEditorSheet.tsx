@@ -1,10 +1,12 @@
 "use client";
 import { useId, useRef } from "react";
+import { AnimatePresence } from "motion/react";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { DateRow } from "@/platform/ui/DateTimeRows";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
+import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { InsetTextField } from "@/platform/ui/InsetTextField";
@@ -124,8 +126,9 @@ export function ExpenseEditorSheet({ open, editing, draft, dirty, currencies, to
 }
 
 /**
- * The currency as a row of the inset group (ExpenseEditor.kt CurrencyField): its label above the code, with a
- * native select laid over the row, so a tap opens the iOS wheel rather than Material's dropdown.
+ * The currency as a row of the inset group (ExpenseEditor.kt CurrencyField): its label above the code, with the
+ * native select laid transparent over the whole row, as DateRow's input, so a tap anywhere on it opens the iOS wheel
+ * rather than Material's dropdown. The select is what assistive tech reads, so the drawn text is hidden from it.
  */
 function CurrencySelect({ label, value, options, onChange }: {
   label: string;
@@ -134,21 +137,29 @@ function CurrencySelect({ label, value, options, onChange }: {
   onChange(v: string): void;
 }) {
   return (
-    <div className="relative px-4 py-2">
+    <div className="relative flex min-h-12 items-center px-4 py-2">
       <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />
-      <label className="flex flex-col">
+      <div aria-hidden className="flex min-w-0 flex-1 flex-col">
         <span className="text-body-small text-label2">{label}</span>
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-full appearance-none bg-transparent pe-8 text-body-large text-label outline-none"
-        >
-          {options.map((code) => (
-            <option key={code} value={code}>{code}</option>
-          ))}
-        </select>
-      </label>
-      <Icon name="superin_ic_expand_more" className="pointer-events-none absolute end-4 bottom-2 text-label2" />
+        {/* A pick cross-fades the code, as DateRow's value. */}
+        <span className="relative grid">
+          <AnimatePresence mode="popLayout" initial={false}>
+            <FadeSwap key={value} className="text-body-large text-label">{value}</FadeSwap>
+          </AnimatePresence>
+        </span>
+      </div>
+      <Icon name="superin_ic_expand_more" className="shrink-0 text-label2" />
+      {/* 16px, so iOS does not zoom on focus. */}
+      <select
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value)}
+        className="absolute inset-0 size-full appearance-none text-base opacity-0"
+      >
+        {options.map((code) => (
+          <option key={code} value={code}>{code}</option>
+        ))}
+      </select>
     </div>
   );
 }

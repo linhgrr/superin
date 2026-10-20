@@ -352,12 +352,16 @@ function CategoryCard({ total }: { total: CurrencyTotal }) {
         {total.by_category.map((row) => {
           const category = categoryOf(row.category);
           const fraction = max > 0 ? Number(row.total) / max : 0;
+          const label = t(categoryLabelKey(category));
+          const amount = formatMoney(row.total, total.currency, locale);
           return (
             <motion.div key={category} {...ITEM} className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
+              {/* One stop for assistive tech, "Food $326.50", as Habits' StatTile: the drawn pair is hidden from it. */}
+              <span className="sr-only">{`${label} ${amount}`}</span>
+              <div aria-hidden className="flex items-center gap-2">
                 <Icon name={categoryIcon(category)} className="shrink-0 text-tint" />
-                <span className="min-w-0 flex-1 text-body-medium text-label">{t(categoryLabelKey(category))}</span>
-                <span className="shrink-0 text-label-large text-label">{formatMoney(row.total, total.currency, locale)}</span>
+                <span className="min-w-0 flex-1 text-body-medium text-label">{label}</span>
+                <span className="shrink-0 text-label-large text-label">{amount}</span>
               </div>
               <div aria-hidden className="h-1 rounded-full bg-gray-fill">
                 <motion.div

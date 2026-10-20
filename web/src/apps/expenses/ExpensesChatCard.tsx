@@ -62,18 +62,17 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
       onClick={ui.deleted ? null : onOpen}
       // Delete turns into Undo on the same button, so focus stays on it; Edit goes while the expense is gone.
       // Described by the title, so a chat of expense cards does not read as a row of identical Deletes.
-      actions={
-        <>
-          {!ui.deleted && onOpen && <CardAction label={t("expenses_card_edit")} onClick={onOpen} describedBy={titleId} />}
-          <CardAction
-            label={t(ui.deleted ? "expenses_undo" : "expenses_delete")}
-            onClick={() => (ui.deleted ? c.undo() : c.delete())}
-            disabled={ui.pending}
-            destructive={!ui.deleted}
-            describedBy={titleId}
-          />
-        </>
-      }
+      actions={[
+        !ui.deleted && onOpen && <CardAction key="edit" label={t("expenses_card_edit")} onClick={onOpen} describedBy={titleId} />,
+        <CardAction
+          key="delete"
+          label={t(ui.deleted ? "expenses_undo" : "expenses_delete")}
+          onClick={() => (ui.deleted ? c.undo() : c.delete())}
+          disabled={ui.pending}
+          destructive={!ui.deleted}
+          describedBy={titleId}
+        />,
+      ]}
     >
       <span className="text-headline-small text-label">{formatMoney(card.amount, card.currency, locale)}</span>
       <span id={titleId} className="line-clamp-2 text-title-medium text-label">{card.title}</span>
@@ -82,7 +81,8 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
         <CardPill>{dayLabel(card.spentOn, today, translator)}</CardPill>
       </div>
       {/* Deleting swaps the month line for "Expense deleted": it cross-fades, and only the new line is spoken. */}
-      <div className="relative grid">
+      {/* Positioned for popLayout, so it would sit over the card's open button: taps pass through it. */}
+      <div className="pointer-events-none relative grid">
         <AnimatePresence mode="popLayout" initial={false}>
           <FadeSwap key={line} className="text-body-medium text-label2">{line}</FadeSwap>
         </AnimatePresence>

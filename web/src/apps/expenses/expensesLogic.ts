@@ -96,23 +96,30 @@ export const draftOf = (e: Expense): ExpenseDraft =>
 export const defaultCurrency = (recent: readonly string[], locale: Locale): string =>
   recent[0] ?? (locale === "vi" ? "VND" : "USD");
 
-/** A server decimal string as BigDecimal's unscaled value and scale: "1.5E-1" is 15 at scale 2. */
-function decimalOf(s: string): { unscaled: bigint; scale: number } {
-  const [, sign, whole, fraction = "", exponent = "0"] = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s.trim()) ?? [];
-  const unscaled = BigInt(`${whole ?? ""}${fraction}` || "0");
-  return { unscaled: sign === "-" ? -unscaled : unscaled, scale: fraction.length - Number(exponent) };
+type Decimal = { unscaled: bigint; scale: number };
+
+/** A server decimal string as BigDecimal's unscaled value and scale ("1.5E-1" is 15 at scale 2); null for one that
+ *  BigDecimal would refuse. */
+function decimalOf(s: string): Decimal | null {
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s.trim());
+  const digits = m ? `${m[2]}${m[3] ?? ""}` : "";
+  if (!m || digits === "") return null;
+  const unscaled = BigInt(digits);
+  return { unscaled: m[1] === "-" ? -unscaled : unscaled, scale: (m[3] ?? "").length - Number(m[4] ?? "0") };
 }
 
 /**
  * ExpensesScreen.kt comparisonText's arithmetic: `current - previous` exactly, as BigDecimal subtracts, and
  * `amount` its absolute value as toPlainString writes it (the larger scale, never below 0). null when the two are
- * equal: an unchanged month has no direction to point, and "↑ $0.00" would read as a rise.
+ * equal: an unchanged month has no direction to point, and "↑ $0.00" would read as a rise. null too when either is
+ * not a decimal: no line beats a wrong one.
  */
 export function comparisonOf(current: string, previous: string): { down: boolean; amount: string } | null {
   const a = decimalOf(current);
   const b = decimalOf(previous);
+  if (a === null || b === null) return null;
   const scale = Math.max(a.scale, b.scale, 0);
-  const at = (d: { unscaled: bigint; scale: number }) => d.unscaled * BigInt(10) ** BigInt(scale - d.scale);
+  const at = (d: Decimal) => d.unscaled * BigInt(10) ** BigInt(scale - d.scale);
   const difference = at(a) - at(b);
   if (difference === BigInt(0)) return null;
   const digits = (difference < BigInt(0) ? -difference : difference).toString().padStart(scale + 1, "0");

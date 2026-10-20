@@ -130,3 +130,13 @@ test("the comparison is the exact difference with the previous month, and an unc
   expect(comparisonOf("1E+2", "50000")).toEqual({ down: true, amount: "49900" });
   expect(comparisonOf("50000", "1.5E-1")).toEqual({ down: false, amount: "49999.85" });
 });
+test("the comparison takes negative totals, and refuses a total that is not a decimal", () => {
+  expect(comparisonOf("-5", "10")).toEqual({ down: true, amount: "15" });
+  expect(comparisonOf("10", "-5.5")).toEqual({ down: false, amount: "15.5" });
+  expect(comparisonOf("-5", "-5.00")).toBeNull();
+  expect(comparisonOf("-1E+1", "+2")).toEqual({ down: true, amount: "12" });
+  for (const bad of ["lots", "", ".", "-", "1.2.3", "NaN", "1e"]) {
+    expect(comparisonOf(bad, "1")).toBeNull();
+    expect(comparisonOf("1", bad)).toBeNull();
+  }
+});
