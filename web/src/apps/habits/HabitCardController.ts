@@ -1,5 +1,6 @@
 import { daysBetween, deviceTimeZone, ymdIn } from "@/platform/dates";
 import { toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { Observable } from "@/platform/PluginController";
 import type { UserMessage } from "@/platform/userMessage";
 import type { HabitsApi } from "./habitsApi";
@@ -31,6 +32,11 @@ export class HabitCardController extends Observable<HabitCardUi> {
   toggle(): void {
     const before = this.state;
     if (before.pending) return;
+    // Offline is read-only (spec decision 4): nothing starts, and the card says why.
+    if (!isOnline()) {
+      this.set({ ...before, error: OFFLINE_WRITE });
+      return;
+    }
     const target = !before.checked;
     this.set({ ...before, pending: true, error: null });
     void (async () => {

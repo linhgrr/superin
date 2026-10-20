@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
 import type { IconName } from "@/generated/icons";
+import { useOnline } from "../online";
 import { Icon } from "./Icon";
 
 /**
@@ -39,6 +40,7 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
 /**
  * The accessory as a one-line field (FloatingChrome.kt AccessoryField): an optional `leading` circle
  * outside a frosted capsule. Return submits, except the Enter that commits an IME composition (Telex).
+ * Offline it rests (spec decision 4: no write starts offline).
  */
 export function AccessoryField({ value, onChange, placeholder, onSubmit, leading, disabled }: {
   value: string;
@@ -48,6 +50,7 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
   leading?: ReactNode;
   disabled?: boolean;
 }) {
+  const online = useOnline();
   return (
     <div className="flex items-center gap-2">
       {leading}
@@ -57,7 +60,7 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
           enterKeyHint="done"
           autoCapitalize="sentences"
           value={value}
-          disabled={disabled}
+          disabled={disabled || !online}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
@@ -74,18 +77,22 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
   );
 }
 
-/** The accessory as one action (FloatingChrome.kt AccessoryButton): "⊕ Add expense" in a frosted capsule. */
+/**
+ * The accessory as one action (FloatingChrome.kt AccessoryButton): "⊕ Add expense" in a frosted capsule.
+ * Offline it rests (spec decision 4: no write starts offline).
+ */
 export function AccessoryButton({ icon, label, onClick, disabled }: {
   icon: IconName;
   label: string;
   onClick(): void;
   disabled?: boolean;
 }) {
+  const online = useOnline();
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
+      disabled={disabled || !online}
       className="group flex min-h-12 w-full items-center gap-2 rounded-full border border-hairline bg-frosted px-5 text-tint backdrop-blur-xl"
     >
       {/* The icon and the label ease to 38%, not the capsule. */}

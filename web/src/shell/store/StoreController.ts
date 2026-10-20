@@ -1,6 +1,7 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { ApiError, toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { errorShown, failing, refreshing, type ScreenState } from "@/platform/screenState";
 import type { StoreApi } from "./storeApi";
 import { catalogueApps, entitledApps, type StoreContent } from "./storeLogic";
@@ -176,6 +177,11 @@ export class StoreController {
   private mutate(appId: string, installed: boolean, block: () => Promise<void>): void {
     // Per-app guard, not a global lock: installing Todo must not block installing Notes.
     if (this.snap.pending.has(appId)) return;
+    // Offline is read-only (spec decision 4): nothing goes pending, and the catalogue says why, as a failed install would.
+    if (!isOnline()) {
+      this.write((s) => ({ ...s, screen: failing(s.screen, OFFLINE_WRITE) }));
+      return;
+    }
     // Claiming the id and clearing the last attempt's error in one write: no stale failure under a fresh spinner.
     this.write((s) => ({ ...s, screen: clearingError(s.screen), pending: new Set([...s.pending, appId]) }));
     const signal = this.scope.signal;

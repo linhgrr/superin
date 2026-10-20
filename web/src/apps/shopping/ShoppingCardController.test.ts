@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { cardControllerFor, clearCardControllers } from "@/platform/PluginController";
-import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import { createShoppingApi } from "./shoppingApi";
 import { ShoppingCardController } from "./ShoppingCardController";
 import { shoppingCardKey, shoppingCardOf } from "./shoppingLogic";
@@ -99,4 +100,14 @@ test("two cards listing the same first item keep their own ticks", async () => {
   expect(second.getState().checked.has(EGGS)).toBe(false);
   // Cards stored before ids existed fall back to their first item, so two such cards share state.
   expect(shoppingCardKey(card(null))).toBe(`shopping-card:${EGGS}:added`);
+});
+
+test("offline, a tick sends nothing, keeps the row unticked, and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, {}));
+  const c = new ShoppingCardController(createShoppingApi(http));
+  setOnline(false);
+  c.toggle("i1");
+  await flush();
+  expect(seen).toHaveLength(0);
+  expect(c.getState()).toEqual({ checked: new Set(), pending: new Set(), error: OFFLINE_WRITE });
 });

@@ -1,6 +1,7 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { ApiError, toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { failing, type ScreenState } from "@/platform/screenState";
 import { serverTimeMillis } from "@/platform/serverTime";
 import type { UserMessage } from "@/platform/userMessage";
@@ -65,6 +66,11 @@ export class ChatController {
   send(text: string): void {
     // One turn at a time: a second stream would interleave its deltas into the same reply bubble.
     if (this.state.streaming || text.trim() === "") return;
+    // Offline is read-only (spec decision 4): nothing is sent and no bubble appears; the error row says why.
+    if (!isOnline()) {
+      this.update((s) => ({ ...s, error: OFFLINE_WRITE }));
+      return;
+    }
     const trimmed = text.trim();
     // The turn's key first: tests pin it as the first uuid a send draws.
     const key = this.uuid();
@@ -83,6 +89,11 @@ export class ChatController {
   retry(): void {
     const turn = this.failedTurn;
     if (!turn || this.state.streaming) return;
+    // Offline the turn stays failed, its Retry still offered for when the connection is back.
+    if (!isOnline()) {
+      this.update((s) => ({ ...s, error: OFFLINE_WRITE }));
+      return;
+    }
     this.failedTurn = null;
     this.update((s) => ({
       ...s,
@@ -257,6 +268,11 @@ export class ChatController {
    * on screen is forgotten when it is the one deleted, so the next turn is not sent into a dead id.
    */
   deleteConversation(id: string): void {
+    // Offline the row stays, and the sheet says why over its list, as a failed delete does.
+    if (!isOnline()) {
+      this.update((s) => (s.history?.kind === "data" ? { ...s, history: failing(s.history, OFFLINE_WRITE) } : s));
+      return;
+    }
     this.launch(async (signal) => {
       try {
         await this.api.deleteConversation(id);
@@ -369,6 +385,11 @@ export class ChatController {
 
   /** Reports an assistant reply (Play's AI-content policy); the outcome comes back as `notice`. */
   report(messageId: string, reason: ReportReason, note: string): void {
+    // Offline nothing is sent; the outcome line says why.
+    if (!isOnline()) {
+      this.update((s) => ({ ...s, notice: OFFLINE_WRITE }));
+      return;
+    }
     this.launch(async (signal) => {
       let notice: UserMessage;
       try {

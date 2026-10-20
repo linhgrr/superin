@@ -5,6 +5,7 @@ import type { components } from "@/generated/api";
 import type { AppEntry, PlatformContext } from "@/platform/AppEntry";
 import { accentOf, appIconOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
+import { useOnline } from "@/platform/online";
 import { routeOf } from "@/platform/routes";
 import type { ScreenState } from "@/platform/screenState";
 import { AppTile } from "@/platform/ui/AppTile";
@@ -53,6 +54,8 @@ export type ChatScreenProps = {
   entitledAppIds: ReadonlySet<string> | null;
   /** The plan, or null while unknown (read as free). */
   entitlement: EntitlementOut | null;
+  /** False while the browser is offline: the composer cannot send (spec decision 4). */
+  online: boolean;
   onInstall(appId: string): void;
   onBrowseStore(): void;
   onUpgrade(): void;
@@ -91,6 +94,7 @@ export function ChatRoute({
   onUpgrade(): void;
 }) {
   const state = useChatState(controller);
+  const online = useOnline();
   const apps = catalogueApps(storeState);
   const installed = useMemo(() => installedEntries(entitledAppIds, BUNDLED_BY_ID, apps), [entitledAppIds, apps]);
   // Re-read whenever the page comes back: a PWA resumed the next day must not still say "Today".
@@ -136,6 +140,7 @@ export function ChatRoute({
       installed={installed}
       entitledAppIds={entitledAppIds}
       entitlement={entitlement}
+      online={online}
       onInstall={onInstall}
       onBrowseStore={onBrowseStore}
       onUpgrade={onUpgrade}
@@ -149,7 +154,7 @@ export function ChatRoute({
  * own scroll, and the quota, error and notice rows over the composer, whose "+" opens the Apps sheet.
  */
 export function ChatScreen({
-  state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade, onSend,
+  state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, online, onInstall, onBrowseStore, onUpgrade, onSend,
   onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
   onReport, onDismissSuggestion, onCopy, onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
 }: ChatScreenProps) {
@@ -200,7 +205,7 @@ export function ChatScreen({
       {t("action_upgrade")}
     </button>
   );
-  const canSend = !state.streaming && draft.trim() !== "";
+  const canSend = online && !state.streaming && draft.trim() !== "";
 
   const send = () => {
     if (!canSend) return;

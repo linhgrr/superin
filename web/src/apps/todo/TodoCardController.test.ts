@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import { createTodoApi } from "./todoApi";
 import { TodoCardController } from "./TodoCardController";
 
@@ -33,4 +34,14 @@ test("a failed toggle puts the box back and says why", async () => {
   await flush();
   expect(c.getState().done).toBe(false);
   expect(c.getState().error).toEqual({ key: "todo_task_not_found" });
+});
+
+test("offline, a tick sends nothing, keeps the box as it was, and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, {}));
+  const c = new TodoCardController(createTodoApi(http), "t1", false);
+  setOnline(false);
+  c.toggle();
+  await flush();
+  expect(seen).toHaveLength(0);
+  expect(c.getState()).toEqual({ done: false, pending: false, error: OFFLINE_WRITE });
 });

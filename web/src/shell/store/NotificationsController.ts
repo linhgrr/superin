@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { isOnline } from "@/platform/online";
 import type { NotificationApi } from "./storeApi";
 
 type Prefs = Readonly<Record<string, boolean>>;
@@ -50,6 +51,9 @@ export class NotificationsController {
   }
 
   setEnabled(appId: string, enabled: boolean): void {
+    // Offline is read-only (spec decision 4): the switch stays where it was, nothing is asked or sent, and the shell's
+    // offline note says why; this controller has no error line (NotificationsViewModel.kt has none either).
+    if (!isOnline()) return;
     // MainActivity's onToggleNotifications: switching one on asks for the OS permission first, inside the tap.
     // The switch records the intent whatever the answer.
     if (enabled) this.askNotifications();

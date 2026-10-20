@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import { ApiError } from "./errors";
+import { setOnline } from "./fakeHttp";
+import { OFFLINE_WRITE } from "./online";
 import { cardControllerFor, clearCardControllers, PluginController } from "./PluginController";
 
 type Rows = { rows: string[] };
@@ -138,4 +140,41 @@ test("clearCardControllers disposes every card controller and forgets it", () =>
   clearCardControllers();
   expect(disposed).toBe(1);
   expect(cardControllerFor("todo-card:9", () => ({ dispose() {} }))).not.toBe(a);
+});
+
+/** A Probe with one write, through guarded. */
+class Writer extends Probe {
+  ran = 0;
+  write(): Promise<boolean> {
+    return this.guarded(async () => void this.ran++);
+  }
+}
+
+test("offline, a write runs nothing and says it needs a connection over the content", async () => {
+  const c = new Writer(async () => ["a"]);
+  c.refresh();
+  await flush();
+  setOnline(false);
+  expect(await c.write()).toBe(false);
+  expect(c.ran).toBe(0);
+  expect(c.getState()).toEqual({ kind: "data", value: { rows: ["a"] }, error: OFFLINE_WRITE, refreshing: false, reloadFailed: false });
+});
+
+test("offline, a load that fails over content keeps it and says nothing", async () => {
+  const c = new Probe(async () => ["a"]);
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.load = () => Promise.reject(new TypeError("Failed to fetch"));
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "data", value: { rows: ["a"] }, refreshing: false });
+});
+
+test("offline, a first load that fails is still the connection error, with nothing to keep", async () => {
+  setOnline(false);
+  const c = new Probe(() => Promise.reject(new TypeError("Failed to fetch")));
+  c.refresh();
+  await flush();
+  expect(c.getState()).toEqual({ kind: "error", message: { key: "superin_error_network" } });
 });

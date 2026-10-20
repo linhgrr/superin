@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json, noContent } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, noContent, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createHabitsApi, type Habit } from "./habitsApi";
 import { doneToday, HabitsController, type HabitsContent } from "./HabitsController";
@@ -319,4 +320,20 @@ test("a reload that lands after a newer one is dropped", async () => {
   await flush();
 
   expect(ids(c)).toEqual(["new"]);
+});
+
+test("offline, a check-in sends nothing, says it needs a connection, and the next one online still goes out", async () => {
+  const { http, seen } = await fakeHttp((req) => json(200, req.method === "GET" ? [habit("1")] : habit("1", { checked_today: true })));
+  const c = new HabitsController(createHabitsApi(http), () => "2026-10-07");
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.toggle("1", "2026-10-07", true);
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET"]);
+  expect(c.getState()).toMatchObject({ kind: "data", error: OFFLINE_WRITE });
+  setOnline(true);
+  c.toggle("1", "2026-10-07", true);
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["GET", "PUT", "GET"]);
 });

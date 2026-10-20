@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import { createHabitsApi } from "./habitsApi";
 import { HabitCardController } from "./HabitCardController";
 import { habitCardOf } from "./habitsLogic";
@@ -83,4 +84,19 @@ test("a toggle tapped while the request is in flight sends nothing more and disa
   await flush();
   expect(requests).toHaveLength(1);
   expect(c.getState().checked).toBe(true);
+});
+
+test("offline, Undo sends nothing, keeps the week as it was, and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, {}));
+  const week = [false, false, false, false, false, false, true];
+  const c = new HabitCardController(
+    createHabitsApi(http),
+    { habitId: "h1", name: "Run", day: "2026-10-05", streak: 2, week, event: "checked_in", cardId: null },
+    () => "2026-10-05",
+  );
+  setOnline(false);
+  c.toggle();
+  await flush();
+  expect(seen).toHaveLength(0);
+  expect(c.getState()).toEqual({ streak: 2, week, checked: true, pending: false, error: OFFLINE_WRITE });
 });

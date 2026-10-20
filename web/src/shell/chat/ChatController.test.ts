@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { ApiError, ChatStreamTruncatedError } from "@/platform/errors";
+import { setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import type { ChatApi } from "./chatApi";
 import { ChatController } from "./ChatController";
 import { INITIAL_CHAT_STATE } from "./chatLogic";
@@ -823,4 +825,59 @@ test("a load-more page that lands after the sheet was closed does not reopen it"
   await flush();
 
   expect(c.getState().history).toBeNull();
+});
+
+test("offline, a send sends nothing, adds no bubble, and says it needs a connection", async () => {
+  const api = fakeApi(() => events({ type: "done" } as ChatEvent));
+  const c = make(api);
+  setOnline(false);
+  c.send("hi");
+  await flush();
+  expect(api.sends).toHaveLength(0);
+  expect(c.getState().messages).toEqual([]);
+  expect(c.getState().streaming).toBe(false);
+  expect(c.getState().error).toEqual(OFFLINE_WRITE);
+});
+
+test("offline, Retry sends nothing and stays offered for when the connection is back", async () => {
+  let attempt = 0;
+  const api = fakeApi(async function* () {
+    attempt++;
+    if (attempt <= 2) throw new ChatStreamTruncatedError();
+    yield { type: "done" } as ChatEvent;
+  });
+  const c = make(api);
+  c.send("x");
+  await flush();
+  await flush();
+  setOnline(false);
+  c.retry();
+  await flush();
+  expect(api.sends).toHaveLength(2);
+  expect(c.getState()).toMatchObject({ retryable: true, error: OFFLINE_WRITE });
+  setOnline(true);
+  c.retry();
+  await flush();
+  expect(api.sends).toHaveLength(3);
+  expect(api.sends[2][2]).toBe(api.sends[0][2]);
+});
+
+test("offline, a report and a delete send nothing and say they need a connection", async () => {
+  let reports = 0;
+  let deletes = 0;
+  const api = fakeApi(() => events(), {
+    conversations: async () => ({ items: [{ id: "c1", title: "Milk", updated_at: "2026-10-04T01:00:00Z" }], next_cursor: null }) as never,
+    report: async () => void reports++,
+    deleteConversation: async () => void deletes++,
+  });
+  const c = make(api);
+  c.openHistory();
+  await flush();
+  setOnline(false);
+  c.report("m1", "other", "");
+  c.deleteConversation("c1");
+  await flush();
+  expect([reports, deletes]).toEqual([0, 0]);
+  expect(c.getState().notice).toEqual(OFFLINE_WRITE);
+  expect(c.getState().history).toMatchObject({ kind: "data", value: { items: [{ id: "c1" }] }, error: OFFLINE_WRITE });
 });

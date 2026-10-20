@@ -120,9 +120,10 @@ export class HabitsController extends PluginController<HabitsContent> {
    * A write is never superseded: it may already have happened. Its reload goes through `load`, which
    * supersedes any older GET in flight, so the list ends on what the server holds. A failed write reloads
    * nothing and runs no `onSuccess`; a disposed scope reloads nothing: the screen is gone.
+   * Offline it is refused before the flag is taken (refusedOffline): a refused block never runs, so it could not release one.
    */
   private mutate(key: string, call: (today: string, signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
-    if (this.writing.has(key)) return;
+    if (this.writing.has(key) || this.refusedOffline()) return;
     this.writing.add(key);
     void this.guarded(async (signal) => {
       try {

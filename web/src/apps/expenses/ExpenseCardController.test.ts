@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import { envelope, fakeHttp, flush, json, setOnline } from "@/platform/fakeHttp";
+import { OFFLINE_WRITE } from "@/platform/online";
 import { createExpensesApi } from "./expensesApi";
 import { ExpenseCardController } from "./ExpenseCardController";
 
@@ -70,4 +71,14 @@ test("an Undo past the 30-day window says so inline and the card stays deleted",
   await flush();
 
   expect(c.getState()).toEqual({ deleted: true, pending: false, error: { key: "expenses_not_found" } });
+});
+
+test("offline, Delete sends nothing and says it needs a connection", async () => {
+  const { http, seen } = await fakeHttp(() => json(200, {}));
+  const c = new ExpenseCardController(createExpensesApi(http), "e1");
+  setOnline(false);
+  c.delete();
+  await flush();
+  expect(seen).toHaveLength(0);
+  expect(c.getState()).toEqual({ deleted: false, pending: false, error: OFFLINE_WRITE });
 });

@@ -1,4 +1,5 @@
 // Tests only: an Http signed in as "u" over an in-memory session, answering through a handler.
+import { onTestFinished, vi } from "vitest";
 import { createHttp, type Http } from "./http";
 import { TokenStore, type Kv } from "./session";
 
@@ -38,3 +39,9 @@ export async function fakeHttp(
 export const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
+
+/** Stubs navigator.onLine (what isOnline reads) for the rest of the test. */
+export function setOnline(online: boolean): void {
+  vi.stubGlobal("navigator", { onLine: online });
+  onTestFinished(() => void vi.unstubAllGlobals());
+}

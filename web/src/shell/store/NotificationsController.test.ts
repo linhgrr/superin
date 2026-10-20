@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { createHttp } from "@/platform/http";
+import { setOnline } from "@/platform/fakeHttp";
 import { TokenStore, type Kv, type TokenPair } from "@/platform/session";
 import { NotificationsController } from "./NotificationsController";
 import { createNotificationApi } from "./storeApi";
@@ -116,4 +117,21 @@ test("switching notifications on asks for the permission first; switching off as
   c.setEnabled("todo", true); // still pending: the write is guarded, the ask is not
   expect(asks).toBe(1);
   await flush();
+});
+
+test("offline, a switch does not move, asks nothing and sends nothing", async () => {
+  const seen: string[] = [];
+  let asked = 0;
+  const c = await controller(
+    (req) => (seen.push(req.method), req.method === "GET" ? json(200, PREFS_BODY) : noContent()),
+    () => void asked++,
+  );
+  c.refresh();
+  await flush();
+  setOnline(false);
+  c.setEnabled("calendar", true);
+  await flush();
+  expect(c.getState()).toEqual({ todo: true, calendar: false });
+  expect(seen).toEqual(["GET"]);
+  expect(asked).toBe(0);
 });
