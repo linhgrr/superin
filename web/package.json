@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "sw": "vite build --config sw.vite.config.mts --logLevel warn && node --check public/sw.js && node -e \"const m=require('fs').readFileSync('public/sw.js','utf8').match(/process\\.env|createContext|\\bdocument\\.|\\bwindow\\.|localStorage|importScripts\\(\\s*[\\x22\\x27\\x60]/);if(m){console.error('public/sw.js must stay free of React and page globals, but it contains '+m[0]);process.exit(1)}\"",
+    "sw": "vite build --config sw.vite.config.mts --logLevel warn && node --check public/sw.js && node -e \"const m=require('fs').readFileSync('public/sw.js','utf8').match(/process\\.env|createContext|\\bdocument\\.|\\bwindow\\.|localStorage|importScripts\\((?!\\.\\.\\.)/);if(m){console.error('public/sw.js must stay free of React and page globals, but it contains '+m[0]);process.exit(1)}\"",
     "dev": "npm run sw && next dev",
     "build": "npm run sw && next build && node scripts/inject-sw.mjs",
     "typecheck": "next typegen && tsc --noEmit",
