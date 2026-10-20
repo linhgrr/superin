@@ -28,14 +28,14 @@ import { BUNDLED_BY_ID } from "./bundled";
 import { CapsuleTabBar, type TabRoute } from "./CapsuleTabBar";
 import { ChatRoute } from "./chat/ChatScreen";
 import { DetailChrome } from "./DetailChrome";
-import { litTab, screenOf } from "./navigation";
+import { litTab, reopensInPlace, screenOf } from "./navigation";
 import { OfflineNote } from "./OfflineNote";
 import { loadLanguage, localesFor, saveLanguage, type Language } from "./profile/language";
 import { ProfileRoute } from "./profile/ProfileScreen";
 import { registerServiceWorker } from "./push/fcm";
 import { onNotificationOpen } from "./push/push";
 import { PUSH_LOCALE_KEY } from "./push/swHandlers";
-import { back, navigate, useRoute } from "./router";
+import { back, navigate, parseRoute, useRoute } from "./router";
 import { getServices, type Services } from "./services";
 import { AppsRoute } from "./store/AppsScreen";
 import { FirstAppsGate } from "./store/FirstAppsScreen";
@@ -154,8 +154,17 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   });
   useEffect(() => services.storeApps.onOpenBilling(onOpenBilling), [services]);
   // A notification tapped while the app is open (the worker's openRoute). A tab replaces; anything else pushes, so
-  // Back returns where the user was.
-  useEffect(() => onNotificationOpen((r) => navigate(r, { replace: screenOf(r).kind === "tab" })), []);
+  // Back returns where the user was. The plugin already on screen opens afresh instead (a new visit remounts it,
+  // its saved copy painted first), so what the notification is about is read again.
+  const [visit, setVisit] = useState(0);
+  useEffect(
+    () =>
+      onNotificationOpen((r) => {
+        if (reopensInPlace(r, parseRoute(location.hash))) setVisit((v) => v + 1);
+        else navigate(r, { replace: screenOf(r).kind === "tab" });
+      }),
+    [],
+  );
   const openBilling = useCallback(() => navigate("billing"), []);
   // Android's reconcile() on ON_START: every return to the foreground re-reads the plan.
   useEffect(() => {
@@ -220,8 +229,10 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     navigate("chat", { replace: true });
     services.chat.loadConversation(target.id);
   };
-  // A plugin keys on its whole route, params too: a card opening another item of the same app mounts a fresh screen.
-  const key = screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}`;
+  // A plugin keys on its whole route, params too, and on its visit: a card opening another item of the same app, or a
+  // notification for the one on screen, mounts a fresh screen.
+  const key =
+    screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}:${visit}`;
   return (
     <div className="relative h-full">
       <AnimatePresence mode="wait" initial={false}>

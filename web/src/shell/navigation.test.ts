@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { encodeParams } from "@/platform/routes";
-import { litTab, screenOf } from "./navigation";
+import { litTab, reopensInPlace, screenOf } from "./navigation";
 
 test("tab routes, details and plugin routes are told apart; anything else is chat", () => {
   expect(screenOf("store")).toEqual({ kind: "tab", tab: "store" });
@@ -29,4 +29,11 @@ test("billing and a plugin keep the tab they were opened from", () => {
 
 test("a tab lights itself", () => {
   expect(litTab({ kind: "tab", tab: "profile" }, "chat")).toBe("profile");
+});
+
+test("a notification for the plugin on screen reopens it; a tab, a detail or another route does not", () => {
+  expect(reopensInPlace("apps/reminders", "apps/reminders")).toBe(true);
+  expect(reopensInPlace("chat", "chat")).toBe(false);
+  expect(reopensInPlace("activity", "activity")).toBe(false);
+  expect(reopensInPlace("apps/todo", "apps/reminders")).toBe(false);
 });
