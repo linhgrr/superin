@@ -36,7 +36,7 @@ jobs:
     env:
       TAG: ${{ github.sha }}  # 40-hex, safe to splice into the shell below
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the api image
         run: docker build -t "superin-api:$TAG" .
