@@ -28,13 +28,6 @@
 /* The modal scrim: black in both themes, so it is not in the theme blocks. Also on ::backdrop,
    which before Safari 17.4 inherits nothing from :root. */
 :root, ::backdrop { --c-scrim: #00000066; }
-/* iOS 26 shortens a Home Screen app's layout viewport by the status bar (WebKit 301108), so a fixed element's
-   bottom stops that far above the screen's. --vp-extend is the shortfall, for fixed elements to subtract from
-   their `bottom`: substituted there, its 100% is the viewport height. 0 in a browser tab; capped at the top inset,
-   since with an opaque status bar 100lvh can exceed the visible viewport (WebKit 316008). Prior art: frappe-ui#1284. */
-@media (display-mode: standalone) {
-  :root, ::backdrop { --vp-extend: calc(min(100lvh, 100% + env(safe-area-inset-top)) - 100%); }
-}
 /* Dark-system users get dark colours before JS sets data-theme. Keep this list equal to the dark block above. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
@@ -85,6 +78,14 @@
 }
 
 html, body { height: 100%; }
+/* iOS 26 gives a Home Screen app (viewport-fit=cover, black-translucent status bar) a viewport short of the screen
+   by the status bar while the page is shorter than the screen (WebKit 301108), and draws fixed content only down to
+   that short edge: a band of background showed under the app. A page as tall as the screen gets the full viewport,
+   so every fixed element then reaches the bottom by itself. The cap keeps an opaque status bar (top inset 0) from
+   scrolling the page by its height (WebKit 316008). Prior art: frappe-ui#1289, checked on the iOS 26.2 simulator. */
+@media (display-mode: standalone) {
+  html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+}
 body {
   background: var(--c-grouped);
   color: var(--c-label);
