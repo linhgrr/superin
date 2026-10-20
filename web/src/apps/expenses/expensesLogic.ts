@@ -2,9 +2,9 @@ import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent } from "@/platform/AppEntry";
 import { dayOrNull } from "@/platform/dates";
-import type { Locale } from "@/platform/i18n";
+import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
-import type { CategoryOut, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
+import type { CategoryDeleted, CategoryOut, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
 
@@ -46,6 +46,19 @@ export function lookOf(key: string, categories: readonly CategoryOut[], t: (key:
   const row = categories.find((c) => c.key === key) ?? categories.find((c) => c.key === OTHER_KEY);
   const shown = row?.key ?? key;
   return { label: row?.name ?? t(defaultLabelKey(shown)), emoji: row?.emoji ?? null, icon: defaultIcon(shown) };
+}
+
+/**
+ * The Undo snackbar's text once a category is deleted (ExpensesScreen.kt deleteCategory): "Category deleted" when it
+ * held no expenses, else how many moved and where, Other by its current name.
+ */
+export function categoryDeletedText(
+  deleted: CategoryDeleted, categories: readonly CategoryOut[], { t, plural }: Pick<Translator, "t" | "plural">,
+): string {
+  const moved = deleted.moved_expense_ids.length;
+  return moved === 0
+    ? t("expenses_category_deleted")
+    : plural("expenses_category_moved", moved, moved, lookOf(OTHER_KEY, categories, t).label);
 }
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });

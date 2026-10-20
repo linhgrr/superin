@@ -189,6 +189,16 @@ test("the month carries the user's categories and the switch", async () => {
   expect(content(c).customCategories).toBe(false);
 });
 
+// Not in the Kotlin file: there the generated model refuses the page; here a missing field would reach lookOf.
+test("a month from a server without categories reads as none, with adding off", async () => {
+  const { http } = await fakeHttp(() => json(200, { items: [], totals: [], previous_totals: [] }));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  expect(content(c).categories).toEqual([]);
+  expect(content(c).customCategories).toBe(false);
+});
+
 test("deleting a category hands back DELETE's body, and restoring posts exactly it", async () => {
   const log: string[] = [];
   const { http } = await fakeHttp(async (req) => {

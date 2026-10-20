@@ -122,27 +122,33 @@ export function ExpenseEditorSheet({
         <span id={categoryId} className="px-4 text-label-large text-label">{t("expenses_field_category")}</span>
         {/* No gap here: the add row brings its own, so it opens and closes with the row. */}
         <div className="flex flex-col">
-          {/* Wrapping, not scrolling: none hide off-screen. A chip comes and goes with the list, and the rest slide. */}
-          <div role="radiogroup" aria-labelledby={categoryId} className="flex flex-wrap gap-1 px-4">
-            <AnimatePresence initial={false} mode="popLayout">
-              {categories.map((category) => {
-                const look = lookOf(category.key, categories, t);
-                return (
-                  <motion.span key={category.key} {...fadeMotion} layout="position" className="flex">
-                    <CapsuleChip
-                      single
-                      selected={draft.category === category.key}
-                      onClick={() => onDraft({ ...draft, category: category.key })}
-                      label={look.label}
-                      icon={look.icon}
-                      emoji={look.emoji ?? undefined}
-                    />
-                  </motion.span>
-                );
-              })}
-              {/* A stored key is `[a-z0-9_]`, so a key with a space cannot collide with one. */}
+          {/* Wrapping, not scrolling: none hide off-screen. A chip comes and goes with the list, and the rest slide.
+              The radiogroup is `contents`, so "＋ Add", a toggle and no radio, sits after it, outside it, in the same
+              wrapping row. */}
+          {/* Relative: popLayout positions an outgoing chip in it. */}
+          <div className="relative flex flex-wrap gap-1 px-4">
+            <div role="radiogroup" aria-labelledby={categoryId} className="contents">
+              <AnimatePresence initial={false} mode="popLayout">
+                {categories.map((category) => {
+                  const look = lookOf(category.key, categories, t);
+                  return (
+                    <motion.span key={category.key} {...fadeMotion} layout="position" className="flex">
+                      <CapsuleChip
+                        single
+                        selected={draft.category === category.key}
+                        onClick={() => onDraft({ ...draft, category: category.key })}
+                        label={look.label}
+                        icon={look.icon}
+                        emoji={look.emoji ?? undefined}
+                      />
+                    </motion.span>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+            <AnimatePresence initial={false}>
               {canAddCategory && (
-                <motion.span key=" add" {...fadeMotion} layout="position" className="flex">
+                <motion.span key="add" {...fadeMotion} layout="position" className="flex">
                   <CapsuleChip selected={adding} onClick={() => setAdding(!adding)} label={addCategoryLabel(t)} />
                 </motion.span>
               )}

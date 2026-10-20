@@ -29,7 +29,7 @@ import {
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
 import {
-  comparisonOf, defaultCurrency, draftOf, draftToInputOrNull, draftToUpdate, draftValid, formatMoney, lookOf, OTHER_KEY,
+  categoryDeletedText, comparisonOf, defaultCurrency, draftOf, draftToInputOrNull, draftToUpdate, draftValid, formatMoney, lookOf, OTHER_KEY,
   relativeDay, type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -63,19 +63,25 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     return new ExpensesController(createExpensesApi(platform.http), undefined, day === null ? undefined : monthOf(day));
   });
   const state = useControllerState(c);
-  const { t, locale, plural } = useT();
+  const translator = useT();
+  const { t, locale } = translator;
   const snackbar = useSnackbar();
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
   const [editor, setEditor] = useState<ExpenseEditor | null>(null);
-  // The categories sheet, and whether it tried a write: only then is the standing error its own. The ref is what a
-  // write's callback reads, landing a round trip after the render that sent it.
+  // The categories sheet, and whether it tried a write: only then is the standing error its own.
   const [managing, setManaging] = useState(false);
-  const [categoryAttempted, setCategoryAttemptedState] = useState(false);
+  const [categoryAttempted, setCategoryAttempted] = useState(false);
+  // What a write's callback reads: it lands a round trip after the render that sent it, so its closure is stale.
   const categoryAttemptedNow = useRef(false);
-  const setCategoryAttempted = (attempted: boolean) => {
-    categoryAttemptedNow.current = attempted;
-    setCategoryAttemptedState(attempted);
-  };
+  // Before the ref's sync below, so it still reads the attempt the closing render dropped. A card's Edit closes the
+  // sheet while rendering, where the controller cannot be told; this forgets that attempt's failure as
+  // closeCategories does, so it does not resurface as a snackbar (a second errorShown after closeCategories is a no-op).
+  useEffect(() => {
+    if (!managing && categoryAttemptedNow.current) c.errorShown();
+  }, [managing, c]);
+  useEffect(() => {
+    categoryAttemptedNow.current = categoryAttempted;
+  }, [categoryAttempted]);
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   const items = data?.value.items;
@@ -110,9 +116,9 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const arrived = pendingEdit !== null ? items?.find((e) => e.id === pendingEdit) : undefined;
   if (arrived) {
     setPendingEdit(null);
-    // Sheets never stack: a card's Edit replaces the categories sheet.
+    // Sheets never stack: a card's Edit replaces the categories sheet (its attempt's failure is forgotten above).
     setManaging(false);
-    setCategoryAttemptedState(false);
+    setCategoryAttempted(false);
     openEditor(arrived);
   }
 
@@ -152,10 +158,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     c.deleteCategory(category.key, (deleted: CategoryDeleted) => {
       setManaging(false);
       setCategoryAttempted(false);
-      const moved = deleted.moved_expense_ids.length;
-      const text = moved === 0
-        ? t("expenses_category_deleted")
-        : plural("expenses_category_moved", moved, moved, lookOf(OTHER_KEY, categories, t).label);
+      const text = categoryDeletedText(deleted, categories, translator);
       snackbar.show({ text, action: { label: t("expenses_undo"), onClick: () => c.restoreCategory(deleted) }, long: true });
     });
   };

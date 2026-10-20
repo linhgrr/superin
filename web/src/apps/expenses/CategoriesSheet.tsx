@@ -7,6 +7,7 @@ import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { ConfirmDialog } from "@/platform/ui/Dialog";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
+import { GlideHeight } from "@/platform/ui/GlideHeight";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
 import { InsetTextField } from "@/platform/ui/InsetTextField";
@@ -90,7 +91,12 @@ export function CategoriesSheet({
   useEffect(() => {
     if (lost > 0) pageLost();
   }, [lost]);
-  const dirty = page !== null && (name !== (editing?.name ?? "") || emoji !== (editing?.emoji ?? ""));
+  // What the edit page last showed: a delete closes the sheet and the reload drops the row while it slides out, and
+  // the page must leave as it was (its Delete, glyph and placeholder) rather than change on the way.
+  const [lastEditing, setLastEditing] = useState(editing);
+  if (editing !== undefined && editing !== lastEditing) setLastEditing(editing);
+  const shownCategory = editing ?? (!open && lastEditing?.key === page ? lastEditing : undefined);
+  const dirty = page !== null && (name !== (shownCategory?.name ?? "") || emoji !== (shownCategory?.emoji ?? ""));
 
   const save = () => {
     if (page === null) return;
@@ -117,8 +123,9 @@ export function CategoriesSheet({
         }
       }}
     >
-      {/* The outgoing page only fades, and is hidden from assistive tech: one page is read aloud. */}
-      <div className="relative grid">
+      {/* The outgoing page only fades, and is hidden from assistive tech: one page is read aloud. The sheet's height
+          glides between the two pages' (AnimatedContent's size transform) rather than snapping. */}
+      <GlideHeight>
         <AnimatePresence mode="popLayout" initial={false}>
           {page === null ? (
             <FadeSwap key="list">
@@ -128,7 +135,7 @@ export function CategoriesSheet({
             <FadeSwap key={`edit:${page}`}>
               <CategoryEditPage
                 categoryKey={page}
-                category={editing}
+                category={shownCategory}
                 name={name}
                 onName={setName}
                 emoji={emoji}
@@ -142,7 +149,7 @@ export function CategoriesSheet({
             </FadeSwap>
           )}
         </AnimatePresence>
-      </div>
+      </GlideHeight>
       {/* Inside the sheet's DOM, as EditorSheet's own, so a tap on the dialog is not a press outside the sheet. */}
       <ConfirmDialog
         open={confirming && editing !== undefined}

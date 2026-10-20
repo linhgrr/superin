@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { ConfirmDialog } from "./Dialog";
+import { editorEscape } from "./editorEscape";
 import { Sheet } from "./Sheet";
 
 /**
@@ -14,8 +15,9 @@ import { Sheet } from "./Sheet";
  * @param onDismiss called once the sheet should go: a clean implicit dismissal, or Discard. The caller
  *   sets `open` false in response and keeps this mounted, so it slides out. That outside close does not
  *   reach Sheet's `onClosed`, so nothing here offers it.
- * @param onEscapeKeyDown seen first: a dialog of the caller's, nested in `children`, takes that Escape for itself
- *   with preventDefault, and then the sheet neither closes nor asks.
+ * @param onEscapeKeyDown seen after the sheet's own "Discard changes?" (while that is up, Escape is always its
+ *   Keep editing) and before the sheet acts: a dialog of the caller's nested in `children`, or a page of its own,
+ *   takes that Escape with preventDefault, and then the sheet neither closes nor asks.
  */
 export function EditorSheet({ open, title, dirty, onDismiss, onEscapeKeyDown, children }: {
   open: boolean;
@@ -40,13 +42,18 @@ export function EditorSheet({ open, title, dirty, onDismiss, onEscapeKeyDown, ch
       bare
       dismissible={!dirty}
       // Radix sees a document-level Escape before the nested dialog: while the dialog is up, that
-      // Escape is the dialog's, and reads as Keep editing.
+      // Escape is the dialog's, and reads as Keep editing. Only then is it the caller's.
       onEscapeKeyDown={(e) => {
-        onEscapeKeyDown?.(e);
-        if (e.defaultPrevented) return;
-        if (!confirmDiscard) return ask(e);
-        e.preventDefault();
-        setConfirmDiscard(false);
+        const outcome = editorEscape(confirmDiscard, dirty, () => {
+          onEscapeKeyDown?.(e);
+          return e.defaultPrevented;
+        });
+        if (outcome === "keepEditing") {
+          e.preventDefault();
+          setConfirmDiscard(false);
+        } else if (outcome === "askDiscard") {
+          ask(e);
+        }
       }}
       onPointerDownOutside={ask}
     >

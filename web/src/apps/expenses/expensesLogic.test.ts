@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
+import { makeTranslator } from "@/platform/strings";
 import type { CategoryOut } from "./expensesApi";
 import {
-  comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
+  categoryDeletedText, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
   expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, lookOf, nextEmoji, relativeDay, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -87,6 +88,22 @@ test("every tool in tools.py has a label", () => {
   for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete"]) {
     expect(expensesToolLabel(tool)).not.toBeNull();
   }
+});
+
+// ExpensesScreenTest.kt: the category Undo snackbar's text.
+test("deleting an empty category says so, and one with expenses says how many moved to Other by its current name", () => {
+  const en = makeTranslator("en");
+  const deleted = (moved: number) => ({
+    id: "a".repeat(24), position: 1, category: cats[1], moved_expense_ids: Array.from({ length: moved }, (_, i) => `e${i}`),
+    moved_limits: [],
+  });
+  expect(categoryDeletedText(deleted(0), cats, en)).toBe("Category deleted");
+  expect(categoryDeletedText(deleted(1), cats, en)).toBe("Moved 1 expense to Misc");
+  expect(categoryDeletedText(deleted(3), cats, en)).toBe("Moved 3 expenses to Misc");
+  // Other with no name of its own reads as its default label.
+  expect(categoryDeletedText(deleted(2), [{ key: "other", name: null, emoji: null, is_default: true }], en))
+    .toBe("Moved 2 expenses to Other");
+  expect(categoryDeletedText(deleted(2), cats, makeTranslator("vi"))).toBe("Đã chuyển 2 khoản chi vào Misc");
 });
 
 // ExpenseEditorTest.kt ExpenseDraft.of

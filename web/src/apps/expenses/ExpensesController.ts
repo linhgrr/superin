@@ -177,8 +177,9 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     const selectedCurrency = chosen !== null && codes.includes(chosen) ? chosen : mostFrequent(page.items);
     const value: ExpensesContent = {
       month: target, currentMonth: monthOf(this.today()), items: page.items, totals: page.totals,
-      previousTotals: page.previous_totals, selectedCurrency, categories: page.categories,
-      customCategories: page.custom_categories,
+      previousTotals: page.previous_totals, selectedCurrency,
+      // Read defensively: a server from before categories were the user's sends neither, and lookOf must not crash.
+      categories: page.categories ?? [], customCategories: page.custom_categories === true,
     };
     // Keep an error a mutation raised while this load was in flight.
     this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));
