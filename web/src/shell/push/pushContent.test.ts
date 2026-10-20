@@ -45,6 +45,12 @@ test("agent message with a blank title uses the fallback title", () => {
   expect(pushContent({ type: "agent_message", title: "  ", body: "some body" }, en.t).title).toBe(FALLBACK.title); // ifBlank
 });
 
+test("agent message with a blank body shows no body", () => {
+  expect(pushContent({ type: "agent_message", title: "Reminder", body: "" }, en.t).body).toBeNull();
+  expect(pushContent({ type: "agent_message", title: "Reminder", body: " \n" }, en.t).body).toBeNull();
+  expect(pushContent({ type: "agent_message", title: "Reminder" }, en.t).body).toBeNull();
+});
+
 // Web only.
 test("the fallback title is the real string, not its key", () => {
   expect(FALLBACK.title).toBe("Superin");

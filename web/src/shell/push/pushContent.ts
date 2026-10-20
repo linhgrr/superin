@@ -38,8 +38,13 @@ export function pushContent(
   notifiers: Readonly<Record<string, Notifier>> = NOTIFIERS,
 ): PushContent {
   if (data.type === "agent_message") {
-    // Already localized by the agent and shown verbatim; the composed path always opens Chat.
-    return { title: data.title?.trim() ? data.title : t("push_notification_fallback_title"), body: data.body ?? null, route: "chat" };
+    // Already localized by the agent and shown verbatim; the composed path always opens Chat. A blank body is
+    // no body, as Android skips setContentText for it.
+    return {
+      title: data.title?.trim() ? data.title : fallbackContent(t).title,
+      body: data.body?.trim() ? data.body : null,
+      route: "chat",
+    };
   }
   const appId = data.app_id;
   const n = appId !== undefined && Object.hasOwn(notifiers, appId) ? notifiers[appId](data) : null;
