@@ -118,7 +118,7 @@ export type EntryCard = {
 };
 
 /** Kotlin's LocalDate.parse: an ISO day that is on the calendar (no Feb 30th). */
-const dayOrNull = (s: string | undefined): string | null =>
+export const dayOrNull = (s: string | undefined): string | null =>
   s !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s ? s : null;
 
 /** null for anything that is not a well-formed Journal card; the caller then draws the default card. */
