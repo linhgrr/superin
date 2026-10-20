@@ -21,6 +21,10 @@ private const val EXPENSES_PATH = "/v1/apps/expenses/expenses"
 internal val EXPENSES_MESSAGES = mapOf(
     "expenses_not_found" to UserMessage(R.string.expenses_not_found),
     "expenses_unknown_category" to UserMessage(R.string.expenses_unknown_category),
+    "expenses_custom_categories_off" to UserMessage(R.string.expenses_custom_categories_off),
+    "expenses_category_name_required" to UserMessage(R.string.expenses_category_name_required),
+    "expenses_category_limit" to UserMessage(R.string.expenses_category_limit),
+    "expenses_category_locked" to UserMessage(R.string.expenses_category_locked),
 )
 
 // Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:

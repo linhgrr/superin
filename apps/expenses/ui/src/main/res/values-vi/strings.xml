@@ -5,6 +5,10 @@
     <string name="expenses_tool_list">Đã xem các khoản chi</string>
     <string name="expenses_not_found">Khoản chi này không còn nữa.</string>
     <string name="expenses_unknown_category">Danh mục này không còn nữa.</string>
+    <string name="expenses_custom_categories_off">Sắp có thể tạo danh mục mới.</string>
+    <string name="expenses_category_name_required">Hãy đặt tên cho danh mục.</string>
+    <string name="expenses_category_limit">Bạn đã có số danh mục tối đa.</string>
+    <string name="expenses_category_locked">Không xoá được danh mục Khác.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
     <string name="expenses_category_shopping">Mua sắm</string>

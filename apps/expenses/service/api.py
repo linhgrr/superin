@@ -4,10 +4,23 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from server.sdk import AppContext, AppError, get_app_context
 
-from .categories import OTHER, category_keys, custom_categories_on, require_key, to_category_out, user_categories
+from .categories import (
+    OTHER,
+    category_keys,
+    create_category,
+    custom_categories_on,
+    delete_category,
+    require_key,
+    restore_category,
+    to_category_out,
+    update_category,
+    user_categories,
+)
 from .ledger import month_range, previous_month, totals
 from .models import (
     MONTH_PATTERN,
+    CategoryDeleted,
+    CategoryIn,
     CategoryOut,
     Expense,
     ExpenseIn,
@@ -29,6 +42,29 @@ MONTH_CAP = 500
 @router.get("/categories", response_model=list[CategoryOut])
 async def read_categories(ctx: AppContext = Ctx) -> list[CategoryOut]:
     return [to_category_out(r) for r in await user_categories(ctx)]
+
+
+CategoryPath = Annotated[str, Path(pattern=r"^[a-z0-9_]{1,32}$")]
+
+
+@router.post("/categories", response_model=CategoryOut, status_code=201)
+async def add_category(body: CategoryIn, ctx: AppContext = Ctx) -> CategoryOut:
+    return to_category_out(await create_category(ctx, body))
+
+
+@router.put("/categories/{key}", response_model=CategoryOut)
+async def put_category(key: CategoryPath, body: CategoryIn, ctx: AppContext = Ctx) -> CategoryOut:
+    return to_category_out(await update_category(ctx, key, body))
+
+
+@router.delete("/categories/{key}", response_model=CategoryDeleted)
+async def remove_category(key: CategoryPath, ctx: AppContext = Ctx) -> CategoryDeleted:
+    return await delete_category(ctx, key)
+
+
+@router.post("/categories/{key}/restore", response_model=CategoryOut)
+async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: AppContext = Ctx) -> CategoryOut:
+    return to_category_out(await restore_category(ctx, key, body))
 
 
 @router.get("/expenses", response_model=ExpenseMonth)

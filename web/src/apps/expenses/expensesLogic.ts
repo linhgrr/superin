@@ -15,6 +15,10 @@ export const EXPENSES_ACCENT: Accent = "sky";
 export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_not_found: { key: "expenses_not_found" },
   expenses_unknown_category: { key: "expenses_unknown_category" },
+  expenses_custom_categories_off: { key: "expenses_custom_categories_off" },
+  expenses_category_name_required: { key: "expenses_category_name_required" },
+  expenses_category_limit: { key: "expenses_category_limit" },
+  expenses_category_locked: { key: "expenses_category_locked" },
 };
 
 /** The server's category codes (apps/expenses/service/models.py `Category`), in its order (ExpenseCategory.kt). */
