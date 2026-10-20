@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import {
-  categoryOf, defaultCurrency, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid, expenseCardOf, formatMoney,
+  categoryOf, comparisonOf, defaultCurrency, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid, expenseCardOf, formatMoney,
   relativeDay, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -118,4 +118,15 @@ test("params parse into the card, and a card missing a key or with a bad date fa
   expect(expenseCardOf({ ...card, params: { ...params, spentOn: "yesterday" } })).toBeNull();
   expect(expenseCardOf({ ...card, params: { ...params, amount: "lots" } })).toBeNull();
   expect(expenseCardOf({ ...card, params: undefined })).toBeNull();
+});
+
+// ExpensesScreen.kt comparisonText: BigDecimal subtraction, never a float.
+test("the comparison is the exact difference with the previous month, and an unchanged month has none", () => {
+  expect(comparisonOf("616.50", "520.30")).toEqual({ down: false, amount: "96.20" });
+  expect(comparisonOf("616.50", "700.00")).toEqual({ down: true, amount: "83.50" });
+  expect(comparisonOf("616.50", "616.5")).toBeNull();
+  expect(comparisonOf("0.3", "0.1")).toEqual({ down: false, amount: "0.2" });
+  expect(comparisonOf("12345678901234567.15", "0.05")).toEqual({ down: false, amount: "12345678901234567.10" });
+  expect(comparisonOf("1E+2", "50000")).toEqual({ down: true, amount: "49900" });
+  expect(comparisonOf("50000", "1.5E-1")).toEqual({ down: false, amount: "49999.85" });
 });

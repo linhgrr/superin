@@ -96,6 +96,30 @@ export const draftOf = (e: Expense): ExpenseDraft =>
 export const defaultCurrency = (recent: readonly string[], locale: Locale): string =>
   recent[0] ?? (locale === "vi" ? "VND" : "USD");
 
+/** A server decimal string as BigDecimal's unscaled value and scale: "1.5E-1" is 15 at scale 2. */
+function decimalOf(s: string): { unscaled: bigint; scale: number } {
+  const [, sign, whole, fraction = "", exponent = "0"] = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s.trim()) ?? [];
+  const unscaled = BigInt(`${whole ?? ""}${fraction}` || "0");
+  return { unscaled: sign === "-" ? -unscaled : unscaled, scale: fraction.length - Number(exponent) };
+}
+
+/**
+ * ExpensesScreen.kt comparisonText's arithmetic: `current - previous` exactly, as BigDecimal subtracts, and
+ * `amount` its absolute value as toPlainString writes it (the larger scale, never below 0). null when the two are
+ * equal: an unchanged month has no direction to point, and "↑ $0.00" would read as a rise.
+ */
+export function comparisonOf(current: string, previous: string): { down: boolean; amount: string } | null {
+  const a = decimalOf(current);
+  const b = decimalOf(previous);
+  const scale = Math.max(a.scale, b.scale, 0);
+  const at = (d: { unscaled: bigint; scale: number }) => d.unscaled * BigInt(10) ** BigInt(scale - d.scale);
+  const difference = at(a) - at(b);
+  if (difference === BigInt(0)) return null;
+  const digits = (difference < BigInt(0) ? -difference : difference).toString().padStart(scale + 1, "0");
+  const amount = scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return { down: difference < BigInt(0), amount };
+}
+
 /** The full row as a create/restore body: Undo puts back exactly what was deleted. */
 export const expenseToInput = (e: Expense): ExpenseIn =>
   ({ amount: e.amount, currency: e.currency, title: e.title, category: e.category, spent_on: e.spent_on });
@@ -113,7 +137,7 @@ export type ExpenseCard = {
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const decimalOrNull = (s: string | undefined): string | null => (s !== undefined && DECIMAL.test(s) ? s : null);
 /** Kotlin's LocalDate.parse: an ISO day that is on the calendar (no Feb 30th). */
-const dayOrNull = (s: string | undefined): string | null =>
+export const dayOrNull = (s: string | undefined): string | null =>
   s !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s ? s : null;
 
 /** null for anything that is not a well-formed Expenses card; the caller then draws the default card. */
