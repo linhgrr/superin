@@ -1,0 +1,144 @@
+import { addMonths, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
+import { PluginController } from "@/platform/PluginController";
+import { refreshing } from "@/platform/screenState";
+import type { CurrencyTotal, Expense, ExpenseIn, ExpenseMonth, ExpensesApi, ExpenseUpdate } from "./expensesApi";
+import { EXPENSES_MESSAGES, expenseToInput } from "./expensesLogic";
+
+/**
+ * One month ("YYYY-MM") of expenses as the server sums it. Totals are never recomputed here: a mutation reloads the
+ * month (<= 500 rows, unpaginated), so the screen and the server cannot disagree about a sum.
+ */
+export type ExpensesContent = {
+  month: string; currentMonth: string; items: Expense[]; totals: CurrencyTotal[];
+  previousTotals: CurrencyTotal[]; selectedCurrency: string | null;
+};
+
+export const currencies = (c: ExpensesContent): string[] => c.totals.map((t) => t.currency);
+export const selectedTotal = (c: ExpensesContent): CurrencyTotal | null =>
+  c.totals.find((t) => t.currency === c.selectedCurrency) ?? null;
+export const previousTotal = (c: ExpensesContent): CurrencyTotal | null =>
+  c.previousTotals.find((t) => t.currency === c.selectedCurrency) ?? null;
+export const canGoNext = (c: ExpensesContent): boolean => c.month < c.currentMonth;
+
+/** The currency most of `items` are in; the first to reach that count on a tie, as Kotlin's eachCount().maxBy. */
+function mostFrequent(items: readonly Expense[]): string | null {
+  const counts = new Map<string, number>();
+  for (const e of items) counts.set(e.currency, (counts.get(e.currency) ?? 0) + 1);
+  let best: string | null = null;
+  for (const [code, n] of counts) if (best === null || n > counts.get(best)!) best = code;
+  return best;
+}
+
+/** ExpensesViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"). */
+export class ExpensesController extends PluginController<ExpensesContent> {
+  private month: string;
+  private chosenCurrency: string | null = null;
+  // The write in flight, if any; see mutate().
+  private writing = false;
+
+  constructor(
+    private readonly api: ExpensesApi,
+    private readonly today: () => string = () => ymdIn(Date.now(), deviceTimeZone()),
+  ) {
+    super(EXPENSES_MESSAGES);
+    this.month = monthOf(today());
+  }
+
+  refresh(): void {
+    this.updateState(refreshing);
+    this.load(true);
+  }
+
+  /** A future month is clamped to the current one: an expense is money already spent. */
+  showMonth(target: string): void {
+    const current = monthOf(this.today());
+    const clamped = target < current ? target : current;
+    if (clamped === this.month && this.state.kind === "data") return;
+    this.month = clamped;
+    this.refresh();
+  }
+
+  previousMonth(): void {
+    this.showMonth(addMonths(this.month, -1));
+  }
+
+  nextMonth(): void {
+    this.showMonth(addMonths(this.month, 1));
+  }
+
+  selectCurrency(code: string): void {
+    this.chosenCurrency = code;
+    this.updateState((s) => (s.kind === "data" ? { ...s, value: { ...s.value, selectedCurrency: code } } : s));
+  }
+
+  create(input: ExpenseIn, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.create(input)), onSuccess);
+  }
+
+  update(id: string, input: ExpenseUpdate, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.update(id, input)), onSuccess);
+  }
+
+  /** `onDeleted` gets the row DELETE returned; Undo restores that one, not `e`. */
+  delete(e: Expense, onDeleted?: (row: Expense) => void): void {
+    this.mutate(async (signal) => {
+      const row = await this.api.delete(e.id);
+      if (!signal.aborted) onDeleted?.(row);
+    });
+  }
+
+  restore(row: Expense): void {
+    this.mutate(async () => void (await this.api.restore(row.id, expenseToInput(row))));
+  }
+
+  /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
+  private load(reload: boolean): void {
+    const target = this.month;
+    void this.launchLoad(async (signal) => {
+      let page: ExpenseMonth;
+      try {
+        page = await this.api.month(target);
+      } catch (e) {
+        // A failed switch leaves the old month on screen; month must keep matching it. A load a newer one
+        // replaced resets nothing: Kotlin cancels it, and the newer load owns `month` now.
+        if (!signal.aborted && this.state.kind === "data") this.month = this.state.value.month;
+        throw e;
+      }
+      if (signal.aborted) return;
+      this.show(target, page);
+    }, { reload });
+  }
+
+  /**
+   * A mutation is never aborted by a month switch: the write may already have happened. Its reload goes through
+   * load(), which supersedes any older GET in flight so that the newest month wins. One at a time: a write while
+   * another is in flight is dropped, so a double tap on Save cannot POST the same expense twice. A failed write
+   * reloads nothing and runs no `onSuccess`; a disposed scope reloads nothing: the screen is gone.
+   */
+  private mutate(call: (signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
+    if (this.writing) return;
+    this.writing = true;
+    void this.guarded(async (signal) => {
+      try {
+        await call(signal);
+      } finally {
+        this.writing = false;
+      }
+      if (signal.aborted) return;
+      onSuccess?.();
+      this.load(false);
+    });
+  }
+
+  private show(target: string, page: ExpenseMonth): void {
+    const codes = page.totals.map((t) => t.currency);
+    const chosen = this.chosenCurrency;
+    const selectedCurrency = chosen !== null && codes.includes(chosen) ? chosen : mostFrequent(page.items);
+    const value: ExpensesContent = {
+      month: target, currentMonth: monthOf(this.today()), items: page.items, totals: page.totals,
+      previousTotals: page.previous_totals, selectedCurrency,
+    };
+    // Keep an error a mutation raised while this load was in flight.
+    this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));
+  }
+}

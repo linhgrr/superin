@@ -1,0 +1,335 @@
+import { expect, test } from "vitest";
+import { envelope, fakeHttp, flush, json } from "@/platform/fakeHttp";
+import type { ScreenState } from "@/platform/screenState";
+import { createExpensesApi, type CurrencyTotal, type Expense } from "./expensesApi";
+import { canGoNext, currencies, ExpensesController, selectedTotal, type ExpensesContent } from "./ExpensesController";
+
+const month = (items: Expense[]) => json(200, {
+  items,
+  totals: [...new Set(items.map((e) => e.currency))].map((currency) => ({ currency, total: "10", by_category: [] })),
+  previous_totals: [],
+});
+const data = (c: ExpensesController): Extract<ScreenState<ExpensesContent>, { kind: "data" }> => {
+  const s = c.getState();
+  if (s.kind !== "data") throw new Error(`expected data, was ${JSON.stringify(s)}`);
+  return s;
+};
+const content = (c: ExpensesController) => data(c).value;
+const clock = () => "2026-10-05";
+
+test("first load reads the current month from the injected clock", async () => {
+  const { http, seen } = await fakeHttp(() => month([]));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  expect(seen).toHaveLength(1);
+  expect(new URL(seen[0].url).searchParams.get("month")).toBe("2026-10");
+  expect(data(c).value.month).toBe("2026-10");
+  expect(canGoNext(content(c))).toBe(false);
+});
+
+// The rest of ExpensesViewModelTest.kt, over its fake backend.
+
+const EXPENSES = "/v1/apps/expenses/expenses";
+
+/** A row as the server writes it. */
+const row = (id: string, amount: string, currency = "USD", day = "2026-10-05", category: Expense["category"] = "food"): Expense =>
+  ({ id, amount, currency, title: `T${id}`, category, spent_on: day, created_at: "2026-10-05T00:00:00Z" });
+const page = (items: Expense[], totals: CurrencyTotal[] = [], previous: CurrencyTotal[] = []) =>
+  ({ items, totals, previous_totals: previous });
+const total = (currency: string, amount: string): CurrencyTotal =>
+  ({ currency, total: amount, by_category: [{ category: "food", total: amount }] });
+
+/**
+ * Answers GET ?month=YYYY-MM from `months` (an unknown month is empty), every write with `write`, and logs every
+ * request as "METHOD path?query body".
+ */
+async function server(months: Record<string, ReturnType<typeof page>> = {}, write: Expense = row("x", "1")) {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search} ${await req.text()}`.trim());
+    return json(200, req.method === "GET" ? (months[url.searchParams.get("month") ?? ""] ?? page([])) : write);
+  });
+  const gets = () => log.filter((l) => l.startsWith("GET"));
+  return { c: new ExpensesController(createExpensesApi(http), clock), log, gets };
+}
+
+test("the selected currency defaults to the one with the most expenses", async () => {
+  const { c } = await server({
+    "2026-10": page([row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")], [total("USD", "5"), total("VND", "70000")]),
+  });
+  c.refresh();
+  await flush();
+  expect(content(c).selectedCurrency).toBe("VND");
+  expect(currencies(content(c))).toEqual(["USD", "VND"]);
+  expect(selectedTotal(content(c))?.total).toBe("70000");
+});
+
+test("a chosen currency survives a reload when the month still has it, and falls back when it does not", async () => {
+  const both = page([row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")], [total("USD", "5"), total("VND", "70000")]);
+  const vndOnly = page([row("4", "10", "VND", "2026-09-01")], [total("VND", "10")]);
+  const { c } = await server({ "2026-10": both, "2026-09": vndOnly });
+  c.refresh();
+  await flush();
+
+  c.selectCurrency("USD");
+  c.refresh();
+  await flush();
+  expect(content(c).selectedCurrency).toBe("USD");
+
+  c.previousMonth();
+  await flush();
+  expect(content(c).selectedCurrency).toBe("VND");
+});
+
+test("an empty month has no selected currency", async () => {
+  const { c } = await server();
+  c.refresh();
+  await flush();
+  expect(content(c).selectedCurrency).toBeNull();
+  expect(selectedTotal(content(c))).toBeNull();
+});
+
+test("previousMonth then nextMonth navigates, and nextMonth never passes the current month", async () => {
+  const { c, gets } = await server();
+  c.refresh();
+  await flush();
+
+  c.previousMonth();
+  await flush();
+  c.nextMonth();
+  await flush();
+  c.nextMonth();
+  await flush();
+
+  expect(gets().map((g) => g.split("month=")[1].slice(0, 7))).toEqual(["2026-10", "2026-09", "2026-10"]);
+});
+
+test("showMonth clamps a future month to the current one", async () => {
+  const { c, gets } = await server();
+  c.showMonth("2027-01");
+  await flush();
+  expect(content(c).month).toBe("2026-10");
+  expect(gets()).toHaveLength(1);
+  expect(gets()[0]).toContain("month=2026-10");
+});
+
+test("create posts and then reloads the month, so totals are the server's", async () => {
+  const reloaded = page([row("1", "14.00")], [total("USD", "14.00")]);
+  const { c, log } = await server({ "2026-10": reloaded }, row("1", "14.00"));
+  let done = 0;
+
+  c.create({ amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05" }, () => done++);
+  await flush();
+
+  const posts = log.filter((l) => l.startsWith("POST"));
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toContain(`"amount":"14.00"`);
+  expect(log.at(-1)?.startsWith("GET")).toBe(true);
+  expect(selectedTotal(content(c))?.total).toBe("14.00");
+  expect(done).toBe(1);
+});
+
+test("delete then restore puts the same row back under its id", async () => {
+  const bills = row("id1", "14.00", "USD", "2026-10-05", "bills");
+  // What the server answers for DELETE: the row as last edited, which is not what `expense` holds.
+  const edited = row("id1", "20.00", "USD", "2026-10-05", "bills");
+  let deleted = false;
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
+    if (req.method === "DELETE") deleted = true;
+    if (req.method === "POST") deleted = false;
+    if (req.method === "GET") return json(200, page(deleted ? [] : [bills]));
+    return json(200, req.method === "DELETE" ? edited : bills);
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  const [e] = content(c).items;
+
+  let removed: Expense | null = null;
+  c.delete(e, (r) => (removed = r));
+  await flush();
+  expect(content(c).items).toEqual([]);
+  c.restore(removed!);
+  await flush();
+
+  expect(log.some((l) => l.startsWith(`DELETE ${EXPENSES}/id1`))).toBe(true);
+  const restores = log.filter((l) => l.includes("/id1/restore"));
+  expect(restores).toHaveLength(1);
+  expect(restores[0].startsWith("POST")).toBe(true);
+  for (const part of [`amount":"20.00`, `currency":"USD`, `title":"Tid1`, `category":"bills`, `spent_on":"2026-10-05`]) {
+    expect(restores[0]).toContain(part);
+  }
+  expect(content(c).items.map((i) => i.id)).toEqual(["id1"]);
+});
+
+test("a failed month switch leaves the month matching what is on screen", async () => {
+  const gets: string[] = [];
+  const { http } = await fakeHttp((req) => {
+    const m = new URL(req.url).searchParams.get("month") ?? "";
+    gets.push(m);
+    return m === "2026-10" ? json(200, page([row("1", "1")])) : envelope("internal_error", 500);
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+
+  c.previousMonth();
+  await flush();
+  expect(content(c).month).toBe("2026-10");
+  c.previousMonth();
+  await flush();
+
+  expect(gets).toEqual(["2026-10", "2026-09", "2026-09"]);
+});
+
+test("a mutation is never cancelled by a month switch, and the newest month wins", async () => {
+  const held = Promise.withResolvers<void>();
+  let posts = 0;
+  const { http } = await fakeHttp(async (req) => {
+    if (req.method === "POST") {
+      posts++;
+      await held.promise;
+      return json(200, row("1", "1"));
+    }
+    const m = new URL(req.url).searchParams.get("month");
+    return json(200, page([row(`in-${m}`, "1", "USD", `${m}-01`)]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let done = 0;
+
+  c.create({ amount: "1", currency: "USD", title: "T", category: "food", spent_on: "2026-10-05" }, () => done++);
+  await flush();
+  c.showMonth("2026-09");
+  await flush();
+  held.resolve();
+  await flush();
+
+  expect(done).toBe(1);
+  expect(posts).toBe(1);
+  expect(content(c).month).toBe("2026-09");
+  expect(content(c).items.map((i) => i.id)).toEqual(["in-2026-09"]);
+});
+
+test("a second write while one is in flight is ignored, so a double tap records one expense", async () => {
+  const held = Promise.withResolvers<void>();
+  let posts = 0;
+  const { http } = await fakeHttp(async (req) => {
+    if (req.method !== "POST") return json(200, page([]));
+    posts++;
+    await held.promise;
+    return json(200, row("1", "14.00"));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  const lunch = { amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05" } as const;
+  let done = 0;
+
+  c.create(lunch, () => done++);
+  await flush();
+  c.create(lunch, () => done++);
+  await flush();
+  held.resolve();
+  await flush();
+
+  expect(posts).toBe(1);
+  expect(done).toBe(1);
+  // Released once it lands: the next write goes through.
+  c.create(lunch, () => done++);
+  await flush();
+  expect(posts).toBe(2);
+});
+
+test("a failed mutation keeps the list and carries the plugin message", async () => {
+  const { http } = await fakeHttp((req) =>
+    req.method === "GET" ? json(200, page([row("1", "14.00")])) : envelope("expenses_not_found", 404));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let done = false;
+
+  c.update("1", { title: "New" }, () => (done = true));
+  await flush();
+
+  const state = data(c);
+  expect(state.value.items.map((i) => i.id)).toEqual(["1"]);
+  expect(state.error).toEqual({ key: "expenses_not_found" });
+  expect(done).toBe(false);
+});
+
+test("a first load that fails is Error, and refreshIfUnloaded retries it", async () => {
+  let fail = true;
+  const { http } = await fakeHttp(() => (fail ? envelope("internal_error", 500) : json(200, page([row("1", "1")]))));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+
+  c.refresh();
+  await flush();
+  expect(c.getState().kind).toBe("error");
+
+  fail = false;
+  c.refreshIfUnloaded();
+  await flush();
+  expect(content(c).items.map((i) => i.id)).toEqual(["1"]);
+});
+
+test("a month switch that lands after a newer one is dropped", async () => {
+  const held = Promise.withResolvers<void>();
+  const { http } = await fakeHttp(async (req) => {
+    const m = new URL(req.url).searchParams.get("month");
+    if (m === "2026-09") await held.promise;
+    return json(200, page([row(`in-${m}`, "1", "USD", `${m}-01`)]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+
+  c.showMonth("2026-09");
+  await flush();
+  c.showMonth("2026-08");
+  await flush();
+  held.resolve();
+  await flush();
+
+  expect(content(c).month).toBe("2026-08");
+  expect(content(c).items.map((i) => i.id)).toEqual(["in-2026-08"]);
+});
+
+// Not in the Kotlin file: there a superseded load is cancelled, so its failure never runs the month reset. Here
+// the fetch runs on, so the reset itself must skip a load a newer one replaced.
+test("a superseded month switch that fails does not pull the month back", async () => {
+  const sep = Promise.withResolvers<void>();
+  const aug = Promise.withResolvers<void>();
+  const { http } = await fakeHttp(async (req) => {
+    const m = new URL(req.url).searchParams.get("month");
+    if (m === "2026-09") {
+      await sep.promise;
+      return envelope("internal_error", 500);
+    }
+    if (m === "2026-08") await aug.promise;
+    return json(200, page([row(`in-${m}`, "1", "USD", `${m}-01`)]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+
+  c.showMonth("2026-09");
+  await flush();
+  c.showMonth("2026-08");
+  await flush();
+  // September fails while August is still out and October still on screen.
+  sep.resolve();
+  await flush();
+  aug.resolve();
+  await flush();
+  c.previousMonth();
+  await flush();
+
+  expect(content(c).month).toBe("2026-07");
+  expect(data(c).error).toBeUndefined();
+});
