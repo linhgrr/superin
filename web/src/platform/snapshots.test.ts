@@ -72,3 +72,12 @@ test("a snapshot can be forgotten on its own", async () => {
   await deleteSnapshot("a");
   expect([...saved.keys()]).toEqual(["b"]);
 });
+
+test("a snapshot of another version reads as none and is pruned", async () => {
+  const saved = memSnapshots();
+  await writeSnapshot("todo", 1);
+  saved.set("old-shape", { ...(saved.get("todo") as object), v: 0 });
+  expect(await readSnapshot("old-shape")).toBeUndefined();
+  await pruneSnapshots();
+  expect([...saved.keys()]).toEqual(["todo"]);
+});

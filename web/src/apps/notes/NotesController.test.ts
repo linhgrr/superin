@@ -425,3 +425,20 @@ test("only the unfiltered list is saved, without its Load more", async () => {
   await flush();
   expect(saved.size).toBe(0);
 });
+
+test("a load that lands during the search debounce saves the unfiltered list without the typed search", async () => {
+  const saved = memSnapshots();
+  const gate = Promise.withResolvers<void>();
+  const { http } = await fakeHttp(async () => {
+    await gate.promise;
+    return page([note("1")]);
+  });
+  const c = new NotesController(createNotesApi(http));
+  c.refresh();
+  await flush();
+  c.search("milk");
+  gate.resolve();
+  await flush();
+  expect(saved.get("notes")).toMatchObject({ value: { notes: [{ id: "1" }], query: "", tag: null } });
+  c.dispose();
+});

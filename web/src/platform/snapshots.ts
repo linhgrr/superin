@@ -9,7 +9,11 @@ import { clear, createStore, delMany, entries, get, set, type UseStore } from "i
  */
 export const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-type Saved = { savedAt: number; value: unknown };
+/** Bump it whenever a snapshotted content type changes shape: a copy of another version reads as none and is pruned,
+ *  so a deploy never paints an old-shape copy that its screen cannot render. */
+const SNAPSHOT_VERSION = 1;
+
+type Saved = { v: number; savedAt: number; value: unknown };
 
 /** The five idb-keyval calls this file makes; tests install a Map-backed one (node has no IndexedDB). */
 export type SnapshotTable = {
@@ -49,10 +53,10 @@ export const canSnapshot = (): boolean => table !== idbTable || typeof indexedDB
 export const snapshotEpoch = (): number => epoch;
 
 const fresh = (s: unknown): s is Saved =>
-  typeof s === "object" && s !== null && typeof (s as Saved).savedAt === "number" &&
+  typeof s === "object" && s !== null && (s as Saved).v === SNAPSHOT_VERSION && typeof (s as Saved).savedAt === "number" &&
   Date.now() - (s as Saved).savedAt < SNAPSHOT_MAX_AGE_MS;
 
-/** What was saved under `key`, or undefined: nothing saved, saved 7 days ago or more, or IndexedDB failed. */
+/** What was saved under `key`, or undefined: nothing saved, saved 7 days ago or more, by another version, or IndexedDB failed. */
 export async function readSnapshot<T>(key: string): Promise<T | undefined> {
   if (!canSnapshot()) return undefined;
   try {
@@ -67,7 +71,7 @@ export async function readSnapshot<T>(key: string): Promise<T | undefined> {
 export async function writeSnapshot(key: string, value: unknown, since = epoch): Promise<void> {
   if (since !== epoch || !canSnapshot()) return;
   try {
-    await table.set(key, { savedAt: Date.now(), value });
+    await table.set(key, { v: SNAPSHOT_VERSION, savedAt: Date.now(), value } satisfies Saved);
   } catch {}
 }
 
@@ -87,7 +91,7 @@ export async function clearSnapshots(): Promise<void> {
   } catch {}
 }
 
-/** Deletes every snapshot past its age, and anything that is not one: once per boot, so nothing unshowable is kept. */
+/** Deletes every snapshot past its age or of another version, and anything that is not one: once per boot, so nothing unshowable is kept. */
 export async function pruneSnapshots(): Promise<void> {
   try {
     const stale = (await table.entries()).filter(([, s]) => !fresh(s)).map(([k]) => k);
