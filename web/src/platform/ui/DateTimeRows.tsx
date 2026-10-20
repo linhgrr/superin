@@ -19,7 +19,14 @@ function PickerRow({ label, shown, separator, children }: {
   return (
     <div className="relative flex min-h-12 items-center gap-2 px-4 py-3">
       {separator && <div aria-hidden className="absolute start-4 end-0 top-0 h-px bg-hairline" />}
-      <span aria-hidden className="min-w-0 flex-1 text-body-large text-label">{label}</span>
+      {/* The label may change in place too (Reminders' "Starts on" becomes "Date"): it cross-fades as the value does. */}
+      <span aria-hidden className="relative grid min-w-0 flex-1">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span key={label} {...fadeMotion} className="text-body-large text-label">
+            {label}
+          </motion.span>
+        </AnimatePresence>
+      </span>
       {/* A change cross-fades the value, so a pick reads as a change, not a redraw. */}
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span key={shown} aria-hidden {...fadeMotion} className="shrink-0 text-body-large text-tint">

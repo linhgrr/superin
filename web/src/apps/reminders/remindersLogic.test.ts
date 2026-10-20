@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
-import { formatTime } from "@/platform/dates";
+import { formatDate, formatTime } from "@/platform/dates";
 import { makeTranslator } from "@/platform/i18n";
 import type { Reminder } from "./remindersApi";
-import { nextFireText, reminderCardOf, reminderSummary, remindersNotification, repeatSummary } from "./remindersLogic";
+import { cardWhen, nextFireText, reminderCardOf, reminderSummary, remindersNotification, repeatSummary } from "./remindersLogic";
 
 const zone = "Asia/Ho_Chi_Minh";
+const DAY = 86_400_000;
 const en = makeTranslator("en");
 const vi = makeTranslator("vi");
 const reminder = (repeat: Reminder["repeat"], at: string | null = null): Reminder =>
@@ -77,4 +78,18 @@ test("params become the card, a repeat included", () => {
   });
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: {} })).toBeNull();
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: { reminderId: "r1" } })).toBeNull();
+});
+// The when line of RemindersChatCardTest.kt's two rendering titles; the card draws exactly this string.
+test("the card shows when it fires next and how it repeats", () => {
+  const now = 1_789_200_000_000; // 2026-09-12 15:00 in Ho Chi Minh
+  const next = 1_789_291_800_000; // 2026-09-13 16:30
+  expect(cardWhen(next, now, en, zone)).toBe(en.t("reminders_card_when", "Tomorrow", formatTime("16:30", "en")));
+  expect(cardWhen(next, now, vi, zone)).toBe(vi.t("reminders_card_when", "Ngày mai", formatTime("16:30", "vi")));
+  // Further out within the week, the day count; a week or more, the date.
+  expect(cardWhen(next + 2 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", "In 3 days", formatTime("16:30", "en")));
+  expect(cardWhen(next + 7 * DAY, now, en, zone)).toBe(en.t("reminders_card_when", formatDate("2026-09-20", "en"), formatTime("16:30", "en")));
+});
+test("a moment already past shows its date, not a relative span", () => {
+  const next = 1_789_291_800_000;
+  expect(cardWhen(next, next + 3 * DAY, en, zone)).toBe(en.t("reminders_card_when", formatDate("2026-09-13", "en"), formatTime("16:30", "en")));
 });
