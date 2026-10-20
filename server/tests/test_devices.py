@@ -99,3 +99,19 @@ async def test_register_drops_an_unknown_timezone_to_none(client):
     assert r.status_code == 204
     device = await Device.find_one(Device.fcm_token == "tok-2")
     assert device.timezone is None
+
+
+async def test_a_web_client_registers_its_token_as_web(client):
+    payload = {"fcm_token": "web-token", "platform": "web", "locale": "vi-VN", "timezone": "Asia/Ho_Chi_Minh"}
+
+    response = await client.post("/v1/devices", json=payload, headers=auth_headers("user-a"))
+
+    assert response.status_code == 204
+    device = await Device.find_one(Device.fcm_token == "web-token")
+    assert device is not None
+    assert (device.user_id, device.platform, device.locale, device.timezone) == (
+        "user-a",
+        "web",
+        "vi-VN",
+        "Asia/Ho_Chi_Minh",
+    )
