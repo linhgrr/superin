@@ -174,7 +174,7 @@ export function ProfileScreen({
             headline in red: the group's last row, easing in and out (ProfileScreen.kt). */}
         <AnimatePresence initial={false}>
           {row && (
-            <motion.div key={notifications} {...rowMotion}>
+            <motion.div key="notifications" {...rowMotion}>
               <InsetRow
                 title={t("settings_notifications_off")}
                 subtitle={t(row.bodyKey)}
