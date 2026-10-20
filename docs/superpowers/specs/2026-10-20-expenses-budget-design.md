@@ -77,14 +77,17 @@ gates) apply unchanged unless this spec says otherwise.
 ### 1.3 REST — `/v1/apps/expenses`
 
 - `GET /categories` → `[CategoryOut {key, name, emoji, is_default}]`, ordered by `position`.
-- `POST /categories` body `CategoryIn {name, emoji?, month, limits?: {currency: amount}}`
-  → 201 `CategoryOut`. `month` is the month being viewed; it and `limits` matter once
-  budgets exist (§2.3).
-- `PATCH /categories/{key}` body `{name?, emoji?}`. An explicit `null` resets a default's
-  name or emoji. A custom category cannot lose its name → 422
-  `expenses_category_name_required`.
-- `DELETE /categories/{key}` → 200 `CategoryDeleted {category: CategoryOut plus the document id,
-  moved_expense_ids: [str], moved_limits: [{currency, from_month, amount}]}`.
+- `POST /categories` body `CategoryIn {name, emoji}` (plan 2 adds `month` and
+  `limits?: {currency: amount}`, §2.3) → 201 `CategoryOut`.
+- `PUT /categories/{key}` body `CategoryIn {name, emoji}`, both keys required and nullable:
+  the edit sheet always sends both. `null` resets a default's name or emoji. A custom
+  category cannot lose its name → 422 `expenses_category_name_required`. (PUT, not PATCH: the
+  generated Kotlin omits a property left at its default, so it could never send the explicit
+  `null` a reset needs.)
+- `DELETE /categories/{key}` → 200 `CategoryDeleted {id, position, category: CategoryOut,
+  moved_expense_ids: [str], moved_limits: [{currency, from_month, amount}]}` (`id` and
+  `position` are the document's, so restore puts it back where it was; `moved_limits` stays
+  empty until plan 2).
   `other` → 409 `expenses_category_locked`. Order of work: delete the category document
   first (so no new write can validate against the key), then find the ids of its expenses,
   then move exactly those ids to `other` (`find(...).update` through the scoped repo), then
@@ -100,8 +103,9 @@ gates) apply unchanged unless this spec says otherwise.
 
 ### 1.4 Tools
 
-- `expenses.log` / `expenses.update` / `expenses.list`: `category` is a key. An unknown key
-  returns `{"error": "unknown_category", "categories": [{key, name}]}`; the description
+- `expenses.log` / `expenses.update` / `expenses.list`: `category` is a key, or a name the
+  server matches (case, accents and spacing ignored; a default also answers to its English
+  label), so the model rarely needs a lookup first. No match returns `{"error": "unknown_category", "categories": [{key, name}]}`; the description
   tells the model to pick from that list or ask the user whether to create one — never
   create one unasked.
 - `expenses.categories` (read-only): `[{key, name, emoji, is_default}]`. A default with no
@@ -109,7 +113,7 @@ gates) apply unchanged unless this spec says otherwise.
   language anyway.
 - `expenses.category_create(name, emoji?)`: "only when the user asked for a new category or
   agreed to one you proposed". New limits are 0 in every active budget.
-- `expenses.category_update(key, name?, emoji?)`.
+- `expenses.category_update(key, name?, emoji?)`: what it leaves out stays; the PUT rules apply.
 - `expenses.category_delete(key)`: "confirm with the user first; their expenses move to
   Other". Returns `{deleted, moved_expenses: n}`. No Undo from chat (`ponytail:` add a card
   with Undo if it bites).
@@ -124,8 +128,14 @@ gates) apply unchanged unless this spec says otherwise.
   added to Other's, so the total stays the same." → snackbar "Moved 12 expenses to Other ·
   Undo" (the count is `moved_expense_ids.size`, no extra request).
 - **Expense editor:** the category chip row lists the user's categories in order, then
-  "＋ Add" (when allowed), which opens ③ and selects the new category on save.
-- Entry points: the budget editor's "Manage categories" (§3.3) and the expense editor.
+  "＋ Add" (when allowed), which opens an inline emoji + name row inside the same sheet and
+  selects the new category once it is created.
+- **One categories sheet, two pages** (list ↔ edit, cross-faded): sheets never stack, because
+  the web sheet (vaul) cannot nest. Entry points: a "Manage categories" row at the end of
+  the month list (plan 1), and the budget editor's "Manage categories" (plan 2, which swaps
+  that sheet to these pages rather than opening a second one).
+- **Delete closes the sheet**, then the screen's snackbar offers Undo: a sheet's scrim hides
+  the snackbar.
 - Every list, row and sheet change animates (owner rule, `superin-smooth-motion`).
 
 ## 2. Budgets — data and maths (plan 2)
