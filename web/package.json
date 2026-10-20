@@ -3,14 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "sw": "vite build --config sw.vite.config.mts --logLevel warn && node --check public/sw.js && node -e \"const m=require('fs').readFileSync('public/sw.js','utf8').match(/process\\.env|createContext|\\bdocument\\.|\\bwindow\\.|localStorage|importScripts/);if(m){console.error('public/sw.js must stay free of React and page globals, but it contains '+m[0]);process.exit(1)}\"",
+    "dev": "npm run sw && next dev",
+    "build": "npm run sw && next build",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "gen:api": "openapi-typescript openapi.json -o src/generated/api.d.ts"
   },
   "dependencies": {
+    "firebase": "^12.19.0",
     "idb-keyval": "^6.3.0",
     "motion": "^14.3.1",
     "next": "16.4.2",
@@ -31,6 +33,7 @@
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "^8.3.4",
     "vitest": "^5.0.5"
   }
 }

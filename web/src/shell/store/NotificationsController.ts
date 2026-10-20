@@ -17,7 +17,7 @@ export class NotificationsController {
   private loaded = false;
   private loadId = 0;
 
-  constructor(private api: NotificationApi) {}
+  constructor(private api: NotificationApi, private askNotifications: () => void = () => {}) {}
 
   getState = (): Prefs => this.prefs;
   subscribe = (fn: () => void): (() => void) => {
@@ -50,6 +50,9 @@ export class NotificationsController {
   }
 
   setEnabled(appId: string, enabled: boolean): void {
+    // MainActivity's onToggleNotifications: switching one on asks for the OS permission first, inside the tap.
+    // The switch records the intent whatever the answer.
+    if (enabled) this.askNotifications();
     if (this.pending.has(appId)) return;
     this.pending.add(appId);
     const previous = Object.hasOwn(this.prefs, appId) ? this.prefs[appId] : undefined;

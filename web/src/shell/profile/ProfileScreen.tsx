@@ -4,10 +4,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
 import type { Appearance } from "@/platform/theme";
 import { ChoiceDialog, ConfirmDialog } from "@/platform/ui/Dialog";
+import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup, InsetRow } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, medium } from "@/platform/ui/motion";
+import { fast, medium, rowMotion } from "@/platform/ui/motion";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { useSnackbar } from "@/platform/ui/Snackbar";
 import { resolve } from "@/platform/userMessage";
@@ -15,6 +16,7 @@ import type { UserIdentity } from "../auth/identity";
 import type { EntitlementOut } from "../billing/billingApi";
 import { useEntitlement, type EntitlementController } from "../billing/EntitlementController";
 import { activeUntilText, allowanceFraction, countText, legalUrl, MANAGE_SUBSCRIPTION_URL, resetLine } from "../billing/plan";
+import { notificationsRowOf, usePushStatus, type Push, type PushStatus } from "../push/push";
 import type { Language } from "./language";
 import { useProfileState, type ProfileController, type ProfileState } from "./ProfileController";
 
@@ -43,6 +45,7 @@ export function ProfileRoute({
   onLanguage,
   onSignOut,
   onUpgrade,
+  push,
 }: {
   profile: ProfileController;
   entitlement: EntitlementController;
@@ -53,9 +56,11 @@ export function ProfileRoute({
   onLanguage: (l: Language) => void;
   onSignOut: () => void;
   onUpgrade: () => void;
+  push: Push;
 }) {
   const state = useProfileState(profile);
   const plan = useEntitlement(entitlement);
+  const notifications = usePushStatus(push);
   return (
     <ProfileScreen
       state={state}
@@ -73,6 +78,9 @@ export function ProfileRoute({
       onClearDeleteError={() => profile.clearDeleteError()}
       onUpgrade={onUpgrade}
       version={process.env.NEXT_PUBLIC_APP_VERSION!}
+      notifications={notifications}
+      // Synchronous inside the row's tap: iOS shows the dialog only to a user gesture.
+      onEnableNotifications={() => push.ask()}
     />
   );
 }
@@ -91,6 +99,8 @@ export function ProfileScreen({
   onClearDeleteError,
   onUpgrade,
   version,
+  notifications,
+  onEnableNotifications,
 }: {
   state: ProfileState;
   identity: UserIdentity | null;
@@ -106,6 +116,10 @@ export function ProfileScreen({
   onClearDeleteError: () => void;
   onUpgrade: () => void;
   version: string;
+  /** Where push stands on this device; drives the notifications row. */
+  notifications: PushStatus;
+  /** Asks for the permission; called inside the row's tap. */
+  onEnableNotifications: () => void;
 }) {
   const translator = useT();
   const { t } = translator;
@@ -131,6 +145,7 @@ export function ProfileScreen({
 
   const valueOf = <T,>(options: { value: T; labelKey: string }[], v: T) =>
     t(options.find((o) => o.value === v)?.labelKey ?? options[0].labelKey);
+  const row = notificationsRowOf(notifications);
 
   return (
     <div className="flex flex-col">
@@ -156,6 +171,28 @@ export function ProfileScreen({
           separator
           onClick={() => setChoosingLanguage(true)}
         />
+        {/* Pushes silently never arrive while notifications are off, so the way back is a row of its own, its
+            headline in red: the group's last row, easing in and out (ProfileScreen.kt). */}
+        <AnimatePresence initial={false}>
+          {row && (
+            <motion.div key="notifications" {...rowMotion} className="relative">
+              {/* Off → blocked changes the line and drops the chevron, and the button becomes a plain row (so
+                  nothing inside it survives the swap): the whole row cross-fades, keyed by its line. */}
+              <AnimatePresence mode="popLayout" initial={false}>
+                <FadeSwap key={row.bodyKey}>
+                  <InsetRow
+                    title={t("settings_notifications_off")}
+                    subtitle={t(row.bodyKey)}
+                    tone="red"
+                    chevron={row.tap}
+                    separator
+                    onClick={row.tap ? onEnableNotifications : undefined}
+                  />
+                </FadeSwap>
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </InsetGroup>
 
       <SectionHeader>{t("profile_section_privacy")}</SectionHeader>

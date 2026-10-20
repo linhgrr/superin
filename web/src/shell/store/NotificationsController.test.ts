@@ -11,11 +11,11 @@ const memKv = (): Kv => {
   return { get: async (k) => m.get(k), set: async (k, v) => void m.set(k, v), del: async (k) => void m.delete(k) };
 };
 /** The real createNotificationApi over createHttp, answered by `handler`: the Kotlin tests drive the wire too. */
-async function controller(handler: (req: Request) => Response | Promise<Response>) {
+async function controller(handler: (req: Request) => Response | Promise<Response>, ask: () => void = () => {}) {
   const store = await TokenStore.open(memKv());
   store.save({ access_token: "a", refresh_token: "r", user_id: "u" } as TokenPair);
   const http = createHttp({ baseUrl: "https://api.test", store, fetchImpl: async (req) => handler(req) });
-  return new NotificationsController(createNotificationApi(http));
+  return new NotificationsController(createNotificationApi(http), ask);
 }
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -105,4 +105,15 @@ test("a second toggle for the same app is ignored while its put is pending", asy
   putGate.resolve();
   await flush();
   expect(c.getState().todo).toBe(false);
+});
+
+// MainActivity's onToggleNotifications: switching one on asks first; the switch records the intent either way.
+test("switching notifications on asks for the permission first; switching off asks nothing", async () => {
+  let asks = 0;
+  const c = await controller(() => noContent(), () => asks++);
+  c.setEnabled("todo", false);
+  expect(asks).toBe(0);
+  c.setEnabled("todo", true); // still pending: the write is guarded, the ask is not
+  expect(asks).toBe(1);
+  await flush();
 });

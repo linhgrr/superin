@@ -718,3 +718,17 @@ test("getState is the same object between writes", async () => {
   expect(c.getState()).toBe(c.getState());
   expect(c.entitledAppIds()).toBe(c.entitledAppIds());
 });
+
+// MainActivity asks once an app that notifies is installed; iOS shows the dialog only inside the tap.
+test("installing an app that notifies asks for the notification permission inside the tap", async () => {
+  const { api } = fakeApi({ listApps: () => Promise.resolve([row("reminders", { notifications: true }), row("notes")]) });
+  let asks = 0;
+  const c = new StoreController(api, rejectionSignal().on, () => asks++);
+  c.refresh();
+  await flush();
+
+  c.install("notes");
+  expect(asks).toBe(0);
+  c.install("reminders");
+  expect(asks).toBe(1); // before any await
+});

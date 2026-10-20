@@ -135,6 +135,8 @@
   "settings_appearance_dark": "Tối",
   "settings_notifications_off": "Thông báo đang tắt",
   "settings_notifications_off_body": "Nhắc việc sẽ không đến máy này. Chạm để bật.",
+  "settings_notifications_install_body": "Thêm Superin vào Màn hình chính để nhận nhắc việc: chạm Chia sẻ, rồi Thêm vào MH chính.",
+  "settings_notifications_blocked_body": "Bật lại trong Cài đặt, rồi Thông báo, rồi Superin.",
   "settings_privacy": "Chính sách quyền riêng tư",
   "settings_terms": "Điều khoản sử dụng",
   "legal_lang": "vi",

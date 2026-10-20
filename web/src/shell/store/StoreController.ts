@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { ApiError, toUserMessage } from "@/platform/errors";
 import { errorShown, failing, refreshing, type ScreenState } from "@/platform/screenState";
 import type { StoreApi } from "./storeApi";
-import { entitledApps, type StoreContent } from "./storeLogic";
+import { catalogueApps, entitledApps, type StoreContent } from "./storeLogic";
 
 /**
  * Everything this controller holds, in one value (StoreViewModel.Snapshot).
@@ -91,8 +91,13 @@ export class StoreController {
    * `entitlementRejected` is `http.onEntitlementRejected`: the backend refused a plugin call with
    * `app_not_installed` or `premium_required`, so this client's picture is wrong and the catalogue
    * reloads. Never unsubscribed, deliberately: signOut must not leave the next account deaf to it.
+   * `askNotifications` is `Push.ask`, called inside the Install tap of an app that notifies.
    */
-  constructor(private api: StoreApi, entitlementRejected: (fn: () => void) => () => void) {
+  constructor(
+    private api: StoreApi,
+    entitlementRejected: (fn: () => void) => () => void,
+    private askNotifications: () => void = () => {},
+  ) {
     entitlementRejected(() => this.refresh());
   }
 
@@ -153,6 +158,9 @@ export class StoreController {
   }
 
   install(appId: string): void {
+    // MainActivity asks once an app that notifies lands; iOS shows the dialog only inside the tap, so it is asked
+    // here, synchronously, before the request goes out. Push.ask asks once however many installs follow.
+    if (catalogueApps(this.state).find((a) => a.id === appId)?.notifications) this.askNotifications();
     this.mutate(appId, true, () => this.api.install(appId));
   }
 

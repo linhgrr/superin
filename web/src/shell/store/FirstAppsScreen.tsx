@@ -19,7 +19,7 @@ import { useStoreState, type StoreController } from "./StoreController";
  * The first pick after a fresh sign-in (FirstAppsScreen.kt FirstAppsGate): the catalogue rows this build
  * bundles, with the starter pair ticked until the user touches a row. A spinner stands in while there is
  * nothing to offer yet and while the gate is handing over, so the offer never flashes on its way out.
- * The notification ask after Start is Plan 4.
+ * Start asks for the notification permission when a picked app notifies: StoreController.install asks inside the tap.
  *
  * @param bundled the plugins this build ships; previews pass their own.
  */

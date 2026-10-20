@@ -24,9 +24,10 @@ import { latestActivity, useActivityState, type ActivityController } from "../ac
 import type { ActivityOut } from "../activity/activityApi";
 import { BUNDLED_BY_ID } from "../bundled";
 import { doneStepText } from "../chat/presentation";
+import { pushOffered, usePushStatus, type Push } from "../push/push";
 import { AppDetailSheetHost, useDetailSheet } from "./AppDetailSheet";
 import { gridRows, installedCardTap, suggestedApps, tileColumns } from "./appsLayout";
-import { notificationSwitchOn } from "./detail";
+import { notificationSwitchOn, offeredPrefs } from "./detail";
 import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import type { StoreAppOut } from "./storeApi";
 import { useStoreState, type StoreController } from "./StoreController";
@@ -42,6 +43,7 @@ import { UninstallConfirm } from "./UninstallConfirm";
 export function AppsRoute({
   store,
   notifications,
+  push,
   activity,
   onOpenApp,
   onOpenActivity,
@@ -53,6 +55,7 @@ export function AppsRoute({
 }: {
   store: StoreController;
   notifications: NotificationsController;
+  push: Push;
   activity: ActivityController;
   onOpenApp: (appId: string) => void;
   onOpenActivity: () => void;
@@ -64,7 +67,9 @@ export function AppsRoute({
   bundled?: Bundled;
 }) {
   const state = useStoreState(store);
-  const prefs = useNotificationPrefs(notifications);
+  // Ruling P4-4: where push cannot be asked for, no app has a switch, and none reads "Notifications off".
+  const offered = pushOffered(usePushStatus(push));
+  const prefs = offeredPrefs(useNotificationPrefs(notifications), offered);
   const latest = latestActivity(useActivityState(activity));
   // The user flips it in Settings, so it is re-read on every return to the page.
   const osAllowed = useOsNotificationsAllowed();
@@ -76,7 +81,7 @@ export function AppsRoute({
   useEffect(() => {
     activity.refresh();
   }, [activity]);
-  const detail = useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
+  const detail = useDetailSheet({ store, notifications, push, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling });
   // Only the open sheet's tile pops here. A Suggested row has already left by the time the install is
   // announced (the catalogue is written first), so a key taken with no sheet up would never be cleared,
   // and would pop that app's sheet, or its row back after a Remove, long after the install.
@@ -92,7 +97,7 @@ export function AppsRoute({
         bundled={bundled}
         sheetOpen={detail.sheetOpen}
         prefs={prefs}
-        osNotificationsAllowed={osAllowed}
+        osNotificationsAllowed={osAllowed || !offered}
         latestActivity={latest}
         onRefresh={() => {
           store.refresh();

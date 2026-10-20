@@ -190,3 +190,49 @@ async def test_high_priority_data_push_asks_android_for_high_priority(core_db):
     first, second = (payload["message"] for _url, payload in session.calls)
     assert first["android"] == {"priority": "high"}
     assert "android" not in second
+
+
+async def test_web_devices_get_webpush_headers_and_android_messages_stay_unchanged(core_db):
+    await Device(user_id="user-a", fcm_token="android-token").insert()
+    await Device(user_id="user-a", fcm_token="web-token", platform="web").insert()
+    session = FakeSession()
+    push = FcmPush("test-project", session)
+
+    await push.send_data_to_user("user-a", {"type": "reminder", "text": "Gym"}, high_priority=True)
+    await push.send_data_to_user("user-a", {"type": "todo_due", "todo_id": "42"})
+
+    timed = {payload["message"]["token"]: payload["message"] for _url, payload in session.calls[:2]}
+    normal = {payload["message"]["token"]: payload["message"] for _url, payload in session.calls[2:]}
+    assert timed == {
+        "android-token": {
+            "token": "android-token",
+            "data": {"type": "reminder", "text": "Gym"},
+            "android": {"priority": "high"},
+        },
+        "web-token": {
+            "token": "web-token",
+            "data": {"type": "reminder", "text": "Gym"},
+            "android": {"priority": "high"},
+            "webpush": {"headers": {"Urgency": "high", "TTL": "86400"}},
+        },
+    }
+    assert normal == {
+        "android-token": {"token": "android-token", "data": {"type": "todo_due", "todo_id": "42"}},
+        "web-token": {
+            "token": "web-token",
+            "data": {"type": "todo_due", "todo_id": "42"},
+            "webpush": {"headers": {"Urgency": "normal", "TTL": "86400"}},
+        },
+    }
+
+
+async def test_notification_push_to_a_web_device_carries_normal_urgency(core_db):
+    await Device(user_id="user-a", fcm_token="android-token").insert()
+    await Device(user_id="user-a", fcm_token="web-token", platform="web").insert()
+    session = FakeSession()
+
+    await FcmPush("test-project", session).send_to_user("user-a", "Todo due", "Buy milk", {"todo_id": "42"})
+
+    sent = {payload["message"]["token"]: payload["message"] for _url, payload in session.calls}
+    assert sent["web-token"]["webpush"] == {"headers": {"Urgency": "normal", "TTL": "86400"}}
+    assert "webpush" not in sent["android-token"]

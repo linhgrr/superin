@@ -14,6 +14,9 @@ logger = get_logger(__name__)
 _MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 _SEND_URL = "https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
 _DEAD_TOKEN_CODES = {"NOT_FOUND", "UNREGISTERED"}
+# Web Push (the iPhone Home Screen app, reached through FCM): every push is time-bound -- a task
+# coming due, a reminder, a composed nudge -- so one still undelivered after a day is noise.
+_WEB_TTL_SECONDS = "86400"
 
 
 class PushSender(Protocol):
@@ -89,9 +92,9 @@ class FcmPush:
             # Time-based pushes (server/schedules.py): Doze batches normal-priority data
             # messages, and a reminder that lands late has failed.
             payload["android"] = {"priority": "high"}
-        await self._send_payload(user_id, payload)
+        await self._send_payload(user_id, payload, high_priority=high_priority)
 
-    async def _send_payload(self, user_id: str, payload: dict[str, Any]) -> None:
+    async def _send_payload(self, user_id: str, payload: dict[str, Any], *, high_priority: bool = False) -> None:
         try:
             devices = await Device.find(Device.user_id == user_id).to_list()
         except Exception:
@@ -99,13 +102,18 @@ class FcmPush:
             return
 
         url = _SEND_URL.format(project_id=self._project_id)
+        # Web Push's own delivery headers, the web's counterpart of Android's priority. Only a web
+        # token gets them, so an Android message stays exactly what it was.
+        webpush = {"headers": {"Urgency": "high" if high_priority else "normal", "TTL": _WEB_TTL_SECONDS}}
 
         # ponytail: sequential sync-in-threadpool is fine for low notification volume;
         # batch or async HTTP if volume grows.
         for device in devices:
-            message = {"message": {"token": device.fcm_token, **payload}}
+            message: dict[str, Any] = {"token": device.fcm_token, **payload}
+            if device.platform == "web":
+                message["webpush"] = webpush
             try:
-                response = await run_in_threadpool(self._session.post, url, json=message)
+                response = await run_in_threadpool(self._session.post, url, json={"message": message})
                 if response.status_code == 404 or _has_dead_token_error(response):
                     await device.delete()
                 elif response.status_code >= 400:

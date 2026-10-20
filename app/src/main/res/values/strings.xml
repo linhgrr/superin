@@ -120,6 +120,9 @@
     <string name="settings_appearance_dark">Dark</string>
     <string name="settings_notifications_off">Notifications are off</string>
     <string name="settings_notifications_off_body">Reminders won\'t reach this device. Tap to turn on.</string>
+    <!-- Web client only (web/src/shell/profile): the iPhone Home Screen app's other two ways to be off. Android opens its own settings screen instead, so it never shows these. -->
+    <string name="settings_notifications_install_body">Add Superin to your Home Screen to get reminders: tap Share, then Add to Home Screen.</string>
+    <string name="settings_notifications_blocked_body">Turn them on in Settings, then Notifications, then Superin.</string>
     <string name="settings_privacy">Privacy policy</string>
     <string name="settings_terms">Terms of use</string>
     <!-- Not display text: the URL fragment that opens the legal pages at the app language's section. -->

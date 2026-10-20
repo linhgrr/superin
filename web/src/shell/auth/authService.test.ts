@@ -42,3 +42,26 @@ test("logout runs beforeLogout, revokes the refresh token, and clears even when 
   expect(calls).toContain("POST /v1/auth/logout");
   expect(store.isSignedIn()).toBe(false);
 });
+
+// AuthServiceTest.kt: the unregister needs the bearer, so it runs while the session is still there.
+test("logout invokes device unregistration before clearing the session", async () => {
+  const store = await TokenStore.open(memKv());
+  store.save(pair);
+  const events: string[] = [];
+  const http = createHttp({
+    baseUrl: "https://api.test",
+    store,
+    fetchImpl: async () => {
+      events.push("server logout");
+      return new Response(null, { status: 204 });
+    },
+  });
+  await new AuthService(http, store, {
+    beforeLogout: async () => {
+      expect(store.isSignedIn()).toBe(true);
+      events.push("device unregister");
+    },
+  }).logout();
+  expect(events).toEqual(["device unregister", "server logout"]);
+  expect(store.isSignedIn()).toBe(false);
+});

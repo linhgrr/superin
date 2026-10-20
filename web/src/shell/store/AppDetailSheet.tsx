@@ -14,7 +14,8 @@ import { Sheet, SheetClose } from "@/platform/ui/Sheet";
 import { PremiumPill } from "@/platform/ui/StatusPill";
 import { SwitchRow } from "@/platform/ui/Switch";
 import { resolve, type UserMessage } from "@/platform/userMessage";
-import { notificationSwitchOn, shownDetail } from "./detail";
+import { pushOffered, usePushStatus, type Push } from "../push/push";
+import { notificationSwitchOn, offeredPrefs, shownDetail } from "./detail";
 import { PoppingAppTile } from "./InstallMoment";
 import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import { StoreActionButton } from "./StoreActionButton";
@@ -34,9 +35,10 @@ const NONE: ReadonlySet<string> = new Set();
  *   away first and this runs once it is gone, so billing never unmounts it mid-air. With no sheet up the
  *   Shell opens billing itself.
  */
-export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling }: {
+export function useDetailSheet({ store, notifications, push, bundled, onOpenApp, onPrompt, onSheetShown, onOpenBilling }: {
   store: StoreController;
   notifications: NotificationsController;
+  push: Push;
   bundled: Bundled;
   onOpenApp(appId: string): void;
   onPrompt(text: string, sendNow: boolean): void;
@@ -44,7 +46,7 @@ export function useDetailSheet({ store, notifications, bundled, onOpenApp, onPro
   onOpenBilling(): void;
 }): { sheetOpen: boolean; open(appId: string): void; hostProps: ComponentProps<typeof AppDetailSheetHost> } {
   const state = useStoreState(store);
-  const prefs = useNotificationPrefs(notifications);
+  const prefs = offeredPrefs(useNotificationPrefs(notifications), pushOffered(usePushStatus(push)));
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
   const data = state.kind === "data" ? state : null;
   const apps = data?.value.apps ?? [];
@@ -372,8 +374,7 @@ export function AppDetailSheet({
           {app.installed && notificationsEnabled !== undefined && (
             <motion.div key="notifications" {...REVEAL}>
               <InsetGroup className="mt-6">
-                {/* Turning it on from an OS-denied off routes through onToggleNotifications, which is
-                    where the permission is asked (Plan 4). */}
+                {/* Turning it on routes through onToggleNotifications → NotificationsController.setEnabled, which asks for the OS permission inside the tap. */}
                 <SwitchRow label={t("apps_proactive_notifications")} checked={on} onChange={onToggleNotifications} />
               </InsetGroup>
             </motion.div>
