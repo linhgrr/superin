@@ -55,14 +55,18 @@ export class ShoppingController extends PluginController<ShoppingContent> {
     this.mutate(id, async (signal) => this.put(signal, await this.api.update(id, patch)), onSuccess);
   }
 
-  /** Off the list at once, as the swipe ends. `onDeleted` gets the row DELETE returned, which Undo restores. */
-  delete(item: ShoppingItem, onDeleted?: (row: ShoppingItem) => void): void {
-    if (this.writing.has(item.id)) return;
+  /**
+   * Off the list at once, as the swipe ends. `onDeleted` gets the row DELETE returned, which Undo restores.
+   * False when dropped (a write on the item is in flight): the row stays, so a swiped one goes back in place.
+   */
+  delete(item: ShoppingItem, onDeleted?: (row: ShoppingItem) => void): boolean {
+    if (this.writing.has(item.id)) return false;
     this.edit((c) => ({ items: c.items.filter((i) => i.id !== item.id) }));
     this.mutate(item.id, async (signal) => {
       const row = await this.api.delete(item.id);
       if (!signal.aborted) onDeleted?.(row);
     });
+    return true;
   }
 
   /** Undo of a delete: `row` must be what DELETE returned, never a row read earlier. */

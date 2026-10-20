@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef } from "react";
+import { useId, useRef, type RefObject } from "react";
 import { useAutosize } from "./autosize";
 
 /**
@@ -8,9 +8,10 @@ import { useAutosize } from "./autosize";
  * it holds text. The <label> wraps both, so the label names the field; `help` describes it.
  *
  * @param onEnter a one-line field's Return, except the Enter that commits an IME composition (Telex).
+ * @param inputRef a one-line field's input, for the caller's focus moves (Next to the following field).
  */
 export function InsetTextField({
-  label, value, onChange, multiline, minRows, maxLength, help, inputMode, enterKeyHint, autoCapitalize, onEnter, separator,
+  label, value, onChange, multiline, minRows, maxLength, help, inputMode, enterKeyHint, autoCapitalize, onEnter, separator, inputRef,
 }: {
   label: string;
   value: string;
@@ -24,6 +25,7 @@ export function InsetTextField({
   autoCapitalize?: "sentences" | "none";
   onEnter?(): void;
   separator?: boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const helpId = useId();
   const area = useRef<HTMLTextAreaElement>(null);
@@ -48,6 +50,7 @@ export function InsetTextField({
         ) : (
           <input
             {...field}
+            ref={inputRef}
             type="text"
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {

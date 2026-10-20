@@ -1,6 +1,6 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, animate, motion, useMotionValue } from "motion/react";
 import type { IconName } from "@/generated/icons";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { useT } from "@/platform/i18n";
@@ -12,7 +12,7 @@ import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, rowMotion } from "@/platform/ui/motion";
+import { fast, medium, rowMotion } from "@/platform/ui/motion";
 import { AccessoryField, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
@@ -74,6 +74,7 @@ export function ShoppingRoute({ platform }: { platform: PlatformContext; params:
     if (state.kind === "data" && splitItems(draft).length > 0) c.add(draft, () => setDraft(""));
   };
   // Off at once, then Undo, which restores the row DELETE returned. A new snackbar replaces the one up.
+  // True when the row went: the controller drops a delete while a write on the item is in flight.
   const remove = (item: ShoppingItem) =>
     c.delete(item, (row) =>
       snackbar.show({ text: t("shopping_deleted"), action: { label: t("shopping_undo"), onClick: () => c.restore(row) }, long: true }),
@@ -136,7 +137,8 @@ export function ShoppingScreen({
   onAdd(): void;
   onToggle(item: ShoppingItem): void;
   onOpen(item: ShoppingItem): void;
-  onDelete(item: ShoppingItem): void;
+  /** True when the row went; false when the controller dropped it. */
+  onDelete(item: ShoppingItem): boolean;
   onEditorDraft(d: ItemDraft): void;
   onSave(): void;
   onDismissEditor(): void;
@@ -207,7 +209,7 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
   content: ShoppingContent;
   onToggle(item: ShoppingItem): void;
   onOpen(item: ShoppingItem): void;
-  onDelete(item: ShoppingItem): void;
+  onDelete(item: ShoppingItem): boolean;
   onAskClear(): void;
 }) {
   const { t } = useT();
@@ -297,10 +299,14 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
   separator: boolean;
   onToggle(): void;
   onOpen(): void;
-  onDelete(): void;
+  onDelete(): boolean;
 }) {
   const { t } = useT();
-  // A mouse drag ends in a click on the button under it; that click is the drag's, not a tap.
+  const nameId = useId();
+  const row = useRef<HTMLDivElement>(null);
+  const x = useMotionValue(0);
+  // Set once the drag locks horizontal (10px): a tap that wobbles less is still a tap. A mouse drag ends in a
+  // click on the button under it, and that click is the drag's.
   const dragged = useRef(false);
   const tap = (fn: () => void) => () => {
     if (!dragged.current) fn();
@@ -314,19 +320,22 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
           <Icon name="superin_ic_delete" />
         </div>
         <motion.div
+          ref={row}
+          style={{ x }}
           drag="x"
           dragDirectionLock
           dragConstraints={SWIPE_LIMIT}
           dragElastic={0.1}
-          // Back in place on any release: a delete the controller drops (a write on the row in flight) leaves it.
-          dragSnapToOrigin
-          onDragStart={() => {
-            dragged.current = true;
+          onDirectionLock={(axis) => {
+            if (axis === "x") dragged.current = true;
           }}
-          // A frame after the release, so after the click a mouse drag ends in.
+          // A frame after the release, so after the click a mouse drag ends in. A committed swipe settles
+          // off the row's end and the row leaves from there (SwipeToDismissBox's Dismissed); anything else,
+          // and a delete the controller drops (a write on the row in flight), springs back.
           onDragEnd={(_, info) => {
             dragged.current = false;
-            if (info.offset.x < SWIPE_DELETES_AT) onDelete();
+            const gone = info.offset.x < SWIPE_DELETES_AT && onDelete();
+            void animate(x, gone ? -(row.current?.offsetWidth ?? 0) : 0, medium);
           }}
           // Opaque, so the delete strip shows only where the row has slid away from it.
           className="relative flex items-center gap-1 bg-card pe-2"
@@ -344,6 +353,7 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
           </button>
           <button type="button" onClick={tap(onOpen)} className="flex min-h-12 min-w-0 flex-1 items-center gap-1 py-3 text-start">
             <span
+              id={nameId}
               className={`line-clamp-2 min-w-0 flex-1 text-body-large break-words transition-colors duration-200 ${
                 item.checked ? "text-label2 line-through" : "text-label"
               }`}
@@ -353,9 +363,15 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
             {item.quantity && <span className="shrink-0 text-body-medium text-label2">{item.quantity}</span>}
           </button>
         </motion.div>
-        <div className="absolute inset-y-0 end-0 flex items-center focus-within:bg-card focus-within:px-4">
-          <button type="button" onClick={onDelete} className="sr-only min-h-12 text-label-large text-red focus:not-sr-only">
-            {t("shopping_delete")}
+        {/* Described by the name, so a rotor of Delete buttons says which item each removes. */}
+        <div className="absolute inset-y-0 end-0 flex items-center focus-within:bg-card focus-within:pe-2">
+          <button
+            type="button"
+            aria-describedby={nameId}
+            onClick={onDelete}
+            className="sr-only rounded-full text-label-large text-red focus:not-sr-only"
+          >
+            <span className="flex min-h-12 items-center px-4">{t("shopping_delete")}</span>
           </button>
         </div>
       </div>

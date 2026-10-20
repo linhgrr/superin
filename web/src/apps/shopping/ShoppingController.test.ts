@@ -120,7 +120,7 @@ test("a second write on an item while one is in flight is dropped, another item'
   c.setChecked("i1", true);
   await flush();
   c.setChecked("i1", false);
-  c.delete(data(c).value.items[0]);
+  expect(c.delete(data(c).value.items[0])).toBe(false);
   c.setChecked("i2", true);
   await flush();
   patch.resolve();
@@ -181,7 +181,7 @@ test("delete takes the row off at once and hands back the row DELETE returned", 
   b.listed = [item("i2")];
   let removed: ShoppingItem | null = null;
 
-  c.delete(data(c).value.items[0], (row) => (removed = row));
+  expect(c.delete(data(c).value.items[0], (row) => (removed = row))).toBe(true);
   expect(ids(c)).toEqual(["i2"]);
   await flush();
 

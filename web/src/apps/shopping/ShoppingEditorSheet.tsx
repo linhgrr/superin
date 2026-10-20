@@ -1,5 +1,5 @@
 "use client";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
@@ -30,6 +30,7 @@ export function ShoppingEditorSheet({ open, dirty, draft, error, onDraft, onSave
   const translator = useT();
   const { t } = translator;
   const aisleId = useId();
+  const quantity = useRef<HTMLInputElement>(null);
   return (
     <EditorSheet open={open} title={t("shopping_editor_title")} dirty={dirty} onDismiss={onDismiss}>
       <div className="flex flex-col gap-3 pb-8">
@@ -41,6 +42,9 @@ export function ShoppingEditorSheet({ open, dirty, draft, error, onDraft, onSave
             value={draft.name}
             onChange={(name) => onDraft({ ...draft, name })}
             maxLength={ITEM_NAME_MAX}
+            // ImeAction.Next, then Done (ShoppingEditor.kt): Return moves on, then puts the keyboard away.
+            enterKeyHint="next"
+            onEnter={() => quantity.current?.focus()}
           />
           <InsetTextField
             label={t("shopping_field_quantity")}
@@ -48,6 +52,9 @@ export function ShoppingEditorSheet({ open, dirty, draft, error, onDraft, onSave
             onChange={(quantity) => onDraft({ ...draft, quantity })}
             maxLength={ITEM_QUANTITY_MAX}
             autoCapitalize="none"
+            enterKeyHint="done"
+            onEnter={() => quantity.current?.blur()}
+            inputRef={quantity}
             separator
           />
         </InsetGroup>
