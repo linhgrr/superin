@@ -8,11 +8,14 @@ const habit = (id: string, o: Partial<Habit> = {}): Habit =>
   ({ id, name: `h${id}`, streak: 0, checked_today: false, week: Array(7).fill(false), ...o });
 
 test("the list is read for the injected today", async () => {
-  const { http, seen } = await fakeHttp(() => json(200, [habit("1")]));
+  const { http, seen } = await fakeHttp(() => json(200, [habit("1", { streak: 3, checked_today: true }), habit("2")]));
   const c = new HabitsController(createHabitsApi(http), () => "2026-10-07");
   c.refresh();
   await flush();
-  expect(new URL(seen[0].url).searchParams.get("today")).toBe("2026-10-07");
+  expect(seen.map((r) => `${r.method} ${new URL(r.url).search}`)).toEqual(["GET ?today=2026-10-07"]);
+  expect(content(c).today).toBe("2026-10-07");
+  expect(ids(c)).toEqual(["1", "2"]);
+  expect(doneToday(content(c))).toBe(1);
 });
 
 test("toggling a day checks it in or out on that day, then reloads", async () => {
@@ -24,10 +27,11 @@ test("toggling a day checks it in or out on that day, then reloads", async () =>
   await flush();
   c.toggle("1", "2026-10-06", false);
   await flush();
-  expect(seen.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
-    "GET /v1/apps/habits/habits",
-    "PUT /v1/apps/habits/habits/1/checkins/2026-10-06", "GET /v1/apps/habits/habits",
-    "DELETE /v1/apps/habits/habits/1/checkins/2026-10-06", "GET /v1/apps/habits/habits",
+  const at = (r: Request) => new URL(r.url);
+  expect(seen.map((r) => `${r.method} ${at(r).pathname}${at(r).search}`)).toEqual([
+    "GET /v1/apps/habits/habits?today=2026-10-07",
+    "PUT /v1/apps/habits/habits/1/checkins/2026-10-06?today=2026-10-07", "GET /v1/apps/habits/habits?today=2026-10-07",
+    "DELETE /v1/apps/habits/habits/1/checkins/2026-10-06?today=2026-10-07", "GET /v1/apps/habits/habits?today=2026-10-07",
   ]);
 });
 
@@ -91,15 +95,6 @@ async function loaded(backend = new Backend()) {
 }
 
 const withListed = (...habits: Habit[]) => Object.assign(new Backend(), { listed: habits });
-
-test("the list is read for the injected today, and carries what the server summarised", async () => {
-  const { backend, c } = await loaded(withListed(row("h1", 3, "0011111"), row("h2")));
-
-  expect(backend.log).toEqual(["GET ?today=2026-10-05"]);
-  expect(content(c).today).toBe("2026-10-05");
-  expect(ids(c)).toEqual(["h1", "h2"]);
-  expect(doneToday(content(c))).toBe(1);
-});
 
 test("a write's answer is on screen before its reload lands", async () => {
   const { backend, c } = await loaded();
@@ -235,6 +230,24 @@ test("refreshIfUnloaded leaves a loaded list alone until the date changes", asyn
 
   expect(backend.log).toEqual(["GET ?today=2026-10-05", "GET ?today=2026-10-06"]);
   expect(content(c).today).toBe("2026-10-06");
+});
+
+// Web-only: the override keeps the SDK's one-load rule (sdk-interfaces.md, "Added after Task 1 review").
+test("refreshIfUnloaded starts nothing while a load is in flight", async () => {
+  const backend = new Backend();
+  const c = await backend.make();
+  const get = Promise.withResolvers<void>();
+  backend.hold = { method: "GET", gate: get.promise };
+
+  c.refreshIfUnloaded();
+  await flush();
+  c.refreshIfUnloaded();
+  await flush();
+  get.resolve();
+  await flush();
+
+  expect(backend.log).toEqual(["GET ?today=2026-10-05"]);
+  expect(ids(c)).toEqual(["h1"]);
 });
 
 test("opening a habit loads its stats for today, and closing it forgets them", async () => {
