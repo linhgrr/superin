@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import {
-  categoryOf, defaultCurrency, draftToInput, draftToInputOrNull, draftToUpdate, draftValid, expenseCardOf, formatMoney,
+  categoryOf, defaultCurrency, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid, expenseCardOf, formatMoney,
   relativeDay, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -75,12 +75,25 @@ test("an unparseable amount yields no input", () => {
 
 // Not in the Kotlin file: the plan's regex ruling (no BigDecimal), at its edges.
 test("the amount field takes up to ten whole digits and two decimals, and nothing a keypad cannot type", () => {
-  for (const amount of ["0.01", "9999999999.99", " 14 ", "0,5"]) expect(draftValid({ ...ok, amount }), amount).toBe(true);
-  for (const amount of [".5", "+5", "-5", "1E+2", "12345678901", "0.00", "14."]) {
+  for (const amount of ["0.01", "9999999999.99", " 14 ", "0,5", "14.", "14,"]) expect(draftValid({ ...ok, amount }), amount).toBe(true);
+  for (const amount of [".5", "+5", "-5", "1E+2", "12345678901", "0.00", "14..", "."]) {
     expect(draftValid({ ...ok, amount }), amount).toBe(false);
   }
   expect(draftValid({ ...ok, currency: "usd" })).toBe(false);
   expect(draftValid({ ...ok, title: "x".repeat(120) })).toBe(true);
+  // A trailing separator is what the keypad leaves mid-entry; Kotlin's BigDecimal("14.") is 14, and so is the body.
+  expect(draftToInput({ ...ok, amount: "14," }).amount).toBe("14");
+});
+
+// Ruling P3-7: the server may answer in exponent form (an LLM's "1e2" through Decimal); the editor opens on a
+// plain number it can save, worked out from the string, never through a float.
+test("an exponent-form server amount opens in the editor as a plain number", () => {
+  const row = { id: "e1", amount: "1E+2", currency: "USD", title: "Lunch", category: "food", spent_on: day, created_at: "x" } as const;
+  expect(draftOf(row).amount).toBe("100");
+  expect(draftValid(draftOf(row))).toBe(true);
+  expect(draftOf({ ...row, amount: "1.5E-1" }).amount).toBe("0.15");
+  expect(draftOf({ ...row, amount: "12345678901.5E-1" }).amount).toBe("1234567890.15");
+  expect(draftOf({ ...row, amount: "14.50" }).amount).toBe("14.50");
 });
 
 // ExpensesChatCardTest.kt

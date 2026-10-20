@@ -32,6 +32,9 @@ const PLAIN = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false, roundingMode: "halfEven",
 });
 
+// One formatter per language and currency: a month list formats up to 500 rows per render.
+const FORMATS = new Map<string, Intl.NumberFormat>();
+
 /**
  * `amount` is the server's decimal string, `currency` ISO 4217, `locale` the app language (ExpenseFormat.kt).
  * Never through a float: Intl formats a decimal string exactly. The currency's own fraction digits are Intl's
@@ -40,7 +43,13 @@ const PLAIN = new Intl.NumberFormat("en-US", {
 export function formatMoney(amount: string, currency: string, locale: string): string {
   const value = amount as Intl.StringNumericLiteral;
   if (!KNOWN_CURRENCIES.has(currency)) return `${PLAIN.format(value)} ${currency}`;
-  return new Intl.NumberFormat(locale, { style: "currency", currency, roundingMode: "halfEven" }).format(value);
+  const key = `${locale}|${currency}`;
+  let format = FORMATS.get(key);
+  if (format === undefined) {
+    format = new Intl.NumberFormat(locale, { style: "currency", currency, roundingMode: "halfEven" });
+    FORMATS.set(key, format);
+  }
+  return format.format(value);
 }
 
 /** What the editor's fields hold, as typed (ExpenseEditor.kt ExpenseDraft). `day` is "YYYY-MM-DD". */
@@ -48,9 +57,11 @@ export type ExpenseDraft = { amount: string; currency: string; title: string; ca
 
 // The server's bounds (apps/expenses/service/models.py): > 0, 2 decimals, 12 digits; a 1..120 title.
 // Ruling: a regex, not BigDecimal. It refuses ".5", "+5" and exponents, which the decimal keypad cannot type.
-const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
+// Ruling P3-7: a trailing separator ("14.", "14,") is accepted, as BigDecimal does, and dropped from the body.
+const AMOUNT = /^\d{1,10}(\.\d{0,2})?$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const amountOf = (d: ExpenseDraft): string => d.amount.trim().replaceAll(",", ".");
+const wireAmount = (d: ExpenseDraft): string => amountOf(d).replace(/\.$/, "");
 
 export const draftValid = (d: ExpenseDraft): boolean => {
   const amount = amountOf(d);
@@ -60,7 +71,7 @@ export const draftValid = (d: ExpenseDraft): boolean => {
 
 /** The wire body; only for a valid draft. */
 export const draftToInput = (d: ExpenseDraft): ExpenseIn => ({
-  amount: amountOf(d), currency: d.currency, title: d.title.trim(), category: d.category, spent_on: d.day,
+  amount: wireAmount(d), currency: d.currency, title: d.title.trim(), category: d.category, spent_on: d.day,
 });
 
 /** Every field, so an edit is one PATCH; the server only sets what it is given. */
@@ -68,8 +79,15 @@ export const draftToUpdate = (d: ExpenseDraft): ExpenseUpdate => draftToInput(d)
 
 export const draftToInputOrNull = (d: ExpenseDraft): ExpenseIn | null => (draftValid(d) ? draftToInput(d) : null);
 
+// BigDecimal.toPlainString for an exponent form: exact from the string, no grouping, "." whatever the language.
+const EXPANDED = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: 20 });
+
+/** The server may answer "1E+2" (Ruling P3-7): the editor opens on "100", which the amount field accepts. */
+const plainAmount = (amount: string): string =>
+  /[eE]/.test(amount) ? EXPANDED.format(amount as Intl.StringNumericLiteral) : amount;
+
 export const draftOf = (e: Expense): ExpenseDraft =>
-  ({ amount: e.amount, currency: e.currency, title: e.title, category: categoryOf(e.category), day: e.spent_on });
+  ({ amount: plainAmount(e.amount), currency: e.currency, title: e.title, category: categoryOf(e.category), day: e.spent_on });
 
 /**
  * `recent` = currencies of the loaded month, newest expense first. The web app language carries no region, so the
