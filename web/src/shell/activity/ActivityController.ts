@@ -1,7 +1,9 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { toUserMessage } from "@/platform/errors";
-import { errorShown, failing, refreshing, type ScreenState } from "@/platform/screenState";
+import { isOnline } from "@/platform/online";
+import { errorShown, failing, loadFailed, refreshing, type ScreenState } from "@/platform/screenState";
+import { canSnapshot, readSnapshot, writeSnapshot } from "@/platform/snapshots";
 import type { ActivityApi, ActivityOut } from "./activityApi";
 
 export type ActivityContent = { items: ActivityOut[]; nextCursor: string | null };
@@ -12,6 +14,9 @@ export const latestActivity = (state: ScreenState<ActivityContent>): ActivityOut
 
 /** Kotlin's `Job`: a request is current only while the field still holds its own token. */
 type Job = object;
+
+/** The feed's first page, kept for offline (Plan 5); My apps' Recent activity row reads it too. */
+const SNAPSHOT = "shell:activity";
 
 /**
  * ActivityViewModel.kt, framework-free. Shell-scoped, like StoreController: My apps' strip and the
@@ -46,17 +51,28 @@ export class ActivityController {
     this.loadMoreJob = null;
     this.update(refreshing);
     const signal = this.scope.signal;
+    const current = () => !signal.aborted && this.refreshJob === job;
     void (async () => {
+      // With nothing to show yet, the page saved last time first.
+      if (canSnapshot() && this.state.kind === "loading") {
+        const saved = await readSnapshot<ActivityContent>(SNAPSHOT);
+        if (!current()) return;
+        if (saved !== undefined && this.state.kind === "loading") this.update(() => ({ kind: "data", value: saved }));
+      }
       let next: (s: ScreenState<ActivityContent>) => ScreenState<ActivityContent>;
+      let loaded: ActivityContent | null = null;
       try {
         const page = await this.api.activity();
-        next = () => ({ kind: "data", value: { items: page.items, nextCursor: page.next_cursor ?? null } });
+        const content: ActivityContent = { items: page.items, nextCursor: page.next_cursor ?? null };
+        loaded = content;
+        next = () => ({ kind: "data", value: content });
       } catch (e) {
         const message = toUserMessage(e);
-        next = (s) => failing(s, message, true);
+        next = (s) => loadFailed(s, message, !isOnline());
       }
-      if (signal.aborted || this.refreshJob !== job) return;
+      if (!current()) return;
       this.update(next);
+      if (loaded !== null) void writeSnapshot(SNAPSHOT, loaded);
     })();
   }
 

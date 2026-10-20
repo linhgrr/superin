@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { ApiError, ChatStreamTruncatedError } from "@/platform/errors";
-import { setOnline } from "@/platform/fakeHttp";
+import { memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ChatApi } from "./chatApi";
 import { ChatController } from "./ChatController";
@@ -880,4 +880,44 @@ test("offline, a report and a delete send nothing and say they need a connection
   expect([reports, deletes]).toEqual([0, 0]);
   expect(c.getState().notice).toEqual(OFFLINE_WRITE);
   expect(c.getState().history).toMatchObject({ kind: "data", value: { items: [{ id: "c1" }] }, error: OFFLINE_WRITE });
+});
+
+test("the history saved last time shows at once; offline it stays, quietly", async () => {
+  const saved = memSnapshots();
+  const rows = { items: [{ id: "c1", title: "Milk", updated_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const first = make(fakeApi(() => events(), { conversations: async () => rows as never }));
+  first.openHistory();
+  await flush();
+  expect(saved.get("shell:chat-history")).toMatchObject({ value: { items: [{ id: "c1", title: "Milk" }], nextCursor: null } });
+  setOnline(false);
+  const cold = make(fakeApi(() => events(), { conversations: () => Promise.reject(new TypeError("Failed to fetch")) }));
+  cold.openHistory();
+  await flush();
+  expect(cold.getState().history).toMatchObject({ kind: "data", value: { items: [{ id: "c1", title: "Milk" }] } });
+  expect(cold.getState().history).not.toHaveProperty("error");
+});
+
+test("offline, a conversation opened before shows its saved transcript", async () => {
+  const saved = memSnapshots();
+  const stored = { items: [{ id: "m1", role: "user", content: "hi", created_at: "2026-10-04T01:00:00Z" }], next_cursor: null };
+  const first = make(fakeApi(() => events(), { messages: async () => stored as never }));
+  first.loadConversation("c1");
+  await flush();
+  expect(saved.get("shell:chat:c1")).toMatchObject({ value: { messages: [{ id: "m1", text: "hi" }], cursor: null } });
+  setOnline(false);
+  const cold = make(fakeApi(() => events(), { messages: () => Promise.reject(new TypeError("Failed to fetch")) }));
+  cold.loadConversation("c1");
+  await flush();
+  expect(cold.getState().messages.map((m) => m.text)).toEqual(["hi"]);
+  expect(cold.getState().error).toBeNull();
+  expect(cold.getState().history).toBeNull();
+});
+
+test("a finished turn saves the transcript under its conversation", async () => {
+  const saved = memSnapshots();
+  const c = make(fakeApi(() =>
+    events({ type: "text", text: "a" } as ChatEvent, { type: "done", conversation_id: "c9", message_id: "m2" } as ChatEvent)));
+  c.send("hi");
+  await flush();
+  expect(saved.get("shell:chat:c9")).toMatchObject({ value: { messages: [{ text: "hi" }, { text: "a", id: "m2" }] } });
 });

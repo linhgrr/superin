@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ApiError } from "@/platform/errors";
-import { setOnline } from "@/platform/fakeHttp";
+import { memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import { createHttp } from "@/platform/http";
 import type { ScreenState } from "@/platform/screenState";
@@ -745,4 +745,19 @@ test("offline, an install sends nothing, nothing goes pending, and the catalogue
   expect(calls.install).toEqual([]);
   expect(data(c).value.pending.size).toBe(0);
   expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+test("a cold open paints the catalogue saved last time, and offline it stays, quietly", async () => {
+  const saved = memSnapshots();
+  const first = make(fakeApi({ listApps: () => Promise.resolve(INSTALLED) }).api);
+  first.refresh();
+  await flush();
+  expect(saved.get("shell:store")).toMatchObject({ value: INSTALLED });
+  setOnline(false);
+  const cold = make(fakeApi({ listApps: () => Promise.reject(new TypeError("Failed to fetch")) }).api);
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toMatchObject({ kind: "data", value: { apps: INSTALLED } });
+  expect(data(cold).error).toBeUndefined();
+  expect(cold.entitledAppIds()).toEqual(new Set(["todo"]));
 });

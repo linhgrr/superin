@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { toUserMessage } from "./errors";
-import { isOnline, OFFLINE_WRITE } from "./online";
+import { isOnline, OFFLINE_WRITE, onReconnect } from "./online";
 import { errorShown, failing, loadFailed, type ScreenState } from "./screenState";
 import { canSnapshot, readSnapshot, snapshotEpoch, writeSnapshot } from "./snapshots";
 import type { UserMessage } from "./userMessage";
@@ -167,10 +167,12 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
   }
 }
 
-/** One controller per mount (Android's destination-scoped `viewModel { }`), disposed on unmount. */
-export function usePluginController<T extends { dispose(): void }>(make: () => T): T {
+/** One controller per mount (Android's destination-scoped `viewModel { }`), disposed on unmount, and re-read when the
+ *  page comes back online (Plan 5): what it shows may be the offline copy, which refreshIfUnloaded would keep. */
+export function usePluginController<T extends { dispose(): void; refresh(): void }>(make: () => T): T {
   const [c] = useState(make);
   useEffect(() => () => c.dispose(), [c]);
+  useEffect(() => onReconnect(() => c.refresh()), [c]);
   return c;
 }
 

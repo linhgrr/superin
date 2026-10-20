@@ -6,7 +6,9 @@ import { appNameOf } from "@/platform/appIdentity";
 import { toUserMessage } from "@/platform/errors";
 import { clearCardControllers } from "@/platform/PluginController";
 import { routeOf } from "@/platform/routes";
+import { onReconnect } from "@/platform/online";
 import { idbKv } from "@/platform/session";
+import { pruneSnapshots } from "@/platform/snapshots";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
 import { fast } from "@/platform/ui/motion";
@@ -55,6 +57,8 @@ type Boot =
 let booting: Promise<Boot> | null = null;
 function boot(): Promise<Boot> {
   booting ??= (async () => {
+    // Once per page load: the offline copies past their 7 days go (they would never be shown).
+    void pruneSnapshots();
     const redirect = consumeGoogleRedirect(location.hash);
     // The id_token leaves the URL and history on every path, success or not.
     if (redirect) navigate("chat", { replace: true });
@@ -160,6 +164,18 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [services]);
+  // Back online: what showed from the offline copy reads the server again. A plugin screen re-reads its own
+  // (usePluginController); Chat's live transcript has nothing to re-read.
+  useEffect(
+    () =>
+      onReconnect(() => {
+        services.storeApps.refresh();
+        services.notifications.refresh();
+        services.activity.refresh();
+        services.entitlement.refresh();
+      }),
+    [services],
+  );
   // The catalogue and the plan Chat is handed, as MainActivity hands them to ChatRoute.
   const storeState = useStoreState(services.storeApps);
   const entitlement = useEntitlement(services.entitlement);
