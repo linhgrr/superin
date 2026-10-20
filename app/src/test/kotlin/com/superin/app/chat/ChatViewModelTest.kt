@@ -1183,6 +1183,48 @@ class ChatViewModelTest {
         assertEquals(UserMessage(com.superin.platform.sdk.R.string.superin_error_server_down), history.error)
     }
 
+    // The three below close the sheet before advanceUntilIdle(): StandardTestDispatcher has not
+    // run the launched load yet, so its page lands after the close, as a slow network's would.
+    @Test
+    fun `a history page that lands after the sheet was closed does not reopen it`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi(pages = listOf(ConversationPage(items = listOf(conversation("c1"))))))
+        vm.openHistory()
+        vm.closeHistory()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.history)
+    }
+
+    @Test
+    fun `a failed history page that lands after the sheet was closed does not reopen it`() = runTest(dispatcher) {
+        val vm = ChatViewModel(FakeChatApi(conversationsFail = ApiException(ApiError("internal_error"), 500)))
+        vm.openHistory()
+        vm.closeHistory()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.history)
+    }
+
+    @Test
+    fun `a load-more page that lands after the sheet was closed does not reopen it`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                pages = listOf(
+                    ConversationPage(items = listOf(conversation("c1")), nextCursor = "cur1"),
+                    ConversationPage(items = listOf(conversation("c2"))),
+                ),
+            ),
+        )
+        vm.openHistory()
+        advanceUntilIdle()
+
+        vm.loadMoreHistory()
+        vm.closeHistory()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.history)
+    }
+
     @Test
     fun `a new conversation clears the transcript and the id, without a request`() = runTest(dispatcher) {
         val api = FakeChatApi(script = listOf(text("Đã thêm việc."), done("m1", "c9")))
