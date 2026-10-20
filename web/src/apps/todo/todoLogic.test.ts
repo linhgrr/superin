@@ -48,8 +48,8 @@ test("a card's controller key is its card id, else its task and event", () => {
 
 // TodoAppEntry.kt toolLabel and notification
 test("every todo tool has its own label", () => {
-  expect(["todo.add", "todo.list", "todo.update", "todo.other"].map(todoToolLabel))
-    .toEqual(["todo_tool_add", "todo_tool_list", "todo_tool_update", null]);
+  expect(["todo.add", "todo.list", "todo.update", "todo.delete", "todo.other"].map(todoToolLabel))
+    .toEqual(["todo_tool_add", "todo_tool_list", "todo_tool_update", "todo_tool_delete", null]);
 });
 test("a due push opens its task, and anything else is not Todo's", () => {
   expect(todoNotification({ type: "todo_due", todo_id: "t1", title: "Mua sữa" })).toEqual({

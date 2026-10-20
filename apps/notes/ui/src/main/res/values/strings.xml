@@ -34,4 +34,7 @@
     <string name="notes_data_items">Your notes and tags, stored in your Superin account</string>
     <string name="notes_tool_add">Saved a note</string>
     <string name="notes_tool_search">Searched your notes</string>
+    <string name="notes_tool_list">Checked your notes</string>
+    <string name="notes_tool_update">Updated a note</string>
+    <string name="notes_tool_delete">Deleted a note</string>
 </resources>

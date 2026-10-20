@@ -35,6 +35,7 @@
     <string name="todo_tool_add">Đã thêm việc</string>
     <string name="todo_tool_list">Đã xem danh sách việc</string>
     <string name="todo_tool_update">Đã cập nhật việc</string>
+    <string name="todo_tool_delete">Đã xoá việc</string>
     <string name="todo_card_added">Đã thêm việc</string>
     <string name="todo_card_completed">Đã xong việc</string>
     <string name="todo_card_reopened">Đã mở lại việc</string>

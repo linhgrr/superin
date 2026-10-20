@@ -1,6 +1,11 @@
+from pydantic import TypeAdapter, ValidationError
+
 from server.sdk import AppContext, tool, utc_now
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
+
+# The body cap, checked on the appended whole: `append` alone fitting says nothing about the sum.
+_BODY = TypeAdapter(NoteBody)
 
 # What a search row shows of a body it found the match in. A tool result is serialized and
 # then truncated at DEFAULT_MAX_RESULT_CHARS (server/agent/dispatch.py, 8000) -- and a
@@ -63,6 +68,14 @@ async def notes_add(
     now = utc_now()
     note = await ctx.repo(Note).insert(title=title, body=body, tags=tags or [], created_at=now, updated_at=now)
     out = to_out(note).model_dump(mode="json")
+    out["display"] = _display(note)
+    # The whole row, body included, unlike search below: the user just dictated this body
+    # through the model, so it is already in context and the platform's truncation is only
+    # a backstop for a pathological case.
+    return out
+
+
+def _display(note: Note) -> dict:
     # `display` is stripped by the platform before the model sees this and rendered as a
     # card in chat; tapping it opens the Notes screen on this note. No `subtitle`: a
     # subtitle must carry data, never a sentence the backend wrote in one language.
@@ -71,11 +84,11 @@ async def notes_add(
         params["excerpt"] = _card_excerpt(note.body)
     if note.tags:
         params["tags"] = _card_tags(note.tags)
-    out["display"] = {"app_id": "notes", "title": note.title, "params": params}
-    # The whole row, body included, unlike search below: the user just dictated this body
-    # through the model, so it is already in context and the platform's truncation is only
-    # a backstop for a pathological case.
-    return out
+    return {"app_id": "notes", "title": note.title, "params": params}
+
+
+def _rows(notes: list[Note]) -> list[dict]:
+    return [to_out(note).model_dump(mode="json") | {"body": _excerpt(note.body)} for note in notes]
 
 
 @tool(
@@ -95,12 +108,63 @@ async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
     rows = (
         await ctx.repo(Note).find({"$text": {"$search": q}}).sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list()
     )
-    out = []
-    for note in rows:
-        row = to_out(note).model_dump(mode="json")
-        row["body"] = _excerpt(note.body)
-        out.append(row)
-    return out
+    return _rows(rows)
 
 
-TOOLS = [notes_add, notes_search]
+@tool(
+    "notes.list",
+    f"List the user's {SEARCH_LIMIT} most recently edited notes, newest first, with the body shortened;"
+    " tag narrows it to notes with that tag. To find a note by its words, use notes.search.",
+    read_only=True,
+)
+async def notes_list(ctx: AppContext, tag: str | None = None) -> list[dict]:
+    query = ctx.repo(Note).find(Note.tags == tag) if tag else ctx.repo(Note).find()
+    return _rows(await query.sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list())
+
+
+@tool(
+    "notes.update",
+    "Change a note by its id (from notes.list or notes.search): a new title, a new set of tags, or"
+    " append, which adds text to the end of the body on a new line. Leave out what stays the same.",
+)
+async def notes_update(
+    ctx: AppContext,
+    note_id: str,
+    title: NoteTitle | None = None,
+    append: NoteBody | None = None,
+    tags: NoteTags | None = None,
+) -> dict:
+    # Append, never a replacement body: the model only ever sees an excerpt of a body, so a
+    # rewrite from it would silently drop everything past EXCERPT_CHARS.
+    # ponytail: read-then-write, so an edit on the screen landing in between is lost; a
+    # $concat pipeline update if that ever shows.
+    repo = ctx.repo(Note)
+    note = await repo.get(note_id)
+    if note is None:
+        return {"error": "not_found"}
+    fields: dict = {"updated_at": utc_now()}  # bumped on every edit, as update_note does
+    if title is not None:
+        fields["title"] = title
+    if tags is not None:
+        fields["tags"] = tags
+    if append:
+        body = f"{note.body}\n{append}" if note.body else append
+        try:
+            fields["body"] = _BODY.validate_python(body)
+        except ValidationError:
+            return {"error": "too_long"}
+    updated = await repo.update(note_id, fields)
+    if updated is None:  # deleted while this ran
+        return {"error": "not_found"}
+    return _rows([updated])[0] | {"display": _display(updated)}
+
+
+@tool("notes.delete", "Delete a note by its id (from notes.list or notes.search). Only when the user asks.")
+async def notes_delete(ctx: AppContext, note_id: str) -> dict:
+    deleted = await ctx.repo(Note).delete(note_id)
+    if deleted is None:
+        return {"error": "not_found"}
+    return {"deleted": str(deleted.id)}
+
+
+TOOLS = [notes_add, notes_search, notes_list, notes_update, notes_delete]

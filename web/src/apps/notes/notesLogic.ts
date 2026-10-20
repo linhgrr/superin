@@ -59,6 +59,9 @@ export function notesToolLabel(tool: string): string | null {
   switch (tool) {
     case "notes.add": return "notes_tool_add";
     case "notes.search": return "notes_tool_search";
+    case "notes.list": return "notes_tool_list";
+    case "notes.update": return "notes_tool_update";
+    case "notes.delete": return "notes_tool_delete";
     default: return null;
   }
 }
