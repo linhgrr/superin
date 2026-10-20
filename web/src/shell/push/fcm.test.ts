@@ -34,3 +34,19 @@ test("with nothing configured there is no token, and nothing is asked of the bro
   expect(await (await fcmWith({})).fcmToken()).toBeNull();
   expect(register).not.toHaveBeenCalled();
 });
+
+test("the worker registers at boot in production only", async () => {
+  const register = vi.fn(async () => ({}));
+  vi.stubGlobal("navigator", { serviceWorker: { register } });
+  const { registerServiceWorker } = await fcmWith({});
+  registerServiceWorker(false);
+  expect(register).not.toHaveBeenCalled();
+  registerServiceWorker(true);
+  expect(register).toHaveBeenCalledWith("/sw.js");
+});
+
+test("a browser without service workers registers nothing and does not throw", async () => {
+  vi.stubGlobal("navigator", {});
+  const { registerServiceWorker } = await fcmWith({});
+  expect(() => registerServiceWorker(true)).not.toThrow();
+});

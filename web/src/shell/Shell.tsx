@@ -32,6 +32,7 @@ import { litTab, screenOf } from "./navigation";
 import { OfflineNote } from "./OfflineNote";
 import { loadLanguage, localesFor, saveLanguage, type Language } from "./profile/language";
 import { ProfileRoute } from "./profile/ProfileScreen";
+import { registerServiceWorker } from "./push/fcm";
 import { onNotificationOpen } from "./push/push";
 import { PUSH_LOCALE_KEY } from "./push/swHandlers";
 import { back, navigate, useRoute } from "./router";
@@ -378,6 +379,8 @@ export default function Shell() {
   };
   useEffect(() => {
     void boot().then(setState);
+    // The offline app shell (Plan 5): once per page load, push or not.
+    registerServiceWorker();
   }, []);
   return (
     <I18nProvider value={translator}>
