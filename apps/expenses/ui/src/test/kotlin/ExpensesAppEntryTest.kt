@@ -133,6 +133,67 @@ class ExpensesAppEntryTest {
         assertEquals(NotificationArg.Text("Cà phê"), named.bodyArgs[3])
     }
 
+    private val recapBase = mapOf(
+        "type" to "expenses_weekly_recap",
+        "currency" to "USD",
+        "weekSpent" to "120",
+        "previousWeekSpent" to "90.50",
+    )
+
+    @Test
+    fun `an incomplete near falls back to the richest body it can fill`() {
+        val noDaily = requireNotNull(
+            entry.notification(recapBase + mapOf("nearCategory" to "food", "nearPercent" to "85"), locale),
+        )
+        assertEquals(R.string.expenses_push_recap_body, noDaily.bodyRes)
+        assertEquals(listOf(money("120"), money("90.50")), noDaily.bodyArgs)
+
+        val badPercent = requireNotNull(
+            entry.notification(
+                recapBase + mapOf("dailyLeft" to "25.50", "nearCategory" to "food", "nearPercent" to "high"),
+                locale,
+            ),
+        )
+        assertEquals(R.string.expenses_push_recap_body_daily, badPercent.bodyRes)
+        assertEquals(listOf(money("120"), money("90.50"), money("25.50")), badPercent.bodyArgs)
+    }
+
+    @Test
+    fun `a recap daily amount that is not a decimal is treated as absent`() {
+        val n = requireNotNull(entry.notification(recapBase + ("dailyLeft" to "soon"), locale))
+
+        assertEquals(R.string.expenses_push_recap_body, n.bodyRes)
+        assertEquals(listOf(money("120"), money("90.50")), n.bodyArgs)
+    }
+
+    @Test
+    fun `money is written as the device locale writes it`() {
+        val n = requireNotNull(
+            entry.notification(warning("expenses_budget_pace", "projectedOver" to "300"), locale),
+        )
+
+        assertEquals(
+            listOf(
+                NotificationArg.Text("$300.00"),
+                NotificationArg.Text("$25.50"),
+                NotificationArg.Text("$2,000.00"),
+            ),
+            n.bodyArgs,
+        )
+    }
+
+    @Test
+    fun `a push is worded in its own currency`() {
+        val data = warning("expenses_budget_full", "currency" to "VND", "spent" to "1500000", "limit" to "2000000")
+
+        val n = requireNotNull(entry.notification(data, locale))
+
+        assertEquals(
+            listOf(NotificationArg.Text("₫1,500,000"), NotificationArg.Text("₫2,000,000")),
+            n.bodyArgs,
+        )
+    }
+
     @Test
     fun `a budget push opens Expenses on the current month`() {
         assertTrue(requireNotNull(entry.notification(warning("expenses_budget_full"), locale)).params.isEmpty())
