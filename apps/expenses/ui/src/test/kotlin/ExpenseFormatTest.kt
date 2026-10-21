@@ -50,6 +50,28 @@ class ExpenseFormatTest {
     }
 
     @Test
+    fun `the grouping's offsets stay in bounds for every cursor position`() {
+        // An offset out of range crashes a TextField at runtime.
+        val texts = listOf(
+            "", "0", "1", "12", "123", "1234", "2800000", "1234.5", "1234.", "1234,", "12a345", "1.234.567",
+            "999999999999",
+        )
+        for (locale in listOf(Locale.US, Locale.forLanguageTag("vi"))) {
+            for (raw in texts) {
+                val out = grouped(raw, locale)
+                val shown = out.text.length
+                for (i in 0..raw.length) {
+                    assertTrue("$raw $locale o2t($i)", out.offsetMapping.originalToTransformed(i) in 0..shown)
+                }
+                for (j in 0..shown) {
+                    assertTrue("$raw $locale t2o($j)", out.offsetMapping.transformedToOriginal(j) in 0..raw.length)
+                }
+                assertEquals("$raw $locale", shown, out.offsetMapping.originalToTransformed(raw.length))
+            }
+        }
+    }
+
+    @Test
     fun `a grouped amount is only shown, and never parses back`() {
         // Vietnamese groups with ".", and the parsers read "," as a decimal point: what the field shows is no amount,
         // so the draft keeps the digits as typed.
