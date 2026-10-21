@@ -15,7 +15,7 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { addCategoryLabel, CATEGORY_NAME_MAX, EmojiField } from "./CategoriesSheet";
 import type { CategoryIn, CategoryOut } from "./expensesApi";
-import { defaultCurrency, defaultIcon, draftValid, lookOf, OTHER_KEY, type ExpenseDraft } from "./expensesLogic";
+import { currencyOptions, defaultIcon, draftValid, groupAmount, lookOf, OTHER_KEY, type ExpenseDraft } from "./expensesLogic";
 
 /** The server's title bound (apps/expenses/service/models.py): 1..120 characters. */
 const TITLE_MAX = 120;
@@ -59,8 +59,7 @@ export function ExpenseEditorSheet({
   const heading = t(editing ? "expenses_editor_edit" : "expenses_editor_new");
   const categoryId = useId();
   const title = useRef<HTMLInputElement>(null);
-  // The month's, the locale's, and the draft's own, which an edit must still offer (spec §2.4).
-  const options = [...new Set([...currencies, defaultCurrency([], locale), draft.currency])];
+  const options = currencyOptions(currencies, draft.currency, locale);
   // The inline "＋ Add" row: open or not, and what it holds. Sheets never stack (spec §1.5).
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
@@ -96,6 +95,7 @@ export function ExpenseEditorSheet({
             label={t("expenses_field_amount")}
             value={draft.amount}
             onChange={(amount) => onDraft({ ...draft, amount })}
+            shown={(amount) => groupAmount(amount, locale)}
             // KeyboardType.Decimal, ImeAction.Next (ExpenseEditor.kt): the decimal keypad, and Return moves on.
             inputMode="decimal"
             enterKeyHint="next"

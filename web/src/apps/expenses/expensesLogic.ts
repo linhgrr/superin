@@ -1,7 +1,7 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent } from "@/platform/AppEntry";
-import { dayOrNull } from "@/platform/dates";
+import { dayOrNull, daysInMonth, monthOf } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type { CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
@@ -153,6 +153,59 @@ export const draftOf = (e: Expense, categories: readonly CategoryOut[]): Expense
  */
 export const defaultCurrency = (recent: readonly string[], locale: Locale): string =>
   recent[0] ?? (locale === "vi" ? "VND" : "USD");
+
+/**
+ * A new expense's currency (ExpenseEditor.kt newExpenseCurrency): the chip on screen, so the expense lands in the list
+ * being looked at; else `defaultCurrency`. `selected` is null only with no chips.
+ */
+export const newExpenseCurrency = (selected: string | null, recent: readonly string[], locale: Locale): string =>
+  selected ?? defaultCurrency(recent, locale);
+
+/**
+ * The currency select (ExpenseEditor.kt currencyOptions): the month's `currencies` (the chips, the selected one among
+ * them), the locale's, and the draft's own, which an edit must still offer (spec §2.4).
+ */
+export const currencyOptions = (currencies: readonly string[], draftCurrency: string, locale: Locale): string[] =>
+  [...new Set([...currencies, defaultCurrency([], locale), draftCurrency])];
+
+/**
+ * A new expense's day (ExpenseEditor.kt newExpenseDay): `today` in the current month; in a past `month` ("YYYY-MM"),
+ * its last day, so the expense lands in the month on screen instead of vanishing into today's.
+ */
+export const newExpenseDay = (month: string, today: string): string =>
+  month < monthOf(today) ? `${month}-${String(daysInMonth(month)).padStart(2, "0")}` : today;
+
+/** An amount as typed: whole digits, then a "." or "," the parsers both read as the decimal point. */
+const TYPED_AMOUNT = /^(\d+)([.,]\d*)?$/;
+
+/**
+ * An amount field's digits grouped in threes with the language's separator, and its decimal point as the language
+ * writes it (ExpenseFormat.kt AmountGrouping): "2800000" shows as "2,800,000" (en) or "2.800.000" (vi). Display only,
+ * for a field not being typed in: Vietnamese groups with "." and the parsers read "," as a decimal point, so a grouped
+ * string never parses back, and the draft keeps the text as typed. Text that is not an amount yet shows as typed.
+ */
+export function groupAmount(text: string, locale: Locale): string {
+  const m = TYPED_AMOUNT.exec(text);
+  if (!m) return text;
+  const { group, decimal } = separatorsOf(locale);
+  const whole = m[1].replace(/\B(?=(\d{3})+$)/g, group);
+  return m[2] === undefined ? whole : `${whole}${decimal}${m[2].slice(1)}`;
+}
+
+const SEPARATORS = new Map<Locale, { group: string; decimal: string }>();
+/** The language's grouping and decimal separators, as Intl writes a number large enough to group. */
+function separatorsOf(locale: Locale): { group: string; decimal: string } {
+  let found = SEPARATORS.get(locale);
+  if (found === undefined) {
+    const parts = new Intl.NumberFormat(locale).formatToParts(1234567.5);
+    found = {
+      group: parts.find((p) => p.type === "group")?.value ?? ",",
+      decimal: parts.find((p) => p.type === "decimal")?.value ?? ".",
+    };
+    SEPARATORS.set(locale, found);
+  }
+  return found;
+}
 
 /** BigDecimal as its unscaled value and scale: the value is `unscaled × 10^-scale`, and the scale is kept, as Java's is. */
 export type Decimal = { unscaled: bigint; scale: number };

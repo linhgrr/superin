@@ -205,10 +205,11 @@ fun ExpensesScreen(
     fun openEditor(expense: ExpenseOut?) {
         val start = expense?.let { ExpenseDraft.of(it, loaded?.categories.orEmpty()) } ?: ExpenseDraft(
             amount = "",
-            currency = defaultCurrency(items.orEmpty().map { it.currency }, locale),
+            currency = newExpenseCurrency(loaded?.selectedCurrency, items.orEmpty().map { it.currency }, locale),
             title = "",
             category = loaded?.categories?.firstOrNull()?.key ?: OTHER_KEY,
-            day = today,
+            // Into the month on screen: a past month's expense would otherwise land today, out of sight.
+            day = loaded?.let { newExpenseDay(it.month, today) } ?: today,
         )
         target = expense?.id ?: NEW_EXPENSE
         seed = start

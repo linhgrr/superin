@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
 
 class ExpenseEditorTest {
     private val day = LocalDate.of(2026, 10, 5)
@@ -67,5 +69,27 @@ class ExpenseEditorTest {
     @Test
     fun `an unparseable amount yields no input`() {
         assertNull(ExpenseDraft("", "USD", "x", "food", day).toInputOrNull())
+    }
+
+    @Test
+    fun `a new expense lands in the viewed month, on its last day when that month is past`() {
+        val today = LocalDate.of(2026, 10, 21)
+        assertEquals(today, newExpenseDay(YearMonth.of(2026, 10), today))
+        assertEquals(LocalDate.of(2026, 9, 30), newExpenseDay(YearMonth.of(2026, 9), today))
+        assertEquals(LocalDate.of(2024, 2, 29), newExpenseDay(YearMonth.of(2024, 2), today))
+        assertEquals(LocalDate.of(2025, 12, 31), newExpenseDay(YearMonth.of(2025, 12), today))
+        // A month past today's cannot be viewed; were it, the expense is still not in the future.
+        assertEquals(today, newExpenseDay(YearMonth.of(2026, 11), today))
+    }
+
+    @Test
+    fun `a new expense opens in the selected currency, which the dropdown offers`() {
+        assertEquals("VND", newExpenseCurrency("VND", listOf("USD"), Locale.US))
+        // No chip selected: the newest expense's, else the locale's.
+        assertEquals("EUR", newExpenseCurrency(null, listOf("EUR"), Locale.US))
+        assertEquals("USD", newExpenseCurrency(null, emptyList(), Locale.US))
+        // The chips are the budgets' currencies; the dropdown lists them, the locale's and the draft's own.
+        assertEquals(listOf("VND", "USD"), currencyOptions(listOf("VND"), "VND", Locale.US))
+        assertEquals(listOf("USD", "VND", "EUR"), currencyOptions(listOf("USD", "VND"), "EUR", Locale.US))
     }
 }

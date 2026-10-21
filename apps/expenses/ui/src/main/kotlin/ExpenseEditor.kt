@@ -46,6 +46,7 @@ import java.io.Serializable
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -119,6 +120,27 @@ internal fun defaultCurrency(recent: List<String>, locale: Locale): String =
     recent.firstOrNull() ?: runCatching { Currency.getInstance(locale).currencyCode }.getOrNull() ?: "USD"
 
 /**
+ * A new expense's currency: the chip on screen, so the expense lands in the list being looked at; else
+ * [defaultCurrency]. [selected] is null only with no chips, as on a month with no spending and no budget.
+ */
+internal fun newExpenseCurrency(selected: String?, recent: List<String>, locale: Locale): String =
+    selected ?: defaultCurrency(recent, locale)
+
+/**
+ * The currency dropdown: the month's [currencies] (the chips, the selected one among them), the
+ * locale's, and the draft's own, which an edit must still offer (spec §2.4).
+ */
+internal fun currencyOptions(currencies: List<String>, draftCurrency: String, locale: Locale): List<String> =
+    (currencies + defaultCurrency(emptyList(), locale) + draftCurrency).distinct()
+
+/**
+ * A new expense's day: today in the current month; in a past one, its last day, so the expense lands
+ * in the month on screen instead of vanishing into today's.
+ */
+internal fun newExpenseDay(viewed: YearMonth, today: LocalDate): LocalDate =
+    if (viewed < YearMonth.from(today)) viewed.atEndOfMonth() else today
+
+/**
  * The expense editor, one sheet for adding and editing, in NotesEditorSheet's shape: the draft
  * lives in [ExpensesScreen], which decides what Save and Delete call.
  *
@@ -185,14 +207,14 @@ internal fun ExpenseEditorSheet(
                     label = { Text(stringResource(R.string.expenses_field_amount)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                    visualTransformation = remember(locale) { AmountGrouping(locale) },
                     colors = insetFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 InsetSeparator()
                 CurrencyField(
                     selected = draft.currency,
-                    // The month's, the locale's, and the draft's own, which an edit must still offer (spec §2.4).
-                    options = (currencies + defaultCurrency(emptyList(), locale) + draft.currency).distinct(),
+                    options = currencyOptions(currencies, draft.currency, locale),
                     onSelect = { onDraft(draft.copy(currency = it)) },
                 )
                 InsetSeparator()
