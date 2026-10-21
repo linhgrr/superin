@@ -376,6 +376,12 @@ Gates via `tools/local/gate.sh` while Actions is blocked.
 - Plan 1 ships the server with `CUSTOM_CATEGORIES = False`: old Android builds never see a
   key outside the 7 defaults. The constant flips to True only after the owner uploads an
   Android build containing plan 1 and it is live on the Play track in use.
+- Amended in plan 3: the server ships with `BUDGET_PUSHES = False` in
+  `apps/expenses/service/triggers.py`, and `budget_events` returns `[]` while it is off. An Android
+  build without `ExpensesAppEntry.notification` shows a budget push as an empty "Superin" notice and
+  still burns the month's dedup key. The switch flips to True once the build with
+  `ExpensesAppEntry.notification` is live on the Play track in use, and is deleted once no older build
+  is in use.
 - No tag and no Play upload without the owner's word (standing rule).
 - Privacy page (`server/legal/privacy.html` §"Data we collect", EN + VI): the expenses
   line adds "your expense categories and the monthly budgets you set".

@@ -2,10 +2,11 @@ import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import pytest
+
 from server.sdk import AppContext
 
 ZONE = "Asia/Ho_Chi_Minh"  # UTC+7
-KEYS = ["food", "transport", "shopping", "bills", "entertainment", "health", "other"]
 
 
 def triggers():
@@ -14,6 +15,13 @@ def triggers():
 
 def budgets():
     return sys.modules["superin_apps.expenses.service.budgets"]
+
+
+@pytest.fixture(autouse=True)
+def budget_pushes_on(expenses_client, monkeypatch):
+    """Every test here runs with the rollout switch on; the one test of the switch turns it back off.
+    expenses_client loads the plugin, so its module exists to patch."""
+    monkeypatch.setattr(triggers(), "BUDGET_PUSHES", True)
 
 
 def ctx(user_id: str, timezone: str | None = ZONE) -> AppContext:
@@ -45,6 +53,15 @@ async def limit(user, month: str, **limits: str) -> None:
 
 def by_key(events) -> dict:
     return {e.key: e for e in events}
+
+
+async def test_budget_pushes_stay_off_until_the_switch_is_on(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    await limit(expenses_user, "2026-10", food="100")
+    await spend(expenses_client, "150", "food", "2026-10-05")
+    assert await triggers().budget_events(ctx(expenses_user))  # on: the full warning
+    monkeypatch.setattr(triggers(), "BUDGET_PUSHES", False)
+    assert await triggers().budget_events(ctx(expenses_user)) == []
 
 
 async def test_no_timezone_sends_nothing(expenses_client, expenses_user, monkeypatch):

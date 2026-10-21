@@ -13,6 +13,13 @@ from .categories import user_categories
 from .ledger import ceil2, currency_budgets, days_in, minor_unit, month_of, totals
 from .models import CurrencyBudget, Expense, ExpenseCategory
 
+# ponytail: a rollout switch, not config (spec §7). Android builds before plan 3 have no
+# ExpensesAppEntry.notification, so an expenses_budget_* push shows there as an empty "Superin"
+# notice, and its dedup key is claimed all the same: that user never gets the month's real warning.
+# Flip to True once the Android build with ExpensesAppEntry.notification is live on the Play track
+# in use; delete the switch once no older build is in use.
+BUDGET_PUSHES = False
+
 # Pushes wait for the user's day: none before 08:00 or from 21:00, local.
 DAY_STARTS, DAY_ENDS = time(8), time(21)
 RECAP_FROM = time(19)
@@ -20,6 +27,11 @@ SUNDAY = 6
 # An expense this recent makes the user someone a weekly recap is for.
 RECAP_LOOKBACK_DAYS = 14
 WARN_AT = Decimal("0.8")
+
+
+def budget_pushes_on() -> bool:
+    # Read at call time, so a test's monkeypatch of the module global is seen.
+    return BUDGET_PUSHES
 
 
 def _kind(spent: Decimal, limit: Decimal, projected: Decimal | None) -> str | None:
@@ -127,6 +139,8 @@ async def _recap(
 
 
 async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
+    if not budget_pushes_on():
+        return []
     if not ctx.timezone:
         return []
     now = datetime.now(ZoneInfo(ctx.timezone))
