@@ -45,7 +45,9 @@ class CategoriesSheetTest {
         onUpdate: (String, CategoryIn, () -> Unit) -> Unit = { _, _, _ -> },
         onDelete: (CategoryOut) -> Unit = {},
     ) = compose.setContent {
-        SuperinTheme { CategoriesSheet(categories, canAdd, null, { _, _ -> }, onUpdate, onDelete, {}) }
+        SuperinTheme {
+            CategoriesSheet(categories, canAdd, null, { _, _ -> }, onUpdate, onDelete, {}, onPageChange = {})
+        }
     }
 
     @Test
@@ -76,6 +78,9 @@ class CategoriesSheetTest {
         )
         compose.onNodeWithText("Eating out", useUnmergedTree = true).performClick()
         compose.onNodeWithText(string(R.string.expenses_category_restore_name)).performClick()
+        // The blank field still says what the name falls back to, focused or not.
+        compose.onNodeWithText(string(R.string.expenses_category_default_name, "Food"), useUnmergedTree = true)
+            .assertIsDisplayed()
         compose.onNodeWithText(string(R.string.expenses_save)).performClick()
         assertEquals("food" to CategoryIn(name = null, emoji = "🍜"), sent)
     }
@@ -112,7 +117,9 @@ class CategoriesSheetTest {
         var created: CategoryIn? = null
         compose.setContent {
             SuperinTheme {
-                CategoriesSheet(cats, true, null, { input, _ -> created = input }, { _, _, _ -> }, {}, {})
+                CategoriesSheet(cats, true, null, { input, _ ->
+                    created = input
+                }, { _, _, _ -> }, {}, {}, onPageChange = {})
             }
         }
         compose.onNodeWithText("＋ " + string(R.string.expenses_category_add)).performClick()
@@ -138,7 +145,9 @@ class CategoriesSheetTest {
     fun `a category deleted elsewhere while its page is open sends the sheet back to the list`() {
         var categories by mutableStateOf(cats)
         compose.setContent {
-            SuperinTheme { CategoriesSheet(categories, true, null, { _, _ -> }, { _, _, _ -> }, {}, {}) }
+            SuperinTheme {
+                CategoriesSheet(categories, true, null, { _, _ -> }, { _, _, _ -> }, {}, {}, onPageChange = {})
+            }
         }
         compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
         compose.onNodeWithText(string(R.string.expenses_category_edit)).assertIsDisplayed()

@@ -87,7 +87,7 @@ internal fun CategoriesSheet(
     onUpdate: (String, CategoryIn, () -> Unit) -> Unit,
     onDelete: (CategoryOut) -> Unit,
     onDismiss: () -> Unit,
-    onPageChange: () -> Unit = {},
+    onPageChange: () -> Unit,
 ) {
     // null: the list; NEW_CATEGORY: the add page; else the key being edited. Saved across rotation.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
@@ -364,8 +364,11 @@ private fun CategoryEditPage(
                     value = name,
                     onValueChange = onName,
                     label = { Text(stringResource(R.string.expenses_category_field_name)) },
-                    // A default's blank name is its default label, which the empty field offers.
-                    placeholder = default?.let { { Text(stringResource(it.label)) } },
+                    // A default's blank name is its default label. Said under the field, not as a
+                    // placeholder: M3 shows one only while focused, so a restored blank name read "Name".
+                    supportingText = default?.let {
+                        { Text(stringResource(R.string.expenses_category_default_name, stringResource(it.label))) }
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,

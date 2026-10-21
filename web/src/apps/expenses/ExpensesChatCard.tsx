@@ -12,7 +12,7 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve } from "@/platform/userMessage";
 import { ExpenseCardController } from "./ExpenseCardController";
 import { createExpensesApi } from "./expensesApi";
-import { defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, type ExpenseCard } from "./expensesLogic";
+import { categoryPillText, defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, type ExpenseCard } from "./expensesLogic";
 import { dayLabel } from "./ExpensesScreen";
 
 const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
@@ -78,7 +78,7 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
       <span className="text-headline-small text-label">{formatMoney(card.amount, card.currency, locale)}</span>
       <span id={titleId} className="line-clamp-2 text-title-medium text-label">{card.title}</span>
       <div className="flex gap-2">
-        <CardPill>{category}</CardPill>
+        <CardPill>{categoryPillText(card, category)}</CardPill>
         <CardPill>{dayLabel(card.spentOn, today, translator)}</CardPill>
       </div>
       {/* Deleting swaps the month line for "Expense deleted": it cross-fades, and only the new line is spoken. */}

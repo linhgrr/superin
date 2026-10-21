@@ -17,6 +17,8 @@ from .models import CategoryDeleted, CategoryIn, CategoryOut, Expense, ExpenseCa
 # ponytail: a rollout switch, not config (spec §1.1, §7). Pre-Phase-1 Android builds decode a
 # category as a closed enum, so no custom key may exist until the build that reads strings is
 # live on Play. Flip to True then; delete the switch once no older build is in use.
+# Deleting a default category is allowed while it is off, so on an old Android build that chip
+# then fails with expenses_unknown_category -- accepted until the flip.
 CUSTOM_CATEGORIES = False
 
 # The seven seeded keys in their order, with the English label a tool may match and speak.

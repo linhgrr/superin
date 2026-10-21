@@ -85,8 +85,9 @@ export function ExpenseEditorSheet({
     });
   };
   return (
-    // A half-typed new category is an edit too: leaving asks before throwing it away.
-    <EditorSheet open={open} title={heading} dirty={dirty || canCreate} onDismiss={onDismiss}>
+    // A half-typed new category is an edit too: leaving asks before throwing it away. Only while its row shows: a name
+    // left in a closed row is not on screen, so it is not the user's to lose (ExpenseEditor.kt typingCategory).
+    <EditorSheet open={open} title={heading} dirty={dirty || (adding && canAddCategory && canCreate)} onDismiss={onDismiss}>
       <div className="flex flex-col gap-3 pb-8">
         {/* The sheet's title already names it for assistive tech. */}
         <p aria-hidden className="px-4 text-title-large text-label">{heading}</p>

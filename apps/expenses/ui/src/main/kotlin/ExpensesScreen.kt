@@ -402,13 +402,18 @@ private fun ExpensesList(
         if (content.items.isEmpty()) {
             item(key = "empty") {
                 // An item, so the pull reaches it through the list and it fades with the rows; centred
-                // in the viewport, as the shell's empty states are.
-                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
-                    IllustratedState(
-                        MascotPose.Rest,
-                        title = stringResource(R.string.expenses_empty_title),
-                        body = stringResource(R.string.expenses_empty_body),
-                    )
+                // in the viewport, as the shell's empty states are. The way into the categories sheet
+                // is the page's foot, inside it: a separate item after a viewport-high one stayed half
+                // under the accessory on a device.
+                Column(rowMotion().fillParentMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        IllustratedState(
+                            MascotPose.Rest,
+                            title = stringResource(R.string.expenses_empty_title),
+                            body = stringResource(R.string.expenses_empty_body),
+                        )
+                    }
+                    ManageCategoriesRow(onManage)
                 }
             }
         } else {
@@ -430,12 +435,19 @@ private fun ExpensesList(
                 }
             }
         }
-        // Last, after the days or the empty state: the way into the categories sheet (spec 1.5).
-        item(key = "manage") {
-            InsetGroup(rowMotion().padding(top = Spacing.xl, bottom = Spacing.base)) {
-                SettingsRow(stringResource(R.string.expenses_categories_manage), onClick = onManage, chevron = true)
-            }
+        // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
+        // inside its empty item.
+        if (content.items.isNotEmpty()) {
+            item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
         }
+    }
+}
+
+/** The way into the categories sheet (spec 1.5): the foot of the month, full or empty. */
+@Composable
+private fun ManageCategoriesRow(onManage: () -> Unit, modifier: Modifier = Modifier) {
+    InsetGroup(modifier.padding(top = Spacing.xl, bottom = Spacing.base)) {
+        SettingsRow(stringResource(R.string.expenses_categories_manage), onClick = onManage, chevron = true)
     }
 }
 

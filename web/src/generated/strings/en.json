@@ -243,6 +243,7 @@
   "expenses_category_edit": "Edit category",
   "expenses_category_field_emoji": "Emoji",
   "expenses_category_field_name": "Name",
+  "expenses_category_default_name": "Default name: %1$s",
   "expenses_category_restore_name": "Restore default name",
   "expenses_category_custom": "Custom",
   "expenses_category_locked_hint": "Can't be deleted",

@@ -170,7 +170,8 @@ internal fun ExpensesChatCard(
         Text(card.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val category = card.categoryName ?: defaultLabel(card.categoryKey)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Pill(category)
+            // The emoji the user gave the category, before its name; a default has none.
+            Pill(listOfNotNull(card.categoryEmoji?.takeIf { it.isNotBlank() }, category).joinToString(" "))
             Pill(dayLabel(card.spentOn, today, locale))
         }
         Text(

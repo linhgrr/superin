@@ -23,6 +23,7 @@
     <string name="expenses_category_edit">Edit category</string>
     <string name="expenses_category_field_emoji">Emoji</string>
     <string name="expenses_category_field_name">Name</string>
+    <string name="expenses_category_default_name">Default name: %1$s</string>
     <string name="expenses_category_restore_name">Restore default name</string>
     <string name="expenses_category_custom">Custom</string>
     <string name="expenses_category_locked_hint">Can\'t be deleted</string>

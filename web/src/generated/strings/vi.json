@@ -237,6 +237,7 @@
   "expenses_category_edit": "Sửa danh mục",
   "expenses_category_field_emoji": "Biểu tượng",
   "expenses_category_field_name": "Tên",
+  "expenses_category_default_name": "Tên mặc định: %1$s",
   "expenses_category_restore_name": "Khôi phục tên mặc định",
   "expenses_category_custom": "Tự tạo",
   "expenses_category_locked_hint": "Không xoá được",

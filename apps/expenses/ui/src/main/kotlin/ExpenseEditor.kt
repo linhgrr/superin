@@ -157,8 +157,10 @@ internal fun ExpenseEditorSheet(
     // The create answers after a round trip: select the new key on the draft as it is then, not as it was.
     val currentDraft by rememberUpdatedState(draft)
 
-    // A half-typed new category is an edit too: leaving asks before throwing it away.
-    SuperinEditorSheet(dirty = dirty || newName.isNotBlank(), onDismiss = onDismiss) {
+    // A half-typed new category is an edit too: leaving asks before throwing it away. Only while its
+    // row shows: a name left in a closed row is not on screen, so it is not the user's to lose.
+    val typingCategory = adding && canAddCategory && newName.isNotBlank()
+    SuperinEditorSheet(dirty = dirty || typingCategory, onDismiss = onDismiss) {
         // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
             Modifier

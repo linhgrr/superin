@@ -3,7 +3,7 @@ import type { components } from "@/generated/api";
 import { makeTranslator } from "@/platform/strings";
 import type { CategoryOut } from "./expensesApi";
 import {
-  categoryDeletedText, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
+  categoryDeletedText, categoryPillText, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
   expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, lookOf, nextEmoji, relativeDay, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -82,6 +82,14 @@ test("expenseCardOf reads the category's name and emoji, empty as null, and old 
   expect(expenseCardOf({ ...card, params: { ...base, categoryName: "", categoryEmoji: "" } }))
     .toMatchObject({ categoryName: null, categoryEmoji: null });
   expect(expenseCardOf({ ...card, params: base })).toMatchObject({ categoryName: null, categoryEmoji: null });
+});
+
+test("the card's category pill leads with the category's emoji, and a default's or a blank one is left out", () => {
+  const base = { expenseId: "e1", amount: "60000", currency: "VND", category: "c1a2b3c4", spentOn: "2026-10-21", monthTotal: "60000" };
+  const card = expenseCardOf({ app_id: "expenses", title: "Cà phê", params: { ...base, categoryName: "Cà phê", categoryEmoji: "☕" } })!;
+  expect(categoryPillText(card, "Cà phê")).toBe("☕ Cà phê");
+  expect(categoryPillText({ ...card, categoryEmoji: null }, "Food")).toBe("Food");
+  expect(categoryPillText({ ...card, categoryEmoji: " " }, "Cà phê")).toBe("Cà phê");
 });
 
 test("every tool in tools.py has a label", () => {

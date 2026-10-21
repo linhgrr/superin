@@ -210,9 +210,19 @@ async def test_without_a_chat_message_the_evidence_must_still_name_a_currency(ex
     assert await tools().expenses_log(c, Decimal("14"), "USD", "14", "x", "food") == {"error": "ask_currency"}
 
 
-async def test_five_tools_registered(expenses_client):
+async def test_nine_tools_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
-    assert {"expenses.log", "expenses.list", "expenses.summary", "expenses.update", "expenses.delete"} <= names
+    assert {
+        "expenses.log",
+        "expenses.list",
+        "expenses.summary",
+        "expenses.update",
+        "expenses.delete",
+        "expenses.categories",
+        "expenses.category_create",
+        "expenses.category_update",
+        "expenses.category_delete",
+    } <= names
 
 
 async def test_tools_refuse_a_future_date_against_the_users_today(expenses_client, expenses_user, monkeypatch):

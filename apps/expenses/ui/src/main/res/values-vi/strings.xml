@@ -23,6 +23,7 @@
     <string name="expenses_category_edit">Sửa danh mục</string>
     <string name="expenses_category_field_emoji">Biểu tượng</string>
     <string name="expenses_category_field_name">Tên</string>
+    <string name="expenses_category_default_name">Tên mặc định: %1$s</string>
     <string name="expenses_category_restore_name">Khôi phục tên mặc định</string>
     <string name="expenses_category_custom">Tự tạo</string>
     <string name="expenses_category_locked_hint">Không xoá được</string>

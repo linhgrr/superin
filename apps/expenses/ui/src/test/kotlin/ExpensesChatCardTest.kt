@@ -1,5 +1,8 @@
 package com.superin.apps.expenses
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -274,6 +277,18 @@ class ExpensesChatCardTest {
     @Test
     fun `a renamed category's card shows its name`() {
         show(LUNCH.copy(categoryName = "Eating out"))
+        compose.onNodeWithText("Eating out", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the category pill leads with the category's emoji, and a blank emoji is left out`() {
+        var card by mutableStateOf(LUNCH.copy(categoryKey = "c1a2b3c4", categoryName = "Cà phê", categoryEmoji = "☕"))
+        compose.setContent { SuperinTheme { ExpensesChatCard(card, ExpenseCardUi(), TODAY, {}, {}, {}) } }
+        compose.onNodeWithText("☕ Cà phê", useUnmergedTree = true).assertIsDisplayed()
+        // The month line names the category without the emoji.
+        compose.onNodeWithText("This month on cà phê: $326.50", useUnmergedTree = true).assertIsDisplayed()
+
+        card = LUNCH.copy(categoryName = "Eating out", categoryEmoji = " ")
         compose.onNodeWithText("Eating out", useUnmergedTree = true).assertIsDisplayed()
     }
 }

@@ -496,6 +496,25 @@ class ExpensesScreenTest {
     }
 
     @Test
+    fun `a name left in the closed inline Add row does not make leaving ask`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content())) }
+        val addChip = "＋ " + string(R.string.expenses_category_add)
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText(addChip, useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
+            .performTextInput("Pe")
+        // Closing the row hides the half-typed name; the expense itself is untouched.
+        compose.onNodeWithText(addChip, useUnmergedTree = true).performClick()
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(SdkR.string.superin_discard_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a failed save's error stays on its page of the categories sheet`() {
         val limit = UserMessage(R.string.expenses_category_limit)
         var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
@@ -612,6 +631,30 @@ class ExpensesScreenTest {
             "last expense ends at ${last.bottom}, accessory starts at ${accessory.top}",
             last.bottom <= accessory.top,
         )
+    }
+
+    @Test
+    fun `an empty month's Manage categories scrolls clear of the accessory`() {
+        // The device defect: on an empty month the row stayed half under "Add expense" at max scroll.
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = emptyList(), totals = emptyList(), selected = null)),
+                chrome = shellChrome,
+            )
+        }
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val accessory = compose.onNodeWithText(string(R.string.expenses_add)).getUnclippedBoundsInRoot()
+        val manage = compose.onNodeWithText(string(R.string.expenses_categories_manage))
+        manage.assertIsDisplayed()
+        val row = manage.getUnclippedBoundsInRoot()
+        assertTrue(
+            "manage row ends at ${row.bottom}, accessory starts at ${accessory.top}",
+            row.bottom <= accessory.top,
+        )
+        // Still the empty state above it, on the same page.
+        compose.onNodeWithText(string(R.string.expenses_empty_title)).assertIsDisplayed()
     }
 
     @Test

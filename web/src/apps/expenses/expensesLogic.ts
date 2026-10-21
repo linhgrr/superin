@@ -220,6 +220,13 @@ export function expenseCardOf(card: components["schemas"]["ChatCard"]): ExpenseC
   };
 }
 
+/**
+ * The card's category pill: the emoji the user gave the category, then its name; a default has no emoji, and a blank
+ * one is left out (ExpensesChatCard.kt). `name` is the card's name or the default's label.
+ */
+export const categoryPillText = (card: ExpenseCard, name: string): string =>
+  [card.categoryEmoji?.trim() ? card.categoryEmoji : null, name].filter((part) => part !== null).join(" ");
+
 /** Per card, not per expense: two cards about one expense are two cards (AGENTS.md). */
 export const expenseCardKey = (c: ExpenseCard): string => `expenses-card:${c.cardId ?? `${c.expenseId}:${c.event}`}`;
 
