@@ -3,7 +3,9 @@
 **Status:** decided on 2026-10-21 by Fable, standing in for the owner, who delegated every
 approval gate of the Expenses roadmap. The questions and the answers are in
 `.superpowers/brainstorm/phase2-questions.md` and in this session's ledger. Fable reviewed
-the written spec the same day; its 17 changes are applied here. The roadmap is in
+the written spec the same day; its 17 changes are applied here. Plan 1
+(`docs/superpowers/plans/2026-10-21-expenses-accounts.md`) settled 11 gaps; they are amended in
+place and marked "(plan 1)". The roadmap is in
 `2026-10-20-expenses-budget-design.md`: Phase 2 assets and debts, then Phase 3 funds and goals,
 then Phase 4 income-lite.
 
@@ -55,16 +57,24 @@ and `expenses.loans` in plan 2. Account erasure walks this list (`server/loader.
 | `user_id` | str | scoped by `ctx.repo` |
 | `name` | str 1..40, trimmed | required |
 | `emoji` | str 1..16 \| None | None means the type's default glyph, drawn by the client |
-| `kind` | `asset` \| `debt` | |
+| `kind` | `asset` \| `debt` | a pattern-checked string on the wire, not an enum (plan 1) |
 | `type` | see below | default glyph only; also helps the chat tool guess the kind |
 | `currency` | ISO 4217 | fixed at creation |
-| `balance` | Money ≥ 0 | always the value of the latest-dated snapshot; a debt's balance is what is owed |
+| `balance` | Balance: ≥ 0, ≤ 2 decimals, ≤ 15 digits (13 before the point) | always the value of the latest-dated snapshot; a debt's balance is what is owed |
 | `balance_date` | date | the local date of that snapshot |
 | `created_at` | UtcMillis | |
 
 - **Types.** For an asset: `cash, bank, ewallet, savings, investment, property, other`. For
   a debt: `credit_card, loan, other`. A type that does not match the kind → 422
   `expenses_bad_account_type`.
+  - **(plan 1)** `kind` and `type` are pattern-checked strings, not enums: codegen turns an
+    enum into a closed Kotlin enum, which a later type would break on an older build.
+    `accounts.check_type` holds the lists.
+  - **(plan 1)** The balance bound is wider than an expense's `Amount` (12 digits), so a house
+    in VND fits.
+  - **(plan 1) Default glyphs** are emoji the clients draw: cash 💵, bank 🏦, ewallet 📱,
+    savings 🐷, investment 📈, property 🏠, an asset's other 💼, credit_card 💳, loan 🧾, a
+    debt's other 📄. The emoji field's placeholder is the same glyph.
 - **Index:** `(user_id, created_at)`. The screen orders assets first, then debts, then by
   `created_at`. There is no `position` and no reorder.
 - **Cap:** 30 accounts per user → 409 `expenses_account_limit` (`ponytail:` raise it if
@@ -225,6 +235,10 @@ Phase 1 screen, unchanged.
   Below the rows is a collapsed "Đã xong (N)" ("Done (N)") list of settled loans. With no
   loans at all, only a "＋ Cho vay / đi vay" ("＋ Lend / borrow") row is shown.
 - **"＋ Thêm tài khoản"** ("＋ Add account") ends the view.
+- **(plan 1) The accessory follows the view:** on Assets it reads "Add account" and opens the
+  sheet as a new asset. The switch is an item of each view's list, so it scrolls away with the
+  title. While Spending's first load is loading or has failed, its Phase 1 placeholder (the
+  title only) shows, and the switch comes with the loaded month.
 - **Empty state, when `currencies` is empty:** an illustration line and "Thêm tài khoản đầu tiên"
   ("Add your first account"), with two buttons, "Tài sản" and "Khoản nợ" ("Asset" / "Debt").
   Each opens the account sheet preset to that kind. Plan 2 adds "Cho vay / đi vay" there.
@@ -268,6 +282,14 @@ Phase 1 screen, unchanged.
 `view=assets` opens the Assets view. `account=<id>` also opens that account's sheet. Plan 2
 adds `loan=<id>`. A param pointing at a row that is gone is ignored.
 
+**(plan 1)**
+- `Content` opens Assets for three things: `view=assets`, an `account` param, or a net-worth
+  card's own params (an `event` of `net_worth`, `account_created` or `balance_set`). So the card
+  keeps exactly its 8 params and needs no `view` key.
+- The card's `currency` is the currency the view's first open asks for.
+- `account=<id>` opens that sheet only when the id is among the loaded view's accounts. An id
+  in another currency is ignored, as a gone one is.
+
 ### 4.6 Motion (owner rule)
 These all animate:
 - the segment swap;
@@ -308,6 +330,16 @@ These all animate:
     `expenses.log`'s description gains "a remaining balance is not an expense; use balance_set".
 - **`as_of`** defaults to the user's local today. Without `ctx.timezone` the tool returns
   `timezone_unknown`, as in Phase 1 §4.1.
+- **(plan 1) Further rules:**
+  - `account_create` and `balance_set` refuse an `as_of` after the user's local today, as
+    `expenses.log` does, on top of the server's UTC + 1 day bound.
+  - `expenses.net_worth` writes nothing, so it needs no zone. Without `ctx.timezone` it uses
+    the server's UTC date.
+  - `expenses.net_worth` returns every currency. Its `currency` argument only picks which one
+    the card shows.
+  - Tool descriptions stay ASCII. The existing test pins `expenses.log`'s description as
+    ASCII, and accented tool text would leak into the language eval. So the balance phrases
+    are written unaccented: "VCB con 12tr", "so du Momo 750k".
 - **Plan 2 tools:**
   - **`expenses.lend(person, direction, amount, currency?, currency_evidence?, date?, due?, note?)`**
     records a loan.
@@ -327,7 +359,12 @@ These all animate:
   accountBalance, event`.
   - For `balance_set` it shows two lines, "VCB: 12.000.000 ₫" and "Tài sản ròng 152.000.000 ₫"
     ("VCB: ₫12,000,000" / "Net worth ₫152,000,000").
-  - Open → `view=assets`.
+  - Open → the Assets view, in the card's currency (§4.5).
+  - **(plan 1) Title and lines:**
+    - The title is the currency code, which is data, not prose.
+    - The change line reads "+X since last month", because the card carries no month.
+    - A `balance_set` card shows the account's balance after the write. A back-filled past
+      day leaves the current balance, and that is what it shows.
 - **Loan card (plan 2).** Its events are `loan_added` and `repaid` (the `direction` param words
   it), and it carries exactly 8 params:
   `loanId, person, direction, amount, remaining, currency, due, event`.
@@ -335,7 +372,14 @@ These all animate:
 - Old clients show `DefaultChatCard`.
 
 ### 5.3 Evals
-Add routing cases (the eval set used for tool choice; the plan names the file):
+Add routing cases (the eval set used for tool choice). **(plan 1)** None existed, so plan 1
+adds `tools/evals/tool_routing.py`. It is live, like `language_drift.py`, and checks both the
+tools called and the data written. Plan 1 adds:
+- the balance cases;
+- an expense control;
+- an unknown-account guard.
+
+Plan 2 appends the lending cases.
 - "VCB còn 12tr" → `balance_set`, not `log`;
 - "cho Nam mượn 500k" ("lent Nam 500k") → `lend(direction=lent)`;
 - "Nam nợ tôi 500k" ("Nam owes me 500k") → `lend(direction=lent)`;
@@ -421,6 +465,10 @@ Then rerun `tools/evals/language_drift.py`.
     borrow, with the names you give the people involved".
   - **The FCM item** adds loan reminders, which carry the person's name and the amount.
   - Bump the effective date.
+  - **(plan 1) The privacy update is split across the plans.** Plan 1 adds only the accounts
+    half: "the accounts and balances you track" (VI "các tài khoản và số dư bạn theo dõi").
+    Plan 2 adds the lending half, the FCM loan item and its own date bump. A page must not
+    describe data the app does not collect yet.
 - **Android `dataUse` and the web entry's list** add the same line (`expenses_data_assets`).
 - No tag and no Play upload without the owner's word.
 
