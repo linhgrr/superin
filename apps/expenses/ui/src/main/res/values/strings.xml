@@ -107,4 +107,14 @@
     <string name="expenses_card_budget_spent">Spent %1$s · %2$s a day left</string>
     <string name="expenses_card_budget_spent_only">Spent %1$s</string>
     <string name="expenses_card_open_budget">Open</string>
+    <string name="expenses_push_pace_title">%1$s is going fast</string>
+    <string name="expenses_push_pace_body">At this pace you\'ll go ~%1$s over. %2$s a day keeps you within %3$s.</string>
+    <string name="expenses_push_80_title">%1$s is near its limit</string>
+    <string name="expenses_push_80_body">You\'ve spent %1$s of %2$s. %3$s a day keeps you within it.</string>
+    <string name="expenses_push_full_title">%1$s budget used up</string>
+    <string name="expenses_push_full_body">You\'ve spent %1$s of %2$s this month.</string>
+    <string name="expenses_push_recap_title">Your week in spending</string>
+    <string name="expenses_push_recap_body">You spent %1$s this week (%2$s last week).</string>
+    <string name="expenses_push_recap_body_daily">You spent %1$s this week (%2$s last week). %3$s a day left this month.</string>
+    <string name="expenses_push_recap_body_near">You spent %1$s this week (%2$s last week). %3$s a day left this month; %4$s is at %5$s%% of its limit.</string>
 </resources>
