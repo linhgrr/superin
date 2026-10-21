@@ -82,8 +82,8 @@ class AssetsViewModelTest {
             server.log += "${request.method.value} ${request.url.encodedPath}$query $body".trim()
             val answer = when (request.method) {
                 HttpMethod.Get -> assets(request.url.parameters["currency"] ?: "USD")
-                HttpMethod.Delete -> DELETED // restore, like every other write, answers the account
-                else -> server.writeAnswer
+                HttpMethod.Delete -> DELETED
+                else -> server.writeAnswer // restore, like every other write, answers the account
             }
             respond(answer, HttpStatusCode.OK, JSON_HEADERS)
         }
@@ -236,6 +236,46 @@ class AssetsViewModelTest {
         assertEquals(UserMessage(R.string.expenses_future_date), state.error)
         assertFalse(done)
     }
+
+    @Test
+    fun `a save whose balance fails after its details went through reports the details as saved`() =
+        runTest(dispatcher) {
+            val writes = mutableListOf<String>()
+            val http = platformHttp(dispatcher) { request ->
+                when {
+                    request.method == HttpMethod.Get -> respond(assets("USD"), HttpStatusCode.OK, JSON_HEADERS)
+                    request.url.encodedPath.endsWith("/balance") -> {
+                        writes += "balance"
+                        respond(
+                            """{"error":{"code":"expenses_future_date","params":{},"request_id":"r"}}""",
+                            HttpStatusCode.UnprocessableEntity,
+                            JSON_HEADERS,
+                        )
+                    }
+                    else -> {
+                        writes += "details"
+                        respond(account("USD"), HttpStatusCode.OK, JSON_HEADERS)
+                    }
+                }
+            }
+            val vm = AssetsViewModel(ExpensesApi(http), clock)
+            vm.open("USD")
+            idle()
+            val events = mutableListOf<String>()
+
+            vm.saveAccount(
+                VCB_ID,
+                AccountEdit("VCB Gold", null, "asset", "bank"),
+                BalanceIn("1", "2026-10-09"),
+                onDetailsSaved = { events += "details saved" },
+                onSuccess = { events += "done" },
+            )
+            idle()
+
+            assertEquals(listOf("details", "balance"), writes)
+            assertEquals(listOf("details saved"), events)
+            assertEquals(UserMessage(R.string.expenses_future_date), data(vm).error)
+        }
 
     @Test
     fun `a first load that fails is Error, and open retries it`() = runTest(dispatcher) {

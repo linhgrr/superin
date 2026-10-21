@@ -85,11 +85,23 @@ class AssetsViewModel(private val api: ExpensesApi, private val today: () -> Loc
     /**
      * Only what changed (spec §4.3): [edit] for the details, [balance] for a new balance or as-of date, each
      * null when unchanged. Neither changed is a save that succeeds without a request.
+     *
+     * @param onDetailsSaved runs once the details PUT went through, before the balance PUT: if that one fails, the
+     *   sheet knows the details are stored, so its retry sends only the balance.
      */
-    fun saveAccount(id: String, edit: AccountEdit?, balance: BalanceIn?, onSuccess: () -> Unit = {}) {
+    fun saveAccount(
+        id: String,
+        edit: AccountEdit?,
+        balance: BalanceIn?,
+        onDetailsSaved: () -> Unit = {},
+        onSuccess: () -> Unit = {},
+    ) {
         if (edit == null && balance == null) return onSuccess()
         mutate(onSuccess) {
-            edit?.let { api.editAccount(id, it) }
+            edit?.let {
+                api.editAccount(id, it)
+                onDetailsSaved()
+            }
             balance?.let { api.setBalance(id, it) }
         }
     }
@@ -113,9 +125,8 @@ class AssetsViewModel(private val api: ExpensesApi, private val today: () -> Loc
     }
 
     // As ExpensesViewModel's: never cancelled (the write may have happened), one at a time (a double tap on
-    // Save sends one), and the reload goes through load(), so the newest view wins.
-    // ponytail: a save whose details went through and whose balance failed reloads nothing; the user's retry
-    // sends the details again, which is harmless.
+    // Save sends one), and the reload goes through load(), so the newest view wins. A save whose details went
+    // through and whose balance failed reloads nothing: saveAccount's onDetailsSaved tells the sheet instead.
     private fun mutate(onSuccess: () -> Unit, call: suspend () -> Unit) {
         if (mutation?.isActive == true) return
         mutation = launchGuarded {
