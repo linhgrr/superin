@@ -302,8 +302,8 @@ private fun CategoryRow(
 
 /**
  * One category's page, or a new one's ([key] == [NEW_CATEGORY], [category] null). A default may
- * have a blank name, which means its default label: the name field shows that label as its
- * placeholder, and "Restore default name" blanks it.
+ * have a blank name, which means its default label: the name field says that label under it,
+ * and "Restore default name" blanks it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -430,7 +430,7 @@ private fun CategoryEditPreviewLight() = CategoryEditPreview(darkTheme = false)
 @Composable
 private fun CategoryEditPreviewDark() = CategoryEditPreview(darkTheme = true)
 
-/** A renamed default: its own name over the default's placeholder, Restore and Delete below, a failed save. */
+/** A renamed default: its own name over the default's label, Restore and Delete below, a failed save. */
 @Composable
 private fun CategoryEditPreview(darkTheme: Boolean) {
     SuperinTheme(darkTheme = darkTheme) {
