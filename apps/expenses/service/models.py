@@ -36,8 +36,8 @@ CategoryEmoji = Annotated[str, StringConstraints(strip_whitespace=True, min_leng
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
 # An account's balance (spec §1.1, plan 1 deviation 2): >= 0, a debt's being what is owed. Two decimals like an
-# amount, but 15 digits, so a house in VND (13 before the point) fits.
-Balance = Annotated[DecimalAnnotation, Field(ge=0, max_digits=15, decimal_places=2), *_STRING]
+# amount, but under 10**13 (max_digits alone lets a whole number carry 14 digits), so a house in VND fits.
+Balance = Annotated[DecimalAnnotation, Field(ge=0, lt=10**13, max_digits=15, decimal_places=2), *_STRING]
 AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 # Pattern-checked strings, not enums (plan 1 deviation 6): a closed Kotlin enum breaks an older build on a new type.
 # accounts.check_type holds the lists.
