@@ -3,3 +3,4 @@ name = "Expenses"
 icon = "💸"
 premium = true
 collections = ["expenses.expenses", "expenses.categories", "expenses.budgets"]
+notifications = true
