@@ -37,9 +37,11 @@ const ROW_TEXT_INDENT = 64;
  *
  * @param error a failed write, drawn on the page that tried it; ExpensesRoute passes it only once one was tried.
  * @param onPageChange called whenever the page changes, so the route can drop the last page's error.
+ * @param budgetActive whether any currency has a budget on: then Delete also says the category's limit moves to Other
+ *   (spec §2.3).
  */
 export function CategoriesSheet({
-  open, categories, canAdd, error, onCreate, onUpdate, onDelete, onDismiss, onPageChange,
+  open, categories, canAdd, error, onCreate, onUpdate, onDelete, onDismiss, onPageChange, budgetActive,
 }: {
   open: boolean;
   categories: readonly CategoryOut[];
@@ -50,6 +52,7 @@ export function CategoriesSheet({
   onDelete(category: CategoryOut): void;
   onDismiss(): void;
   onPageChange(): void;
+  budgetActive: boolean;
 }) {
   const { t } = useT();
   // null: the list; NEW_CATEGORY: the add page; else the key being edited.
@@ -154,7 +157,7 @@ export function CategoriesSheet({
       <ConfirmDialog
         open={confirming && editing !== undefined}
         title={t("expenses_category_delete_title", editing ? lookOf(editing.key, categories, t).label : "")}
-        body={t("expenses_category_delete_body", lookOf(OTHER_KEY, categories, t).label)}
+        body={t(budgetActive ? "expenses_category_delete_body_budget" : "expenses_category_delete_body", lookOf(OTHER_KEY, categories, t).label)}
         confirmLabel={t("expenses_delete")}
         cancelLabel={t("expenses_cancel")}
         destructive

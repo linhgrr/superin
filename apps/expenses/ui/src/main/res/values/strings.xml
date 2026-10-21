@@ -5,6 +5,9 @@
     <string name="expenses_tool_list">Looked at your expenses</string>
     <string name="expenses_not_found">That expense no longer exists.</string>
     <string name="expenses_unknown_category">That category no longer exists.</string>
+    <string name="expenses_budget_incomplete">Set a limit for every category.</string>
+    <string name="expenses_bad_day">This device\'s date looks wrong. Check it, then try again.</string>
+    <string name="expenses_no_budget">This budget is already off.</string>
     <string name="expenses_custom_categories_off">New categories are coming soon.</string>
     <string name="expenses_category_name_required">Give the category a name.</string>
     <string name="expenses_category_limit">You have as many categories as you can have.</string>
@@ -40,6 +43,9 @@
     <string name="expenses_tool_category_create">Created a category</string>
     <string name="expenses_tool_category_update">Changed a category</string>
     <string name="expenses_tool_category_delete">Deleted a category</string>
+    <string name="expenses_tool_budget">Checked your budget</string>
+    <string name="expenses_tool_budget_set">Set your budget</string>
+    <string name="expenses_tool_budget_off">Turned off a budget</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>
@@ -74,4 +80,31 @@
     <string name="expenses_card_this_month">This month on %1$s: %2$s</string>
     <string name="expenses_card_month">%1$s on %2$s: %3$s</string>
     <string name="expenses_card_edit">Edit</string>
+    <string name="expenses_budget_set">Set a budget</string>
+    <string name="expenses_budget_title">Budget %1$s</string>
+    <string name="expenses_budget_applies">Applies from %1$s onward · earlier months keep theirs</string>
+    <string name="expenses_budget_total">Total</string>
+    <string name="expenses_budget_spent_hint">Spent %1$s in %2$s</string>
+    <string name="expenses_budget_suggested">Suggested from %1$s — review, then Save</string>
+    <string name="expenses_budget_turn_off">Turn off budget %1$s</string>
+    <string name="expenses_budget_turned_off">Budget %1$s turned off</string>
+    <string name="expenses_budget_left">left</string>
+    <string name="expenses_budget_over">over</string>
+    <string name="expenses_budget_spent_of">%1$s / %2$s</string>
+    <string name="expenses_budget_daily">%1$s a day left</string>
+    <string name="expenses_budget_pace">%1$s: on pace to go ~%2$s over</string>
+    <string name="expenses_budget_ring_left">%1$s left of %2$s</string>
+    <string name="expenses_budget_ring_over">%1$s over %2$s</string>
+    <string name="expenses_budget_row_over">Over %1$s</string>
+    <string name="expenses_category_delete_body_budget">Its expenses move to %1$s. Its limit is added to %1$s\'s, so the total stays the same.</string>
+    <string name="expenses_card_budget_left">%1$s / %2$s · %3$s left</string>
+    <string name="expenses_card_budget_over">%1$s / %2$s · %3$s over</string>
+    <string name="expenses_card_budget_set">Budget set</string>
+    <plurals name="expenses_card_budget_scope">
+        <item quantity="one">From %1$s · %2$d category</item>
+        <item quantity="other">From %1$s · %2$d categories</item>
+    </plurals>
+    <string name="expenses_card_budget_spent">Spent %1$s · %2$s a day left</string>
+    <string name="expenses_card_budget_spent_only">Spent %1$s</string>
+    <string name="expenses_card_open_budget">Open</string>
 </resources>

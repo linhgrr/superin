@@ -2,7 +2,8 @@ import { addMonths, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
 import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
 import type {
-  CategoryDeleted, CategoryIn, CategoryOut, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth, ExpensesApi, ExpenseUpdate,
+  BudgetIn, CategoryDeleted, CategoryIn, CategoryOut, CurrencyBudget, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth,
+  ExpensesApi, ExpenseUpdate,
 } from "./expensesApi";
 import { EXPENSES_MESSAGES, expenseToInput } from "./expensesLogic";
 
@@ -15,9 +16,15 @@ export type ExpensesContent = {
   month: string; currentMonth: string; items: Expense[]; totals: CurrencyTotal[];
   previousTotals: CurrencyTotal[]; selectedCurrency: string | null;
   categories: CategoryOut[]; customCategories: boolean;
+  // Every currency the server budgets for, active or not, with the month's numbers against it.
+  budgets: CurrencyBudget[];
 };
 
-export const currencies = (c: ExpensesContent): string[] => c.totals.map((t) => t.currency);
+// A chip per currency the server budgets for: spent this month or last, or with an active budget.
+export const currencies = (c: ExpensesContent): string[] => c.budgets.map((b) => b.currency);
+export const selectedBudget = (c: ExpensesContent): CurrencyBudget | null =>
+  c.budgets.find((b) => b.currency === c.selectedCurrency) ?? null;
+export const isCurrentMonth = (c: ExpensesContent): boolean => c.month === c.currentMonth;
 export const selectedTotal = (c: ExpensesContent): CurrencyTotal | null =>
   c.totals.find((t) => t.currency === c.selectedCurrency) ?? null;
 export const previousTotal = (c: ExpensesContent): CurrencyTotal | null =>
@@ -131,13 +138,32 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.mutate(async () => void (await this.api.restoreCategory(d)));
   }
 
+  /**
+   * Every category's limit from `month` ("YYYY-MM") onward (spec §2.3): the viewed month by default. Undo passes the
+   * month the budget was turned off in, which the user may since have stepped away from.
+   */
+  saveBudget(currency: string, limits: Record<string, string>, month: string = this.month, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.putBudget(currency, month, { limits })), onSuccess);
+  }
+
+  /**
+   * Off from `month` onward. `onOff` gets the limits DELETE returned; Undo saves exactly those back with `saveBudget`
+   * to the same `month`, which the screen captures once for both.
+   */
+  turnOffBudget(currency: string, month: string, onOff?: (b: BudgetIn) => void): void {
+    this.mutate(async (signal) => {
+      const b = await this.api.deleteBudget(currency, month);
+      if (!signal.aborted) onOff?.(b);
+    });
+  }
+
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
   private load(reload: boolean): void {
     const target = this.month;
     void this.launchLoad(async (signal) => {
       let page: ExpenseMonth;
       try {
-        page = await this.api.month(target);
+        page = await this.api.month(target, this.today());
       } catch (e) {
         // A failed switch leaves the old month on screen; month must keep matching it. A load a newer one
         // replaced resets nothing: Kotlin cancels it, and the newer load owns `month` now.
@@ -172,14 +198,18 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   }
 
   private show(target: string, page: ExpenseMonth): void {
-    const codes = page.totals.map((t) => t.currency);
+    // Read defensively: a server from before budgets sends none, and the screen must not crash.
+    const budgets = page.budgets ?? [];
+    const codes = budgets.map((b) => b.currency);
     const chosen = this.chosenCurrency;
-    const selectedCurrency = chosen !== null && codes.includes(chosen) ? chosen : mostFrequent(page.items);
+    const selectedCurrency = chosen !== null && codes.includes(chosen)
+      ? chosen
+      : mostFrequent(page.items) ?? budgets.find((b) => b.active)?.currency ?? codes[0] ?? null;
     const value: ExpensesContent = {
       month: target, currentMonth: monthOf(this.today()), items: page.items, totals: page.totals,
       previousTotals: page.previous_totals, selectedCurrency,
       // Read defensively: a server from before categories were the user's sends neither, and lookOf must not crash.
-      categories: page.categories ?? [], customCategories: page.custom_categories === true,
+      categories: page.categories ?? [], customCategories: page.custom_categories === true, budgets,
     };
     // Keep an error a mutation raised while this load was in flight.
     this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));

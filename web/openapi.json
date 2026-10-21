@@ -1507,6 +1507,23 @@
       }
      },
      {
+      "name": "today",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "format": "date"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Today"
+      }
+     },
+     {
       "name": "authorization",
       "in": "header",
       "required": false,
@@ -1582,6 +1599,154 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/budgets/{currency}": {
+   "put": {
+    "summary": "Put Budget",
+    "operationId": "put_budget_v1_apps_expenses_budgets__currency__put",
+    "parameters": [
+     {
+      "name": "currency",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z]{3}$",
+       "title": "Currency"
+      }
+     },
+     {
+      "name": "month",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+       "title": "Month"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BudgetIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CurrencyBudget"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Turn Off Budget",
+    "operationId": "turn_off_budget_v1_apps_expenses_budgets__currency__delete",
+    "parameters": [
+     {
+      "name": "currency",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z]{3}$",
+       "title": "Currency"
+      }
+     },
+     {
+      "name": "month",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+       "title": "Month"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetIn"
         }
        }
       }
@@ -3909,6 +4074,76 @@
     "title": "ApiErrorBody",
     "description": "The `error` object carried by every failure response."
    },
+   "BudgetIn": {
+    "properties": {
+     "limits": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Limits"
+     }
+    },
+    "type": "object",
+    "required": [
+     "limits"
+    ],
+    "title": "BudgetIn",
+    "description": "PUT /budgets/{currency}'s body, and what DELETE answers so its Undo can PUT it back. Every\ncategory, exactly (spec §2.3). Both a request and a response: no defaulted field."
+   },
+   "BudgetPace": {
+    "properties": {
+     "category": {
+      "type": "string",
+      "title": "Category"
+     },
+     "over": {
+      "type": "string",
+      "title": "Over"
+     }
+    },
+    "type": "object",
+    "required": [
+     "category",
+     "over"
+    ],
+    "title": "BudgetPace",
+    "description": "The row projected furthest over its limit (spec §2.4)."
+   },
+   "BudgetRow": {
+    "properties": {
+     "category": {
+      "type": "string",
+      "title": "Category"
+     },
+     "limit": {
+      "type": "string",
+      "title": "Limit"
+     },
+     "spent": {
+      "type": "string",
+      "title": "Spent"
+     },
+     "projected": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Projected"
+     }
+    },
+    "type": "object",
+    "required": [
+     "category",
+     "limit",
+     "spent"
+    ],
+    "title": "BudgetRow"
+   },
    "CategoryDeleted": {
     "properties": {
      "id": {
@@ -4336,6 +4571,94 @@
     "title": "ConversationPage",
     "description": "Declared so codegen emits a Kotlin page type for conversations."
    },
+   "CurrencyBudget": {
+    "properties": {
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "active": {
+      "type": "boolean",
+      "title": "Active"
+     },
+     "from_month": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Month"
+     },
+     "total_limit": {
+      "type": "string",
+      "title": "Total Limit"
+     },
+     "total_spent": {
+      "type": "string",
+      "title": "Total Spent"
+     },
+     "remaining": {
+      "type": "string",
+      "title": "Remaining"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/BudgetRow"
+      },
+      "type": "array",
+      "title": "Rows"
+     },
+     "daily_left": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Daily Left"
+     },
+     "pace": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BudgetPace"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "suggested": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Suggested"
+     }
+    },
+    "type": "object",
+    "required": [
+     "currency",
+     "active",
+     "total_limit",
+     "total_spent",
+     "remaining",
+     "rows"
+    ],
+    "title": "CurrencyBudget",
+    "description": "One currency's month against its budget (spec §2.4). Response only. When not active, rows is\nempty and the totals are 0 except total_spent; `suggested` then holds last month's spending."
+   },
    "CurrencyTotal": {
     "properties": {
      "currency": {
@@ -4731,6 +5054,13 @@
      "custom_categories": {
       "type": "boolean",
       "title": "Custom Categories"
+     },
+     "budgets": {
+      "items": {
+       "$ref": "#/components/schemas/CurrencyBudget"
+      },
+      "type": "array",
+      "title": "Budgets"
      }
     },
     "type": "object",
@@ -4739,7 +5069,8 @@
      "totals",
      "previous_totals",
      "categories",
-     "custom_categories"
+     "custom_categories",
+     "budgets"
     ],
     "title": "ExpenseMonth"
    },
@@ -5033,10 +5364,12 @@
     "properties": {
      "currency": {
       "type": "string",
+      "pattern": "^[A-Z]{3}$",
       "title": "Currency"
      },
      "from_month": {
       "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
       "title": "From Month"
      },
      "amount": {

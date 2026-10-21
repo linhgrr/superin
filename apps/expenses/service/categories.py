@@ -4,6 +4,7 @@ REST and the tools share."""
 import secrets
 import unicodedata
 from contextlib import suppress
+from decimal import Decimal
 
 from beanie import PydanticObjectId
 from beanie.operators import In, Set
@@ -12,7 +13,17 @@ from pymongo.errors import DuplicateKeyError
 
 from server.sdk import AppContext, AppError
 
-from .models import CategoryDeleted, CategoryIn, CategoryOut, Expense, ExpenseCategory
+from .budgets import plain_amount, versions
+from .models import (
+    CategoryDeleted,
+    CategoryIn,
+    CategoryOut,
+    Expense,
+    ExpenseBudget,
+    ExpenseCategory,
+    MovedLimit,
+    to_mongo,
+)
 
 # ponytail: a rollout switch, not config (spec §1.1, §7). Pre-Phase-1 Android builds decode a
 # category as a closed enum, so no custom key may exist until the build that reads strings is
@@ -125,6 +136,33 @@ async def update_category(ctx: AppContext, key: str, body: CategoryIn) -> Expens
     return updated
 
 
+async def _fold_limits(ctx: AppContext, key: str) -> list[MovedLimit]:
+    """A deleted category's limit joins Other's in every version that has it, past months included: their
+    expenses moved to Other too, so every month's total stays what it was (spec §2.3)."""
+    repo, moved = ctx.repo(ExpenseBudget), []
+    for v in await versions(ctx):
+        if v.limits is None or key not in v.limits:
+            continue
+        amount = v.limits.pop(key)
+        v.limits[OTHER] = plain_amount(v.limits.get(OTHER, Decimal(0)) + amount)
+        await repo.update(str(v.id), to_mongo({"limits": v.limits}))
+        moved.append(MovedLimit(currency=v.currency, from_month=v.from_month, amount=amount))
+    return moved
+
+
+async def _unfold_limits(ctx: AppContext, key: str, moved: list[MovedLimit]) -> None:
+    """Undo of _fold_limits, for each version that still exists; Other never drops below 0."""
+    repo = ctx.repo(ExpenseBudget)
+    by_version = {(v.currency, v.from_month): v for v in await versions(ctx)}
+    for m in moved:
+        v = by_version.get((m.currency, m.from_month))
+        if v is None or v.limits is None:
+            continue
+        v.limits[OTHER] = plain_amount(max(Decimal(0), v.limits.get(OTHER, Decimal(0)) - m.amount))
+        v.limits[key] = plain_amount(m.amount)
+        await repo.update(str(v.id), to_mongo({"limits": v.limits}))
+
+
 async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
     if key == OTHER:
         raise AppError("expenses_category_locked", status_code=409)
@@ -145,7 +183,7 @@ async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
         position=gone.position,
         category=to_category_out(gone),
         moved_expense_ids=[str(i) for i in moved],
-        moved_limits=[],
+        moved_limits=await _fold_limits(ctx, key),
     )
 
 
@@ -177,4 +215,5 @@ async def restore_category(ctx: AppContext, key: str, body: CategoryDeleted) -> 
         await (
             ctx.repo(Expense).find(In(Expense.id, ids), Expense.category == OTHER).update(Set({Expense.category: key}))
         )
+    await _unfold_limits(ctx, key, body.moved_limits)
     return row

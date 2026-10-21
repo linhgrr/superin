@@ -77,6 +77,8 @@ private val SheetEdge = Modifier.padding(horizontal = Spacing.screenMargin)
  *
  * @param error a failed save, shown on the edit page; [ExpensesScreen] passes it only once Save was tried.
  * @param onPageChange called whenever the page changes, so the screen can drop the last page's error.
+ * @param budgetActive whether any currency has a budget on: then Delete also says the category's
+ *   limit moves to Other (spec §2.3).
  */
 @Composable
 internal fun CategoriesSheet(
@@ -88,6 +90,7 @@ internal fun CategoriesSheet(
     onDelete: (CategoryOut) -> Unit,
     onDismiss: () -> Unit,
     onPageChange: () -> Unit,
+    budgetActive: Boolean,
 ) {
     // null: the list; NEW_CATEGORY: the add page; else the key being edited. Saved across rotation.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
@@ -148,7 +151,14 @@ internal fun CategoriesSheet(
             title = {
                 Text(stringResource(R.string.expenses_category_delete_title, lookOf(editing.key, categories).label))
             },
-            text = { Text(stringResource(R.string.expenses_category_delete_body, otherName)) },
+            text = {
+                val body = if (budgetActive) {
+                    R.string.expenses_category_delete_body_budget
+                } else {
+                    R.string.expenses_category_delete_body
+                }
+                Text(stringResource(body, otherName))
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

@@ -20,6 +20,8 @@ _STRING = (
 Money = Annotated[DecimalAnnotation, *_STRING]
 # ponytail: two decimal places, so BHD/KWD/OMR (three) are out; widen decimal_places if a user from one shows up.
 Amount = Annotated[DecimalAnnotation, Field(gt=0, max_digits=12, decimal_places=2), *_STRING]
+# A budget line (spec §2.1): >= 0, a 0 being a plan to spend nothing there; an amount's bounds otherwise.
+Limit = Annotated[DecimalAnnotation, Field(ge=0, max_digits=12, decimal_places=2), *_STRING]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 ExpenseTitle = Annotated[str, Field(min_length=1, max_length=120)]
 # A category is the user's own (spec §1): a stable key into expenses.categories. Output models
@@ -68,6 +70,21 @@ class ExpenseCategory(Document):
         indexes = [IndexModel([("user_id", 1), ("key", 1)], unique=True)]
 
 
+class ExpenseBudget(Document):
+    """One version of one currency's budget (spec §2.1): it applies from `from_month` until the next version."""
+
+    user_id: str
+    currency: str
+    from_month: str
+    # None: the budget is off from from_month on.
+    limits: dict[str, Money] | None
+    updated_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.budgets"
+        indexes = [IndexModel([("user_id", 1), ("currency", 1), ("from_month", 1)], unique=True)]
+
+
 class CategoryIn(BaseModel):
     # Both keys required, either may be null: the edit sheet always sends both, so null can mean
     # "back to the default" (spec §1.3).
@@ -83,9 +100,9 @@ class CategoryOut(BaseModel):
 
 
 class MovedLimit(BaseModel):
-    currency: str
-    from_month: str
-    amount: Money
+    currency: Currency
+    from_month: Month
+    amount: Limit
 
 
 ObjectIdStr = Annotated[str, Field(pattern=r"^[0-9a-f]{24}$")]
@@ -102,8 +119,47 @@ class CategoryDeleted(BaseModel):
     position: int
     category: CategoryOut
     moved_expense_ids: list[ObjectIdStr]
-    # Always empty until plan 2 folds limits into Other.
+    # The limits folded into Other, per version.
     moved_limits: list[MovedLimit]
+
+
+class BudgetIn(BaseModel):
+    """PUT /budgets/{currency}'s body, and what DELETE answers so its Undo can PUT it back. Every
+    category, exactly (spec §2.3). Both a request and a response: no defaulted field."""
+
+    limits: dict[str, Limit]
+
+
+class BudgetRow(BaseModel):
+    category: str
+    limit: Money
+    spent: Money
+    # From day 7 of the current month: spent / day x days in the month.
+    projected: Money | None = None
+
+
+class BudgetPace(BaseModel):
+    """The row projected furthest over its limit (spec §2.4)."""
+
+    category: str
+    over: Money
+
+
+class CurrencyBudget(BaseModel):
+    """One currency's month against its budget (spec §2.4). Response only. When not active, rows is
+    empty and the totals are 0 except total_spent; `suggested` then holds last month's spending."""
+
+    currency: str
+    active: bool
+    from_month: str | None = None
+    total_limit: Money
+    total_spent: Money
+    # May be negative: over budget.
+    remaining: Money
+    rows: list[BudgetRow]
+    daily_left: Money | None = None
+    pace: BudgetPace | None = None
+    suggested: dict[str, Money] | None = None
 
 
 class ExpenseIn(BaseModel):
@@ -150,6 +206,7 @@ class ExpenseMonth(BaseModel):
     previous_totals: list[CurrencyTotal]
     categories: list[CategoryOut]
     custom_categories: bool
+    budgets: list[CurrencyBudget]
 
 
 def to_out(expense: Expense) -> ExpenseOut:
@@ -171,4 +228,4 @@ def to_mongo(fields: dict) -> dict:
     return Encoder().encode(fields)
 
 
-DOCUMENTS = [Expense, ExpenseCategory]
+DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget]

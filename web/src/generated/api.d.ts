@@ -436,6 +436,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/budgets/{currency}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Budget */
+        put: operations["put_budget_v1_apps_expenses_budgets__currency__put"];
+        post?: never;
+        /** Turn Off Budget */
+        delete: operations["turn_off_budget_v1_apps_expenses_budgets__currency__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/expenses/expenses/{expense_id}": {
         parameters: {
             query?: never;
@@ -854,6 +872,38 @@ export interface components {
             request_id?: string | null;
         };
         /**
+         * BudgetIn
+         * @description PUT /budgets/{currency}'s body, and what DELETE answers so its Undo can PUT it back. Every
+         *     category, exactly (spec §2.3). Both a request and a response: no defaulted field.
+         */
+        BudgetIn: {
+            /** Limits */
+            limits: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * BudgetPace
+         * @description The row projected furthest over its limit (spec §2.4).
+         */
+        BudgetPace: {
+            /** Category */
+            category: string;
+            /** Over */
+            over: string;
+        };
+        /** BudgetRow */
+        BudgetRow: {
+            /** Category */
+            category: string;
+            /** Limit */
+            limit: string;
+            /** Spent */
+            spent: string;
+            /** Projected */
+            projected?: string | null;
+        };
+        /**
          * CategoryDeleted
          * @description What DELETE /categories/{key} answers and the only body its restore takes (wave-2 §1.4).
          *
@@ -1009,6 +1059,34 @@ export interface components {
             items: components["schemas"]["ConversationOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * CurrencyBudget
+         * @description One currency's month against its budget (spec §2.4). Response only. When not active, rows is
+         *     empty and the totals are 0 except total_spent; `suggested` then holds last month's spending.
+         */
+        CurrencyBudget: {
+            /** Currency */
+            currency: string;
+            /** Active */
+            active: boolean;
+            /** From Month */
+            from_month?: string | null;
+            /** Total Limit */
+            total_limit: string;
+            /** Total Spent */
+            total_spent: string;
+            /** Remaining */
+            remaining: string;
+            /** Rows */
+            rows: components["schemas"]["BudgetRow"][];
+            /** Daily Left */
+            daily_left?: string | null;
+            pace?: components["schemas"]["BudgetPace"] | null;
+            /** Suggested */
+            suggested?: {
+                [key: string]: string;
+            } | null;
         };
         /** CurrencyTotal */
         CurrencyTotal: {
@@ -1167,6 +1245,8 @@ export interface components {
             categories: components["schemas"]["CategoryOut"][];
             /** Custom Categories */
             custom_categories: boolean;
+            /** Budgets */
+            budgets: components["schemas"]["CurrencyBudget"][];
         };
         /** ExpenseOut */
         ExpenseOut: {
@@ -2692,6 +2772,7 @@ export interface operations {
         parameters: {
             query: {
                 month: string;
+                today?: string | null;
             };
             header?: {
                 authorization?: string;
@@ -2752,6 +2833,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpenseOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_budget_v1_apps_expenses_budgets__currency__put: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                currency: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrencyBudget"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    turn_off_budget_v1_apps_expenses_budgets__currency__delete: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                currency: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetIn"];
                 };
             };
             /** @description Coded client error */

@@ -10,19 +10,29 @@ import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve } from "@/platform/userMessage";
+import { BudgetChatCard } from "./BudgetChatCard";
+import { ProgressBar } from "./BudgetViews";
 import { ExpenseCardController } from "./ExpenseCardController";
 import { createExpensesApi } from "./expensesApi";
-import { categoryPillText, defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, type ExpenseCard } from "./expensesLogic";
+import {
+  barTone, budgetCardOf, categoryPillText, defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, fractionOf, limitLineOf,
+  type ExpenseCard,
+} from "./expensesLogic";
 import { dayLabel } from "./ExpensesScreen";
 
 const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
 
-/** Expenses' chat card (ExpensesAppEntry.kt ChatCard): its own for a well-formed log or update, else the default one. */
+/**
+ * Expenses' chat card (ExpensesAppEntry.kt ChatCard): its own for a well-formed log or update, the budget card for a
+ * well-formed budget_set, else the default one.
+ */
 export function ExpensesChatCard({ card, platform, onOpen }: ChatCardProps) {
   const { t } = useT();
   const expense = expenseCardOf(card);
-  if (expense === null) return <DefaultChatCard icon={ICON} accent={EXPENSES_ACCENT} appName={t("expenses_title")} card={card} onOpen={onOpen} />;
-  return <ExpensesChatCardView card={expense} platform={platform} onOpen={onOpen} />;
+  if (expense !== null) return <ExpensesChatCardView card={expense} platform={platform} onOpen={onOpen} />;
+  const budget = budgetCardOf(card);
+  if (budget !== null) return <BudgetChatCard card={budget} onOpen={onOpen} />;
+  return <DefaultChatCard icon={ICON} accent={EXPENSES_ACCENT} appName={t("expenses_title")} card={card} onOpen={onOpen} />;
 }
 
 /**
@@ -54,6 +64,7 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
   // The name the card was made with: the chat keeps no category list, and a default's own name is its label.
   const category = card.categoryName ?? t(defaultLabelKey(card.categoryKey));
   const line = ui.deleted ? t("expenses_deleted") : monthLine(card, today, category, translator);
+  const limitLine = limitLineOf(card, translator);
   return (
     <ActionCard
       icon={ICON}
@@ -88,6 +99,15 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
           <FadeSwap key={line} className="text-body-medium text-label2">{line}</FadeSwap>
         </AnimatePresence>
       </div>
+      {/* The category's month against its limit (spec §4.2): gone with the expense, which no longer counts against it. */}
+      <AnimatedRow shown={limitLine !== null && !ui.deleted}>
+        {limitLine && card.monthLimit !== null && (
+          <div className="flex flex-col gap-1">
+            <ProgressBar fraction={fractionOf(card.monthTotal, card.monthLimit)} tone={barTone(card.monthTotal, card.monthLimit)} />
+            <span className={`text-body-medium ${limitLine.over ? "text-red" : "text-label2"}`}>{limitLine.text}</span>
+          </div>
+        )}
+      </AnimatedRow>
       <AnimatedRow shown={ui.error !== null}>
         {ui.error && <InlineError text={resolve(translator, ui.error)} />}
       </AnimatedRow>

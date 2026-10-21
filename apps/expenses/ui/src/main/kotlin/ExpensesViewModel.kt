@@ -2,9 +2,11 @@ package com.superin.apps.expenses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
+import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
@@ -39,8 +41,13 @@ data class ExpensesContent(
     // The user's categories in their order, and whether they may add one (categories.py CUSTOM_CATEGORIES).
     val categories: List<CategoryOut> = emptyList(),
     val customCategories: Boolean = false,
+    // Every currency the server budgets for, active or not, with the month's numbers against it.
+    val budgets: List<CurrencyBudget> = emptyList(),
 ) {
-    val currencies: List<String> get() = totals.map { it.currency }
+    // A chip per currency the server budgets for: spent this month or last, or with an active budget.
+    val currencies: List<String> get() = budgets.map { it.currency }
+    val selectedBudget: CurrencyBudget? get() = budgets.firstOrNull { it.currency == selectedCurrency }
+    val isCurrentMonth: Boolean get() = month == currentMonth
     val selectedTotal: CurrencyTotal? get() = totals.firstOrNull { it.currency == selectedCurrency }
     val previousTotal: CurrencyTotal? get() = previousTotals.firstOrNull { it.currency == selectedCurrency }
     val canGoNext: Boolean get() = month < currentMonth
@@ -123,12 +130,30 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     fun restoreCategory(deleted: CategoryDeleted) = mutate(onSuccess = {}) { api.restoreCategory(deleted) }
 
+    /**
+     * Every category's limit from [month] onward (spec §2.3): the viewed month by default. Undo
+     * passes the month the budget was turned off in, which the user may since have stepped away from.
+     */
+    fun saveBudget(
+        currency: String,
+        limits: Map<String, String>,
+        month: YearMonth = this.month,
+        onSuccess: () -> Unit = {},
+    ) = mutate(onSuccess) { api.putBudget(currency, month, BudgetIn(limits = limits)) }
+
+    /**
+     * Off from [month] onward. [onOff] gets the limits DELETE returned; Undo saves exactly those back
+     * with [saveBudget] to the same [month], which the screen captures once for both.
+     */
+    fun turnOffBudget(currency: String, month: YearMonth, onOff: (BudgetIn) -> Unit = {}) =
+        mutate(onSuccess = {}) { onOff(api.deleteBudget(currency, month)) }
+
     private fun load(reload: Boolean) {
         loadJob?.cancel()
         val target = month
         loadJob = launchGuarded(reload) {
             try {
-                show(target, api.month(target))
+                show(target, api.month(target, today()))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,9 +179,11 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     // Not `apply`: a member by that name would shadow the stdlib scope function in this class.
     private fun show(target: YearMonth, page: ExpenseMonth) {
-        val currencies = page.totals.map { it.currency }
+        val currencies = page.budgets.map { it.currency }
         val selected = chosenCurrency?.takeIf { it in currencies }
             ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
+            ?: page.budgets.firstOrNull { it.active }?.currency
+            ?: currencies.firstOrNull()
         val content = ExpensesContent(
             target,
             YearMonth.from(today()),
@@ -166,6 +193,7 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
             selected,
             page.categories,
             page.customCategories,
+            page.budgets,
         )
         // Keep an error a mutation raised while this load was in flight.
         _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }

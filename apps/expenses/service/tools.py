@@ -1,9 +1,11 @@
 import re
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, AppError, tool
 
+from .budgets import active_limits, versions, write_limits
 from .categories import (
     DEFAULTS,
     create_category,
@@ -13,7 +15,7 @@ from .categories import (
     user_categories,
 )
 from .categories import plain as _plain
-from .ledger import month_of, month_range, previous_month, totals
+from .ledger import month_budgets, month_of, month_range, previous_month, totals
 from .models import (
     Amount,
     CategoryEmoji,
@@ -21,9 +23,11 @@ from .models import (
     CategoryName,
     CategoryRef,
     Currency,
+    CurrencyBudget,
     Expense,
     ExpenseCategory,
     ExpenseTitle,
+    Limit,
     Month,
     to_mongo,
     to_out,
@@ -119,6 +123,7 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
         ),
         expense.amount,
     )
+    limits = active_limits(await versions(ctx, expense.currency), expense.currency, month_of(expense.spent_on))
     return {
         "app_id": "expenses",
         "title": expense.title,
@@ -131,6 +136,7 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
             "categoryEmoji": (category.emoji if category else None) or "",
             "spentOn": expense.spent_on.isoformat(),
             "monthTotal": f"{month_total:f}",
+            "monthLimit": "" if limits is None else f"{limits.get(expense.category, Decimal(0)):f}",
             "event": event,
         },
     }
@@ -308,6 +314,123 @@ async def expenses_category_delete(ctx: AppContext, category: CategoryRef) -> di
     return {"deleted": row.key, "moved_expenses": len(gone.moved_expense_ids)}
 
 
+_BUDGET = (
+    " A budget is per currency: a monthly limit for every one of the user's categories, 0 allowed."
+    " It repeats every month; setting it for a month changes that month and the ones after, never earlier ones."
+)
+
+
+def _names(rows: list[ExpenseCategory]) -> dict[str, str]:
+    return {r.key: _category_row(r)["name"] for r in rows}
+
+
+def _named(budget: CurrencyBudget, names: dict[str, str]) -> dict:
+    # Keys for the model to act on, names for it to speak.
+    out = budget.model_dump(mode="json")
+    for row in out["rows"]:
+        row["name"] = names.get(row["category"], row["category"])
+    if out["pace"]:
+        out["pace"]["name"] = names.get(out["pace"]["category"], out["pace"]["category"])
+    return out
+
+
+def _budget_card(b: CurrencyBudget) -> dict:
+    # Read only by Expenses' own ChatCard; openBudget is Content's key for landing on the editor.
+    return {
+        "app_id": "expenses",
+        "title": b.currency,
+        "params": {
+            "currency": b.currency,
+            "totalLimit": f"{b.total_limit:f}",
+            "totalSpent": f"{b.total_spent:f}",
+            "dailyLeft": "" if b.daily_left is None else f"{b.daily_left:f}",
+            "fromMonth": b.from_month or "",
+            "categoryCount": str(len(b.rows)),
+            "openBudget": b.currency,
+            "event": "budget_set",
+        },
+    }
+
+
+async def _budget_of(ctx: AppContext, currency: str, month: str) -> CurrencyBudget | None:
+    return next((b for b in await month_budgets(ctx, month, _today(ctx)) if b.currency == currency), None)
+
+
+@tool(
+    "expenses.budget",
+    "The user's budgets for a month: per currency whether one is active, the total limit, spent and remaining,"
+    " each category's limit, spending and projection, the amount left per day, and the category on pace to go"
+    " over (pace). When none is active, suggested holds last month's spending per category. currency narrows"
+    " it to one." + _MONTH,
+    read_only=True,
+)
+async def expenses_budget(ctx: AppContext, currency: Currency | None = None, month: Month | None = None) -> dict:
+    month = _month(ctx, month)
+    if month is None:
+        return {"error": "timezone_unknown"}
+    names = _names(await user_categories(ctx))
+    found = [b for b in await month_budgets(ctx, month, _today(ctx)) if currency in (None, b.currency)]
+    return {"month": month, "budgets": [_named(b, names) for b in found]}
+
+
+@tool(
+    "expenses.budget_set",
+    "Set the user's budget in one currency. limits maps every category (key or name) to its monthly limit, a"
+    ' decimal string such as "3000000".' + _BUDGET + " If any category is missing, nothing is saved and the"
+    " result is confirm_suggestions with a suggested limit for each missing one: tell the user those numbers,"
+    " apply what they change, then call again with every category. Never fill them in without the user." + _MONTH,
+)
+async def expenses_budget_set(
+    ctx: AppContext, currency: Currency, limits: dict[CategoryRef, Limit], month: Month | None = None
+) -> dict:
+    month = _month(ctx, month)
+    if month is None:
+        return {"error": "timezone_unknown"}
+    rows = await user_categories(ctx)
+    chosen: dict[str, Decimal] = {}
+    for text, amount in limits.items():
+        row = find_category(rows, text)
+        if row is None:
+            return {"error": "unknown_category", "categories": [_category_row(r) for r in rows]}
+        chosen[row.key] = amount
+    missing = [r.key for r in rows if r.key not in chosen]
+    if missing:
+        # The server holds this line, not the description (wave-2 lesson): nothing half-set is ever saved.
+        budget = await _budget_of(ctx, currency, month)
+        if budget is None:
+            known: dict = {}
+        elif budget.active:
+            known = {r.category: r.limit for r in budget.rows}
+        else:
+            known = budget.suggested or {}
+        names = _names(rows)
+        return {
+            "error": "confirm_suggestions",
+            "suggested": {k: f"{known.get(k, Decimal(0)):f}" for k in missing},
+            "names": {k: names[k] for k in missing},
+        }
+    await write_limits(ctx, currency, month, chosen)
+    budget = await _budget_of(ctx, currency, month)
+    out = _named(budget, _names(rows))
+    out["display"] = _budget_card(budget)
+    return out
+
+
+@tool(
+    "expenses.budget_off",
+    "Turn off the user's budget in one currency from a month on; earlier months keep theirs. Only when the"
+    " user asked to." + _MONTH,
+)
+async def expenses_budget_off(ctx: AppContext, currency: Currency, month: Month | None = None) -> dict:
+    month = _month(ctx, month)
+    if month is None:
+        return {"error": "timezone_unknown"}
+    if active_limits(await versions(ctx, currency), currency, month) is None:
+        return {"error": "no_budget"}
+    await write_limits(ctx, currency, month, None)
+    return {"turned_off": currency, "from_month": month}
+
+
 TOOLS = [
     expenses_log,
     expenses_list,
@@ -318,4 +441,7 @@ TOOLS = [
     expenses_category_create,
     expenses_category_update,
     expenses_category_delete,
+    expenses_budget,
+    expenses_budget_set,
+    expenses_budget_off,
 ]

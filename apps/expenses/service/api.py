@@ -1,9 +1,12 @@
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 
 from server.sdk import AppContext, AppError, get_app_context
 
+from .budgets import active_limits, check_limits, versions, write_limits
 from .categories import (
     OTHER,
     category_keys,
@@ -16,12 +19,14 @@ from .categories import (
     update_category,
     user_categories,
 )
-from .ledger import month_range, previous_month, totals
+from .ledger import month_budgets, month_range, previous_month, totals
 from .models import (
     MONTH_PATTERN,
+    BudgetIn,
     CategoryDeleted,
     CategoryIn,
     CategoryOut,
+    CurrencyBudget,
     Expense,
     ExpenseIn,
     ExpenseMonth,
@@ -37,6 +42,8 @@ Ctx = Depends(get_app_context)
 ExpenseId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 # ponytail: one unpaginated month, capped; move to a cursor if someone logs more than this in a month.
 MONTH_CAP = 500
+MonthQuery = Annotated[str, Query(pattern=MONTH_PATTERN)]
+CurrencyPath = Annotated[str, Path(pattern=r"^[A-Z]{3}$")]
 
 
 @router.get("/categories", response_model=list[CategoryOut])
@@ -68,7 +75,11 @@ async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: Ap
 
 
 @router.get("/expenses", response_model=ExpenseMonth)
-async def read_month(month: Annotated[str, Query(pattern=MONTH_PATTERN)], ctx: AppContext = Ctx) -> ExpenseMonth:
+async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
+    # The device's calendar day; it makes the current month's per-day and pace numbers. A day further than
+    # one from the server's UTC date is a wrong clock, not a time zone.
+    if today is not None and abs((today - datetime.now(UTC).date()).days) > 1:
+        raise AppError("expenses_bad_day", status_code=422)
     start, end = month_range(month)
     rows = (
         await ctx.repo(Expense)
@@ -77,13 +88,36 @@ async def read_month(month: Annotated[str, Query(pattern=MONTH_PATTERN)], ctx: A
         .limit(MONTH_CAP)
         .to_list()
     )
+    current, previous = await totals(ctx, month), await totals(ctx, previous_month(month))
     return ExpenseMonth(
         items=[to_out(r) for r in rows],
-        totals=await totals(ctx, month),
-        previous_totals=await totals(ctx, previous_month(month)),
+        totals=current,
+        previous_totals=previous,
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
+        budgets=await month_budgets(ctx, month, today, current, previous),
     )
+
+
+@router.put("/budgets/{currency}", response_model=CurrencyBudget)
+async def put_budget(
+    currency: CurrencyPath, month: MonthQuery, body: BudgetIn, ctx: AppContext = Ctx
+) -> CurrencyBudget:
+    keys = [r.key for r in await user_categories(ctx)]
+    check_limits(keys, body.limits)
+    await write_limits(ctx, currency, month, {k: body.limits[k] for k in keys})
+    return next(b for b in await month_budgets(ctx, month, None) if b.currency == currency)
+
+
+@router.delete("/budgets/{currency}", response_model=BudgetIn)
+async def turn_off_budget(currency: CurrencyPath, month: MonthQuery, ctx: AppContext = Ctx) -> BudgetIn:
+    limits = active_limits(await versions(ctx, currency), currency, month)
+    if limits is None:
+        raise AppError("expenses_no_budget", status_code=404)
+    keys = [r.key for r in await user_categories(ctx)]
+    await write_limits(ctx, currency, month, None)
+    # Every current category, so the Undo's PUT passes check_limits.
+    return BudgetIn(limits={k: limits.get(k, Decimal(0)) for k in keys})
 
 
 @router.post("/expenses", response_model=ExpenseOut, status_code=201)

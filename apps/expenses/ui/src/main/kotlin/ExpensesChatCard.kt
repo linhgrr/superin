@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -27,6 +28,7 @@ import com.superin.platform.sdk.ui.ActionCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.CardAction
 import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -56,6 +59,8 @@ internal data class ExpenseCard(
     val categoryEmoji: String? = null,
     val spentOn: LocalDate,
     val monthTotal: String,
+    // The category's limit that month; null with no active budget or on a card from before budgets.
+    val monthLimit: String? = null,
     val event: ExpenseCardEvent,
     // The platform's id for this one card (ChatCard.id); null on cards stored before it existed.
     val cardId: String? = null,
@@ -73,6 +78,8 @@ internal fun expenseCardOf(card: ChatCard): ExpenseCard? {
         categoryEmoji = p["categoryEmoji"]?.ifEmpty { null },
         spentOn = p["spentOn"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null,
         monthTotal = p["monthTotal"]?.takeIf { it.toBigDecimalOrNull() != null } ?: return null,
+        // "" when no budget is active, absent on an older card: both mean no limit line.
+        monthLimit = p["monthLimit"]?.takeIf { it.toBigDecimalOrNull() != null },
         event = if (p["event"] == "updated") ExpenseCardEvent.Updated else ExpenseCardEvent.Logged,
         cardId = card.id,
     )
@@ -179,7 +186,123 @@ internal fun ExpensesChatCard(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Gone with the expense: a deleted one no longer counts against the limit.
+        AnimatedRow(card.monthLimit.takeUnless { ui.deleted }) { limit -> LimitLine(card, limit, locale) }
         ui.error?.let { SuperinInlineError(it) }
+    }
+}
+
+/** The category's month against its limit (spec §4.2): a bar, then "326 / 400 · 74 left" or "· 26 over" in red. */
+@Composable
+private fun LimitLine(card: ExpenseCard, limit: String, locale: Locale) {
+    val overBy = BigDecimal(card.monthTotal) - BigDecimal(limit)
+    val total = formatMoney(card.monthTotal, card.currency, locale)
+    val shownLimit = formatMoney(limit, card.currency, locale)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        ProgressBar(fractionOf(card.monthTotal, limit), barTone(card.monthTotal, limit).color())
+        if (overBy.signum() > 0) {
+            Text(
+                stringResource(
+                    R.string.expenses_card_budget_over,
+                    total,
+                    shownLimit,
+                    formatMoney(overBy.toPlainString(), card.currency, locale),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            Text(
+                stringResource(
+                    R.string.expenses_card_budget_left,
+                    total,
+                    shownLimit,
+                    formatMoney(overBy.negate().toPlainString(), card.currency, locale),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** What expenses.budget_set puts in its card (apps/expenses/service/tools.py `_budget_card`). */
+internal data class BudgetCard(
+    val currency: String,
+    val totalLimit: String,
+    val totalSpent: String,
+    // null when the budget was set for a past month, which has no days left.
+    val dailyLeft: String?,
+    val fromMonth: YearMonth,
+    val categoryCount: Int,
+    val cardId: String?,
+)
+
+/** A budget_set card with every field readable, else null (and the AppEntry falls back to the default card). */
+internal fun budgetCardOf(card: ChatCard): BudgetCard? {
+    val p = card.params.orEmpty()
+    if (p["event"] != "budget_set") return null
+    fun decimal(key: String) = p[key]?.takeIf { it.toBigDecimalOrNull() != null }
+    return BudgetCard(
+        currency = p["currency"]?.ifEmpty { null } ?: return null,
+        totalLimit = decimal("totalLimit") ?: return null,
+        totalSpent = decimal("totalSpent") ?: return null,
+        // "" means none; anything else must be a number.
+        dailyLeft = p["dailyLeft"]?.ifEmpty { null }?.let { decimal("dailyLeft") ?: return null },
+        fromMonth = p["fromMonth"]?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: return null,
+        categoryCount = p["categoryCount"]?.toIntOrNull() ?: return null,
+        cardId = card.id,
+    )
+}
+
+/**
+ * The budget the chat just set (spec §4.2): "Budget VND", its total, from when and over how many
+ * categories, a bar of what is spent, and Open, which lands on the budget editor. Nothing on it
+ * writes, so it has no ViewModel.
+ *
+ * @param today hides "a day left" once the card's month is over: the figure was that month's.
+ */
+@Composable
+internal fun BudgetChatCard(card: BudgetCard, today: LocalDate, onOpen: (() -> Unit)?) {
+    val locale = LocalConfiguration.current.locales[0]
+    ActionCard(
+        icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
+        accent = EXPENSES_ACCENT,
+        appName = stringResource(R.string.expenses_title),
+        event = stringResource(R.string.expenses_card_budget_set),
+        onClick = onOpen,
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_budget), open) } },
+    ) {
+        Text(
+            stringResource(R.string.expenses_budget_title, card.currency),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(formatMoney(card.totalLimit, card.currency, locale), style = MaterialTheme.typography.titleMedium)
+        Text(
+            pluralStringResource(
+                R.plurals.expenses_card_budget_scope,
+                card.categoryCount,
+                DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(card.fromMonth),
+                card.categoryCount,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ProgressBar(
+            fractionOf(card.totalSpent, card.totalLimit),
+            barTone(card.totalSpent, card.totalLimit).color(),
+        )
+        val spent = formatMoney(card.totalSpent, card.currency, locale)
+        val daily = card.dailyLeft?.takeIf { YearMonth.from(today) == card.fromMonth }
+        Text(
+            if (daily != null) {
+                stringResource(R.string.expenses_card_budget_spent, spent, formatMoney(daily, card.currency, locale))
+            } else {
+                stringResource(R.string.expenses_card_budget_spent_only, spent)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -229,6 +352,9 @@ private fun ExpensesChatCardPreview() {
     SuperinTheme {
         Column(Modifier.padding(Spacing.base)) {
             ExpensesChatCard(logged, ExpenseCardUi(), today, {}, {}, {})
+            // Against the category's limit: near it (amber), then over it (red).
+            ExpensesChatCard(logged.copy(monthLimit = "400"), ExpenseCardUi(), today, {}, {}, {})
+            ExpensesChatCard(logged.copy(monthLimit = "300"), ExpenseCardUi(), today, {}, {}, {})
             ExpensesChatCard(logged.copy(event = ExpenseCardEvent.Updated), ExpenseCardUi(), today, {}, {}, {})
             ExpensesChatCard(logged, ExpenseCardUi(deleted = true), today, {}, {}, {})
             ExpensesChatCard(
@@ -239,6 +365,34 @@ private fun ExpensesChatCardPreview() {
                 {},
                 {},
             )
+        }
+    }
+}
+
+@Preview(name = "Budget card, light", showBackground = true)
+@Composable
+private fun BudgetChatCardLight() = BudgetChatCardPreview()
+
+@Preview(name = "Budget card, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun BudgetChatCardDark() = BudgetChatCardPreview()
+
+@Composable
+private fun BudgetChatCardPreview() {
+    val card = BudgetCard(
+        currency = "VND",
+        totalLimit = "10500000",
+        totalSpent = "5800000",
+        dailyLeft = "174000",
+        fromMonth = YearMonth.of(2026, 10),
+        categoryCount = 8,
+        cardId = null,
+    )
+    SuperinTheme {
+        Column(Modifier.padding(Spacing.base)) {
+            BudgetChatCard(card, LocalDate.of(2026, 10, 5), onOpen = {})
+            // Seen a month later: the per-day figure was October's, so only what was spent.
+            BudgetChatCard(card, LocalDate.of(2026, 11, 2), onOpen = {})
         }
     }
 }

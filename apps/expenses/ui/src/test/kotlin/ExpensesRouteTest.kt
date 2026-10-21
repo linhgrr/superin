@@ -40,7 +40,7 @@ class ExpensesRouteTest {
         val http = platformHttp(dispatcher) { request ->
             months += request.url.parameters["month"]
             respond(
-                """{"items":[],"totals":[],"previous_totals":[],"categories":[],"custom_categories":false}""",
+                """{"items":[],"totals":[],"previous_totals":[],"categories":[],"custom_categories":false,"budgets":[]}""",
                 HttpStatusCode.OK,
                 JSON_HEADERS,
             )
@@ -48,7 +48,9 @@ class ExpensesRouteTest {
         val vm = ExpensesViewModel(ExpensesApi(http)) { LocalDate.of(2026, 10, 5) }
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            SuperinTheme { ExpensesRoute(vm, editExpenseId = null, editMonth = YearMonth.of(2026, 9)) }
+            SuperinTheme {
+                ExpensesRoute(vm, editExpenseId = null, editMonth = YearMonth.of(2026, 9), openBudget = null)
+            }
         }
         compose.waitForIdle()
         dispatcher.scheduler.advanceUntilIdle()

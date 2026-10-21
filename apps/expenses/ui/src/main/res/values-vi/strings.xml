@@ -5,6 +5,9 @@
     <string name="expenses_tool_list">Đã xem các khoản chi</string>
     <string name="expenses_not_found">Khoản chi này không còn nữa.</string>
     <string name="expenses_unknown_category">Danh mục này không còn nữa.</string>
+    <string name="expenses_budget_incomplete">Hãy đặt hạn mức cho mọi danh mục.</string>
+    <string name="expenses_bad_day">Ngày trên máy có vẻ sai. Kiểm tra lại rồi thử lại.</string>
+    <string name="expenses_no_budget">Ngân sách này đã được tắt.</string>
     <string name="expenses_custom_categories_off">Sắp có thể tạo danh mục mới.</string>
     <string name="expenses_category_name_required">Hãy đặt tên cho danh mục.</string>
     <string name="expenses_category_limit">Bạn đã có số danh mục tối đa.</string>
@@ -39,6 +42,9 @@
     <string name="expenses_tool_category_create">Đã tạo danh mục</string>
     <string name="expenses_tool_category_update">Đã sửa danh mục</string>
     <string name="expenses_tool_category_delete">Đã xoá danh mục</string>
+    <string name="expenses_tool_budget">Đã xem ngân sách</string>
+    <string name="expenses_tool_budget_set">Đã đặt ngân sách</string>
+    <string name="expenses_tool_budget_off">Đã tắt một ngân sách</string>
     <string name="expenses_empty_title">Tháng này chưa có khoản chi nào</string>
     <string name="expenses_empty_body">Cứ nhắn cho Superin bạn đã chi gì, hoặc chạm Thêm khoản chi.</string>
     <string name="expenses_vs_previous_up">↑ %1$s so với %2$s</string>
@@ -73,4 +79,30 @@
     <string name="expenses_card_this_month">Tháng này cho %1$s: %2$s</string>
     <string name="expenses_card_month">%1$s cho %2$s: %3$s</string>
     <string name="expenses_card_edit">Sửa</string>
+    <string name="expenses_budget_set">Đặt ngân sách</string>
+    <string name="expenses_budget_title">Ngân sách %1$s</string>
+    <string name="expenses_budget_applies">Áp dụng từ %1$s trở đi · các tháng trước giữ nguyên</string>
+    <string name="expenses_budget_total">Tổng</string>
+    <string name="expenses_budget_spent_hint">Đã chi %1$s trong %2$s</string>
+    <string name="expenses_budget_suggested">Gợi ý từ %1$s — xem lại rồi Lưu</string>
+    <string name="expenses_budget_turn_off">Tắt ngân sách %1$s</string>
+    <string name="expenses_budget_turned_off">Đã tắt ngân sách %1$s</string>
+    <string name="expenses_budget_left">còn lại</string>
+    <string name="expenses_budget_over">vượt</string>
+    <string name="expenses_budget_spent_of">%1$s / %2$s</string>
+    <string name="expenses_budget_daily">Còn %1$s mỗi ngày</string>
+    <string name="expenses_budget_pace">%1$s: theo đà này sẽ vượt ~%2$s</string>
+    <string name="expenses_budget_ring_left">Còn %1$s trên %2$s</string>
+    <string name="expenses_budget_ring_over">Vượt %1$s so với %2$s</string>
+    <string name="expenses_budget_row_over">Vượt %1$s</string>
+    <string name="expenses_category_delete_body_budget">Các khoản chi chuyển sang %1$s. Hạn mức của nó được cộng vào %1$s nên tổng không đổi.</string>
+    <string name="expenses_card_budget_left">%1$s / %2$s · còn %3$s</string>
+    <string name="expenses_card_budget_over">%1$s / %2$s · vượt %3$s</string>
+    <string name="expenses_card_budget_set">Đã đặt ngân sách</string>
+    <plurals name="expenses_card_budget_scope">
+        <item quantity="other">Từ %1$s · %2$d danh mục</item>
+    </plurals>
+    <string name="expenses_card_budget_spent">Đã chi %1$s · còn %2$s mỗi ngày</string>
+    <string name="expenses_card_budget_spent_only">Đã chi %1$s</string>
+    <string name="expenses_card_open_budget">Mở</string>
 </resources>

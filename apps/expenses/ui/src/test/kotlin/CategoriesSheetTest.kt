@@ -44,9 +44,20 @@ class CategoriesSheetTest {
         canAdd: Boolean = true,
         onUpdate: (String, CategoryIn, () -> Unit) -> Unit = { _, _, _ -> },
         onDelete: (CategoryOut) -> Unit = {},
+        budgetActive: Boolean = false,
     ) = compose.setContent {
         SuperinTheme {
-            CategoriesSheet(categories, canAdd, null, { _, _ -> }, onUpdate, onDelete, {}, onPageChange = {})
+            CategoriesSheet(
+                categories,
+                canAdd,
+                null,
+                { _, _ -> },
+                onUpdate,
+                onDelete,
+                {},
+                onPageChange = {},
+                budgetActive = budgetActive,
+            )
         }
     }
 
@@ -106,6 +117,15 @@ class CategoriesSheetTest {
     }
 
     @Test
+    fun `with a budget on, Delete also says the category's limit moves to Other`() {
+        show(budgetActive = true)
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_delete)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_delete_body_budget, "Other")).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_category_delete_body, "Other")).assertDoesNotExist()
+    }
+
+    @Test
     fun `Other's edit page has no Delete`() {
         show()
         compose.onNodeWithText("Other", useUnmergedTree = true).performClick()
@@ -119,7 +139,7 @@ class CategoriesSheetTest {
             SuperinTheme {
                 CategoriesSheet(cats, true, null, { input, _ ->
                     created = input
-                }, { _, _, _ -> }, {}, {}, onPageChange = {})
+                }, { _, _, _ -> }, {}, {}, onPageChange = {}, budgetActive = false)
             }
         }
         compose.onNodeWithText("＋ " + string(R.string.expenses_category_add)).performClick()
@@ -146,7 +166,17 @@ class CategoriesSheetTest {
         var categories by mutableStateOf(cats)
         compose.setContent {
             SuperinTheme {
-                CategoriesSheet(categories, true, null, { _, _ -> }, { _, _, _ -> }, {}, {}, onPageChange = {})
+                CategoriesSheet(
+                    categories,
+                    true,
+                    null,
+                    { _, _ -> },
+                    { _, _, _ -> },
+                    {},
+                    {},
+                    onPageChange = {},
+                    budgetActive = false,
+                )
             }
         }
         compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
