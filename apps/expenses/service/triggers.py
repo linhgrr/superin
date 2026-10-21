@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, TriggerEvent
 
-from .budgets import versions
+from .budgets import active_currencies, versions
 from .categories import user_categories
 from .ledger import ceil2, currency_budgets, days_in, minor_unit, month_of, totals
 from .models import CurrencyBudget, Expense, ExpenseCategory
@@ -148,12 +148,16 @@ async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
         return []
     today = now.date()
     month = month_of(today)
+    recap_open = today.weekday() == SUNDAY and now.time() >= RECAP_FROM
+    budget_versions = await versions(ctx)
+    if not recap_open and not active_currencies(budget_versions, month):
+        return []  # no budget, no recap: the rest is not read (user_categories would seed defaults)
     rows = await user_categories(ctx)
     categories = {r.key: r for r in rows}
     # previous=[]: suggestions are for the editor, not for pushes.
-    budgets = currency_budgets(month, [r.key for r in rows], await totals(ctx, month), [], await versions(ctx), today)
+    budgets = currency_budgets(month, [r.key for r in rows], await totals(ctx, month), [], budget_versions, today)
     events = budget_warnings(budgets, today, categories)
-    if today.weekday() == SUNDAY and now.time() >= RECAP_FROM:
+    if recap_open:
         recap = await _recap(ctx, today, budgets, categories)
         if recap is not None:
             events.append(recap)

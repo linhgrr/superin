@@ -28,6 +28,11 @@ def active_limits(rows: list, currency: str, month: str) -> dict[str, Decimal] |
     return None if version is None else version.limits
 
 
+def active_currencies(rows: list, month: str) -> set[str]:
+    """The currencies with a budget active in `month`."""
+    return {r.currency for r in rows if active_limits(rows, r.currency, month) is not None}
+
+
 def plain_amount(amount: Decimal) -> Decimal:
     """The amount with no exponent: "3e6" parses to Decimal('3E+6'), whose str() is "3E+6"; it is kept as
     3000000. Every limit written goes through this, so the server never returns an exponent."""

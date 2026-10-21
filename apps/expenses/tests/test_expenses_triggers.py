@@ -136,6 +136,14 @@ async def test_a_zero_limit_and_no_budget_send_nothing(expenses_client, expenses
     assert await triggers().budget_events(ctx(expenses_user)) == []
 
 
+async def test_a_user_without_a_budget_is_not_read_outside_the_recap(expenses_client, expenses_user, monkeypatch):
+    category = sys.modules["superin_apps.expenses.service.models"].ExpenseCategory
+    at(monkeypatch, datetime(2026, 10, 20, 12))  # a Tuesday
+    assert await triggers().budget_events(ctx(expenses_user)) == []
+    # user_categories seeds the defaults on first read: none here means it was never called.
+    assert await ctx(expenses_user).repo(category).find().count() == 0
+
+
 async def test_a_named_category_carries_its_name_and_emoji(expenses_client, expenses_user, monkeypatch):
     at(monkeypatch, datetime(2026, 10, 20, 12))
     await expenses_client.put("/v1/apps/expenses/categories/food", json={"name": "Ăn uống", "emoji": "🍜"})

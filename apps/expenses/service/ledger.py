@@ -4,7 +4,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from server.sdk import AppContext
 
-from .budgets import active_limits, resolve, versions
+from .budgets import active_currencies, resolve, versions
 from .categories import user_categories
 from .models import BudgetPace, BudgetRow, CategoryTotal, CurrencyBudget, CurrencyTotal, Expense
 
@@ -114,7 +114,7 @@ def currency_budgets(
     spent = {t.currency: t for t in current}
     before = {t.currency: t for t in previous}
     codes = set(spent) | set(before)
-    codes |= {v.currency for v in budget_versions if active_limits(budget_versions, v.currency, month) is not None}
+    codes |= active_currencies(budget_versions, month)
     return [
         _currency_budget(
             month, keys, code, spent.get(code), before.get(code), resolve(budget_versions, code, month), today
