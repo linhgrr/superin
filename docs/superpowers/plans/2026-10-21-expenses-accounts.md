@@ -1263,7 +1263,7 @@ async def undo_remove_account(account_id: AccountId, body: AccountDeleted, ctx: 
 In `server/legal/privacy.html`:
 - VI "Dữ liệu trong các mini-app" item (line 43): replace `các danh mục chi tiêu bạn đặt tên và ngân sách hằng tháng bạn đặt ra,` with `các danh mục chi tiêu bạn đặt tên và ngân sách hằng tháng bạn đặt ra, các tài khoản và số dư bạn theo dõi,`.
 - EN "Mini-app data" item (line 157): replace `the expense categories you name and the monthly budgets you set,` with `the expense categories you name and the monthly budgets you set, the accounts and balances you track,`.
-- Both effective dates (`<p class="meta">Hiệu lực từ ngày 21/10/2026</p>`, line 27, and `<p class="meta">Effective October 21, 2026</p>`, line 141) read the day this task is committed. On 2026-10-21 they already do; on a later day, write that day in both, in each line's own format.
+- Both effective dates (`<p class="meta">Hiệu lực từ ngày 21/10/2026</p>`, line 27, and `<p class="meta">Effective October 21, 2026</p>`, line 141) read the day this task is committed: write the commit day in both lines, each in its own format.
 
 The FCM item does not change: plan 1 sends no new push.
 
@@ -2371,8 +2371,8 @@ In `values-vi/strings.xml`, at the same place:
 
 ```xml
     <string name="expenses_bad_account_type">Loại này không hợp với kiểu tài khoản đã chọn.</string>
-    <string name="expenses_account_limit">Bạn có thể có tối đa 30 tài khoản.</string>
-    <string name="expenses_future_date">Ngày đó ở tương lai. Hãy chọn hôm nay hoặc trước đó.</string>
+    <string name="expenses_account_limit">Tối đa 30 tài khoản.</string>
+    <string name="expenses_future_date">Ngày này ở tương lai. Chọn hôm nay hoặc sớm hơn.</string>
 ```
 
 - [ ] **Step 4: `ExpensesApi.kt`**
@@ -4208,7 +4208,7 @@ and at the end:
     <string name="expenses_assets_title">Tài sản</string>
     <string name="expenses_debts_title">Nợ</string>
     <string name="expenses_assets_empty_title">Thêm tài khoản đầu tiên</string>
-    <string name="expenses_assets_empty_body">Theo dõi những gì bạn có và những gì bạn nợ ở một nơi.</string>
+    <string name="expenses_assets_empty_body">Những gì bạn có và những gì bạn nợ, ở một nơi.</string>
     <string name="expenses_assets_empty_debt">Khoản nợ</string>
     <string name="expenses_account_updated">cập nhật %1$s</string>
     <string name="expenses_account_add">Thêm tài khoản</string>
@@ -6692,10 +6692,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     6. In chat, send `VCB còn 12tr`. The agent calls `expenses.balance_set`, not `expenses.log`. The card reads "VCB: ₫12,000,000" over "Net worth ₫10,750,000". **Open** lands on the Assets view.
     7. In chat, send `tài sản ròng của tôi bao nhiêu` and check that the net-worth card shows the net and the split.
     8. Repeat 1, 3 and 6 on the web build (`cd web && npm run dev` against :8000) in a 390×844 viewport.
+    9. **Vietnamese pass.** Set the emulator language to Tiếng Việt and repeat 2, 3 and 6. Screenshot:
+       - the hero, with its change line "… so với cuối tháng N";
+       - one account row, showing "cập nhật 12 thg 10";
+       - the account sheet;
+       - the chat card.
+
+       Save them as `plan1-vi-*.png`. Do the same once on the web with the browser language set to vi.
   - Save screenshots to `.superpowers/screens/assets/plan1-*.png` and list their paths for the owner.
 
 - [ ] **Step 3: The routing eval.** Run `PYTHONIOENCODING=utf-8 ~/.local/bin/uv.exe run python -m tools.evals.tool_routing --runs 5 --mongo mongodb://localhost:27024`. Expected: every case passes 5/5. A balance case that logs an expense means the `expenses.log` description or the `balance_set` description needs another unaccented example (deviation 3). Fix the description, not the eval, then rerun.
 
 - [ ] **Step 4: Language eval.** Tool descriptions changed, so rerun it: `PYTHONIOENCODING=utf-8 ~/.local/bin/uv.exe run python -m tools.evals.language_drift --runs 5 --mongo mongodb://localhost:27024`. Expected: every case passes, as on master before this plan.
 
-- [ ] **Step 5:** Commit any gate fixes with explicit paths, then hand back to the controller. Deploying the server and tagging are not this plan's work: the owner decides them.
+- [ ] **Step 5:** Commit any gate fixes with explicit paths, then hand back to the controller. The controller merges and deploys the server. Tagging and a Play upload are the owner's decision.
