@@ -311,17 +311,33 @@ comes first. A 0 limit sends nothing (the user planned no spending there; the sc
 it as over). Params: `currency, category, categoryName, categoryEmoji, spent, limit,
 projectedOver, dailyLeft` as strings.
 
+Amended in plan 3:
+- `dailyLeft` is the **category's**: `max(0, limit − spent) / days left`, floored. The body reads
+  "17k a day keeps you within 3M", and 3M is that category's limit.
+- `projectedOver` is ceiled to 2 significant digits, as `pace.over` is.
+- Full events go out before early ones, because the daily quota ends the scan.
+
 **Sunday recap:** local Sunday, 19:00–21:00, and at least one expense in the last 14 days →
 key `recap:{ISO year-week}`, type `expenses_weekly_recap`, `compose=True` (the agent writes
 it; the templated `type`+`params` are the fallback). Params: `currency` (the one with an
 active budget, else the most spent this week), `weekSpent`, `previousWeekSpent`,
 `dailyLeft`, `nearCategory` (the highest ratio ≥ 80%, or "").
 
+Amended in plan 3:
+- "Most spent" counts expenses, not amounts, because two currencies' amounts do not compare.
+- The recap also carries `nearCategoryName` (same "" rule) and `nearPercent` (a floored
+  integer), so the template fallback can name the category.
+
 ### 5.3 Clients
 
 `AppEntry.notification(data)` on Android and the web entry map the four types to EN/VI
 title and body (`chat-push.html` ③), e.g. "Food is going fast" / "At this pace you'll go
 ~1.3M over. 17k a day keeps you within 3M." Tapping opens Expenses on the current month.
+
+Amended in plan 3: the platform's `AppNotification` (Android and web) gains `titleArgs`, and every
+argument becomes text or one of the plugin's own string resources (`NotificationArg`). Only the
+client knows a default category's label in the user's language, and `notification()` has no
+Context. `notification(data, locale)` also receives the locale to format amounts in.
 
 ## 6. Tests that matter
 
