@@ -164,7 +164,7 @@ async def test_the_recap_needs_an_expense_in_the_last_fourteen_days(expenses_cli
     assert await triggers().budget_events(ctx(expenses_user)) == []
     await spend(expenses_client, "50", "food", "2026-10-05")  # 14 days back, today included
     [recap] = await triggers().budget_events(ctx(expenses_user))
-    assert recap.key == "recap:2026-W42" and recap.compose is True
+    assert recap.key == "recap:2026-W42" and recap.compose is False  # templated: no report path for AI pushes
 
 
 async def test_the_recap_sums_the_weeks_and_names_the_nearest_category(expenses_client, expenses_user, monkeypatch):

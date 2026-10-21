@@ -327,6 +327,9 @@ Amended in plan 3:
 - "Most spent" counts expenses, not amounts, because two currencies' amounts do not compare.
 - The recap also carries `nearCategoryName` (same "" rule) and `nearPercent` (a floored
   integer), so the template fallback can name the category.
+- In plan 3 the recap is templated (`compose=False`): the clients word it from `type`+`params`.
+  Letting the agent compose it waits for a report path for AI text in pushes; the Play AI-content
+  report covers chat messages only.
 
 ### 5.3 Clients
 

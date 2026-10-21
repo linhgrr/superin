@@ -1,5 +1,5 @@
 """Budget pushes (spec section 5). The scheduler calls budget_events every 15 minutes; dedup by key, the
-daily quota, the per-app switch and composing the recap are the platform's. Events carry data only: the
+daily quota and the per-app switch are the platform's. Events carry data only: the
 clients word them (ExpensesAppEntry.notification)."""
 
 from datetime import date, datetime, time, timedelta
@@ -134,7 +134,7 @@ async def _recap(
             "nearCategoryName": name,
             "nearPercent": str(int(near[0] * 100)) if near else "",
         },
-        compose=True,
+        compose=False,  # templated: an AI-written push has no report path yet
     )
 
 
