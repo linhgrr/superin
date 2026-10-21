@@ -212,11 +212,15 @@ ChatViewModelTest.kt: turn_persist_failed maps to its own specific message, not 
 DeviceApiTest.kt: register posts the Android token — Android FCM token; the web registers its own in deviceApi.test.ts
 ExpensesChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: Edit and the card itself call onOpen — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a budget card parses its params and an expense card is not a budget card — ported to web in plan-2 Task 6
 ExpensesChatCardTest.kt: a card from an earlier month says that month — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a card from before budgets has no limit line — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a card with a month limit shows the limit line, left or over — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a deleted card shows Undo only and ignores taps — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a renamed category's card shows its name — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: an error shows inline — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: shows the amount, title, category and day pills and the month line like the mock — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: the budget card shows the total, the scope and the per-day line, and Open opens the budget — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the updated event reads Expense updated — Compose UI test; the web has no component tests
 FeaturedCardTest.kt: white text clears AA on the Iris card and on its prompt chip — Compose UI test; the web has no component tests
 FirstAppsScreenTest.kt: Start is a full-width button above a full-width Skip — Compose UI test; the web has no component tests

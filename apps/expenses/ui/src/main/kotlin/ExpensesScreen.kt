@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -36,6 +35,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.expenses.generated.BudgetIn
+import com.superin.apps.expenses.generated.BudgetPace
+import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
@@ -73,7 +75,6 @@ import com.superin.platform.sdk.ui.theme.rowMotion
 import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
-import java.math.MathContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -95,9 +96,11 @@ private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
  *
  * @param editExpenseId and [editMonth] come from Expenses' chat card: open that month, then that
  *   expense's editor once it is loaded.
+ * @param openBudget comes from the budget chat card: a currency whose budget editor opens once
+ *   the month is loaded.
  */
 @Composable
-fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: YearMonth?) {
+fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: YearMonth?, openBudget: String?) {
     // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
     // effect and saved, so recreating the Activity does not snap the user back to it.
     var pendingMonth by rememberSaveable(editMonth) { mutableStateOf(editMonth?.toString()) }
@@ -107,6 +110,7 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
         if (month != null) vm.showMonth(YearMonth.parse(month)) else vm.refreshIfUnloaded()
     }
     var pendingEdit by rememberSaveable(editExpenseId) { mutableStateOf(editExpenseId) }
+    var pendingBudget by rememberSaveable(openBudget) { mutableStateOf(openBudget) }
     ExpensesScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         today = LocalDate.now(),
@@ -125,6 +129,10 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
         onDeleteCategory = vm::deleteCategory,
         onRestoreCategory = vm::restoreCategory,
         onErrorShown = vm::errorShown,
+        openBudget = pendingBudget,
+        onOpenBudgetConsumed = { pendingBudget = null },
+        onSaveBudget = vm::saveBudget,
+        onTurnOffBudget = vm::turnOffBudget,
     )
 }
 
@@ -138,6 +146,10 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
  * @param onCreateCategory creates a category, from the categories sheet or the editor's inline row,
  *   and hands back the stored one.
  * @param onDeleteCategory hands back what DELETE returned, which is what Undo sends to [onRestoreCategory].
+ * @param openBudget a currency whose budget editor opens once it is in the loaded month's budgets;
+ *   the Screen calls [onOpenBudgetConsumed] when it has, as with [editExpenseId].
+ * @param onSaveBudget sets every category's limit for the shown month onward.
+ * @param onTurnOffBudget hands back the limits DELETE returned, which Undo sends back to [onSaveBudget].
  */
 @Composable
 fun ExpensesScreen(
@@ -159,6 +171,10 @@ fun ExpensesScreen(
     onDeleteCategory: (String, (CategoryDeleted) -> Unit) -> Unit,
     onRestoreCategory: (CategoryDeleted) -> Unit,
     onErrorShown: () -> Unit,
+    openBudget: String?,
+    onOpenBudgetConsumed: () -> Unit,
+    onSaveBudget: (String, Map<String, String>, () -> Unit) -> Unit,
+    onTurnOffBudget: (String, (BudgetIn) -> Unit) -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -175,7 +191,15 @@ fun ExpensesScreen(
     // The categories sheet, and whether it tried a write: only then is the standing error its own.
     var managing by rememberSaveable { mutableStateOf(false) }
     var categoryAttempted by rememberSaveable(managing) { mutableStateOf(false) }
-    val inlineError = (target != null && actionAttempted) || (managing && categoryAttempted)
+    // The budget editor: whose budget, what it opened with, what has been typed, and whether it
+    // tried a save or a turn-off.
+    var budgetFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var budgetSeed by rememberSaveable { mutableStateOf<BudgetDraft?>(null) }
+    var budgetDraft by rememberSaveable { mutableStateOf<BudgetDraft?>(null) }
+    var budgetAttempted by rememberSaveable(budgetFor) { mutableStateOf(false) }
+    val inlineError = (target != null && actionAttempted) ||
+        (managing && categoryAttempted) ||
+        (budgetFor != null && budgetAttempted)
 
     fun openEditor(expense: ExpenseOut?) {
         val start = expense?.let { ExpenseDraft.of(it, loaded?.categories.orEmpty()) } ?: ExpenseDraft(
@@ -205,12 +229,42 @@ fun ExpensesScreen(
         if (categoryAttempted) onErrorShown()
     }
 
+    // And for the budget editor.
+    fun closeBudget() {
+        budgetFor = null
+        budgetSeed = null
+        budgetDraft = null
+        if (budgetAttempted) onErrorShown()
+    }
+
+    fun openBudgetEditor(currency: String) {
+        val month = loaded ?: return
+        val budget = month.budgets.find { it.currency == currency } ?: return
+        // Sheets never stack: the budget editor replaces whichever one is open.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        val start = BudgetDraft.of(budget, month.categories)
+        budgetFor = currency
+        budgetSeed = start
+        budgetDraft = start
+    }
+
     LaunchedEffect(editExpenseId, items) {
         val expense = items?.find { it.id == editExpenseId } ?: return@LaunchedEffect
-        // Sheets never stack: a card's Edit replaces the categories sheet.
+        // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor.
         if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
         openEditor(expense)
         onEditConsumed()
+    }
+
+    // The budget card's Open: that currency's editor, over that currency's month, once it is loaded.
+    LaunchedEffect(openBudget, loaded?.budgets) {
+        val currency = openBudget?.takeIf { c -> loaded?.budgets?.any { it.currency == c } == true }
+            ?: return@LaunchedEffect
+        onSelectCurrency(currency)
+        openBudgetEditor(currency)
+        onOpenBudgetConsumed()
     }
 
     // Delete at once, then offer Undo, as RemindersScreen; only on success.
@@ -254,6 +308,21 @@ fun ExpensesScreen(
         }
     }
 
+    // Turning a budget off closes the editor first, as deleting a category does; Undo puts back
+    // exactly the limits DELETE returned.
+    fun turnOffBudget(currency: String) {
+        budgetAttempted = true
+        onTurnOffBudget(currency) { removed ->
+            closeBudget()
+            val text = resources.getString(R.string.expenses_budget_turned_off, currency)
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(text, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onSaveBudget(currency, removed.limits) {}
+            }
+        }
+    }
+
     // No imePadding: the accessory rides the keyboard by the union rule (spec §2). The scaffold
     // hosts the one snackbar, Undo and errors alike, above the accessory.
     SuperinScaffold(
@@ -292,6 +361,7 @@ fun ExpensesScreen(
                     onSelectCurrency,
                     ::openEditor,
                     onManage = { managing = true },
+                    onOpenBudget = ::openBudgetEditor,
                 )
             }
         }
@@ -337,6 +407,35 @@ fun ExpensesScreen(
         )
     }
 
+    val budgetCurrency = budgetFor
+    val budgetOpen = budgetDraft
+    val budgetShown = loaded?.budgets?.find { it.currency == budgetCurrency }
+    if (loaded != null && budgetCurrency != null && budgetOpen != null && budgetShown != null) {
+        BudgetEditorSheet(
+            currency = budgetCurrency,
+            month = loaded.month,
+            budget = budgetShown,
+            categories = loaded.categories,
+            previous = loaded.previousTotals.find { it.currency == budgetCurrency },
+            draft = budgetOpen,
+            onDraft = { budgetDraft = it },
+            dirty = budgetOpen != budgetSeed,
+            // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+            error = if (budgetAttempted) data?.error else null,
+            onSave = {
+                budgetAttempted = true
+                if (budgetOpen.isValid) onSaveBudget(budgetCurrency, budgetOpen.toLimits()) { closeBudget() }
+            },
+            onTurnOff = { turnOffBudget(budgetCurrency) }.takeIf { budgetShown.active },
+            // Sheets never stack: the categories sheet takes this one's place (plan 2 deviation 4).
+            onManageCategories = {
+                closeBudget()
+                managing = true
+            },
+            onDismiss = ::closeBudget,
+        )
+    }
+
     if (managing && loaded != null) {
         CategoriesSheet(
             categories = loaded.categories,
@@ -352,6 +451,7 @@ fun ExpensesScreen(
             },
             onDelete = ::deleteCategory,
             onDismiss = ::closeCategories,
+            budgetActive = loaded.budgets.any { it.active },
             // A failed write's error stays on the page that tried it, not on the next one.
             onPageChange = {
                 if (categoryAttempted) {
@@ -379,7 +479,11 @@ private fun ExpensesList(
     onSelectCurrency: (String) -> Unit,
     onOpen: (ExpenseOut) -> Unit,
     onManage: () -> Unit,
+    onOpenBudget: (String) -> Unit,
 ) {
+    // Empty only with nothing to show at all: a month with a budget, or last month's spending to
+    // suggest one from, keeps its summary even before its first expense.
+    val empty = content.items.isEmpty() && content.budgets.isEmpty()
     // Two currencies are never summed: the list, like the total, is the selected one's. The
     // server sends the month newest day first, so grouping keeps the days in order. Totals
     // are a key too: they decide whether the month has two currencies.
@@ -400,7 +504,7 @@ private fun ExpensesList(
                 rowMotion().padding(horizontal = Spacing.screenMargin),
             )
         }
-        if (content.items.isEmpty()) {
+        if (empty) {
             item(key = "empty") {
                 // An item, so the pull reaches it through the list and it fades with the rows; centred
                 // in the viewport, as the shell's empty states are. The way into the categories sheet
@@ -419,7 +523,13 @@ private fun ExpensesList(
             }
         } else {
             item(key = "summary") {
-                MonthSummary(content, locale, onSelectCurrency, rowMotion().padding(horizontal = Spacing.screenMargin))
+                MonthSummary(
+                    content,
+                    locale,
+                    onSelectCurrency,
+                    onOpenBudget,
+                    rowMotion().padding(horizontal = Spacing.screenMargin),
+                )
             }
             days.forEach { (day, rows) ->
                 // A day is never an ObjectId or one of the keys above, so it cannot collide.
@@ -438,7 +548,7 @@ private fun ExpensesList(
         }
         // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
         // inside its empty item.
-        if (content.items.isNotEmpty()) {
+        if (!empty) {
             item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
         }
     }
@@ -459,12 +569,16 @@ internal fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale): String 
     RelativeDay.Other -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
 }
 
-/** The currency chips, the total, the comparison line and the category card. */
+/**
+ * The currency chips, then the hero: the ring and the budget bars with an active budget (spec
+ * §3.1), else the total, the comparison line, "Set a budget" and the category card.
+ */
 @Composable
 private fun MonthSummary(
     content: ExpensesContent,
     locale: Locale,
     onSelectCurrency: (String) -> Unit,
+    onOpenBudget: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // No spacedBy: a hidden piece must leave no gap, so each piece carries its own spacing.
@@ -488,7 +602,55 @@ private fun MonthSummary(
                 }
             }
         }
-        val total = content.selectedTotal ?: return@Column
+        val budget = content.selectedBudget
+        // A month with a budget but no spending yet still has a hero: its total is 0.
+        val total = content.selectedTotal
+            ?: CurrencyTotal(currency = budget?.currency ?: return@Column, total = "0", byCategory = emptyList())
+        val active = budget?.takeIf { it.active }
+        // Swaps the two heroes with a cross-fade; within one, the ring and the bars ease to new numbers.
+        AnimatedContent(
+            active,
+            transitionSpec = {
+                fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                    SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+            },
+            contentKey = { it != null },
+            label = "hero",
+        ) { shown ->
+            // The outgoing hero only fades on screen; one is read aloud.
+            Column(Modifier.semanticsOnlyWhen((shown != null) == (active != null))) {
+                if (shown != null) {
+                    BudgetHero(
+                        shown,
+                        content.isCurrentMonth,
+                        content.categories,
+                        locale,
+                        onOpen = { onOpenBudget(shown.currency) },
+                    )
+                    BudgetCategoryCard(shown, content.categories, locale)
+                } else {
+                    // An outgoing total hero offers nothing while the ring fades in.
+                    TotalHero(content, total, budget?.takeUnless { it.active }, locale, onOpenBudget)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Today's hero (spec §3.1, no active budget): the total, the comparison line, "Set a budget" when
+ * [budget] (inactive) offers one, and the category card.
+ */
+@Composable
+private fun TotalHero(
+    content: ExpensesContent,
+    total: CurrencyTotal,
+    budget: CurrencyBudget?,
+    locale: Locale,
+    onOpenBudget: (String) -> Unit,
+) {
+    // No spacedBy: a hidden piece must leave no gap, so each piece carries its own spacing.
+    Column {
         val current = formatMoney(total.total, total.currency, locale)
         // The spec's 34 Bold total (§4): the Large Title tier. A currency switch cross-fades it; the
         // outgoing figure only fades on screen, so one total is spoken.
@@ -512,6 +674,12 @@ private fun MonthSummary(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+        // Opens the editor on last month's spending; only for a currency the server can budget.
+        AnimatedRow(budget, topGap = Spacing.md) {
+            FilledTonalButton(onClick = { onOpenBudget(it.currency) }, shape = PillShape) {
+                Text(stringResource(R.string.expenses_budget_set))
             }
         }
         AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, content.categories, locale) }
@@ -560,34 +728,13 @@ private fun CategoryBar(
     currency: String,
     locale: Locale,
 ) {
-    val look = lookOf(row.category, categories)
-    // A layout fraction, not money: the one place a float is right.
-    val target = if (max.signum() > 0) BigDecimal(row.total).divide(max, MathContext.DECIMAL32).toFloat() else 0f
-    val fraction by animateFloatAsState(target, Motion.medium(), label = "categoryBar")
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CategoryGlyph(look, tint = MaterialTheme.colorScheme.primary)
-            Text(
-                look.label,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
-            )
-            Text(formatMoney(row.total, currency, locale), style = MaterialTheme.typography.labelLarge)
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(Spacing.xs)
-                .background(SuperinTheme.colors.grayFill, PillShape),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary, PillShape),
-            )
-        }
-    }
+    // Against the month's largest category: no limit to measure against without a budget.
+    CategoryBarRow(
+        look = lookOf(row.category, categories),
+        trailing = formatMoney(row.total, currency, locale),
+        fraction = fractionOf(row.total, max.toPlainString()),
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 /** One expense: a row of its day's inset group, opening the editor. */
@@ -667,6 +814,47 @@ private val PREVIEW_CATEGORIES = listOf(
 
 private val PREVIEW_PREVIOUS = listOf(CurrencyTotal("USD", "520.30", emptyList()))
 
+// USD's October against $1,000: food near its limit (amber), bills over (red), the rest calm.
+private val PREVIEW_BUDGET = CurrencyBudget(
+    currency = "USD",
+    active = true,
+    totalLimit = "1000",
+    totalSpent = "616.50",
+    remaining = "383.50",
+    rows = listOf(
+        BudgetRow(category = "food", limit = "400", spent = "326.50"),
+        BudgetRow(category = "bills", limit = "250", spent = "290.00"),
+        BudgetRow(category = "c1a2b3c4", limit = "50", spent = "0"),
+        BudgetRow(category = "other", limit = "300", spent = "0"),
+    ),
+    fromMonth = "2026-10",
+    dailyLeft = "14.20",
+    pace = BudgetPace(category = "food", over = "130.00"),
+)
+
+private val PREVIEW_OVER = PREVIEW_BUDGET.copy(
+    totalLimit = "550",
+    remaining = "-66.50",
+    rows = listOf(
+        BudgetRow(category = "food", limit = "300", spent = "326.50"),
+        BudgetRow(category = "bills", limit = "250", spent = "290.00"),
+        BudgetRow(category = "c1a2b3c4", limit = "0", spent = "0"),
+        BudgetRow(category = "other", limit = "0", spent = "0"),
+    ),
+    dailyLeft = "0",
+)
+
+/** What the server sends a currency with spending and no budget: last month's spending, ceiled. */
+private fun previewSuggested(total: CurrencyTotal) = CurrencyBudget(
+    currency = total.currency,
+    active = false,
+    totalLimit = "0",
+    totalSpent = total.total,
+    remaining = "0",
+    rows = emptyList(),
+    suggested = total.byCategory.associate { it.category to it.total },
+)
+
 @Preview(name = "Expenses, light", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 private fun ExpensesScreenPreviewLight() = ExpensesScreenPreview(darkTheme = false)
@@ -694,8 +882,33 @@ private fun ExpensesScreenPreviewFailing() =
 private fun ExpensesScreenPreviewFailingDark() =
     ExpensesScreenPreview(darkTheme = true, error = UserMessage(R.string.expenses_not_found))
 
+@Preview(name = "Expenses, budget", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, error: UserMessage? = null) {
+private fun ExpensesScreenPreviewBudget() = ExpensesScreenPreview(darkTheme = false, budget = PREVIEW_BUDGET)
+
+@Preview(name = "Expenses, budget, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ExpensesScreenPreviewBudgetDark() = ExpensesScreenPreview(darkTheme = true, budget = PREVIEW_BUDGET)
+
+@Preview(name = "Expenses, over budget", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ExpensesScreenPreviewOver() = ExpensesScreenPreview(darkTheme = false, budget = PREVIEW_OVER)
+
+@Preview(name = "Expenses, over budget, dark", showBackground = true, widthDp = 360, heightDp = 720)
+@Composable
+private fun ExpensesScreenPreviewOverDark() = ExpensesScreenPreview(darkTheme = true, budget = PREVIEW_OVER)
+
+/**
+ * [budget] replaces USD's: an active one draws the ring and the budget bars. Without it, every
+ * currency has no budget, so the plain previews above show today's hero with "Set a budget".
+ */
+@Composable
+private fun ExpensesScreenPreview(
+    darkTheme: Boolean,
+    empty: Boolean = false,
+    error: UserMessage? = null,
+    budget: CurrencyBudget? = null,
+) {
     val october = YearMonth.of(2026, 10)
     val totals = if (empty) emptyList() else PREVIEW_TOTALS
     SuperinTheme(darkTheme = darkTheme) {
@@ -710,16 +923,7 @@ private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, er
                     selectedCurrency = if (empty) null else "USD",
                     categories = PREVIEW_CATEGORIES,
                     customCategories = true,
-                    budgets = totals.map {
-                        CurrencyBudget(
-                            currency = it.currency,
-                            active = false,
-                            totalLimit = "0",
-                            totalSpent = it.total,
-                            remaining = "0",
-                            rows = emptyList(),
-                        )
-                    },
+                    budgets = totals.map { if (it.currency == budget?.currency) budget else previewSuggested(it) },
                 ),
                 error = error,
             ),
@@ -739,6 +943,10 @@ private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, er
             onDeleteCategory = { _, _ -> },
             onRestoreCategory = {},
             onErrorShown = {},
+            openBudget = null,
+            onOpenBudgetConsumed = {},
+            onSaveBudget = { _, _, _ -> },
+            onTurnOffBudget = { _, _ -> },
         )
     }
 }

@@ -34,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.time.YearMonth
 
 private val TODAY = LocalDate.of(2026, 10, 5)
 
@@ -290,5 +291,116 @@ class ExpensesChatCardTest {
 
         card = LUNCH.copy(categoryName = "Eating out", categoryEmoji = " ")
         compose.onNodeWithText("Eating out", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card with a month limit shows the limit line, left or over`() {
+        var card by mutableStateOf(LUNCH.copy(monthLimit = "400"))
+        compose.setContent { SuperinTheme { ExpensesChatCard(card, ExpenseCardUi(), TODAY, {}, {}, {}) } }
+        // The month line stays; the limit line comes under it.
+        compose.onNodeWithText("This month on food: $326.50", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("$326.50 / $400.00 · $73.50 left", useUnmergedTree = true).assertIsDisplayed()
+
+        card = LUNCH.copy(monthLimit = "300")
+        compose.onNodeWithText("$326.50 / $300.00 · $26.50 over", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card from before budgets has no limit line`() {
+        val params = mapOf(
+            "expenseId" to "e1",
+            "amount" to "14",
+            "currency" to "USD",
+            "category" to "food",
+            "spentOn" to "2026-10-05",
+            "monthTotal" to "326.50",
+        )
+        val card = ChatCard(appId = "expenses", title = "Lunch", params = params)
+        // No key at all (an old card) and "" (no active budget) both mean no limit.
+        assertNull(expenseCardOf(card)!!.monthLimit)
+        assertNull(expenseCardOf(card.copy(params = params + ("monthLimit" to "")))!!.monthLimit)
+        assertEquals("400", expenseCardOf(card.copy(params = params + ("monthLimit" to "400")))!!.monthLimit)
+
+        show(LUNCH)
+        compose.onNodeWithText(" / ", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a budget card parses its params and an expense card is not a budget card`() {
+        val params = mapOf(
+            "currency" to "VND",
+            "totalLimit" to "10500000",
+            "totalSpent" to "5800000",
+            "dailyLeft" to "390000",
+            "fromMonth" to "2026-10",
+            "categoryCount" to "8",
+            "openBudget" to "VND",
+            "event" to "budget_set",
+        )
+        val card = ChatCard(appId = "expenses", title = "VND", params = params, id = "c1")
+        assertEquals(
+            BudgetCard(
+                currency = "VND",
+                totalLimit = "10500000",
+                totalSpent = "5800000",
+                dailyLeft = "390000",
+                fromMonth = YearMonth.of(2026, 10),
+                categoryCount = 8,
+                cardId = "c1",
+            ),
+            budgetCardOf(card),
+        )
+        // A past month's card has no per-day figure.
+        assertNull(budgetCardOf(card.copy(params = params + ("dailyLeft" to "")))!!.dailyLeft)
+        for (key in params.keys - "dailyLeft" - "openBudget") {
+            assertNull(key, budgetCardOf(card.copy(params = params - key)))
+        }
+        assertNull(budgetCardOf(card.copy(params = params + ("fromMonth" to "October"))))
+        assertNull(budgetCardOf(card.copy(params = params + ("categoryCount" to "many"))))
+        assertNull(budgetCardOf(card.copy(params = params + ("totalLimit" to "lots"))))
+
+        val expense = ChatCard(
+            appId = "expenses",
+            title = "Lunch",
+            params = mapOf(
+                "expenseId" to "e1",
+                "amount" to "14",
+                "currency" to "USD",
+                "category" to "food",
+                "spentOn" to "2026-10-05",
+                "monthTotal" to "326.50",
+                "monthLimit" to "400",
+                "event" to "logged",
+            ),
+        )
+        assertNull(budgetCardOf(expense))
+    }
+
+    @Test
+    fun `the budget card shows the total, the scope and the per-day line, and Open opens the budget`() {
+        val budget = BudgetCard(
+            currency = "USD",
+            totalLimit = "1000",
+            totalSpent = "616.50",
+            dailyLeft = "14.20",
+            fromMonth = YearMonth.of(2026, 10),
+            categoryCount = 4,
+            cardId = "c1",
+        )
+        var opened = 0
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = { opened++ }) } }
+
+        val texts = listOf(
+            "Budget set",
+            "Budget USD",
+            "$1,000.00",
+            "From October 2026 · 4 categories",
+            "Spent $616.50 · $14.20 a day left",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_card_open_budget)).performClick()
+        assertEquals(1, opened)
+        // Nothing on this card writes.
+        compose.onNodeWithText(string(R.string.expenses_delete)).assertDoesNotExist()
     }
 }

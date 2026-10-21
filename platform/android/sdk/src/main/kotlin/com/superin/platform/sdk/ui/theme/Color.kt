@@ -40,6 +40,7 @@ data class SuperinColors(
     val receivedBubble: Color,
     val red: Color,
     val redSoft: Color,
+    val amber: Color,
     val frosted: Color,
     val activeDot: Color,
 )
@@ -61,6 +62,7 @@ internal val LightSuperinColors = SuperinColors(
     receivedBubble = Color(0xFFE9E9EF),
     red = RedLight,
     redSoft = Color(0x1ABF1F17),
+    amber = Color(0xFFB45309),
     frosted = Color(0xF0FAFAFD),
     activeDot = Color(0xFF16A34A),
 )
@@ -82,6 +84,7 @@ internal val DarkSuperinColors = SuperinColors(
     receivedBubble = Color(0xFF2A2A2F),
     red = RedDark,
     redSoft = Color(0x1FFF7A73),
+    amber = Color(0xFFFBBF24),
     frosted = Color(0xF01E1E22),
     activeDot = Color(0xFF16A34A),
 )

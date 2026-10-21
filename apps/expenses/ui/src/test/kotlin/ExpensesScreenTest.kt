@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -37,6 +38,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.superin.apps.expenses.generated.BudgetIn
+import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
@@ -114,17 +117,8 @@ private fun content(
     selected: String? = "USD",
     categories: List<CategoryOut> = CATS,
     custom: Boolean = true,
-) = ExpensesContent(
-    OCTOBER,
-    OCTOBER,
-    items,
-    totals,
-    previous,
-    selected,
-    categories,
-    custom,
-    // A chip per spent currency, as the server lists them; none of these months has a budget on.
-    budgets = totals.map {
+    // A chip per spent currency, as the server lists them; by default none has a budget on.
+    budgets: List<CurrencyBudget> = totals.map {
         CurrencyBudget(
             currency = it.currency,
             active = false,
@@ -134,7 +128,47 @@ private fun content(
             rows = emptyList(),
         )
     },
+) = ExpensesContent(
+    OCTOBER,
+    OCTOBER,
+    items,
+    totals,
+    previous,
+    selected,
+    categories,
+    custom,
+    budgets,
 )
+
+// USD for October at $1,000: food 326.50 of 400, bills 290 of 250; Coffee and Other at 0 and 350.
+private val USD_BUDGET = CurrencyBudget(
+    currency = "USD",
+    active = true,
+    totalLimit = "1000",
+    totalSpent = "616.50",
+    remaining = "383.50",
+    rows = listOf(
+        BudgetRow(category = "food", limit = "400", spent = "326.50"),
+        BudgetRow(category = "bills", limit = "250", spent = "290.00"),
+        BudgetRow(category = "c1a2b3c4", limit = "0", spent = "0"),
+        BudgetRow(category = "other", limit = "350", spent = "0"),
+    ),
+    fromMonth = "2026-10",
+    dailyLeft = "14.20",
+)
+
+// No budget yet: last month's spending, ceiled, as the editor's starting point.
+private val USD_SUGGESTED = CurrencyBudget(
+    currency = "USD",
+    active = false,
+    totalLimit = "0",
+    totalSpent = "616.50",
+    remaining = "0",
+    rows = emptyList(),
+    suggested = mapOf("food" to "330", "bills" to "290", "c1a2b3c4" to "0", "other" to "0"),
+)
+
+private val SEPTEMBER = listOf(total("USD", "616.50", "food" to "320.00", "bills" to "296.50"))
 
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable
@@ -155,6 +189,10 @@ private fun ExpensesScreenUnderTest(
     onDeleteCategory: (String, (CategoryDeleted) -> Unit) -> Unit = { _, _ -> },
     onRestoreCategory: (CategoryDeleted) -> Unit = {},
     onErrorShown: () -> Unit = {},
+    openBudget: String? = null,
+    onOpenBudgetConsumed: () -> Unit = {},
+    onSaveBudget: (String, Map<String, String>, () -> Unit) -> Unit = { _, _, _ -> },
+    onTurnOffBudget: (String, (BudgetIn) -> Unit) -> Unit = { _, _ -> },
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -177,6 +215,10 @@ private fun ExpensesScreenUnderTest(
                 onDeleteCategory = onDeleteCategory,
                 onRestoreCategory = onRestoreCategory,
                 onErrorShown = onErrorShown,
+                openBudget = openBudget,
+                onOpenBudgetConsumed = onOpenBudgetConsumed,
+                onSaveBudget = onSaveBudget,
+                onTurnOffBudget = onTurnOffBudget,
             )
         }
     }
@@ -713,5 +755,146 @@ class ExpensesScreenTest {
         // Mid-fade the old total is still drawn but no longer spoken.
         compose.onAllNodesWithText(formatMoney("75000", "VND", Locale.US)).onFirst().assertExists()
         compose.onNodeWithText("$616.50").assertDoesNotExist()
+    }
+
+    private fun budgetTitle(currency: String = "USD") = "Budget $currency"
+
+    /** The hero, by its ring's description: tapping it opens the budget editor. */
+    private fun openActiveBudget() = compose.onNodeWithContentDescription("$383.50 left of $1,000.00").performClick()
+
+    @Test
+    fun `without an active budget the month offers Set a budget, which opens the editor on the suggestions`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(previous = SEPTEMBER, budgets = listOf(USD_SUGGESTED))))
+        }
+        // Today's hero stays: the month's total.
+        compose.onNodeWithText("$616.50").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_budget_set)).performClick()
+
+        compose.onNodeWithText(budgetTitle()).assertIsDisplayed()
+        compose.onNodeWithText("Suggested from September — review, then Save", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("330")).assertExists()
+        compose.onNode(hasSetTextAction() and hasText("290")).assertExists()
+        // The hint is last month's spending in that category.
+        compose.onNodeWithText("Spent $320.00 in September", useUnmergedTree = true).assertExists()
+        // Nothing to turn off yet.
+        compose.onNodeWithText("Turn off budget USD").assertDoesNotExist()
+    }
+
+    @Test
+    fun `saving the budget editor calls onSaveBudget with every limit and closes it`() {
+        var saved: Pair<String, Map<String, String>>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
+                onSaveBudget = { currency, limits, onSuccess ->
+                    saved = currency to limits
+                    onSuccess()
+                },
+            )
+        }
+        openActiveBudget()
+        compose.onNodeWithText(budgetTitle()).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("400")).performTextReplacement("450")
+        // The live Total follows the fields.
+        compose.onNodeWithText("$1,050.00", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+
+        val limits = mapOf("food" to "450", "bills" to "250", "c1a2b3c4" to "0", "other" to "350")
+        assertEquals("USD" to limits, saved)
+        compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `turning a budget off closes the editor and its Undo saves the returned limits back`() {
+        val returned = BudgetIn(limits = mapOf("food" to "400", "bills" to "250", "c1a2b3c4" to "0", "other" to "350"))
+        var turnedOff: String? = null
+        var saved: Pair<String, Map<String, String>>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
+                onTurnOffBudget = { currency, onOff ->
+                    turnedOff = currency
+                    onOff(returned)
+                },
+                onSaveBudget = { currency, limits, _ -> saved = currency to limits },
+            )
+        }
+        openActiveBudget()
+        compose.onNodeWithText("Turn off budget USD").performScrollTo().performClick()
+
+        assertEquals("USD", turnedOff)
+        compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
+        compose.onNodeWithText("Budget USD turned off").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals("USD" to returned.limits, saved)
+    }
+
+    @Test
+    fun `openBudget opens that currency's editor once the month is loaded, and only once`() {
+        val vnd = USD_SUGGESTED.copy(currency = "VND", totalSpent = "0")
+        val loaded = content(budgets = listOf(USD_BUDGET, vnd))
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Loading)
+        var pending by mutableStateOf<String?>("VND")
+        var consumed = 0
+        var selected: String? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                state,
+                openBudget = pending,
+                onOpenBudgetConsumed = {
+                    consumed++
+                    pending = null
+                },
+                onSelectCurrency = { selected = it },
+            )
+        }
+        compose.onNodeWithText(budgetTitle("VND")).assertDoesNotExist()
+
+        state = ScreenState.Data(loaded)
+        compose.onNodeWithText(budgetTitle("VND")).assertIsDisplayed()
+        assertEquals(1, consumed)
+        assertEquals("VND", selected)
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        // A reload delivers fresh budgets; the card's Open has been spent.
+        state = ScreenState.Data(loaded.copy(budgets = listOf(USD_BUDGET, vnd.copy(totalSpent = "1"))))
+        compose.onNodeWithText(budgetTitle("VND")).assertDoesNotExist()
+        assertEquals(1, consumed)
+    }
+
+    @Test
+    fun `Manage categories in the budget editor swaps it for the categories sheet`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(budgets = listOf(USD_BUDGET)))) }
+        openActiveBudget()
+        // The sheet's own row, not the one at the foot of the month behind it.
+        compose.onNode(
+            hasText(string(R.string.expenses_categories_manage)) and !hasAnyAncestor(hasScrollToIndexAction()),
+        ).performScrollTo().performClick()
+
+        compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_categories_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a month with budgets but no expenses shows the summary, not the empty state`() {
+        val noSpending = content(
+            items = emptyList(),
+            totals = emptyList(),
+            previous = SEPTEMBER,
+            budgets = listOf(USD_SUGGESTED.copy(totalSpent = "0")),
+        )
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(noSpending)) }
+
+        compose.onNodeWithText(string(R.string.expenses_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText("$0.00").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_budget_set)).assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).assertIsDisplayed()
     }
 }

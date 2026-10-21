@@ -60,21 +60,24 @@ class ExpensesAppEntry : AppEntry {
     @Composable
     override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
         val expense = expenseCardOf(card)
-        if (expense == null) {
-            DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
-        } else {
-            ExpensesChatCardRoute(expense, platform, onOpen)
+        val budget = if (expense == null) budgetCardOf(card) else null
+        when {
+            expense != null -> ExpensesChatCardRoute(expense, platform, onOpen)
+            budget != null -> BudgetChatCard(budget, LocalDate.now(), onOpen)
+            else -> DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
         }
     }
 
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `expenseId` and `spentOn` are Expenses' own keys, set by its chat card
-        // (apps/expenses/service/tools.py `_card`); the platform never reads them.
+        // (apps/expenses/service/tools.py `_card`); `openBudget` by its budget card (`_budget_card`).
+        // The platform never reads them.
         ExpensesRoute(
             viewModel { ExpensesViewModel(ExpensesApi(platform.http)) },
             editExpenseId = params["expenseId"],
             editMonth = params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
+            openBudget = params["openBudget"],
         )
     }
 }
