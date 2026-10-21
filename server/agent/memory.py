@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from typing import Protocol, runtime_checkable
 
 from pydantic_ai import Agent, UnexpectedModelBehavior
@@ -23,6 +24,19 @@ _memory_locks_by_user: dict[str, asyncio.Lock] = {}
 _REPLY_MAX_CHARS = 500
 _FACT_MAX_CHARS = 200
 _SHUTDOWN_DRAIN_SECONDS = 2.0
+
+# A fact about which language the user speaks: recalled, it outvotes the reply-language rule for
+# every message in the other language (tools/evals/language_drift.py). "language" alone says so;
+# a language name says so beside a verb of writing or speaking, or as the fact's last word
+# ("User prefers Vietnamese."), but not in "trip to Vietnam" or "pays in Vietnamese dong".
+_LANGUAGE_WORD = re.compile(r"\blanguages?\b|ngôn ngữ", re.I)
+_LANGUAGE_NAME = re.compile(r"\b(?:vietnamese|english)\b|\btiếng (?:việt|anh)\b", re.I)
+_SPEAKING = re.compile(
+    r"\b(?:communicat|speak|spoke|talk|writ|chat|repl|respond|messag)\w*"
+    r"|\b(?:dùng|nói|viết|bằng|giao tiếp|trả lời|nhắn)\b",
+    re.I,
+)
+_LANGUAGE_LAST = re.compile(r"\b(?:vietnamese|english|tiếng (?:việt|anh))\W*$", re.I)
 
 
 @runtime_checkable
@@ -55,7 +69,10 @@ class FactMemory:
 
     async def recall(self, ctx: AppContext, message: str) -> list[str]:
         memory = await ctx.repo(UserMemory).find_one()
-        return list(memory.facts[: self._max_facts]) if memory is not None else []
+        if memory is None:
+            return []
+        # The merge drops these too; this catches one stored before it did, or one it let slip.
+        return [fact for fact in memory.facts if not _is_language_fact(fact)][: self._max_facts]
 
     async def remember(self, ctx: AppContext, user_message: str, reply: str) -> None:
         """Schedule a merge and return before the extra model call runs."""
@@ -154,6 +171,12 @@ def _merge_prompt(current: list[str], user_message: str, reply: str) -> str:
         f"User message:\n{user_message}\n\n"
         f"Assistant reply (possibly truncated):\n{reply[:_REPLY_MAX_CHARS]}"
     )
+
+
+def _is_language_fact(fact: str) -> bool:
+    if _LANGUAGE_WORD.search(fact):
+        return True
+    return bool(_LANGUAGE_NAME.search(fact) and (_SPEAKING.search(fact) or _LANGUAGE_LAST.search(fact)))
 
 
 def _normalize_facts(facts: list[str], max_facts: int) -> list[str]:
