@@ -34,6 +34,7 @@ async def test_log_writes_and_returns_a_card_with_the_month_category_total(expen
         "categoryEmoji": "",
         "spentOn": "2026-10-05",
         "monthTotal": "26.50",
+        "monthLimit": "",
         "event": "logged",
     }
 
@@ -210,7 +211,7 @@ async def test_without_a_chat_message_the_evidence_must_still_name_a_currency(ex
     assert await tools().expenses_log(c, Decimal("14"), "USD", "14", "x", "food") == {"error": "ask_currency"}
 
 
-async def test_nine_tools_registered(expenses_client):
+async def test_twelve_tools_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
     assert {
         "expenses.log",
@@ -222,6 +223,9 @@ async def test_nine_tools_registered(expenses_client):
         "expenses.category_create",
         "expenses.category_update",
         "expenses.category_delete",
+        "expenses.budget",
+        "expenses.budget_set",
+        "expenses.budget_off",
     } <= names
 
 
@@ -297,3 +301,102 @@ async def test_category_tools_create_rename_and_delete(expenses_client, expenses
     }
     assert await t.expenses_category_delete(ctx(expenses_user), "other") == {"error": "category_locked"}
     assert (await t.expenses_categories(ctx(expenses_user)))[-1]["key"] == "other"
+
+
+def budgets_module():
+    return sys.modules["superin_apps.expenses.service.budgets"]
+
+
+ALL = ["food", "transport", "shopping", "bills", "entertainment", "health", "other"]
+
+
+async def test_an_expense_card_carries_the_categorys_limit_when_a_budget_is_active(expenses_client, expenses_user):
+    t, c = tools(), ctx(expenses_user)
+    await budgets_module().write_limits(c, "USD", "2026-10", {"food": Decimal("300")})
+    out = await t.expenses_log(c, Decimal("14"), "USD", "USD", "Lunch", "food", date(2026, 10, 5))
+    assert out["display"]["params"]["monthLimit"] == "300"
+    other = await t.expenses_log(c, Decimal("2"), "USD", "USD", "Bus", "transport", date(2026, 10, 5))
+    assert other["display"]["params"]["monthLimit"] == "0"
+
+
+async def test_budget_set_with_a_missing_category_writes_nothing_and_suggests(
+    expenses_client, expenses_user, monkeypatch
+):
+    t, c = tools(), ctx(expenses_user)
+    monkeypatch.setattr(t, "_today", lambda _: date(2026, 10, 10))
+    await t.expenses_log(c, Decimal("2740000"), "VND", "VND", "Market", "food", date(2026, 9, 5))
+    out = await t.expenses_budget_set(c, "VND", {"food": Decimal("3000000")}, "2026-10")
+    assert out["error"] == "confirm_suggestions"
+    assert out["suggested"] == {k: "0" for k in ALL if k != "food"}
+    assert out["names"]["transport"] == "Transport"
+    assert await budgets_module().versions(c) == []
+
+
+async def test_budget_set_suggests_last_months_spending_for_what_is_missing(expenses_client, expenses_user):
+    t, c = tools(), ctx(expenses_user)
+    await t.expenses_log(c, Decimal("2740000"), "VND", "VND", "Market", "food", date(2026, 9, 5))
+    out = await t.expenses_budget_set(c, "VND", {"transport": Decimal("0")}, "2026-10")
+    assert out["suggested"]["food"] == "2800000"
+
+
+async def test_budget_set_suggests_the_current_limit_when_a_budget_is_active(expenses_client, expenses_user):
+    t, c = tools(), ctx(expenses_user)
+    await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("5000000")})
+    out = await t.expenses_budget_set(c, "VND", {"transport": Decimal("0")}, "2026-10")
+    assert out["suggested"]["food"] == "5000000"
+
+
+async def test_budget_set_takes_names_and_returns_the_budget_and_a_card(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    monkeypatch.setattr(t, "_today", lambda _: date(2026, 10, 10))
+    limits = {k: Decimal(0) for k in ALL} | {"Food": Decimal("3000000")}
+    del limits["food"]
+    out = await t.expenses_budget_set(c, "VND", limits, None)
+    assert out["active"] and out["total_limit"] == "3000000" and out["from_month"] == "2026-10"
+    assert next(r for r in out["rows"] if r["category"] == "food")["name"] == "Food"
+    card = out["display"]
+    assert card["app_id"] == "expenses" and card["title"] == "VND"
+    assert card["params"] == {
+        "currency": "VND",
+        "totalLimit": "3000000",
+        "totalSpent": "0",
+        "dailyLeft": "136363",
+        "fromMonth": "2026-10",
+        "categoryCount": "7",
+        "openBudget": "VND",
+        "event": "budget_set",
+    }
+
+
+async def test_budget_set_with_an_unknown_category_lists_the_users(expenses_client, expenses_user):
+    out = await tools().expenses_budget_set(ctx(expenses_user), "VND", {"rent": Decimal("1")}, "2026-10")
+    assert out["error"] == "unknown_category" and [c["key"] for c in out["categories"]] == ALL
+
+
+async def test_budget_reads_one_currency_with_names(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    monkeypatch.setattr(t, "_today", lambda _: date(2026, 10, 3))  # before day 7: no projection yet
+    await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("10")})
+    await t.expenses_log(c, Decimal("3"), "USD", "USD", "x", "food", date(2026, 10, 5))
+    out = await t.expenses_budget(c, "VND", "2026-10")
+    assert out["month"] == "2026-10" and [b["currency"] for b in out["budgets"]] == ["VND"]
+    assert out["budgets"][0]["rows"][0] == {
+        "category": "food",
+        "limit": "10",
+        "spent": "0",
+        "projected": None,
+        "name": "Food",
+    }
+
+
+async def test_budget_off_writes_a_tombstone_and_says_when_there_is_none(expenses_client, expenses_user):
+    t, c = tools(), ctx(expenses_user)
+    assert (await t.expenses_budget_off(c, "VND", "2026-10")) == {"error": "no_budget"}
+    await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("10")})
+    assert await t.expenses_budget_off(c, "VND", "2026-10") == {"turned_off": "VND", "from_month": "2026-10"}
+    assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is None
+
+
+async def test_budget_tools_without_a_zone_need_a_month(expenses_client, expenses_user):
+    no_zone = ctx(expenses_user, timezone=None)
+    assert await tools().expenses_budget(no_zone) == {"error": "timezone_unknown"}

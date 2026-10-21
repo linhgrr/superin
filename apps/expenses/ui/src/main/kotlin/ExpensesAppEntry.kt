@@ -51,6 +51,9 @@ class ExpensesAppEntry : AppEntry {
         "expenses.category_create" -> R.string.expenses_tool_category_create
         "expenses.category_update" -> R.string.expenses_tool_category_update
         "expenses.category_delete" -> R.string.expenses_tool_category_delete
+        "expenses.budget" -> R.string.expenses_tool_budget
+        "expenses.budget_set" -> R.string.expenses_tool_budget_set
+        "expenses.budget_off" -> R.string.expenses_tool_budget_off
         else -> null
     }
 

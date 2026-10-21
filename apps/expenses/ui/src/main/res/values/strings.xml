@@ -42,6 +42,9 @@
     <string name="expenses_tool_category_create">Created a category</string>
     <string name="expenses_tool_category_update">Changed a category</string>
     <string name="expenses_tool_category_delete">Deleted a category</string>
+    <string name="expenses_tool_budget">Checked your budget</string>
+    <string name="expenses_tool_budget_set">Set your budget</string>
+    <string name="expenses_tool_budget_off">Turned off a budget</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>

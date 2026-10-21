@@ -244,6 +244,9 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.category_create": return "expenses_tool_category_create";
     case "expenses.category_update": return "expenses_tool_category_update";
     case "expenses.category_delete": return "expenses_tool_category_delete";
+    case "expenses.budget": return "expenses_tool_budget";
+    case "expenses.budget_set": return "expenses_tool_budget_set";
+    case "expenses.budget_off": return "expenses_tool_budget_off";
     default: return null;
   }
 }
