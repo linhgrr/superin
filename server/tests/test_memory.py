@@ -63,6 +63,33 @@ async def test_recall_returns_only_the_users_capped_facts(core_db):
     assert await memory.recall(AppContext(user_id="missing"), "ignored") == []
 
 
+async def test_recall_skips_facts_about_the_users_language(core_db):
+    # The merge no longer writes these, but one stored before it, or one a merge lets slip,
+    # still answers that user's English messages in Vietnamese (tools/evals/language_drift.py).
+    kept = [
+        "User spent $14 on lunch today.",
+        "User is planning a trip to Vietnam.",
+        "User pays in Vietnamese dong.",
+        "User has English class on Mondays at 18:00.",
+        "Người dùng có mục tiêu uống đủ 8 ly nước mỗi ngày",
+    ]
+    language = [
+        "User communicates in Vietnamese.",
+        "User prefers replies in English",
+        "User writes to the assistant in Vietnamese",
+        "User's preferred language is Vietnamese.",
+        "User prefers Vietnamese.",
+        "User is learning English.",
+        "Người dùng dùng tiếng Việt",
+        "Người dùng giao tiếp bằng tiếng Anh",
+        "Ngôn ngữ ưa thích: tiếng Việt",
+    ]
+    await UserMemory(user_id="u1", facts=[*language[:4], *kept, *language[4:]]).insert()
+    memory = FactMemory(CannedModel([]).model, make_settings(memory_enabled=True, memory_max_facts=50))
+
+    assert await memory.recall(AppContext(user_id="u1"), "Spent $14 on lunch") == kept
+
+
 async def test_merge_normalizes_caps_and_upserts(core_db):
     await UserMemory(user_id="u1", facts=["old one", "old two"]).insert()
     raw = [
