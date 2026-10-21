@@ -3,9 +3,12 @@ import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/plat
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import {
-  createExpensesApi, type CategoryDeleted, type CategoryOut, type CurrencyTotal, type Expense,
+  createExpensesApi, type BudgetIn, type CategoryDeleted, type CategoryOut, type CurrencyBudget, type CurrencyTotal,
+  type Expense,
 } from "./expensesApi";
-import { canGoNext, currencies, ExpensesController, selectedTotal, type ExpensesContent } from "./ExpensesController";
+import {
+  canGoNext, currencies, ExpensesController, selectedBudget, selectedTotal, type ExpensesContent,
+} from "./ExpensesController";
 
 const CATS: CategoryOut[] = [
   { key: "food", name: null, emoji: null, is_default: true },
@@ -22,6 +25,7 @@ const month = (items: Expense[]) => json(200, {
   previous_totals: [],
   categories: CATS,
   custom_categories: true,
+  budgets: [],
 });
 const data = (c: ExpensesController): Extract<ScreenState<ExpensesContent>, { kind: "data" }> => {
   const s = c.getState();
@@ -49,8 +53,16 @@ const EXPENSES = "/v1/apps/expenses/expenses";
 /** A row as the server writes it. */
 const row = (id: string, amount: string, currency = "USD", day = "2026-10-05", category: Expense["category"] = "food"): Expense =>
   ({ id, amount, currency, title: `T${id}`, category, spent_on: day, created_at: "2026-10-05T00:00:00Z" });
-const page = (items: Expense[], totals: CurrencyTotal[] = [], previous: CurrencyTotal[] = []) =>
-  ({ items, totals, previous_totals: previous, categories: CATS, custom_categories: true });
+const page = (items: Expense[], totals: CurrencyTotal[] = [], previous: CurrencyTotal[] = [], budgets: CurrencyBudget[] = []) =>
+  ({ items, totals, previous_totals: previous, categories: CATS, custom_categories: true, budgets });
+/** A budget with food limited to `limit` and `spent` spent; an inactive one carries only `suggested`. */
+const budget = (currency: string, { active = false, limit = "3000000", spent = "0" } = {}): CurrencyBudget =>
+  active
+    ? {
+      currency, active, from_month: "2026-10", total_limit: limit, total_spent: spent, remaining: limit,
+      rows: [{ category: "food", limit, spent }],
+    }
+    : { currency, active, total_limit: "0", total_spent: spent, remaining: "0", rows: [], suggested: { food: spent } };
 const total = (currency: string, amount: string): CurrencyTotal =>
   ({ currency, total: amount, by_category: [{ category: "food", total: amount }] });
 
@@ -58,7 +70,7 @@ const total = (currency: string, amount: string): CurrencyTotal =>
  * Answers GET ?month=YYYY-MM from `months` (an unknown month is empty), every write with `write`, and logs every
  * request as "METHOD path?query body".
  */
-async function server(months: Record<string, ReturnType<typeof page>> = {}, write: Expense = row("x", "1")) {
+async function server(months: Record<string, ReturnType<typeof page>> = {}, write: unknown = row("x", "1")) {
   const log: string[] = [];
   const { http } = await fakeHttp(async (req) => {
     const url = new URL(req.url);
@@ -71,7 +83,8 @@ async function server(months: Record<string, ReturnType<typeof page>> = {}, writ
 
 test("the selected currency defaults to the one with the most expenses", async () => {
   const { c } = await server({
-    "2026-10": page([row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")], [total("USD", "5"), total("VND", "70000")]),
+    "2026-10": page([row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")], [total("USD", "5"), total("VND", "70000")],
+      [], [budget("USD", { spent: "5" }), budget("VND", { spent: "70000" })]),
   });
   c.refresh();
   await flush();
@@ -81,8 +94,9 @@ test("the selected currency defaults to the one with the most expenses", async (
 });
 
 test("a chosen currency survives a reload when the month still has it, and falls back when it does not", async () => {
-  const both = page([row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")], [total("USD", "5"), total("VND", "70000")]);
-  const vndOnly = page([row("4", "10", "VND", "2026-09-01")], [total("VND", "10")]);
+  const both = page([row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")], [total("USD", "5"), total("VND", "70000")],
+    [], [budget("USD", { spent: "5" }), budget("VND", { spent: "70000" })]);
+  const vndOnly = page([row("4", "10", "VND", "2026-09-01")], [total("VND", "10")], [], [budget("VND", { spent: "10" })]);
   const { c } = await server({ "2026-10": both, "2026-09": vndOnly });
   c.refresh();
   await flush();
@@ -478,4 +492,70 @@ test("each month is saved under its own key, and a cold open on that month paint
   cold.refresh();
   await flush();
   expect(cold.getState()).toMatchObject({ kind: "data", value: { month: "2026-09", items: [{ id: "1" }] } });
+});
+
+test("the month read sends the device's day and carries the budgets", async () => {
+  const { c, gets } = await server({ "2026-10": page([], [], [], [budget("VND", { active: true, spent: "500000" })]) });
+  c.refresh();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-10-05`]);
+  expect(content(c).budgets.map((b) => b.currency)).toEqual(["VND"]);
+  expect(content(c).selectedCurrency).toBe("VND");
+  expect(selectedBudget(content(c))?.total_limit).toBe("3000000");
+});
+
+test("saving a budget PUTs every limit for the viewed month, then the month reloads", async () => {
+  const { c, log, gets } = await server({}, budget("VND", { active: true }));
+  c.refresh();
+  await flush();
+  c.previousMonth();
+  await flush();
+  const getsBefore = gets().length;
+  let saved = false;
+
+  c.saveBudget("VND", { food: "3000000", other: "0" }, () => (saved = true));
+  await flush();
+
+  expect(log.filter((l) => l.startsWith("PUT"))).toEqual([
+    `PUT /v1/apps/expenses/budgets/VND?month=2026-09 {"limits":{"food":"3000000","other":"0"}}`,
+  ]);
+  expect(saved).toBe(true);
+  expect(gets()).toHaveLength(getsBefore + 1);
+  expect(log.at(-1)).toBe(`GET ${EXPENSES}?month=2026-09&today=2026-10-05`);
+});
+
+test("turning a budget off hands back what DELETE returned, and saving that puts it back", async () => {
+  const removedBody = { limits: { food: "3000000" } };
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search} ${await req.text()}`.trim());
+    if (req.method === "GET") return json(200, page([]));
+    return json(200, req.method === "DELETE" ? removedBody : budget("VND", { active: true }));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+
+  let removed: BudgetIn | null = null;
+  c.turnOffBudget("VND", (b) => (removed = b));
+  await flush();
+  expect(removed).toEqual(removedBody);
+  c.saveBudget("VND", removed!.limits);
+  await flush();
+
+  expect(log.filter((l) => l.startsWith("DELETE") || l.startsWith("PUT"))).toEqual([
+    "DELETE /v1/apps/expenses/budgets/VND?month=2026-10",
+    `PUT /v1/apps/expenses/budgets/VND?month=2026-10 ${JSON.stringify(removedBody)}`,
+  ]);
+});
+
+test("currencies come from the budgets, so a currency spent only last month still has a chip", async () => {
+  const { c } = await server({
+    "2026-10": page([row("1", "5")], [total("USD", "5")], [], [budget("USD", { spent: "5" }), budget("VND", { spent: "70000" })]),
+  });
+  c.refresh();
+  await flush();
+  expect(currencies(content(c))).toEqual(["USD", "VND"]);
+  expect(content(c).selectedCurrency).toBe("USD");
 });

@@ -1,8 +1,10 @@
 package com.superin.apps.expenses
 
+import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
+import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
@@ -17,10 +19,12 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import java.time.LocalDate
 import java.time.YearMonth
 
 private const val EXPENSES_PATH = "/v1/apps/expenses/expenses"
 private const val CATEGORIES_PATH = "/v1/apps/expenses/categories"
+private const val BUDGETS_PATH = "/v1/apps/expenses/budgets"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -39,9 +43,26 @@ internal val EXPENSES_MESSAGES = mapOf(
 class ExpensesApi(http: PlatformHttp) {
     private val client: HttpClient = http.client
 
-    /** One month, unpaginated (<= 500 rows server-side), with its totals and the previous month's. */
-    suspend fun month(month: YearMonth): ExpenseMonth =
-        client.get(EXPENSES_PATH) { url { parameters.append("month", month.toString()) } }.body()
+    /** One month, unpaginated (<= 500 rows server-side), with its totals, the previous month's, the user's
+     *  categories and every currency's budget. [today] is the device's day: it makes the current month's
+     *  per-day and pace numbers. */
+    suspend fun month(month: YearMonth, today: LocalDate): ExpenseMonth = client.get(EXPENSES_PATH) {
+        url {
+            parameters.append("month", month.toString())
+            parameters.append("today", today.toString())
+        }
+    }.body()
+
+    /** Every category's limit, for [month] onward. */
+    suspend fun putBudget(currency: String, month: YearMonth, input: BudgetIn): CurrencyBudget =
+        client.put("$BUDGETS_PATH/$currency") {
+            url { parameters.append("month", month.toString()) }
+            setBody(input)
+        }.body()
+
+    /** Off from [month] on; answers the limits that were in force, which Undo saves back. */
+    suspend fun deleteBudget(currency: String, month: YearMonth): BudgetIn =
+        client.delete("$BUDGETS_PATH/$currency") { url { parameters.append("month", month.toString()) } }.body()
 
     suspend fun create(input: ExpenseIn): ExpenseOut = client.post(EXPENSES_PATH) { setBody(input) }.body()
 

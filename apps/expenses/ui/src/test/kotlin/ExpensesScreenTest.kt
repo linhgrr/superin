@@ -41,6 +41,7 @@ import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
+import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
@@ -113,7 +114,27 @@ private fun content(
     selected: String? = "USD",
     categories: List<CategoryOut> = CATS,
     custom: Boolean = true,
-) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected, categories, custom)
+) = ExpensesContent(
+    OCTOBER,
+    OCTOBER,
+    items,
+    totals,
+    previous,
+    selected,
+    categories,
+    custom,
+    // A chip per spent currency, as the server lists them; none of these months has a budget on.
+    budgets = totals.map {
+        CurrencyBudget(
+            currency = it.currency,
+            active = false,
+            totalLimit = "0",
+            totalSpent = it.total,
+            remaining = "0",
+            rows = emptyList(),
+        )
+    },
+)
 
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable

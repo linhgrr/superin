@@ -1,5 +1,6 @@
 package com.superin.apps.expenses
 
+import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
@@ -44,9 +45,25 @@ private const val CATEGORIES_JSON =
         """{"key":"c1a2b3c4","name":"Coffee","emoji":"☕","is_default":false},""" +
         """{"key":"other","name":null,"emoji":null,"is_default":true}]"""
 
-private fun month(items: List<String>, totals: String = "[]", previous: String = "[]", custom: Boolean = true) =
-    """{"items":[${items.joinToString(",")}],"totals":$totals,"previous_totals":$previous,""" +
-        """"categories":$CATEGORIES_JSON,"custom_categories":$custom}"""
+private fun month(
+    items: List<String>,
+    totals: String = "[]",
+    previous: String = "[]",
+    custom: Boolean = true,
+    budgets: String = "[]",
+) = """{"items":[${items.joinToString(",")}],"totals":$totals,"previous_totals":$previous,""" +
+    """"categories":$CATEGORIES_JSON,"custom_categories":$custom,"budgets":$budgets}"""
+
+/** A budget with food limited to [limit] and [spent] spent; an inactive one carries only `suggested`. */
+private fun budget(currency: String, active: Boolean = false, limit: String = "3000000", spent: String = "0") =
+    if (active) {
+        """{"currency":"$currency","active":true,"from_month":"2026-10","total_limit":"$limit",""" +
+            """"total_spent":"$spent","remaining":"$limit","rows":[{"category":"food","limit":"$limit",""" +
+            """"spent":"$spent"}]}"""
+    } else {
+        """{"currency":"$currency","active":false,"total_limit":"0","total_spent":"$spent","remaining":"0",""" +
+            """"rows":[],"suggested":{"food":"$spent"}}"""
+    }
 
 private fun total(currency: String, amount: String) =
     """{"currency":"$currency","total":"$amount","by_category":[{"category":"food","total":"$amount"}]}"""
@@ -122,6 +139,7 @@ class ExpensesViewModelTest {
                 "2026-10" to month(
                     listOf(row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")),
                     totals = "[${total("USD", "5")},${total("VND", "70000")}]",
+                    budgets = "[${budget("USD", spent = "5")},${budget("VND", spent = "70000")}]",
                 ),
             ),
         )
@@ -141,8 +159,13 @@ class ExpensesViewModelTest {
             val both = month(
                 listOf(row("1", "50000", "VND"), row("2", "20000", "VND"), row("3", "5")),
                 totals = "[${total("USD", "5")},${total("VND", "70000")}]",
+                budgets = "[${budget("USD", spent = "5")},${budget("VND", spent = "70000")}]",
             )
-            val vndOnly = month(listOf(row("4", "10", "VND", "2026-09-01")), totals = "[${total("VND", "10")}]")
+            val vndOnly = month(
+                listOf(row("4", "10", "VND", "2026-09-01")),
+                totals = "[${total("VND", "10")}]",
+                budgets = "[${budget("VND", spent = "10")}]",
+            )
             val vm = vmOver(Server(mapOf("2026-10" to both, "2026-09" to vndOnly)))
             vm.refresh()
             idle()
@@ -492,4 +515,102 @@ class ExpensesViewModelTest {
         idle()
         assertTrue(server.log.contains("PUT /v1/apps/expenses/categories/food {\"name\":null,\"emoji\":null}"))
     }
+
+    @Test
+    fun `the month read sends the device's day and carries the budgets`() = runTest(dispatcher) {
+        val server = Server(
+            mapOf("2026-10" to month(emptyList(), budgets = "[${budget("VND", active = true, spent = "500000")}]")),
+        )
+        val vm = vmOver(server)
+
+        vm.refresh()
+        idle()
+
+        assertEquals("GET $EXPENSES?month=2026-10&today=2026-10-05", server.gets.single())
+        assertEquals("VND", content(vm).budgets.single().currency)
+        assertEquals("VND", content(vm).selectedCurrency)
+        assertEquals("3000000", content(vm).selectedBudget?.totalLimit)
+    }
+
+    @Test
+    fun `saving a budget PUTs every limit for the viewed month, then the month reloads`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server, writeAnswer = budget("VND", active = true))
+        vm.refresh()
+        idle()
+        vm.previousMonth()
+        idle()
+        val getsBefore = server.gets.size
+        var saved = false
+
+        vm.saveBudget("VND", mapOf("food" to "3000000", "other" to "0")) { saved = true }
+        idle()
+
+        assertEquals(
+            listOf(
+                "PUT /v1/apps/expenses/budgets/VND?month=2026-09 " +
+                    """{"limits":{"food":"3000000","other":"0"}}""",
+            ),
+            server.log.filter { it.startsWith("PUT") },
+        )
+        assertTrue(saved)
+        assertEquals(getsBefore + 1, server.gets.size)
+        assertEquals("GET $EXPENSES?month=2026-09&today=2026-10-05", server.log.last())
+    }
+
+    @Test
+    fun `turning a budget off hands back what DELETE returned, and saving that puts it back`() = runTest(dispatcher) {
+        val removedJson = """{"limits":{"food":"3000000"}}"""
+        val log = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            val body = request.body.toByteArray().decodeToString()
+            log += "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery} $body".trim()
+            val answer = when (request.method) {
+                HttpMethod.Get -> month(emptyList())
+                HttpMethod.Delete -> removedJson
+                else -> budget("VND", active = true)
+            }
+            respond(answer, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+
+        var removed: BudgetIn? = null
+        vm.turnOffBudget("VND") { removed = it }
+        idle()
+        assertEquals(mapOf("food" to "3000000"), removed?.limits)
+        vm.saveBudget("VND", removed!!.limits)
+        idle()
+
+        assertEquals(
+            listOf(
+                "DELETE /v1/apps/expenses/budgets/VND?month=2026-10",
+                "PUT /v1/apps/expenses/budgets/VND?month=2026-10 $removedJson",
+            ),
+            log.filter { it.startsWith("DELETE") || it.startsWith("PUT") },
+        )
+    }
+
+    @Test
+    fun `currencies come from the budgets, so a currency spent only last month still has a chip`() =
+        runTest(dispatcher) {
+            val vm = vmOver(
+                Server(
+                    mapOf(
+                        "2026-10" to month(
+                            listOf(row("1", "5")),
+                            totals = "[${total("USD", "5")}]",
+                            budgets = "[${budget("USD", spent = "5")},${budget("VND", spent = "70000")}]",
+                        ),
+                    ),
+                ),
+            )
+
+            vm.refresh()
+            idle()
+
+            assertEquals(listOf("USD", "VND"), content(vm).currencies)
+            assertEquals("USD", content(vm).selectedCurrency)
+        }
 }

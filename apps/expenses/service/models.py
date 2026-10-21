@@ -127,7 +127,7 @@ class BudgetIn(BaseModel):
     """PUT /budgets/{currency}'s body, and what DELETE answers so its Undo can PUT it back. Every
     category, exactly (spec §2.3). Both a request and a response: no defaulted field."""
 
-    limits: dict[CategoryKey, Limit]
+    limits: dict[str, Limit]
 
 
 class BudgetRow(BaseModel):

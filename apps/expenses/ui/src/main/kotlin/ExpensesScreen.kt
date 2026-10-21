@@ -40,6 +40,7 @@ import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
+import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
@@ -696,6 +697,7 @@ private fun ExpensesScreenPreviewFailingDark() =
 @Composable
 private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, error: UserMessage? = null) {
     val october = YearMonth.of(2026, 10)
+    val totals = if (empty) emptyList() else PREVIEW_TOTALS
     SuperinTheme(darkTheme = darkTheme) {
         ExpensesScreen(
             state = ScreenState.Data(
@@ -703,11 +705,21 @@ private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, er
                     month = october,
                     currentMonth = october,
                     items = if (empty) emptyList() else PREVIEW_ITEMS,
-                    totals = if (empty) emptyList() else PREVIEW_TOTALS,
+                    totals = totals,
                     previousTotals = if (empty) emptyList() else PREVIEW_PREVIOUS,
                     selectedCurrency = if (empty) null else "USD",
                     categories = PREVIEW_CATEGORIES,
                     customCategories = true,
+                    budgets = totals.map {
+                        CurrencyBudget(
+                            currency = it.currency,
+                            active = false,
+                            totalLimit = "0",
+                            totalSpent = it.total,
+                            remaining = "0",
+                            rows = emptyList(),
+                        )
+                    },
                 ),
                 error = error,
             ),

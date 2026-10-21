@@ -40,7 +40,7 @@ class ExpensesRouteTest {
         val http = platformHttp(dispatcher) { request ->
             months += request.url.parameters["month"]
             respond(
-                """{"items":[],"totals":[],"previous_totals":[],"categories":[],"custom_categories":false}""",
+                """{"items":[],"totals":[],"previous_totals":[],"categories":[],"custom_categories":false,"budgets":[]}""",
                 HttpStatusCode.OK,
                 JSON_HEADERS,
             )
