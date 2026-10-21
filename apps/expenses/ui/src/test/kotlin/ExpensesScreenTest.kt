@@ -191,7 +191,7 @@ private fun ExpensesScreenUnderTest(
     onErrorShown: () -> Unit = {},
     openBudget: String? = null,
     onOpenBudgetConsumed: () -> Unit = {},
-    onSaveBudget: (String, Map<String, String>, () -> Unit) -> Unit = { _, _, _ -> },
+    onSaveBudget: (String, Map<String, String>, YearMonth, () -> Unit) -> Unit = { _, _, _, _ -> },
     onTurnOffBudget: (String, (BudgetIn) -> Unit) -> Unit = { _, _ -> },
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
@@ -784,12 +784,12 @@ class ExpensesScreenTest {
 
     @Test
     fun `saving the budget editor calls onSaveBudget with every limit and closes it`() {
-        var saved: Pair<String, Map<String, String>>? = null
+        var saved: Triple<String, Map<String, String>, YearMonth>? = null
         compose.setContent {
             ExpensesScreenUnderTest(
                 ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
-                onSaveBudget = { currency, limits, onSuccess ->
-                    saved = currency to limits
+                onSaveBudget = { currency, limits, month, onSuccess ->
+                    saved = Triple(currency, limits, month)
                     onSuccess()
                 },
             )
@@ -802,7 +802,7 @@ class ExpensesScreenTest {
         compose.onNodeWithText(string(R.string.expenses_save)).performClick()
 
         val limits = mapOf("food" to "450", "bills" to "250", "c1a2b3c4" to "0", "other" to "350")
-        assertEquals("USD" to limits, saved)
+        assertEquals(Triple("USD", limits, OCTOBER), saved)
         compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
     }
 
@@ -810,15 +810,18 @@ class ExpensesScreenTest {
     fun `turning a budget off closes the editor and its Undo saves the returned limits back`() {
         val returned = BudgetIn(limits = mapOf("food" to "400", "bills" to "250", "c1a2b3c4" to "0", "other" to "350"))
         var turnedOff: String? = null
-        var saved: Pair<String, Map<String, String>>? = null
+        var saved: Triple<String, Map<String, String>, YearMonth>? = null
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
+        )
         compose.setContent {
             ExpensesScreenUnderTest(
-                ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
+                state,
                 onTurnOffBudget = { currency, onOff ->
                     turnedOff = currency
                     onOff(returned)
                 },
-                onSaveBudget = { currency, limits, _ -> saved = currency to limits },
+                onSaveBudget = { currency, limits, month, _ -> saved = Triple(currency, limits, month) },
             )
         }
         openActiveBudget()
@@ -827,8 +830,52 @@ class ExpensesScreenTest {
         assertEquals("USD", turnedOff)
         compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
         compose.onNodeWithText("Budget USD turned off").assertIsDisplayed()
+        // The user steps back to September before Undo: the limits go back to October, where they were.
+        state = ScreenState.Data(content(budgets = listOf(USD_SUGGESTED)).copy(month = OCTOBER.minusMonths(1)))
         compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
-        assertEquals("USD" to returned.limits, saved)
+        assertEquals(Triple("USD", returned.limits, OCTOBER), saved)
+    }
+
+    @Test
+    fun `a budget save that fails keeps the editor open and shows the error inside it`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
+        )
+        compose.setContent {
+            // Never calls onSuccess, which is what a failed PUT looks like from here.
+            ExpensesScreenUnderTest(state, onSaveBudget = { _, _, _, _ -> })
+        }
+        openActiveBudget()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+        state = ScreenState.Data(
+            content(budgets = listOf(USD_BUDGET)),
+            error = UserMessage(R.string.expenses_budget_incomplete),
+        )
+
+        compose.onNodeWithText(budgetTitle()).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertCountEquals(1)
+        // Once, inside the sheet: the snackbar behind the scrim steps aside.
+        compose.onAllNodesWithText(string(R.string.expenses_budget_incomplete)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `an editor whose currency leaves the budgets closes, and a later error reaches the snackbar`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state, onSaveBudget = { _, _, _, _ -> }) }
+        openActiveBudget()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+
+        // A reload where USD is gone: no spending this month or last, its budget off elsewhere.
+        state = ScreenState.Data(content(items = emptyList(), totals = emptyList(), selected = null))
+        compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
+        state = ScreenState.Data(
+            content(items = emptyList(), totals = emptyList(), selected = null),
+            error = UserMessage(R.string.expenses_not_found),
+        )
+        compose.onNodeWithText(string(R.string.expenses_not_found)).assertIsDisplayed()
     }
 
     @Test

@@ -102,6 +102,7 @@ CategoriesSheetTest.kt: a category deleted elsewhere while its page is open send
 CategoriesSheetTest.kt: a custom category's Save is disabled with an empty name — Compose UI test; the web has no component tests
 CategoriesSheetTest.kt: a default's Restore default name saves a null name and keeps the emoji — Compose UI test; the web has no component tests
 CategoriesSheetTest.kt: the list shows every category, marks custom ones, and Other says it cannot be deleted — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: with a budget on, Delete also says the category's limit moves to Other — Compose UI test; the web has no component tests
 ChatScreenTest.kt: Superin can also offers an app that is not installed, and Install asks for it — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a Premium user at the cap gets the message and no Upgrade button — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a bundled app draws its own card and is handed an open when entitled — Compose UI test; the web has no component tests

@@ -1,6 +1,7 @@
 package com.superin.apps.expenses
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +38,7 @@ import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedColor
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.math.BigDecimal
 import java.math.MathContext
 import java.util.Locale
@@ -172,9 +175,10 @@ internal fun BudgetHero(
         amount,
         limit,
     )
-    val ringText = animatedColor(
-        if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        "ringText",
+    val spentOf = stringResource(
+        R.string.expenses_budget_spent_of,
+        formatMoney(budget.totalSpent, budget.currency, locale),
+        limit,
     )
     RaisedCard(modifier.fillMaxWidth().padding(top = Spacing.sm), onClick = onOpen) {
         Row(
@@ -187,71 +191,92 @@ internal fun BudgetHero(
                 tone = barTone(budget.totalSpent, budget.totalLimit),
                 contentDescription = description,
             ) {
-                Column(
-                    Modifier.padding(horizontal = RingStroke + Spacing.xs),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BasicText(
-                        amount,
-                        style = MaterialTheme.typography.titleLarge.copy(color = ringText),
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(
-                            minFontSize = RingAmountMinSize,
-                            maxFontSize = MaterialTheme.typography.titleLarge.fontSize,
-                        ),
-                    )
-                    Text(
-                        stringResource(if (over) R.string.expenses_budget_over else R.string.expenses_budget_left),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (over) ringText else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // A switch between two budgets cross-fades the figure, as the total does.
+                val figure = RingFigure(amount, over)
+                Crossfade(figure, animationSpec = Motion.fast(), label = "ringFigure") { shown ->
+                    RingFigureText(shown, Modifier.semanticsOnlyWhen(shown == figure))
                 }
             }
             // No spacedBy: the rows that come and go bring their own gap.
             Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(
-                        R.string.expenses_budget_spent_of,
-                        formatMoney(budget.totalSpent, budget.currency, locale),
-                        limit,
-                    ),
-                    style = MaterialTheme.typography.titleSmall,
-                )
+                FadingText(spentOf, MaterialTheme.typography.titleSmall)
                 AnimatedRow(budget.dailyLeft.takeIf { isCurrentMonth }, topGap = Spacing.xs) {
-                    Text(
+                    FadingText(
                         stringResource(R.string.expenses_budget_daily, formatMoney(it, budget.currency, locale)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        MaterialTheme.typography.bodyMedium,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 AnimatedRow(budget.pace.takeIf { isCurrentMonth }, topGap = Spacing.sm) {
-                    PacePill(it, budget.currency, categories, locale)
+                    val text = stringResource(
+                        R.string.expenses_budget_pace,
+                        lookOf(it.category, categories).label,
+                        formatMoney(it.over, budget.currency, locale),
+                    )
+                    Crossfade(text, animationSpec = Motion.fast(), label = "pace") { shown ->
+                        PacePill(shown, Modifier.semanticsOnlyWhen(shown == text))
+                    }
                 }
             }
         }
     }
 }
 
-/** "⚠ Food: on pace to go ~$130 over", amber on an amber tint (spec §3.1). */
+/** What the ring says inside: the amount, and whether it is left or over. */
+private data class RingFigure(val amount: String, val over: Boolean)
+
 @Composable
-private fun PacePill(pace: BudgetPace, currency: String, categories: List<CategoryOut>, locale: Locale) {
+private fun RingFigureText(figure: RingFigure, modifier: Modifier = Modifier) {
+    val color = if (figure.over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier.padding(horizontal = RingStroke + Spacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BasicText(
+            figure.amount,
+            style = MaterialTheme.typography.titleLarge.copy(color = color),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = RingAmountMinSize,
+                maxFontSize = MaterialTheme.typography.titleLarge.fontSize,
+            ),
+        )
+        Text(
+            stringResource(if (figure.over) R.string.expenses_budget_over else R.string.expenses_budget_left),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (figure.over) color else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** [text] cross-faded when it changes (another currency's budget); only the current text is spoken. */
+@Composable
+private fun FadingText(text: String, style: TextStyle, color: Color = Color.Unspecified) {
+    Crossfade(text, animationSpec = Motion.fast(), label = "heroText") { shown ->
+        Text(shown, Modifier.semanticsOnlyWhen(shown == text), style = style, color = color)
+    }
+}
+
+/** "Food: on pace to go ~$130 over", amber on a faint amber tint (spec §3.1). */
+@Composable
+private fun PacePill(text: String, modifier: Modifier = Modifier) {
     val amber = SuperinTheme.colors.amber
     Text(
-        stringResource(
-            R.string.expenses_budget_pace,
-            lookOf(pace.category, categories).label,
-            formatMoney(pace.over, currency, locale),
-        ),
+        text,
         style = MaterialTheme.typography.labelMedium,
         color = amber,
-        modifier = Modifier
+        modifier = modifier
             .background(amber.copy(alpha = PACE_TINT_ALPHA), PillShape)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
     )
 }
 
-/** The pace pill's tint: the amber text's own hue, faint enough that the text clears AA on it. */
-private const val PACE_TINT_ALPHA = 0.12f
+/**
+ * The pace pill's tint: the amber text's own hue. Kept this faint because light amber text on a
+ * stronger tint over the white card falls under AA (0.12 gives 4.26:1, 0.06 about 4.6:1);
+ * BudgetViewsTest checks the pair in both themes.
+ */
+internal const val PACE_TINT_ALPHA = 0.06f
 
 /**
  * Every category against its limit, in the user's order (spec §3.1): "spent / limit", a bar in

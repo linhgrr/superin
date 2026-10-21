@@ -148,8 +148,9 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
  * @param onDeleteCategory hands back what DELETE returned, which is what Undo sends to [onRestoreCategory].
  * @param openBudget a currency whose budget editor opens once it is in the loaded month's budgets;
  *   the Screen calls [onOpenBudgetConsumed] when it has, as with [editExpenseId].
- * @param onSaveBudget sets every category's limit for the shown month onward.
- * @param onTurnOffBudget hands back the limits DELETE returned, which Undo sends back to [onSaveBudget].
+ * @param onSaveBudget sets every category's limit from the given month onward.
+ * @param onTurnOffBudget hands back the limits DELETE returned, which Undo sends back to [onSaveBudget]
+ *   for the month they were turned off in.
  */
 @Composable
 fun ExpensesScreen(
@@ -173,7 +174,7 @@ fun ExpensesScreen(
     onErrorShown: () -> Unit,
     openBudget: String?,
     onOpenBudgetConsumed: () -> Unit,
-    onSaveBudget: (String, Map<String, String>, () -> Unit) -> Unit,
+    onSaveBudget: (String, Map<String, String>, YearMonth, () -> Unit) -> Unit,
     onTurnOffBudget: (String, (BudgetIn) -> Unit) -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -267,6 +268,12 @@ fun ExpensesScreen(
         onOpenBudgetConsumed()
     }
 
+    // A reload can drop the open currency (no spending this month or last, its budget turned off
+    // elsewhere). The editor then has nothing to draw, so it closes instead of standing invisible
+    // and keeping later errors out of the snackbar.
+    val budgetGone = budgetFor != null && loaded != null && loaded.budgets.none { it.currency == budgetFor }
+    LaunchedEffect(budgetGone) { if (budgetGone) closeBudget() }
+
     // Delete at once, then offer Undo, as RemindersScreen; only on success.
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -309,8 +316,9 @@ fun ExpensesScreen(
     }
 
     // Turning a budget off closes the editor first, as deleting a category does; Undo puts back
-    // exactly the limits DELETE returned.
-    fun turnOffBudget(currency: String) {
+    // exactly the limits DELETE returned, in [month], the one turned off: the user may have stepped
+    // to another month before tapping Undo, and that month's own budget must not change.
+    fun turnOffBudget(currency: String, month: YearMonth) {
         budgetAttempted = true
         onTurnOffBudget(currency) { removed ->
             closeBudget()
@@ -318,7 +326,7 @@ fun ExpensesScreen(
             scope.launch {
                 snackbar.currentSnackbarData?.dismiss()
                 val result = snackbar.showSnackbar(text, undoLabel, duration = SnackbarDuration.Long)
-                if (result == SnackbarResult.ActionPerformed) onSaveBudget(currency, removed.limits) {}
+                if (result == SnackbarResult.ActionPerformed) onSaveBudget(currency, removed.limits, month) {}
             }
         }
     }
@@ -424,9 +432,11 @@ fun ExpensesScreen(
             error = if (budgetAttempted) data?.error else null,
             onSave = {
                 budgetAttempted = true
-                if (budgetOpen.isValid) onSaveBudget(budgetCurrency, budgetOpen.toLimits()) { closeBudget() }
+                if (budgetOpen.isValid) {
+                    onSaveBudget(budgetCurrency, budgetOpen.toLimits(), loaded.month) { closeBudget() }
+                }
             },
-            onTurnOff = { turnOffBudget(budgetCurrency) }.takeIf { budgetShown.active },
+            onTurnOff = { turnOffBudget(budgetCurrency, loaded.month) }.takeIf { budgetShown.active },
             // Sheets never stack: the categories sheet takes this one's place (plan 2 deviation 4).
             onManageCategories = {
                 closeBudget()
@@ -945,7 +955,7 @@ private fun ExpensesScreenPreview(
             onErrorShown = {},
             openBudget = null,
             onOpenBudgetConsumed = {},
-            onSaveBudget = { _, _, _ -> },
+            onSaveBudget = { _, _, _, _ -> },
             onTurnOffBudget = { _, _ -> },
         )
     }

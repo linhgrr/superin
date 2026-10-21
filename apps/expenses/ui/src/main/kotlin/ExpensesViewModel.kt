@@ -130,9 +130,16 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     fun restoreCategory(deleted: CategoryDeleted) = mutate(onSuccess = {}) { api.restoreCategory(deleted) }
 
-    /** Every category's limit for the viewed month onward (spec §2.3). */
-    fun saveBudget(currency: String, limits: Map<String, String>, onSuccess: () -> Unit = {}) =
-        mutate(onSuccess) { api.putBudget(currency, month, BudgetIn(limits = limits)) }
+    /**
+     * Every category's limit from [month] onward (spec §2.3): the viewed month by default. Undo
+     * passes the month the budget was turned off in, which the user may since have stepped away from.
+     */
+    fun saveBudget(
+        currency: String,
+        limits: Map<String, String>,
+        month: YearMonth = this.month,
+        onSuccess: () -> Unit = {},
+    ) = mutate(onSuccess) { api.putBudget(currency, month, BudgetIn(limits = limits)) }
 
     /** [onOff] gets the limits DELETE returned; Undo saves exactly those back with [saveBudget]. */
     fun turnOffBudget(currency: String, onOff: (BudgetIn) -> Unit = {}) =

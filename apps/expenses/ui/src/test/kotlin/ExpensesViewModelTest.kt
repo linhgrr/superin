@@ -593,6 +593,44 @@ class ExpensesViewModelTest {
     }
 
     @Test
+    fun `undo saves to the month the budget was turned off in`() = runTest(dispatcher) {
+        val removedJson = """{"limits":{"food":"3000000"}}"""
+        val log = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            val body = request.body.toByteArray().decodeToString()
+            log += "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery} $body".trim()
+            val answer = when (request.method) {
+                HttpMethod.Get -> month(emptyList())
+                HttpMethod.Delete -> removedJson
+                else -> budget("VND", active = true)
+            }
+            respond(answer, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+
+        var removed: BudgetIn? = null
+        vm.turnOffBudget("VND") { removed = it }
+        idle()
+        val turnedOffIn = content(vm).month
+        // The user steps back a month before tapping Undo; September's own budget must not change.
+        vm.previousMonth()
+        idle()
+        assertEquals(YearMonth.of(2026, 9), content(vm).month)
+        vm.saveBudget("VND", removed!!.limits, turnedOffIn)
+        idle()
+
+        assertEquals(
+            listOf(
+                "DELETE /v1/apps/expenses/budgets/VND?month=2026-10",
+                "PUT /v1/apps/expenses/budgets/VND?month=2026-10 $removedJson",
+            ),
+            log.filter { it.startsWith("DELETE") || it.startsWith("PUT") },
+        )
+    }
+
+    @Test
     fun `currencies come from the budgets, so a currency spent only last month still has a chip`() =
         runTest(dispatcher) {
             val vm = vmOver(

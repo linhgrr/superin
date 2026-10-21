@@ -3,6 +3,9 @@ package com.superin.apps.expenses
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,12 +17,15 @@ import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
 
 private val CATS = listOf(
     CategoryOut("food", null, null, true),
@@ -91,6 +97,62 @@ class BudgetViewsTest {
         compose.onNodeWithText("$14.20 a day left", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Bills: on pace to go ~$130.00 over", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("$383.50 left of $1,000.00", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    private fun contrast(a: Color, b: Color): Float {
+        val la = a.luminance() + 0.05f
+        val lb = b.luminance() + 0.05f
+        return max(la, lb) / min(la, lb)
+    }
+
+    @Test
+    fun `the pace pill's amber text clears AA on its tint in light and dark`() {
+        // (text, the pill's tint laid over the hero card) per theme, read from the real palettes.
+        val pairs = mutableMapOf<String, Pair<Color, Color>>()
+        compose.setContent {
+            for (dark in listOf(false, true)) {
+                SuperinTheme(darkTheme = dark) {
+                    val c = SuperinTheme.colors
+                    pairs[if (dark) "dark" else "light"] =
+                        c.amber to c.amber.copy(alpha = PACE_TINT_ALPHA).compositeOver(c.card)
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertEquals(setOf("light", "dark"), pairs.keys)
+        for ((theme, pair) in pairs) {
+            val ratio = contrast(pair.first, pair.second)
+            assertTrue("$theme pace pill $ratio", ratio >= 4.5f)
+        }
+    }
+
+    @Test
+    fun `a switch between two active budgets cross-fades the hero but exposes one set of figures at a time`() {
+        val vnd = BUDGET.copy(
+            currency = "VND",
+            totalLimit = "10000000",
+            totalSpent = "4000000",
+            remaining = "6000000",
+            dailyLeft = "230000",
+        )
+        var shown by mutableStateOf(BUDGET)
+        compose.setContent { SuperinTheme { BudgetHero(shown, isCurrentMonth = true, CATS, Locale.US, onOpen = {}) } }
+        compose.onNodeWithText("$616.50 / $1,000.00").assertExists()
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { shown = vnd }
+        // One frame composes the new figures; reading the tree lays them out; the next starts the fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("$616.50 / $1,000.00").assertExists()
+        compose.mainClock.advanceTimeByFrame()
+
+        // Mid-fade the old line is still drawn but no longer spoken: one "spent / limit" at a time.
+        val newLine = "${formatMoney("4000000", "VND", Locale.US)} / ${formatMoney("10000000", "VND", Locale.US)}"
+        compose.onNodeWithText(newLine).assertExists()
+        compose.onNodeWithText("$616.50 / $1,000.00").assertDoesNotExist()
+        compose.onNodeWithText("${formatMoney("230000", "VND", Locale.US)} a day left").assertExists()
+        compose.onNodeWithText("$14.20 a day left").assertDoesNotExist()
     }
 
     @Test

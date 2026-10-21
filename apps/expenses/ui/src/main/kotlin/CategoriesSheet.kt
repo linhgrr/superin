@@ -90,7 +90,7 @@ internal fun CategoriesSheet(
     onDelete: (CategoryOut) -> Unit,
     onDismiss: () -> Unit,
     onPageChange: () -> Unit,
-    budgetActive: Boolean = false,
+    budgetActive: Boolean,
 ) {
     // null: the list; NEW_CATEGORY: the add page; else the key being edited. Saved across rotation.
     var page by rememberSaveable { mutableStateOf<String?>(null) }
