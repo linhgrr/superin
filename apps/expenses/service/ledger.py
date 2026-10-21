@@ -1,12 +1,23 @@
 import calendar
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from server.sdk import AppContext
 
+from .accounts import account_history, to_account_out, user_accounts
 from .budgets import active_currencies, resolve, versions
 from .categories import user_categories
-from .models import BudgetPace, BudgetRow, CategoryTotal, CurrencyBudget, CurrencyTotal, Expense
+from .models import (
+    AssetsOut,
+    BudgetPace,
+    BudgetRow,
+    CategoryTotal,
+    CurrencyBudget,
+    CurrencyTotal,
+    Expense,
+    MonthNet,
+)
 
 
 def month_range(month: str) -> tuple[date, date]:
@@ -199,3 +210,105 @@ async def month_budgets(
         await versions(ctx),
         today,
     )
+
+
+# Net worth (spec §2). Plan 1 has accounts only; ponytail: plan 2 adds each loan's remaining to every term below.
+
+
+def value_at(history: list[tuple[date, Decimal]], day: date) -> Decimal | None:
+    """An account's value at `day`: its latest snapshot dated <= day, or None before its first (spec §2)."""
+    found = None
+    for d, balance in history:  # oldest first
+        if d > day:
+            break
+        found = balance
+    return found
+
+
+def net_at(accounts: list, history: dict[str, list[tuple[date, Decimal]]], day: date) -> Decimal | None:
+    """Assets minus debts at `day`, over the accounts with a value by then; None when none has one yet."""
+    total, counted = Decimal(0), False
+    for a in accounts:
+        value = value_at(history.get(str(a.id), []), day)
+        if value is not None:
+            total += value if a.kind == "asset" else -value
+            counted = True
+    return total if counted else None
+
+
+def month_ends(today: date) -> list[tuple[str, date]]:
+    """Months M-11..M, oldest first, each with its last day; M's is today (spec §2)."""
+    months = [month_of(today)]
+    for _ in range(11):
+        months.insert(0, previous_month(months[0]))
+    return [(m, today if m == months[-1] else month_range(m)[1] - timedelta(days=1)) for m in months]
+
+
+@dataclass(frozen=True)
+class NetFigures:
+    net: Decimal
+    assets_total: Decimal
+    debts_total: Decimal
+    change_vs_last_month: Decimal | None
+    months: list[MonthNet]
+
+
+def net_figures(accounts: list, history: dict[str, list[tuple[date, Decimal]]], today: date) -> NetFigures:
+    """One currency's figures (spec §2): today's from the stored balances, the 12 points from the snapshots."""
+    assets = sum((a.balance for a in accounts if a.kind == "asset"), Decimal(0))
+    debts = sum((a.balance for a in accounts if a.kind != "asset"), Decimal(0))
+    points = [MonthNet(month=m, net=net_at(accounts, history, end)) for m, end in month_ends(today)]
+    net = assets - debts
+    last_month = points[-2].net
+    return NetFigures(net, assets, debts, None if last_month is None else net - last_month, points)
+
+
+def asset_currencies(accounts: list) -> list[str]:
+    """Every currency with an account: most accounts first, then A-Z (spec §3)."""
+    counts: dict[str, int] = {}
+    for a in accounts:
+        counts[a.currency] = counts.get(a.currency, 0) + 1
+    return sorted(counts, key=lambda code: (-counts[code], code))
+
+
+def pick_currency(codes: list[str], requested: str | None) -> str | None:
+    if requested in codes:
+        return requested
+    return codes[0] if codes else None
+
+
+async def assets_out(ctx: AppContext, currency: str | None, today: date) -> AssetsOut:
+    """GET /assets: one currency's view, the requested one if the user has it."""
+    rows = await user_accounts(ctx)
+    codes = asset_currencies(rows)
+    chosen = pick_currency(codes, currency)
+    mine = [r for r in rows if r.currency == chosen]
+    f = net_figures(mine, await account_history(ctx), today)
+    return AssetsOut(
+        currencies=codes,
+        currency=chosen,
+        net=f.net,
+        assets_total=f.assets_total,
+        debts_total=f.debts_total,
+        change_vs_last_month=f.change_vs_last_month,
+        months=f.months,
+        accounts=[to_account_out(r) for r in mine],
+    )
+
+
+@dataclass(frozen=True)
+class CurrencyNet:
+    currency: str
+    accounts: list
+    figures: NetFigures
+
+
+async def net_worth(ctx: AppContext, today: date) -> list[CurrencyNet]:
+    """Every currency's figures, in asset_currencies' order: the tools' read."""
+    rows = await user_accounts(ctx)
+    history = await account_history(ctx)
+    out = []
+    for code in asset_currencies(rows):
+        mine = [r for r in rows if r.currency == code]
+        out.append(CurrencyNet(code, mine, net_figures(mine, history, today)))
+    return out
