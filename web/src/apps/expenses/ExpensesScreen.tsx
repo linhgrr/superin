@@ -33,8 +33,8 @@ import {
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
 import {
-  budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, defaultCurrency, draftOf, draftToInputOrNull,
-  draftToUpdate, draftValid, formatMoney, lookOf, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
+  budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
+  draftValid, formatMoney, lookOf, newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
@@ -133,10 +133,11 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   function openEditor(expense: Expense | null) {
     const seed: ExpenseDraft = expense
       ? draftOf(expense, categories)
-      // The server sends the month newest first, so the first currency is the newest expense's.
+      // The chip on screen; else, the server sending the month newest first, the newest expense's currency. The day
+      // is in the month on screen: a past month's expense would otherwise land today, out of sight.
       : {
-        amount: "", currency: defaultCurrency((items ?? []).map((e) => e.currency), locale), title: "",
-        category: categories[0]?.key ?? OTHER_KEY, day: today,
+        amount: "", currency: newExpenseCurrency(data?.value.selectedCurrency ?? null, (items ?? []).map((e) => e.currency), locale),
+        title: "", category: categories[0]?.key ?? OTHER_KEY, day: data ? newExpenseDay(data.value.month, today) : today,
       };
     setEditor({ target: expense?.id ?? NEW_EXPENSE, seed, draft: seed, attempted: false, open: true });
   }

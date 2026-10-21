@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -120,6 +121,7 @@ internal fun BudgetEditorSheet(
     // LLLL: the standalone month name, which reads right mid-sentence in both languages.
     val previousMonth = DateTimeFormatter.ofPattern("LLLL", locale).format(month.minusMonths(1))
     val valid = draft.isValid(categories.map { it.key })
+    val grouping = remember(locale) { AmountGrouping(locale) }
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         // No spacedBy: a row that comes and goes brings its own gap, so the gap eases with it.
         Column(
@@ -182,6 +184,7 @@ internal fun BudgetEditorSheet(
                         },
                         value = draft.limits[category.key].orEmpty(),
                         onValue = { onDraft(draft.copy(limits = draft.limits + (category.key to it))) },
+                        grouping = grouping,
                         last = i == categories.lastIndex,
                     )
                 }
@@ -225,7 +228,14 @@ private fun BudgetTotalRow(total: String) {
 
 /** One category's limit: its glyph and name, last month's spending under the name, the amount field. */
 @Composable
-private fun LimitRow(look: CategoryLook, hint: String?, value: String, onValue: (String) -> Unit, last: Boolean) {
+private fun LimitRow(
+    look: CategoryLook,
+    hint: String?,
+    value: String,
+    onValue: (String) -> Unit,
+    grouping: AmountGrouping,
+    last: Boolean,
+) {
     Row(Modifier.fillMaxWidth().padding(start = Spacing.base), verticalAlignment = Alignment.CenterVertically) {
         // Decorative: the name follows.
         Box(Modifier.size(LimitGlyphSize), contentAlignment = Alignment.Center) {
@@ -250,6 +260,7 @@ private fun LimitRow(look: CategoryLook, hint: String?, value: String, onValue: 
                 keyboardType = KeyboardType.Decimal,
                 imeAction = if (last) ImeAction.Done else ImeAction.Next,
             ),
+            visualTransformation = grouping,
             colors = insetFieldColors(),
             // The field has no label of its own: the row's name says what it is for.
             modifier = Modifier.width(LimitFieldWidth).semantics { contentDescription = look.label },

@@ -211,6 +211,7 @@ ChatViewModelTest.kt: the same tool called twice resolves the calls in order —
 ChatViewModelTest.kt: turn_limit_exceeded maps to its own specific message, not the generic fallback — unaudited gap, seeded 2026-10-20: port it or give the real reason
 ChatViewModelTest.kt: turn_persist_failed maps to its own specific message, not the generic fallback — unaudited gap, seeded 2026-10-20: port it or give the real reason
 DeviceApiTest.kt: register posts the Android token — Android FCM token; the web registers its own in deviceApi.test.ts
+ExpenseFormatTest.kt: the cursor maps across the grouping separators both ways — Compose VisualTransformation offsets; the web groups only while the field is not focused, so there is no cursor to map
 ExpensesChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: Edit and the card itself call onOpen — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a card from an earlier month says that month — Compose UI test; the web has no component tests

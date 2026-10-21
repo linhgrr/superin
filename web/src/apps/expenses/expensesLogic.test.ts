@@ -5,8 +5,9 @@ import type { CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
   barTone, budgetCardOf, budgetDraftOf, budgetDraftToLimits, budgetDraftTotal, budgetDraftValid, categoryDeletedText, categoryPillText,
   DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate,
-  draftValid, expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, isPositive, limitLineOf, lookOf, nextEmoji,
-  overBy, parseLimit, relativeDay, ringFigureOf, suggestsAnything, type BudgetDraft, type ExpenseCard, type ExpenseDraft,
+  draftValid, expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
+  currencyOptions, newExpenseCurrency, newExpenseDay, nextEmoji, overBy, parseLimit, relativeDay, ringFigureOf, suggestsAnything,
+  type BudgetDraft, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -29,6 +30,31 @@ test("an exponent-form decimal still formats", () => {
 });
 test("an unknown currency code falls back to the plain number and code", () => {
   expect(formatMoney("14", "XYZ", "en-US")).toBe("14.00 XYZ");
+});
+test("an amount shows its whole part grouped in the language's separators", () => {
+  expect(groupAmount("2800000", "en")).toBe("2,800,000");
+  expect(groupAmount("2800000", "vi")).toBe("2.800.000");
+  expect(groupAmount("1234.5", "en")).toBe("1,234.5");
+  expect(groupAmount("1234.5", "vi")).toBe("1.234,5");
+  // The comma the parsers also read as a decimal point shows as the language's.
+  expect(groupAmount("1234,5", "en")).toBe("1,234.5");
+  expect(groupAmount("", "en")).toBe("");
+  expect(groupAmount("", "vi")).toBe("");
+  // Not an amount yet: shown as typed.
+  expect(groupAmount("12a345", "en")).toBe("12a345");
+});
+test("a grouped amount is only shown, and never parses back", () => {
+  // Vietnamese groups with ".", and the parsers read "," as a decimal point: what the field shows is no amount, so the
+  // draft keeps the digits as typed.
+  for (const locale of ["en", "vi"] as const) {
+    for (const typed of ["2800000", "1234.5", "1234"]) {
+      const shown = groupAmount(typed, locale);
+      expect(parseLimit(shown), shown).toBeNull();
+      expect(draftValid({ ...ok, amount: shown }), shown).toBe(false);
+    }
+  }
+  expect(parseLimit("2800000")).toEqual({ unscaled: BigInt(2800000), scale: 0 });
+  expect(parseLimit("1234.5")).toEqual({ unscaled: BigInt(12345), scale: 1 });
 });
 test("relative day", () => {
   expect(relativeDay("2026-10-05", "2026-10-05")).toBe("today");
@@ -199,6 +225,24 @@ test("the default currency is the newest expense's, else the locale's, else USD"
 });
 test("an unparseable amount yields no input", () => {
   expect(draftToInputOrNull({ ...ok, amount: "", title: "x" })).toBeNull();
+});
+test("a new expense lands in the viewed month, on its last day when that month is past", () => {
+  const today = "2026-10-21";
+  expect(newExpenseDay("2026-10", today)).toBe(today);
+  expect(newExpenseDay("2026-09", today)).toBe("2026-09-30");
+  expect(newExpenseDay("2024-02", today)).toBe("2024-02-29");
+  expect(newExpenseDay("2025-12", today)).toBe("2025-12-31");
+  // A month past today's cannot be viewed; were it, the expense is still not in the future.
+  expect(newExpenseDay("2026-11", today)).toBe(today);
+});
+test("a new expense opens in the selected currency, which the dropdown offers", () => {
+  expect(newExpenseCurrency("VND", ["USD"], "en")).toBe("VND");
+  // No chip selected: the newest expense's, else the locale's.
+  expect(newExpenseCurrency(null, ["EUR"], "en")).toBe("EUR");
+  expect(newExpenseCurrency(null, [], "en")).toBe("USD");
+  // The chips are the budgets' currencies; the dropdown lists them, the locale's and the draft's own.
+  expect(currencyOptions(["VND"], "VND", "en")).toEqual(["VND", "USD"]);
+  expect(currencyOptions(["USD", "VND"], "EUR", "en")).toEqual(["USD", "VND", "EUR"]);
 });
 
 // Not in the Kotlin file: the plan's regex ruling (no BigDecimal), at its edges.

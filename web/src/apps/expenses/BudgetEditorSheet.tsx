@@ -13,7 +13,7 @@ import { resolve, type UserMessage } from "@/platform/userMessage";
 import { CategoryGlyph } from "./CategoriesSheet";
 import type { CategoryOut, CurrencyBudget, CurrencyTotal } from "./expensesApi";
 import {
-  budgetDraftTotal, budgetDraftValid, formatMoney, isPositive, lookOf, suggestsAnything, type BudgetDraft, type CategoryLook,
+  budgetDraftTotal, budgetDraftValid, formatMoney, groupAmount, isPositive, lookOf, suggestsAnything, type BudgetDraft, type CategoryLook,
 } from "./expensesLogic";
 
 /** Where a limit row's field starts: the row's 16px inset, the 24px glyph box, the field's own 16px. The separator lines up on it. */
@@ -53,6 +53,7 @@ export function BudgetEditorSheet({
   const previousMonth = monthName(addMonths(month, -1), locale);
   const total = formatMoney(budgetDraftTotal(draft), currency, locale);
   const valid = budgetDraftValid(draft, categories.map((c) => c.key));
+  const grouped = (v: string) => groupAmount(v, locale);
   // The limit fields, for Return's move to the next one.
   const fields = useRef<HTMLDivElement>(null);
   const focusField = (i: number) => fields.current?.querySelectorAll("input")[i]?.focus();
@@ -99,6 +100,7 @@ export function BudgetEditorSheet({
                     : null}
                   value={draft.limits[category.key] ?? ""}
                   onValue={(v) => onDraft({ limits: { ...draft.limits, [category.key]: v } })}
+                  grouped={grouped}
                   separator={i > 0}
                   last={last}
                   onNext={() => (last ? fields.current?.querySelectorAll("input")[i]?.blur() : focusField(i + 1))}
@@ -130,13 +132,14 @@ export function BudgetEditorSheet({
 /**
  * One category's limit (BudgetEditor.kt LimitRow): its glyph, then the amount field named by the category, with last
  * month's spending as the field's description. The decimal keypad; Return moves to the next field, and on the last one
- * puts the keyboard away.
+ * puts the keyboard away. `grouped` is what the field shows while not being typed in.
  */
-function LimitRow({ look, hint, value, onValue, separator, last, onNext }: {
+function LimitRow({ look, hint, value, onValue, grouped, separator, last, onNext }: {
   look: CategoryLook;
   hint: string | null;
   value: string;
   onValue(v: string): void;
+  grouped(v: string): string;
   separator: boolean;
   last: boolean;
   onNext(): void;
@@ -153,6 +156,7 @@ function LimitRow({ look, hint, value, onValue, separator, last, onNext }: {
           label={look.label}
           value={value}
           onChange={onValue}
+          shown={grouped}
           help={hint ?? undefined}
           inputMode="decimal"
           enterKeyHint={last ? "done" : "next"}

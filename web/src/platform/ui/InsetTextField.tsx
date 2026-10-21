@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, type RefObject } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import { useAutosize } from "./autosize";
 import { Separator } from "./InsetGroup";
 
@@ -10,10 +10,13 @@ import { Separator } from "./InsetGroup";
  *
  * @param onEnter a one-line field's Return, except the Enter that commits an IME composition (Telex).
  * @param inputRef a one-line field's input, for the caller's focus moves (Next to the following field).
+ * @param shown what a one-line field shows of `value` while it is not focused (Kotlin's VisualTransformation, which an
+ *   input cannot do while typing): an amount's digit grouping. Focused, the field shows `value` as typed, and
+ *   `onChange` only ever hands back typed text.
  */
 export function InsetTextField({
   label, value, onChange, multiline, minRows, maxLength, help, placeholder, inputMode, enterKeyHint, autoCapitalize, onEnter, separator,
-  inputRef,
+  inputRef, shown,
 }: {
   label: string;
   value: string;
@@ -30,8 +33,10 @@ export function InsetTextField({
   onEnter?(): void;
   separator?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
+  shown?(value: string): string;
 }) {
   const helpId = useId();
+  const [focused, setFocused] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   useAutosize(area, value);
   const field = {
@@ -55,8 +60,11 @@ export function InsetTextField({
         ) : (
           <input
             {...field}
+            value={shown && !focused ? shown(value) : value}
             ref={inputRef}
             type="text"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
               if (!onEnter || e.key !== "Enter" || e.nativeEvent.isComposing) return;
