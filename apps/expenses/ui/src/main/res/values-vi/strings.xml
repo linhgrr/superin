@@ -45,6 +45,9 @@
     <string name="expenses_tool_budget">Đã xem ngân sách</string>
     <string name="expenses_tool_budget_set">Đã đặt ngân sách</string>
     <string name="expenses_tool_budget_off">Đã tắt một ngân sách</string>
+    <string name="expenses_tool_net_worth">Đã xem tài sản ròng</string>
+    <string name="expenses_tool_account_create">Đã thêm tài khoản</string>
+    <string name="expenses_tool_balance_set">Đã cập nhật số dư</string>
     <string name="expenses_empty_title">Tháng này chưa có khoản chi nào</string>
     <string name="expenses_empty_body">Cứ nhắn cho Superin bạn đã chi gì, hoặc chạm Thêm khoản chi.</string>
     <string name="expenses_vs_previous_up">↑ %1$s so với %2$s</string>

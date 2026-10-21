@@ -46,6 +46,9 @@
     <string name="expenses_tool_budget">Checked your budget</string>
     <string name="expenses_tool_budget_set">Set your budget</string>
     <string name="expenses_tool_budget_off">Turned off a budget</string>
+    <string name="expenses_tool_net_worth">Checked your net worth</string>
+    <string name="expenses_tool_account_create">Added an account</string>
+    <string name="expenses_tool_balance_set">Updated a balance</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>
