@@ -70,7 +70,8 @@ _RECORD_FIELD_CHARS = 2_000
 # and "do not restate" and "never mention" because without them the model narrated the quote
 # or the rule, in English, into a Vietnamese reply
 # (tools/evals/language_drift.py has the numbers). A stored fact that the user speaks a
-# language outvotes even this; memory._merge_prompt is what keeps those from existing.
+# language outvotes even this; memory._merge_prompt keeps those from being stored and
+# FactMemory.recall from reaching this prompt.
 _REPLY_LANGUAGE_RULE = (
     'The user\'s current message begins: "{opening}". Every word of your reply is in the language '
     "that message is written in; do not restate, translate or explain the message. Everything above "

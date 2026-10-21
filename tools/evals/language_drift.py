@@ -8,6 +8,8 @@ unaccented Vietnamese answered with diacritics.
 
     uv run python -m tools.evals.language_drift [--runs 10] [--only CASE ...] [--mongo URI]
 
+Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database.
+
 Each run is a fresh chat (no history), as on prod. Memory merges are switched off so
 the seeded facts stay what every run recalls.
 """
@@ -16,6 +18,7 @@ import argparse
 import asyncio
 import json
 import re
+import sys
 from datetime import timedelta
 
 from httpx import ASGITransport, AsyncClient
@@ -50,9 +53,10 @@ _FACTS_VI = [
     "Người dùng có lời nhắc thanh toán hóa đơn tiền điện vào 9:00 sáng ngày 07/10",
 ]
 
-# (name, recalled facts, message, expected reply language). The first three keep the prod
-# language fact on purpose: they are the bug as found, and stay low after the fix, because no
-# prompt wording outvotes that fact -- the merge prompt stops it existing (see MERGES).
+# (name, stored facts, message, expected reply language). The first three keep the prod
+# language fact on purpose: they are the bug as found. No prompt wording outvotes that fact
+# (0-6/10), so the merge prompt stops it being stored (see MERGES) and recall skips one that
+# is stored anyway, which is what these cases measure now.
 CASES = [
     ("en-expense/en-facts", _FACTS_EN, "Spent $14 on lunch", "en"),
     ("en-reminder/en-facts", _FACTS_EN, "Remind me to call Mom in 2 minutes", "en"),
@@ -166,6 +170,8 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    # Replies are Vietnamese: a Windows console's cp1252 stdout cannot print them.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--mongo", default="mongodb://localhost:27019")
