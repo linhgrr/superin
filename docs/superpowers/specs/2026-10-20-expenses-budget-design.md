@@ -202,7 +202,9 @@ CurrencyBudget {
   - `daily_left = max(0, remaining) / (days_in_M − today.day + 1)`, rounded down to the
     currency's minor unit.
   - From day 7: `projected = spent / today.day × days_in_M` per row, and `pace` = the row
-    with the largest `projected − limit > 0` among rows with `limit > 0`. Before day 7 both
+    with the largest `projected − limit > 0` among rows with `limit > 0` that are not already
+    over (`spent ≤ limit`; an over row shows "Over X" instead), its `over` ceiled to 2
+    significant digits like Suggested (a forecast, shown as "~"). Before day 7 both
     are absent (too little data).
 - **Suggested** (not active): last month's spent per category, **ceil to 2 significant
   digits** (2,740,000 → 2,800,000; 14.37 → 15); 0 for a category with no spending.
