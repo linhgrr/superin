@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from server.main import create_app
-from server.models import NotificationPref, NotifiedEvent, RateCounter, UserApp
+from server.models import Device, NotificationPref, NotifiedEvent, RateCounter, UserApp
 from server.scheduler import scan_once
 from server.sdk import AppContext
 from server.tests.conftest import FIXTURE_APPS, make_settings
@@ -153,3 +153,37 @@ async def test_scanner_binds_app_id_onto_each_trigger_call(demo_app):
     await scan_once(demo_app)
 
     assert seen == ["demo"]
+
+
+async def test_the_scan_gives_triggers_the_users_device_timezone(demo_app):
+    seen: list[str | None] = []
+
+    async def recording(ctx: AppContext) -> list:
+        seen.append(ctx.timezone)
+        return []
+
+    demo_app.state.registry.apps["demo"].triggers.append(recording)
+    await UserApp(user_id="u1", app_id="demo").insert()
+    await Device(user_id="u1", fcm_token="t", locale="vi", timezone="Asia/Ho_Chi_Minh").insert()
+    await UserApp(user_id="u2", app_id="demo").insert()  # no device: no zone
+    await scan_once(demo_app)
+    assert sorted(seen, key=str) == ["Asia/Ho_Chi_Minh", None]
+
+
+async def test_the_scan_reads_no_device_when_no_app_is_left_to_scan(demo_app, monkeypatch):
+    import server.scheduler as scheduler
+
+    looked_up: list[str] = []
+    real = scheduler._user_locale_tz
+
+    async def counting(user_id: str):
+        looked_up.append(user_id)
+        return await real(user_id)
+
+    monkeypatch.setattr(scheduler, "_user_locale_tz", counting)
+    await _install_with_flagged("opted-out", "Quiet")
+    await NotificationPref(user_id="opted-out", app_id="demo", enabled=False).insert()
+    await _install_with_flagged("u1", "Loud")
+    demo_app.state.push = FakePush()
+    await scan_once(demo_app)
+    assert looked_up == ["u1"]  # once, for the user with an app to scan

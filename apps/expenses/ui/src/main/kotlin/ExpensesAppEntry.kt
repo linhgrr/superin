@@ -5,13 +5,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
+import com.superin.platform.sdk.AppNotification
 import com.superin.platform.sdk.AppPrompt
+import com.superin.platform.sdk.NotificationArg
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 
 /** Expenses's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val EXPENSES_ACCENT = AppAccent.Sky
@@ -38,7 +41,7 @@ class ExpensesAppEntry : AppEntry {
         AppPrompt(R.string.expenses_prompt_food, sendNow = true),
     )
 
-    override val dataUse = listOf(R.string.expenses_data_expenses)
+    override val dataUse = listOf(R.string.expenses_data_expenses, R.string.expenses_data_push)
 
     // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
     override fun toolLabel(tool: String): Int? = when (tool) {
@@ -55,6 +58,78 @@ class ExpensesAppEntry : AppEntry {
         "expenses.budget_set" -> R.string.expenses_tool_budget_set
         "expenses.budget_off" -> R.string.expenses_tool_budget_off
         else -> null
+    }
+
+    /**
+     * Budget pushes. The keys are `apps/expenses/service/triggers.py`'s data: the server sends numbers and
+     * keys, never a sentence, and this words them in the device's language. An empty value is an absent
+     * one; a push missing a number it needs is dropped rather than shown with a hole in it.
+     */
+    override fun notification(data: Map<String, String>, locale: Locale): AppNotification? {
+        fun text(key: String) = data[key]?.takeIf { it.isNotBlank() }
+
+        fun money(key: String): NotificationArg? {
+            val amount = text(key)?.takeIf { it.toBigDecimalOrNull() != null } ?: return null
+            val currency = text("currency") ?: return null
+            return NotificationArg.Text(formatMoney(amount, currency, locale))
+        }
+
+        // A custom category is named by the user's own words, a default (or a vanished key) by a resource.
+        fun label(key: String, name: String): NotificationArg? {
+            text(name)?.let { return NotificationArg.Text(it) }
+            val default = DefaultCategory.of(text(key) ?: return null) ?: DefaultCategory.Other
+            return NotificationArg.Res(default.label)
+        }
+
+        fun warning(titleRes: Int, bodyRes: Int, vararg body: String): AppNotification? {
+            val args = body.map { money(it) ?: return null }
+            val category = label("category", "categoryName") ?: return null
+            return AppNotification(titleRes, bodyRes, bodyArgs = args, titleArgs = listOf(category))
+        }
+
+        fun recap(): AppNotification? {
+            val week = money("weekSpent") ?: return null
+            val previous = money("previousWeekSpent") ?: return null
+            val daily = money("dailyLeft")
+            val near = label("nearCategory", "nearCategoryName")?.takeIf { text("nearCategory") != null }
+            val percent = text("nearPercent")?.takeIf { it.toIntOrNull() != null }
+            val (bodyRes, rest) = when {
+                daily != null && near != null && percent != null ->
+                    R.string.expenses_push_recap_body_near to listOf(daily, near, NotificationArg.Text(percent))
+                daily != null -> R.string.expenses_push_recap_body_daily to listOf(daily)
+                else -> R.string.expenses_push_recap_body to emptyList()
+            }
+            return AppNotification(
+                R.string.expenses_push_recap_title,
+                bodyRes,
+                bodyArgs = listOf(week, previous) + rest,
+            )
+        }
+
+        return when (data["type"]) {
+            "expenses_budget_pace" -> warning(
+                R.string.expenses_push_pace_title,
+                R.string.expenses_push_pace_body,
+                "projectedOver",
+                "dailyLeft",
+                "limit",
+            )
+            "expenses_budget_80" -> warning(
+                R.string.expenses_push_80_title,
+                R.string.expenses_push_80_body,
+                "spent",
+                "limit",
+                "dailyLeft",
+            )
+            "expenses_budget_full" -> warning(
+                R.string.expenses_push_full_title,
+                R.string.expenses_push_full_body,
+                "spent",
+                "limit",
+            )
+            "expenses_weekly_recap" -> recap()
+            else -> null
+        }
     }
 
     @Composable

@@ -4,7 +4,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from server.sdk import AppContext
 
-from .budgets import active_limits, resolve, versions
+from .budgets import active_currencies, resolve, versions
 from .categories import user_categories
 from .models import BudgetPace, BudgetRow, CategoryTotal, CurrencyBudget, CurrencyTotal, Expense
 
@@ -89,6 +89,12 @@ def days_in(month: str) -> int:
     return calendar.monthrange(year, mon)[1]
 
 
+def per_day_left(left: Decimal, currency: str, today: date) -> Decimal:
+    """What is left (never below 0) over the month's remaining days, today included, floored to the minor unit."""
+    days = days_in(month_of(today)) - today.day + 1
+    return (max(left, Decimal(0)) / days).quantize(minor_unit(currency), ROUND_FLOOR)
+
+
 def ceil2(amount: Decimal) -> Decimal:
     """Up to two significant digits (spec §2.4): 2,740,000 -> 2,800,000; 14.37 -> 15; 0 stays 0."""
     if amount <= 0:
@@ -114,7 +120,7 @@ def currency_budgets(
     spent = {t.currency: t for t in current}
     before = {t.currency: t for t in previous}
     codes = set(spent) | set(before)
-    codes |= {v.currency for v in budget_versions if active_limits(budget_versions, v.currency, month) is not None}
+    codes |= active_currencies(budget_versions, month)
     return [
         _currency_budget(
             month, keys, code, spent.get(code), before.get(code), resolve(budget_versions, code, month), today
@@ -170,9 +176,7 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
         total_spent=total_spent,
         remaining=remaining,
         rows=rows,
-        daily_left=(max(remaining, Decimal(0)) / (days - today.day + 1)).quantize(unit, ROUND_FLOOR)
-        if current
-        else None,
+        daily_left=per_day_left(remaining, currency, today) if current else None,
         # A forecast, said as "~1.3M": two significant digits, rounded up.
         pace=BudgetPace(category=worst.category, over=ceil2(worst.projected - worst.limit)) if worst else None,
     )

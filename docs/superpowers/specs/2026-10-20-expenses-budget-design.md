@@ -311,17 +311,36 @@ comes first. A 0 limit sends nothing (the user planned no spending there; the sc
 it as over). Params: `currency, category, categoryName, categoryEmoji, spent, limit,
 projectedOver, dailyLeft` as strings.
 
+Amended in plan 3:
+- `dailyLeft` is the **category's**: `max(0, limit − spent) / days left`, floored. The body reads
+  "17k a day keeps you within 3M", and 3M is that category's limit.
+- `projectedOver` is ceiled to 2 significant digits, as `pace.over` is.
+- Full events go out before early ones, because the daily quota ends the scan.
+
 **Sunday recap:** local Sunday, 19:00–21:00, and at least one expense in the last 14 days →
 key `recap:{ISO year-week}`, type `expenses_weekly_recap`, `compose=True` (the agent writes
 it; the templated `type`+`params` are the fallback). Params: `currency` (the one with an
 active budget, else the most spent this week), `weekSpent`, `previousWeekSpent`,
 `dailyLeft`, `nearCategory` (the highest ratio ≥ 80%, or "").
 
+Amended in plan 3:
+- "Most spent" counts expenses, not amounts, because two currencies' amounts do not compare.
+- The recap also carries `nearCategoryName` (same "" rule) and `nearPercent` (a floored
+  integer), so the template fallback can name the category.
+- In plan 3 the recap is templated (`compose=False`): the clients word it from `type`+`params`.
+  Letting the agent compose it waits for a report path for AI text in pushes; the Play AI-content
+  report covers chat messages only.
+
 ### 5.3 Clients
 
 `AppEntry.notification(data)` on Android and the web entry map the four types to EN/VI
 title and body (`chat-push.html` ③), e.g. "Food is going fast" / "At this pace you'll go
 ~1.3M over. 17k a day keeps you within 3M." Tapping opens Expenses on the current month.
+
+Amended in plan 3: the platform's `AppNotification` (Android and web) gains `titleArgs`, and every
+argument becomes text or one of the plugin's own string resources (`NotificationArg`). Only the
+client knows a default category's label in the user's language, and `notification()` has no
+Context. `notification(data, locale)` also receives the locale to format amounts in.
 
 ## 6. Tests that matter
 
@@ -360,6 +379,12 @@ Gates via `tools/local/gate.sh` while Actions is blocked.
 - Plan 1 ships the server with `CUSTOM_CATEGORIES = False`: old Android builds never see a
   key outside the 7 defaults. The constant flips to True only after the owner uploads an
   Android build containing plan 1 and it is live on the Play track in use.
+- Amended in plan 3: the server ships with `BUDGET_PUSHES = False` in
+  `apps/expenses/service/triggers.py`, and `budget_events` returns `[]` while it is off. An Android
+  build without `ExpensesAppEntry.notification` shows a budget push as an empty "Superin" notice and
+  still burns the month's dedup key. The switch flips to True once the build with
+  `ExpensesAppEntry.notification` is live on the Play track in use, and is deleted once no older build
+  is in use.
 - No tag and no Play upload without the owner's word (standing rule).
 - Privacy page (`server/legal/privacy.html` §"Data we collect", EN + VI): the expenses
   line adds "your expense categories and the monthly budgets you set".

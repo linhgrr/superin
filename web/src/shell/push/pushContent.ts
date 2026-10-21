@@ -1,16 +1,19 @@
+import { expensesNotification } from "@/apps/expenses/expensesLogic";
 import { remindersNotification } from "@/apps/reminders/remindersLogic";
 import { todoNotification } from "@/apps/todo/todoLogic";
-import type { AppNotification } from "@/platform/AppEntry";
+import type { AppNotification, NotificationArg } from "@/platform/AppEntry";
 import { routeOf } from "@/platform/routes";
-import type { Translator } from "@/platform/strings";
+import type { Locale, Translator } from "@/platform/strings";
 
-export type Notifier = (data: Readonly<Record<string, string>>) => AppNotification | null;
+export type Notifier = (data: Readonly<Record<string, string>>, locale: Locale) => AppNotification | null;
 
 /**
  * Each bundled plugin's push builder, by app id: what AppRegistry's entries hand NotificationPresenter, without the
  * React every AppEntry carries, so the service worker can bundle it. pushContent.test.ts pins it to BUNDLED.
  */
-export const NOTIFIERS: Readonly<Record<string, Notifier>> = { reminders: remindersNotification, todo: todoNotification };
+export const NOTIFIERS: Readonly<Record<string, Notifier>> = {
+  expenses: expensesNotification, reminders: remindersNotification, todo: todoNotification,
+};
 
 /** What one push shows (NotificationPresenter.Content). A null route opens the app where it is. */
 export type PushContent = { title: string; body: string | null; route: string | null };
@@ -31,12 +34,16 @@ export const fallbackContent = (t: Translator["t"]): PushContent => ({
   route: null,
 });
 
-/** NotificationPresenter.resolve: a composed message verbatim, else the plugin's own builder, else the fallback. */
+/**
+ * NotificationPresenter.resolve: a composed message verbatim, else the plugin's own builder, else the fallback. The
+ * builder gets the translator's locale, and an argument that is one of the plugin's string keys reads in it.
+ */
 export function pushContent(
   data: Readonly<Record<string, string>>,
-  t: Translator["t"],
+  translator: Translator,
   notifiers: Readonly<Record<string, Notifier>> = NOTIFIERS,
 ): PushContent {
+  const { t, locale } = translator;
   if (data.type === "agent_message") {
     // Already localized by the agent and shown verbatim; the composed path always opens Chat. A blank body is
     // no body, as Android skips setContentText for it.
@@ -47,8 +54,13 @@ export function pushContent(
     };
   }
   const appId = data.app_id;
-  const n = appId !== undefined && Object.hasOwn(notifiers, appId) ? notifiers[appId](data) : null;
+  const n = appId !== undefined && Object.hasOwn(notifiers, appId) ? notifiers[appId](data, locale) : null;
+  const arg = (a: NotificationArg) => (typeof a === "string" ? a : t(a.key));
   return appId !== undefined && n
-    ? { title: t(n.titleKey), body: t(n.bodyKey, ...n.bodyArgs), route: routeOf(appId, n.params) }
+    ? {
+        title: t(n.titleKey, ...(n.titleArgs ?? []).map(arg)),
+        body: t(n.bodyKey, ...n.bodyArgs.map(arg)),
+        route: routeOf(appId, n.params),
+      }
     : fallbackContent(t);
 }

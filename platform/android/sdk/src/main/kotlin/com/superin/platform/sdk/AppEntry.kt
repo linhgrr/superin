@@ -7,14 +7,23 @@ import androidx.compose.ui.res.stringResource
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
+import java.util.Locale
 
 class PlatformContext(val http: PlatformHttp)
+
+/** One argument of a push's title or body: text as it is, or one of the plugin's own strings (a default
+ *  category's label, say), which only the client can put in the user's language. */
+sealed interface NotificationArg {
+    data class Text(val value: String) : NotificationArg
+    data class Res(@StringRes val id: Int) : NotificationArg
+}
 
 data class AppNotification(
     @StringRes val titleRes: Int,
     @StringRes val bodyRes: Int,
-    val bodyArgs: List<String> = emptyList(),
+    val bodyArgs: List<NotificationArg> = emptyList(),
     val params: Map<String, String> = emptyMap(),
+    val titleArgs: List<NotificationArg> = emptyList(),
 )
 
 /**
@@ -115,8 +124,12 @@ interface AppEntry {
     @StringRes
     fun toolLabel(tool: String): Int? = null
 
-    /** Resolves this plugin's machine-readable push payload into local resources and route params. */
-    fun notification(data: Map<String, String>): AppNotification? = null
+    /**
+     * Resolves this plugin's machine-readable push payload into local resources and route params.
+     *
+     * @param locale the language the shell shows the push in, for formatting amounts.
+     */
+    fun notification(data: Map<String, String>, locale: Locale): AppNotification? = null
 
     /**
      * This app's card for one of its results in chat (spec §3), built on

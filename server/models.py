@@ -201,7 +201,11 @@ class Device(Document):
 
     class Settings:
         name = "devices"
-        indexes = [IndexModel([("fcm_token", 1)], unique=True)]
+        indexes = [
+            IndexModel([("fcm_token", 1)], unique=True),
+            # The scheduler's latest-device read (_user_locale_tz), once per scanned user.
+            IndexModel([("user_id", 1), ("updated_at", -1)]),
+        ]
 
 
 class NotificationPref(Document):
