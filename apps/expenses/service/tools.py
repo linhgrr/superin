@@ -34,14 +34,16 @@ from .models import (
 )
 
 _CURRENCY = (
-    " currency is the ISO 4217 code of the currency the user named in this message."
-    " currency_evidence is the amount with its currency exactly as the user typed it, such as"
-    ' "$14", "14 usd", "14 dollars", "50.000d" or "50k dong", or the user\'s own answer when you'
-    " asked which currency. A currency is named only by its sign, its code or its name: a trailing"
-    " k means thousand, not a currency, and what you know about the user is not something they"
-    " typed. If this message names no currency, do not call this tool: ask the user which"
-    " currency -- never guess -- then call it with their answer as currency_evidence."
-    " The result ask_currency means the same: ask."
+    " Pass currency and currency_evidence only when the user named a currency in this message:"
+    " currency is its ISO 4217 code and currency_evidence the amount with its currency exactly as"
+    ' the user typed it, such as "$14", "14 usd", "14 dollars", "50.000d" or "50k dong", or the'
+    " user's own answer when you asked which currency. A currency is named only by its sign, its"
+    " code or its name: a trailing k means thousand, not a currency, and what you know about the"
+    " user is not something they typed -- never guess one. When the message names none, leave both"
+    " out: the server logs it in the currency all of the user's recent expenses are in, and the"
+    " result says currency_assumed. The result ask_currency means their recent expenses do not"
+    " settle it: ask which currency with an open question naming the options in used (such as"
+    ' "VND or USD?"), never a yes/no question, then call again with their answer as currency_evidence.'
 )
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
@@ -95,6 +97,19 @@ def _names_currency(evidence: str, message: str | None, currency: str) -> bool:
         _NAMES_A_CURRENCY.search(plain)
         or re.search(rf"(?:(?<![a-z])|(?<=\dk)){re.escape(currency.casefold())}(?![a-z])", plain)
     )
+
+
+# How many of the user's latest expenses decide the currency an unnamed amount is in.
+USUAL_CURRENCY_OF = 20
+
+
+async def _recent_currencies(ctx: AppContext) -> list[str]:
+    """The currencies of the user's latest expenses, most used first; a tie goes to the most recent."""
+    rows = await ctx.repo(Expense).find().sort(-Expense.id).limit(USUAL_CURRENCY_OF).to_list()
+    counts: dict[str, int] = {}
+    for r in rows:  # newest first, so dict order breaks ties by recency
+        counts[r.currency] = counts.get(r.currency, 0) + 1
+    return sorted(counts, key=lambda code: -counts[code])
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -156,14 +171,23 @@ def _month(ctx: AppContext, month: str | None) -> str | None:
 async def expenses_log(
     ctx: AppContext,
     amount: Amount,
-    currency: Currency,
-    currency_evidence: str,
     title: ExpenseTitle,
     category: CategoryRef,
+    currency: Currency | None = None,
+    currency_evidence: str | None = None,
     spent_on: date | None = None,
 ) -> dict:
-    if not _names_currency(currency_evidence, ctx.user_message, currency):
-        return {"error": "ask_currency"}
+    named = (
+        currency is not None
+        and currency_evidence is not None
+        and _names_currency(currency_evidence, ctx.user_message, currency)
+    )
+    if not named:
+        # Not typed, so not the model's pick either: the currency every recent expense is in, else ask.
+        used = await _recent_currencies(ctx)
+        if len(used) != 1:
+            return {"error": "ask_currency", "used": used}
+        currency = used[0]
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}
     day = spent_on or _today(ctx)
@@ -176,6 +200,8 @@ async def expenses_log(
         amount=amount, currency=currency, title=title, category=row.key, spent_on=day
     )
     out = _row(expense)
+    if not named:
+        out["currency_assumed"] = True
     out["display"] = await _card(ctx, expense, "logged", row)
     return out
 

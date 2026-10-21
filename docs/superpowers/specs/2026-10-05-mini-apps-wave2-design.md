@@ -22,7 +22,9 @@ screen. The Play pitch is "Delete those apps. Just text one.", and the v3 store 
   Habits A (habit cards + detail sheet), Shopping B (grouped by aisle), Journal B (mood
   trend line).
 - Habits: a check-in with no matching habit **creates the habit and checks it in**.
-- Expenses: when the message names no currency, the agent **asks**. It never guesses.
+- Expenses: when the message names no currency, the agent never guesses. Amended 2026-10-21, after a log needed three rounds of questions:
+  - The server uses the currency that all of the user's last 20 expenses are in.
+  - When those mix currencies, or when there are none yet, the agent **asks**. It asks an open question that names the options, never a yes/no one, so that the answer itself names the currency.
 - Journal: the entry text is the user's **verbatim** words.
 
 ## 1. Shared conventions (all four apps)
