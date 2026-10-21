@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, Tool
 from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
-from server.agent.api import chat
+from server.agent.api import chat, drain_chat_turns
 from server.agent.models import AgentAction, Conversation, Message, Report
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
@@ -352,10 +352,9 @@ async def test_a_client_disconnect_does_not_stop_the_turn(clean_db):
 
         await asyncio.wait_for(response({"type": "http"}, receive, send), timeout=5)
 
-        async def replied():
-            return await Message.find_one(Message.user_id == "d1", Message.role == "assistant") is not None
-
-        await _wait_for(replied)
+        # Wait for the turn itself, not for its reply: the reply is stored before the turn's
+        # AgentAction rows, so polling for it raced those inserts under a loaded full suite.
+        await drain_chat_turns()
         reply = await Message.find_one(Message.user_id == "d1", Message.role == "assistant")
         assert reply.content == "Logged"
         assert [r.tool for r in reply.tool_calls] == ["demo.echo"]
