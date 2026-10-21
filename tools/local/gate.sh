@@ -58,7 +58,9 @@ case "${1:-all}" in
   backend) backend ;;
   android) android ;;
   web) web ;;
-  all) backend && android && web ;;
+  # Separate commands, never `backend && android && web`: a function called inside an && list runs with
+  # set -e switched off, so a failing step neither stops it nor fails the gate.
+  all) backend; android; web ;;
   *) echo "usage: $0 [backend|android|web|all]"; exit 2 ;;
 esac
 step "gate passed: ${1:-all}"
