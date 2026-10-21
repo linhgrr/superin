@@ -180,7 +180,7 @@ test("delete then restore puts the same row back under its id", async () => {
   expect(content(c).items.map((i) => i.id)).toEqual(["id1"]);
 });
 
-test("the month carries the user's categories and the switch", async () => {
+test("the month carries the user's categories and whether new ones are allowed", async () => {
   const { http } = await fakeHttp(() => json(200, { ...page([]), custom_categories: false }));
   const c = new ExpensesController(createExpensesApi(http), clock);
   c.refresh();
@@ -199,7 +199,7 @@ test("a month from a server without categories reads as none, with adding off", 
   expect(content(c).customCategories).toBe(false);
 });
 
-test("deleting a category hands back DELETE's body, and restoring posts exactly it", async () => {
+test("deleting a category hands back what DELETE returned, and restoring sends exactly that", async () => {
   const log: string[] = [];
   const { http } = await fakeHttp(async (req) => {
     log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
@@ -220,7 +220,7 @@ test("deleting a category hands back DELETE's body, and restoring posts exactly 
   expect(log.filter((l) => l.startsWith("GET"))).toHaveLength(3);
 });
 
-test("creating a category hands the row to onCreated; editing sends both fields, nulls included", async () => {
+test("creating a category hands the new row to onCreated, then the month reloads", async () => {
   const log: string[] = [];
   const { http } = await fakeHttp(async (req) => {
     log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
@@ -233,6 +233,18 @@ test("creating a category hands the row to onCreated; editing sends both fields,
   c.createCategory({ name: "Pets", emoji: null }, (row) => (made = row));
   await flush();
   expect(made!.key).toBe("c9");
+  expect(log.filter((l) => l.startsWith("GET"))).toHaveLength(2);
+});
+
+test("editing sends both fields, nulls included, so a reset reaches the server", async () => {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
+    return req.method === "GET" ? json(200, page([])) : json(200, { key: "food", name: null, emoji: null, is_default: true });
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
   c.updateCategory("food", { name: null, emoji: null });
   await flush();
   expect(log).toContain('PUT /v1/apps/expenses/categories/food {"name":null,"emoji":null}');

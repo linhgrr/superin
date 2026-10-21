@@ -3,7 +3,7 @@ import type { components } from "@/generated/api";
 import { makeTranslator } from "@/platform/strings";
 import type { CategoryOut } from "./expensesApi";
 import {
-  categoryDeletedText, categoryPillText, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
+  categoryDeletedText, categoryPillText, DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
   expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, lookOf, nextEmoji, relativeDay, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -34,6 +34,15 @@ test("relative day", () => {
   expect(relativeDay("2026-10-03", "2026-10-05")).toBe("other");
   expect(relativeDay("2026-10-06", "2026-10-05")).toBe("other");
 });
+test("every seeded category maps to its own entry, and a custom key to none", () => {
+  for (const key of DEFAULT_KEYS) {
+    expect(defaultLabelKey(key)).toBe(`expenses_category_${key}`);
+    expect(defaultIcon(key)).toBe(`expenses_ic_${key}`);
+  }
+  // A custom key is no default: it reads through Other's label and glyph.
+  expect(defaultLabelKey("c1a2b3c4")).toBe("expenses_category_other");
+  expect(defaultIcon("c1a2b3c4")).toBe("expenses_ic_other");
+});
 // ExpenseCategoryTest.kt
 const cats: CategoryOut[] = [
   { key: "food", name: null, emoji: null, is_default: true },
@@ -42,13 +51,38 @@ const cats: CategoryOut[] = [
 ];
 const t = (key: string) => `t:${key}`;
 
-test("lookOf: a default reads its label and glyph, a custom its name and emoji", () => {
-  expect(lookOf("food", cats, t)).toEqual({ label: "t:expenses_category_food", emoji: null, icon: "expenses_ic_food" });
-  expect(lookOf("c1a2b3c4", cats, t)).toEqual({ label: "Coffee", emoji: "☕", icon: "expenses_ic_other" });
+// The Kotlin file's own list, so each title below asserts the same fixture.
+const kcats: CategoryOut[] = [
+  { key: "food", name: "Eating out", emoji: "🍜", is_default: true },
+  { key: "bills", name: null, emoji: null, is_default: true },
+  { key: "c1", name: "Coffee", emoji: "☕", is_default: false },
+  { key: "c2", name: "Pets", emoji: null, is_default: false },
+  { key: "other", name: null, emoji: null, is_default: true },
+];
+
+test("a renamed default shows its own name and emoji", () => {
+  expect(lookOf("food", kcats, t)).toEqual({ label: "Eating out", emoji: "🍜", icon: "expenses_ic_food" });
 });
 
-test("lookOf: a key missing from the list reads as Other, as the user named it", () => {
-  expect(lookOf("gone", cats, t)).toEqual({ label: "Misc", emoji: null, icon: "expenses_ic_other" });
+test("an untouched default reads as its own label and glyph", () => {
+  expect(lookOf("bills", kcats, t)).toEqual({ label: "t:expenses_category_bills", emoji: null, icon: "expenses_ic_bills" });
+});
+
+test("a custom category with an emoji shows both", () => {
+  expect(lookOf("c1", kcats, t)).toEqual({ label: "Coffee", emoji: "☕", icon: "expenses_ic_other" });
+});
+
+test("a custom category without an emoji takes Other's glyph", () => {
+  expect(lookOf("c2", kcats, t)).toEqual({ label: "Pets", emoji: null, icon: "expenses_ic_other" });
+});
+
+test("a key missing from the list reads as Other", () => {
+  expect(lookOf("gone", kcats, t)).toEqual({ label: "t:expenses_category_other", emoji: null, icon: "expenses_ic_other" });
+});
+
+test("a key missing from the list reads as Other as the user named it", () => {
+  const renamedOther = [...kcats.slice(0, -1), { key: "other", name: "Misc", emoji: "📦", is_default: true }];
+  expect(lookOf("gone", renamedOther, t)).toEqual({ label: "Misc", emoji: "📦", icon: "expenses_ic_other" });
 });
 
 // Not in the Kotlin file: a list with no Other (nothing loaded yet) still reads, by the default's own label.
@@ -59,7 +93,8 @@ test("lookOf with no Other in the list reads a default by its label and anything
   expect(defaultIcon("health")).toBe("expenses_ic_health");
 });
 
-test("firstGrapheme keeps one emoji, flags and skin tones whole", () => {
+// CategoriesSheetTest.kt firstGrapheme
+test("firstGrapheme keeps one emoji whole", () => {
   expect(firstGrapheme("☕🍜")).toBe("☕");
   expect(firstGrapheme("👍🏽x")).toBe("👍🏽");
   expect(firstGrapheme("🇻🇳")).toBe("🇻🇳");
@@ -67,7 +102,7 @@ test("firstGrapheme keeps one emoji, flags and skin tones whole", () => {
 });
 
 // CategoriesSheetTest.kt nextEmoji
-test("a second emoji replaces the first, typed before or after it, and clearing empties the field", () => {
+test("typing a second emoji replaces the first", () => {
   expect(nextEmoji("", "☕")).toBe("☕");
   expect(nextEmoji("☕", "☕🍜")).toBe("🍜");
   expect(nextEmoji("☕", "🍜☕")).toBe("🍜");
@@ -75,7 +110,7 @@ test("a second emoji replaces the first, typed before or after it, and clearing 
   expect(nextEmoji("☕", "☕")).toBe("☕");
 });
 
-test("expenseCardOf reads the category's name and emoji, empty as null, and old cards without them", () => {
+test("a card carries the category's own name and emoji, and an older card without them still parses", () => {
   const base = { expenseId: "e1", amount: "14", currency: "USD", category: "c1a2b3c4", spentOn: "2026-10-05", monthTotal: "14", event: "logged" };
   const card = { app_id: "expenses", title: "Latte", params: { ...base, categoryName: "Coffee", categoryEmoji: "☕" } };
   expect(expenseCardOf(card)).toMatchObject({ categoryKey: "c1a2b3c4", categoryName: "Coffee", categoryEmoji: "☕" });
@@ -84,7 +119,7 @@ test("expenseCardOf reads the category's name and emoji, empty as null, and old 
   expect(expenseCardOf({ ...card, params: base })).toMatchObject({ categoryName: null, categoryEmoji: null });
 });
 
-test("the card's category pill leads with the category's emoji, and a default's or a blank one is left out", () => {
+test("the category pill leads with the category's emoji, and a blank emoji is left out", () => {
   const base = { expenseId: "e1", amount: "60000", currency: "VND", category: "c1a2b3c4", spentOn: "2026-10-21", monthTotal: "60000" };
   const card = expenseCardOf({ app_id: "expenses", title: "Cà phê", params: { ...base, categoryName: "Cà phê", categoryEmoji: "☕" } })!;
   expect(categoryPillText(card, "Cà phê")).toBe("☕ Cà phê");
@@ -98,7 +133,7 @@ test("every tool in tools.py has a label", () => {
   }
 });
 
-// ExpensesScreenTest.kt: the category Undo snackbar's text.
+// ExpensesScreen.kt deleteCategory: the Undo snackbar's text.
 test("deleting an empty category says so, and one with expenses says how many moved to Other by its current name", () => {
   const en = makeTranslator("en");
   const deleted = (moved: number) => ({
@@ -115,8 +150,9 @@ test("deleting an empty category says so, and one with expenses says how many mo
 });
 
 // ExpenseEditorTest.kt ExpenseDraft.of
-test("an expense whose category left the list opens on Other, and an empty list keeps its key", () => {
+test("an expense opens on its own category, or on Other when that one is gone", () => {
   const row = { id: "e1", amount: "14", currency: "USD", title: "Lunch", category: "gone", spent_on: day, created_at: "x" };
+  expect(draftOf({ ...row, category: "food" }, cats).category).toBe("food");
   expect(draftOf(row, cats).category).toBe("other");
   expect(draftOf({ ...row, category: "c1a2b3c4" }, cats).category).toBe("c1a2b3c4");
   expect(draftOf(row, []).category).toBe("gone");
@@ -134,6 +170,11 @@ test("amounts format exactly, in the app language, rounding half to even", () =>
 });
 
 // ExpenseEditorTest.kt
+test("a draft keeps the category key, a custom one included", () => {
+  const draft: ExpenseDraft = { amount: "3", currency: "USD", title: "Latte", category: "c1a2b3c4", day };
+  expect(draftToInput(draft).category).toBe("c1a2b3c4");
+  expect(draftToUpdate(draft).category).toBe("c1a2b3c4");
+});
 test("a blank amount, a zero, three decimals or a missing title cannot be saved", () => {
   expect(draftValid(ok)).toBe(true);
   for (const bad of [{ amount: "" }, { amount: "0" }, { amount: "1.234" }, { amount: "abc" }, { title: "  " }, { title: "x".repeat(121) }]) {
