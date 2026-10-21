@@ -25,9 +25,8 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
     # Gate before partition: no model or kill-switch off → every event is templated.
     compose_available = model is not None and settings.notify_compose_enabled
     entitled = {loaded.manifest.id for loaded in await entitled_apps(app.state, user_id)}
-    # Triggers read the user's local time (a budget push waits for 08:00); the device's zone is the one known.
-    _, timezone = await _user_locale_tz(user_id)
-    ctx = AppContext(user_id=user_id, timezone=timezone)
+    # Built on the first app left to scan, so a user with none costs no device lookup.
+    ctx: AppContext | None = None
     composed: list[tuple[str, TriggerEvent]] = []
 
     for app_id, loaded in trigger_apps.items():
@@ -39,6 +38,10 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
         except Exception:
             logger.exception("scheduler_preference_lookup_failed", user_id=user_id, app_id=app_id)
             continue
+        if ctx is None:
+            # Triggers read the user's local time (a budget push waits for 08:00); the device's zone is the one known.
+            _, timezone = await _user_locale_tz(user_id)
+            ctx = AppContext(user_id=user_id, timezone=timezone)
 
         for trigger in loaded.triggers:
             try:
