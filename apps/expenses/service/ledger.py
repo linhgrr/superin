@@ -1,9 +1,12 @@
+import calendar
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from server.sdk import AppContext
 
-from .models import CategoryTotal, CurrencyTotal, Expense
+from .budgets import active_limits, resolve, versions
+from .categories import user_categories
+from .models import BudgetPace, BudgetRow, CategoryTotal, CurrencyBudget, CurrencyTotal, Expense
 
 
 def month_range(month: str) -> tuple[date, date]:
@@ -49,3 +52,141 @@ async def totals(ctx: AppContext, month: str) -> list[CurrencyTotal]:
         )
         for currency, cats in sorted(by_currency.items())
     ]
+
+
+# ISO 4217 currencies with no minor unit. ponytail: a fixed list; one missing here only shows two decimals.
+_ZERO_DECIMAL = frozenset(
+    [
+        "BIF",
+        "CLP",
+        "DJF",
+        "GNF",
+        "ISK",
+        "JPY",
+        "KMF",
+        "KRW",
+        "PYG",
+        "RWF",
+        "UGX",
+        "UYI",
+        "VND",
+        "VUV",
+        "XAF",
+        "XOF",
+        "XPF",
+    ]
+)
+# Before this day of the month there is too little spending to project from (spec §2.4).
+PACE_FROM_DAY = 7
+
+
+def minor_unit(currency: str) -> Decimal:
+    return Decimal(1) if currency in _ZERO_DECIMAL else Decimal("0.01")
+
+
+def days_in(month: str) -> int:
+    year, mon = map(int, month.split("-"))
+    return calendar.monthrange(year, mon)[1]
+
+
+def ceil2(amount: Decimal) -> Decimal:
+    """Up to two significant digits (spec §2.4): 2,740,000 -> 2,800,000; 14.37 -> 15; 0 stays 0."""
+    if amount <= 0:
+        return Decimal(0)
+    quantum = Decimal(1).scaleb(amount.adjusted() - 1)
+    # quantize to at least units, so 2.8E+6 is written 2800000.
+    return ((amount / quantum).to_integral_value(ROUND_CEILING) * quantum).quantize(min(quantum, Decimal(1)))
+
+
+def currency_budgets(
+    month: str,
+    keys: list[str],
+    current: list[CurrencyTotal],
+    previous: list[CurrencyTotal],
+    budget_versions: list,
+    today: date | None,
+) -> list[CurrencyBudget]:
+    """Every currency the month has spending in, last month had spending in, or with an active budget:
+    the month against its budget, or last month's spending as the suggestion (spec §2.4, plan 2 deviation 1).
+    `keys` are the user's categories in their order; `today` is the user's local date, None off the
+    current month or when unknown."""
+    spent = {t.currency: t for t in current}
+    before = {t.currency: t for t in previous}
+    codes = set(spent) | set(before)
+    codes |= {v.currency for v in budget_versions if active_limits(budget_versions, v.currency, month) is not None}
+    return [
+        _currency_budget(
+            month, keys, code, spent.get(code), before.get(code), resolve(budget_versions, code, month), today
+        )
+        for code in sorted(codes)
+    ]
+
+
+def _by_key(total: CurrencyTotal | None) -> dict[str, Decimal]:
+    return {c.category: c.total for c in total.by_category} if total else {}
+
+
+def _currency_budget(month, keys, currency, total, previous, version, today) -> CurrencyBudget:
+    total_spent = total.total if total else Decimal(0)
+    spent = _by_key(total)
+    if version is None or version.limits is None:
+        before = _by_key(previous)
+        return CurrencyBudget(
+            currency=currency,
+            active=False,
+            total_limit=Decimal(0),
+            total_spent=total_spent,
+            remaining=Decimal(0),
+            rows=[],
+            suggested={k: ceil2(before.get(k, Decimal(0))) for k in keys},
+        )
+    unit = minor_unit(currency)
+    limits = {k: version.limits.get(k, Decimal(0)) for k in keys}
+    total_limit = sum(limits.values(), Decimal(0))
+    remaining = total_limit - total_spent
+    current = today is not None and month_of(today) == month
+    days = days_in(month)
+    projecting = current and today.day >= PACE_FROM_DAY
+    rows = [
+        BudgetRow(
+            category=k,
+            limit=limits[k],
+            spent=spent.get(k, Decimal(0)),
+            projected=(spent.get(k, Decimal(0)) / today.day * days).quantize(unit) if projecting else None,
+        )
+        for k in keys
+    ]
+    overs = [r for r in rows if r.projected is not None and r.limit > 0 and r.projected > r.limit]
+    worst = max(overs, key=lambda r: r.projected - r.limit, default=None)
+    return CurrencyBudget(
+        currency=currency,
+        active=True,
+        from_month=version.from_month,
+        total_limit=total_limit,
+        total_spent=total_spent,
+        remaining=remaining,
+        rows=rows,
+        daily_left=(max(remaining, Decimal(0)) / (days - today.day + 1)).quantize(unit, ROUND_FLOOR)
+        if current
+        else None,
+        pace=BudgetPace(category=worst.category, over=worst.projected - worst.limit) if worst else None,
+    )
+
+
+async def month_budgets(
+    ctx: AppContext,
+    month: str,
+    today: date | None,
+    current: list[CurrencyTotal] | None = None,
+    previous: list[CurrencyTotal] | None = None,
+) -> list[CurrencyBudget]:
+    """currency_budgets over the user's data. A caller that already summed the months passes them."""
+    keys = [r.key for r in await user_categories(ctx)]
+    return currency_budgets(
+        month,
+        keys,
+        current if current is not None else await totals(ctx, month),
+        previous if previous is not None else await totals(ctx, previous_month(month)),
+        await versions(ctx),
+        today,
+    )

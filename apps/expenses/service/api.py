@@ -83,6 +83,7 @@ async def read_month(month: Annotated[str, Query(pattern=MONTH_PATTERN)], ctx: A
         previous_totals=await totals(ctx, previous_month(month)),
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
+        budgets=[],
     )
 
 
