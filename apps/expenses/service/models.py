@@ -303,6 +303,10 @@ class SnapshotRow(BaseModel):
     balance: Balance
 
 
+# ponytail: about 10 years of daily snapshots; a restore body is the client's word, so it is bounded.
+SNAPSHOT_CAP = 3700
+
+
 class AccountDeleted(BaseModel):
     """What DELETE /accounts/{id} answers and the only body its restore takes (spec §3). Every field required: it is
     both a response and a request body."""
@@ -312,7 +316,7 @@ class AccountDeleted(BaseModel):
     # Kept on restore, so the account comes back in its place in the list.
     created_at: UtcMillis
     # Oldest first. ponytail: the whole history goes to the client for Undo, as a category's moved ids do.
-    snapshots: Annotated[list[SnapshotRow], Field(min_length=1)]
+    snapshots: Annotated[list[SnapshotRow], Field(min_length=1, max_length=SNAPSHOT_CAP)]
 
 
 class MonthNet(BaseModel):

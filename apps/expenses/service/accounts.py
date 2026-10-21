@@ -35,10 +35,16 @@ def check_type(kind: str, type_: str) -> None:
         raise AppError("expenses_bad_account_type", status_code=422)
 
 
-def check_not_future(day: date) -> None:
-    """Spec §2: no write is dated past the server's UTC today + 1 day, which covers UTC+14. Writes carry no `today`."""
+EARLIEST_DAY = date(2000, 1, 1)
+
+
+def check_day(day: date) -> None:
+    """Spec §2: no write is dated past the server's UTC today + 1 day, which covers UTC+14, nor before 2000-01-01.
+    Writes carry no `today`."""
     if day > datetime.now(UTC).date() + timedelta(days=1):
         raise AppError("expenses_future_date", status_code=422)
+    if day < EARLIEST_DAY:
+        raise AppError("expenses_date_too_old", status_code=422)
 
 
 def _not_found() -> AppError:
@@ -67,8 +73,8 @@ async def user_accounts(ctx: AppContext) -> list[ExpenseAccount]:
 async def account_history(ctx: AppContext) -> dict[str, list[tuple[date, Decimal]]]:
     """Every account's snapshots by account id, oldest first.
 
-    ponytail: reads the user's whole history (<= 30 accounts, one row a day each); bound it to the 12 months' window
-    plus each account's last earlier snapshot if it gets heavy.
+    ponytail: reads every snapshot (<= 30 accounts, one row a day each). Read only the 12 months' window plus each
+    account's last earlier snapshot if a user's history makes it heavy.
     """
     rows = await ctx.repo(AccountSnapshot).find().sort("date").to_list()
     out: dict[str, list[tuple[date, Decimal]]] = {}
@@ -104,12 +110,14 @@ async def _upsert_snapshot(ctx: AppContext, account_id: str, day: date, balance:
         except DuplicateKeyError:
             # A concurrent write that day inserted it first; this one, the later, overwrites it.
             row = await repo.find_one(AccountSnapshot.account_id == account_id, AccountSnapshot.date == day)
+            if row is None:
+                return  # the account was deleted meanwhile, and its history with it
     await repo.update(str(row.id), to_mongo({"balance": balance}))
 
 
 async def create_account(ctx: AppContext, body: AccountIn) -> ExpenseAccount:
     check_type(body.kind, body.type)
-    check_not_future(body.as_of)
+    check_day(body.as_of)
     if await ctx.repo(ExpenseAccount).count() >= ACCOUNT_CAP:
         raise AppError("expenses_account_limit", status_code=409)
     balance = plain_amount(body.balance)
@@ -139,12 +147,17 @@ async def edit_account(ctx: AppContext, account_id: str, body: AccountEdit) -> E
 async def set_balance(ctx: AppContext, row: ExpenseAccount, balance: Decimal, as_of: date) -> ExpenseAccount:
     """Spec §2's as-of rule: the day's snapshot is upserted; the account's balance follows only a write dated on or
     after its balance_date, so back-filling a past day leaves today's figure alone."""
-    check_not_future(as_of)
-    balance = plain_amount(balance)
-    await _upsert_snapshot(ctx, str(row.id), as_of, balance)
-    if as_of < row.balance_date:
-        return row
-    updated = await ctx.repo(ExpenseAccount).update(str(row.id), to_mongo({"balance": balance, "balance_date": as_of}))
+    check_day(as_of)
+    await _upsert_snapshot(ctx, str(row.id), as_of, plain_amount(balance))
+    # The balance is read back from the latest-dated snapshot, not taken from this write, so concurrent writes
+    # converge on the same figure in any order. A write dated before balance_date therefore leaves it alone.
+    snapshots = ctx.repo(AccountSnapshot)
+    latest = await snapshots.find(AccountSnapshot.account_id == str(row.id)).sort("-date").limit(1).to_list()
+    if not latest:
+        raise _not_found()  # deleted meanwhile
+    updated = await ctx.repo(ExpenseAccount).update(
+        str(row.id), to_mongo({"balance": latest[0].balance, "balance_date": latest[0].date})
+    )
     if updated is None:
         raise _not_found()
     return updated
@@ -169,6 +182,8 @@ async def restore_account(ctx: AppContext, account_id: str, body: AccountDeleted
         raise _not_found()
     # One per day, the last listed winning, as the writes that made them; the latest is the account's balance.
     by_day = {s.date: s.balance for s in body.snapshots}
+    for day in by_day:
+        check_day(day)  # before restore() claims the one-time marker, so a rejected body leaves the Undo usable
     latest = max(by_day)
     a = body.account
     # The body is the client's word: check all of it before restore() claims the one-time marker.
@@ -201,6 +216,7 @@ async def restore_account(ctx: AppContext, account_id: str, body: AccountDeleted
     )
     if row is None:
         raise _not_found()
+    # ponytail: standalone Mongo has no transaction, so a failure partway through leaves a partial history.
     for day, balance in sorted(by_day.items()):
         await _upsert_snapshot(ctx, account_id, day, plain_amount(balance))
     return row
