@@ -1,10 +1,13 @@
 package com.superin.apps.expenses
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.superin.platform.sdk.PlatformContext
@@ -402,5 +405,101 @@ class ExpensesChatCardTest {
         assertEquals(1, opened)
         // Nothing on this card writes.
         compose.onNodeWithText(string(R.string.expenses_delete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a net-worth card parses its params, and another Expenses card is not one`() {
+        val params = mapOf(
+            "currency" to "VND",
+            "net" to "10000000",
+            "assetsTotal" to "12000000",
+            "debtsTotal" to "2000000",
+            "change" to "1000000",
+            "accountName" to "VCB",
+            "accountBalance" to "12000000",
+            "event" to "balance_set",
+        )
+        val card = ChatCard(appId = "expenses", title = "VND", params = params, id = "c1")
+        assertEquals(
+            NetWorthCard(
+                currency = "VND",
+                net = "10000000",
+                assetsTotal = "12000000",
+                debtsTotal = "2000000",
+                change = "1000000",
+                accountName = "VCB",
+                accountBalance = "12000000",
+                event = NetWorthEvent.BalanceSet,
+                cardId = "c1",
+            ),
+            netWorthCardOf(card),
+        )
+        // No point a month ago: no change line.
+        assertNull(netWorthCardOf(card.copy(params = params + ("change" to "")))!!.change)
+        for (key in params.keys - "change") {
+            assertNull(key, netWorthCardOf(card.copy(params = params - key)))
+        }
+        assertNull(netWorthCardOf(card.copy(params = params + ("net" to "lots"))))
+        // The plain read names no account.
+        val read = netWorthCardOf(
+            card.copy(params = params + mapOf("event" to "net_worth", "accountName" to "", "accountBalance" to "")),
+        )
+        assertEquals(NetWorthEvent.NetWorth to null, read?.event to read?.accountName)
+        val budget = mapOf(
+            "currency" to "VND",
+            "totalLimit" to "1",
+            "totalSpent" to "0",
+            "dailyLeft" to "",
+            "fromMonth" to "2026-10",
+            "categoryCount" to "1",
+            "openBudget" to "VND",
+            "event" to "budget_set",
+        )
+        assertNull(netWorthCardOf(card.copy(params = budget)))
+        assertNull(netWorthCardOf(card.copy(params = null)))
+    }
+
+    @Test
+    fun `the balance card shows the account line and the net, and Open opens Assets`() {
+        val card = NetWorthCard("USD", "10000", "12000", "2000", "1000", "VCB", "12000", NetWorthEvent.BalanceSet, "c1")
+        var opened = 0
+        compose.setContent { SuperinTheme { NetWorthChatCard(card, onOpen = { opened++ }) } }
+
+        val texts = listOf(
+            "Balance updated",
+            "VCB: $12,000.00",
+            "Net worth $10,000.00",
+            "Assets $12,000.00 · Debts $2,000.00",
+            "+$1,000.00 since last month",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_card_open_assets)).performClick()
+        assertEquals(1, opened)
+        // Nothing on this card writes.
+        compose.onNodeWithText(string(R.string.expenses_delete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the net-worth card shows the net, the split and the change`() {
+        val read = NetWorthCard("USD", "10000", "12000", "2000", "-500", null, null, NetWorthEvent.NetWorth, "c1")
+        val first = read.copy(net = "300", assetsTotal = "300", debtsTotal = "0", change = null)
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    NetWorthChatCard(read, onOpen = {})
+                    NetWorthChatCard(first, onOpen = {})
+                }
+            }
+        }
+
+        val texts = listOf(
+            "$10,000.00",
+            "Assets $12,000.00 · Debts $2,000.00",
+            "-$500.00 since last month",
+            "$300.00",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        // A first month has no point to compare with.
+        compose.onAllNodesWithText("since last month", substring = true, useUnmergedTree = true).assertCountEquals(1)
     }
 }

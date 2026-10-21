@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -38,6 +39,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.superin.apps.expenses.generated.AccountDeleted
+import com.superin.apps.expenses.generated.AccountEdit
+import com.superin.apps.expenses.generated.AccountIn
+import com.superin.apps.expenses.generated.AccountOut
+import com.superin.apps.expenses.generated.AssetsOut
+import com.superin.apps.expenses.generated.BalanceIn
 import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryDeleted
@@ -49,6 +56,8 @@ import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.MonthNet
+import com.superin.apps.expenses.generated.SnapshotRow
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.LocalChromeInsets
 import com.superin.platform.sdk.ui.ScreenState
@@ -61,6 +70,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -170,6 +180,32 @@ private val USD_SUGGESTED = CurrencyBudget(
 
 private val SEPTEMBER = listOf(total("USD", "616.50", "food" to "320.00", "bills" to "296.50"))
 
+// One USD view: 12,000.50 + 300 in assets, 800 owed, 1,200 up on September's 10,300.50.
+private val VCB = AccountOut("a1", "VCB", null, "asset", "bank", "USD", "12000.50", "2026-10-01")
+private val CASH = AccountOut("a2", "Cash", "💰", "asset", "cash", "USD", "300", "2026-10-05")
+private val VISA = AccountOut("a3", "Visa", null, "debt", "credit_card", "USD", "800", "2026-09-28")
+
+private fun monthEnds(vararg last: String): List<MonthNet> {
+    val nets = List<String?>(12 - last.size) { null } + last
+    return nets.mapIndexed { i, net -> MonthNet(YearMonth.of(2025, 11).plusMonths(i.toLong()).toString(), net) }
+}
+
+private fun assetsOf(accounts: List<AccountOut> = listOf(VCB, CASH, VISA)) = AssetsOut(
+    currencies = if (accounts.isEmpty()) emptyList() else listOf("USD"),
+    currency = if (accounts.isEmpty()) null else "USD",
+    net = if (accounts.isEmpty()) "0" else "11500.50",
+    assetsTotal = if (accounts.isEmpty()) "0" else "12300.50",
+    debtsTotal = if (accounts.isEmpty()) "0" else "800",
+    changeVsLastMonth = if (accounts.isEmpty()) null else "1200",
+    months = if (accounts.isEmpty()) monthEnds() else monthEnds("9800", "10300.50", "11500.50"),
+    accounts = accounts,
+)
+
+private const val HERO = "Net worth. $11,500.50. +$1,200.00 vs end of September. Assets $12,300.50 · Debts $800.00"
+
+// What landing on the Assets view looks like from here: the Route hands the Screen a target.
+private val ON_ASSETS = AssetsTarget(account = null, currency = null)
+
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable
 private fun ExpensesScreenUnderTest(
@@ -193,6 +229,17 @@ private fun ExpensesScreenUnderTest(
     onOpenBudgetConsumed: () -> Unit = {},
     onSaveBudget: (String, Map<String, String>, YearMonth, () -> Unit) -> Unit = { _, _, _, _ -> },
     onTurnOffBudget: (String, YearMonth, (BudgetIn) -> Unit) -> Unit = { _, _, _ -> },
+    assets: ScreenState<AssetsOut> = ScreenState.Loading,
+    openAssets: AssetsTarget? = null,
+    onOpenAssetsConsumed: () -> Unit = {},
+    onOpenAssets: (String?) -> Unit = {},
+    onRefreshAssets: () -> Unit = {},
+    onSelectAssetsCurrency: (String) -> Unit = {},
+    onCreateAccount: (AccountIn, () -> Unit) -> Unit = { _, _ -> },
+    onSaveAccount: (String, AccountEdit?, BalanceIn?, () -> Unit, () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onDeleteAccount: (String, (AccountDeleted) -> Unit) -> Unit = { _, _ -> },
+    onRestoreAccount: (AccountDeleted) -> Unit = {},
+    onAssetsErrorShown: () -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -219,6 +266,17 @@ private fun ExpensesScreenUnderTest(
                 onOpenBudgetConsumed = onOpenBudgetConsumed,
                 onSaveBudget = onSaveBudget,
                 onTurnOffBudget = onTurnOffBudget,
+                assets = assets,
+                openAssets = openAssets,
+                onOpenAssetsConsumed = onOpenAssetsConsumed,
+                onOpenAssets = onOpenAssets,
+                onRefreshAssets = onRefreshAssets,
+                onSelectAssetsCurrency = onSelectAssetsCurrency,
+                onCreateAccount = onCreateAccount,
+                onSaveAccount = onSaveAccount,
+                onDeleteAccount = onDeleteAccount,
+                onRestoreAccount = onRestoreAccount,
+                onAssetsErrorShown = onAssetsErrorShown,
             )
         }
     }
@@ -589,8 +647,8 @@ class ExpensesScreenTest {
                 onErrorShown = { state = ScreenState.Data(content()) },
             )
         }
-        compose.onNode(hasScrollToIndexAction())
-            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        // To the list's end, so the row clears the accessory floating over the list's foot.
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
         compose.onNodeWithText(string(R.string.expenses_categories_manage)).performClick()
         compose.onNodeWithText("＋ " + string(R.string.expenses_category_add)).performClick()
         compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
@@ -630,8 +688,8 @@ class ExpensesScreenTest {
                 onRestoreCategory = { restored = it },
             )
         }
-        compose.onNode(hasScrollToIndexAction())
-            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        // To the list's end, so the row clears the accessory floating over the list's foot.
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
         compose.onNodeWithText(string(R.string.expenses_categories_manage)).performClick()
         compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
         compose.onNodeWithText(string(R.string.expenses_category_delete)).performScrollTo().performClick()
@@ -944,5 +1002,247 @@ class ExpensesScreenTest {
         compose.onNode(hasScrollToIndexAction())
             .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
         compose.onNodeWithText(string(R.string.expenses_categories_manage)).assertIsDisplayed()
+    }
+
+    private fun open(name: String) = compose.onNodeWithText(name).performClick()
+
+    @Test
+    fun `the switch swaps to Assets, which asks for the Spending view's currency, and back`() {
+        val asked = mutableListOf<String?>()
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                onOpenAssets = { asked += it },
+            )
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_view_assets)).performClick()
+
+        compose.onNodeWithContentDescription(HERO).assertIsDisplayed()
+        assertEquals(listOf<String?>("USD"), asked)
+        compose.onNodeWithText("Lunch").assertDoesNotExist()
+        // The accessory follows the view.
+        compose.onNodeWithText(string(R.string.expenses_account_add)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_add)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.expenses_view_spending)).performClick()
+        compose.onNodeWithText("Lunch").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_add)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the hero reads the net, the change and the split, and each kind lists its accounts`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+            )
+        }
+
+        compose.onNodeWithContentDescription(HERO).assertIsDisplayed()
+        val rows = listOf("VCB", "updated Oct 1", "$12,000.50", "Cash", "$300.00", "Visa", "updated Sep 28", "$800.00")
+        for (text in rows) compose.onNodeWithText(text).assertIsDisplayed()
+        // Assets first, then debts, each in the server's order.
+        assertTrue(top("VCB") < top("Cash"))
+        assertTrue(top("Cash") < top("Visa"))
+    }
+
+    @Test
+    fun `an empty Assets view offers an asset or a debt, and Debt opens the sheet on a credit card`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf(emptyList())),
+                openAssets = ON_ASSETS,
+            )
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_assets_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_assets_empty_debt)).performClick()
+
+        compose.onNodeWithText(string(R.string.expenses_account_new)).assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.expenses_account_kind_debt)) and isSelected()).assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.expenses_account_type_credit_card)) and isSelected()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a row opens its sheet on the balance, and Save sends only the new balance`() {
+        var saved: Triple<String, AccountEdit?, BalanceIn?>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+                onSaveAccount = { id, edit, balance, _, onSuccess ->
+                    saved = Triple(id, edit, balance)
+                    onSuccess()
+                },
+            )
+        }
+
+        open("VCB")
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertIsDisplayed()
+        // An account's currency is fixed: no field for it.
+        compose.onNodeWithText(string(R.string.expenses_field_currency)).assertDoesNotExist()
+        val balance = compose.onNodeWithText(string(R.string.expenses_account_field_balance))
+        balance.assertIsFocused()
+        balance.performTextReplacement("13000")
+        saveButton().performClick()
+
+        assertEquals(Triple("a1", null, BalanceIn("13000", "2026-10-05")), saved)
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a retry after the details saved and the balance failed sends only the balance`() {
+        val sent = mutableListOf<Pair<AccountEdit?, BalanceIn?>>()
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+                // The details go through and the balance fails, every time: onSuccess never runs.
+                onSaveAccount = { _, edit, balance, onDetailsSaved, _ ->
+                    sent += edit to balance
+                    if (edit != null) onDetailsSaved()
+                },
+            )
+        }
+
+        open("VCB")
+        compose.onNodeWithText(string(R.string.expenses_account_field_name)).performTextReplacement("VCB Gold")
+        compose.onNodeWithText(string(R.string.expenses_account_field_balance)).performTextReplacement("13000")
+        saveButton().performClick()
+        saveButton().performClick()
+
+        val balance = BalanceIn("13000", "2026-10-05")
+        assertEquals(listOf(AccountEdit("VCB Gold", null, "asset", "bank") to balance, null to balance), sent)
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `deleting an account asks first, closes the sheet, and Undo restores what DELETE returned`() {
+        val gone = AccountDeleted(
+            id = "a1",
+            account = VCB,
+            createdAt = "2026-09-01T08:00:00Z",
+            snapshots = listOf(SnapshotRow("2026-10-01", "12000.50")),
+        )
+        var deleted: String? = null
+        var restored: AccountDeleted? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+                onDeleteAccount = { id, onDeleted ->
+                    deleted = id
+                    onDeleted(gone)
+                },
+                onRestoreAccount = { restored = it },
+            )
+        }
+
+        open("VCB")
+        compose.onNodeWithText(string(R.string.expenses_account_delete)).performScrollTo().performClick()
+        assertNull(deleted)
+        compose.onNodeWithText("Delete “VCB”?").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performClick()
+
+        assertEquals("a1", deleted)
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_account_deleted)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(gone, restored)
+    }
+
+    @Test
+    fun `a card's account opens its sheet once the view has loaded, and a gone one is ignored`() {
+        var assets by mutableStateOf<ScreenState<AssetsOut>>(ScreenState.Loading)
+        // What ExpensesRoute does with the target: hand it down until the Screen consumes it.
+        var target by mutableStateOf<AssetsTarget?>(AssetsTarget(account = "a3", currency = "EUR"))
+        val asked = mutableListOf<String?>()
+        var consumed = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = assets,
+                openAssets = target,
+                onOpenAssets = { asked += it },
+                onOpenAssetsConsumed = {
+                    consumed++
+                    target = null
+                },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertDoesNotExist()
+        // The card's currency goes first; the Spending view's, asked as the view shows, comes after it.
+        assertEquals(listOf<String?>("EUR", "USD"), asked)
+
+        assets = ScreenState.Data(assetsOf())
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Visa")).assertIsDisplayed()
+        assertEquals(1, consumed)
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        target = AssetsTarget(account = "gone", currency = null)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertDoesNotExist()
+        assertEquals(2, consumed)
+    }
+
+    @Test
+    fun `a failed account save keeps the sheet open and shows the error inside it`() {
+        var assets by mutableStateOf<ScreenState<AssetsOut>>(ScreenState.Data(assetsOf()))
+        compose.setContent {
+            // Never calls onSuccess, which is what a failed save looks like from here.
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = assets,
+                openAssets = ON_ASSETS,
+                onSaveAccount = { _, _, _, _, _ -> },
+            )
+        }
+
+        open("VCB")
+        compose.onNodeWithText(string(R.string.expenses_account_field_balance)).performTextReplacement("13000")
+        saveButton().performClick()
+        assets = ScreenState.Data(assetsOf(), error = UserMessage(R.string.expenses_future_date))
+
+        compose.onNodeWithText(string(R.string.expenses_account_edit)).assertIsDisplayed()
+        // Once, inside the sheet: the snackbar behind the scrim steps aside.
+        compose.onAllNodesWithText(string(R.string.expenses_future_date)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `on Assets the accessory adds an account in the view's currency`() {
+        var created: AccountIn? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+                onCreateAccount = { input, onSuccess ->
+                    created = input
+                    onSuccess()
+                },
+            )
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_account_add)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_account_new)).assertIsDisplayed()
+        saveButton().assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.expenses_account_field_name)).performTextInput("Savings")
+        compose.onNodeWithText(string(R.string.expenses_account_field_balance)).performTextInput("5000")
+        saveButton().assertIsEnabled().performClick()
+
+        assertEquals(AccountIn("Savings", null, "asset", "bank", "USD", "5000", "2026-10-05"), created)
+        compose.onNodeWithText(string(R.string.expenses_account_new)).assertDoesNotExist()
     }
 }

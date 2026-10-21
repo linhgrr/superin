@@ -12,12 +12,30 @@ import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
+import java.io.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 
 /** Expenses's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val EXPENSES_ACCENT = AppAccent.Sky
+
+/** A net-worth card's own events (apps/expenses/service/tools.py `_net_worth_card`). */
+internal val NET_WORTH_EVENTS = setOf("net_worth", "account_created", "balance_set")
+
+/**
+ * What opens the Assets view (spec §4.5, plan 1 deviation 1): [account] an account whose sheet opens once it is in
+ * the loaded view, [currency] the currency the view's first open asks for (a net-worth card's). Public: the
+ * public [ExpensesRoute] takes it.
+ */
+data class AssetsTarget(val account: String?, val currency: String?) : Serializable
+
+/** `view=assets`, an `account` param, or a net-worth card's params; anything else opens Spending. */
+internal fun assetsTargetOf(params: Map<String, String>): AssetsTarget? {
+    val card = params["event"] in NET_WORTH_EVENTS
+    if (params["view"] != "assets" && params["account"].isNullOrEmpty() && !card) return null
+    return AssetsTarget(account = params["account"]?.ifEmpty { null }, currency = params["currency"]?.ifEmpty { null })
+}
 
 class ExpensesAppEntry : AppEntry {
     override val appId = "expenses"
@@ -41,7 +59,11 @@ class ExpensesAppEntry : AppEntry {
         AppPrompt(R.string.expenses_prompt_food, sendNow = true),
     )
 
-    override val dataUse = listOf(R.string.expenses_data_expenses, R.string.expenses_data_push)
+    override val dataUse = listOf(
+        R.string.expenses_data_expenses,
+        R.string.expenses_data_assets,
+        R.string.expenses_data_push,
+    )
 
     // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
     override fun toolLabel(tool: String): Int? = when (tool) {
@@ -139,9 +161,11 @@ class ExpensesAppEntry : AppEntry {
     override fun ChatCard(card: ChatCard, platform: PlatformContext, onOpen: (() -> Unit)?) {
         val expense = expenseCardOf(card)
         val budget = if (expense == null) budgetCardOf(card) else null
+        val netWorth = if (expense == null && budget == null) netWorthCardOf(card) else null
         when {
             expense != null -> ExpensesChatCardRoute(expense, platform, onOpen)
             budget != null -> BudgetChatCard(budget, LocalDate.now(), onOpen)
+            netWorth != null -> NetWorthChatCard(netWorth, onOpen)
             else -> DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
         }
     }
@@ -149,13 +173,16 @@ class ExpensesAppEntry : AppEntry {
     @Composable
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `expenseId` and `spentOn` are Expenses' own keys, set by its chat card
-        // (apps/expenses/service/tools.py `_card`); `openBudget` by its budget card (`_budget_card`).
+        // (apps/expenses/service/tools.py `_card`); `openBudget` by its budget card (`_budget_card`);
+        // `view` and `account` by its links, and a net-worth card's own params open the Assets view too.
         // The platform never reads them.
         ExpensesRoute(
             viewModel { ExpensesViewModel(ExpensesApi(platform.http)) },
+            viewModel { AssetsViewModel(ExpensesApi(platform.http)) },
             editExpenseId = params["expenseId"],
             editMonth = params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
             openBudget = params["openBudget"],
+            openAssets = assetsTargetOf(params),
         )
     }
 }

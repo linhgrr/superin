@@ -197,11 +197,10 @@ internal fun addCategoryLabel(): String = "＋ " + stringResource(R.string.expen
  * [nextEmoji] keeps one grapheme of it; the placeholder is the glyph the category falls back to.
  */
 @Composable
-internal fun EmojiField(emoji: String, onEmoji: (String) -> Unit, fallbackGlyph: Int, modifier: Modifier = Modifier) {
-    val description = stringResource(R.string.expenses_category_field_emoji)
-    TextField(
-        value = emoji,
-        onValueChange = { onEmoji(nextEmoji(emoji, it)) },
+internal fun EmojiField(emoji: String, onEmoji: (String) -> Unit, fallbackGlyph: Int, modifier: Modifier = Modifier) =
+    EmojiField(
+        emoji,
+        onEmoji,
         placeholder = {
             Icon(
                 painterResource(fallbackGlyph),
@@ -209,6 +208,22 @@ internal fun EmojiField(emoji: String, onEmoji: (String) -> Unit, fallbackGlyph:
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
+        modifier = modifier,
+    )
+
+/** The same field with any [placeholder]: an account's is its type's emoji glyph (plan 1 deviation 7). */
+@Composable
+internal fun EmojiField(
+    emoji: String,
+    onEmoji: (String) -> Unit,
+    placeholder: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(R.string.expenses_category_field_emoji)
+    TextField(
+        value = emoji,
+        onValueChange = { onEmoji(nextEmoji(emoji, it)) },
+        placeholder = placeholder,
         singleLine = true,
         textStyle = MaterialTheme.typography.titleLarge,
         colors = insetFieldColors(),
