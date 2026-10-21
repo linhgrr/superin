@@ -2,7 +2,8 @@
 
 **Status:** decided on 2026-10-21 by Fable, standing in for the owner, who delegated every
 approval gate of the Expenses roadmap. The questions and the answers are in
-`.superpowers/brainstorm/phase2-questions.md` and in this session's ledger. The roadmap is in
+`.superpowers/brainstorm/phase2-questions.md` and in this session's ledger. Fable reviewed
+the written spec the same day; its 17 changes are applied here. The roadmap is in
 `2026-10-20-expenses-budget-design.md`: Phase 2 assets and debts, then Phase 3 funds and goals,
 then Phase 4 income-lite.
 
@@ -92,10 +93,10 @@ snapshot.
 | `direction` | `lent` \| `borrowed` | |
 | `amount` | Amount (> 0) | |
 | `currency` | ISO 4217 | |
-| `date` | date | ≤ today |
+| `date` | date | not in the future (§2) |
 | `due` | date \| None | any date |
 | `note` | str ≤ 200 \| None | |
-| `repayments` | `[{amount: Amount, date}]` | each date in `date..today` |
+| `repayments` | `[{amount: Amount, date}]` | each date ≥ the loan's `date`, and not in the future (§2) |
 | `created_at` | UtcMillis | |
 
 - `remaining = amount − Σ repayments`. A sum above `amount` → 422 `expenses_repay_over`.
@@ -124,8 +125,10 @@ Every number is computed by the server. Clients only draw, as in Phase 1.
   there, not zero.
 - **`change_vs_last_month`:** `net − net at the last day of M−1`. It is absent when that
   point is `null`.
+- **"Not in the future", for every write:** a date later than server UTC today + 1 day → 422
+  `expenses_future_date`. This applies to a balance's `as_of`, a loan's `date` and a repayment's
+  `date` alike. Writes carry no `today` parameter.
 - **The as-of rule for a balance write at date A:**
-  - A > today + 1 day (server UTC) → 422 `expenses_future_date`.
   - Upsert the snapshot for (account, A).
   - If A ≥ `balance_date`, then `balance` and `balance_date` take the new value and A.
     Otherwise only that past day changes.
@@ -137,7 +140,7 @@ Every number is computed by the server. Clients only draw, as in Phase 1.
   - The response:
     ```
     AssetsOut {
-      currencies: [str],          # every currency with an account or an open loan; most rows first, then A–Z
+      currencies: [str],          # every currency with an account or any loan (settled ones too); most rows first, then A–Z
       currency: str | null,       # the requested one if listed, else currencies[0]; null when there is none
       net, assets_total, debts_total,
       change_vs_last_month: Money | null,
@@ -150,6 +153,9 @@ Every number is computed by the server. Clients only draw, as in Phase 1.
     ```
 - **`POST /accounts`** takes `AccountIn {name, emoji, kind, type, currency, balance, as_of}`
   and returns 201 `AccountOut`. It writes the first snapshot.
+  - Every field is required, `as_of` included: the generated Kotlin omits a property left at
+    its default, so an optional `as_of` would silently become the server's UTC today instead of
+    the device's local today. The same holds for `BalanceIn`.
 - **`PUT /accounts/{id}`** takes `AccountEdit {name, emoji, kind, type}` and returns
   `AccountOut`.
   - The currency is fixed. It writes no snapshot.
@@ -183,15 +189,18 @@ Swapping between them uses `AnimatedContent` with a slide and a fade. Spending i
 Phase 1 screen, unchanged.
 
 ### 4.2 The Assets view, top to bottom
-- **Currency chips**, shown only when `currencies` has more than one entry.
+- **Currency chips**, shown only when `currencies` has more than one entry. The first time the
+  view opens, its currency is the Spending view's selected chip when that is in `currencies`,
+  else the server's default.
 - **The hero card:**
   - It is titled "Tài sản ròng" ("Net worth").
   - The `net` amount is shown with full digits and auto-sizing text. There is no "tỷ/tr"
     abbreviation.
   - A negative net uses a neutral colour, not red. Red is kept for a budget that is over and
     for debt amounts.
-  - Below the amount is the change line, for example "+1,2tr so với cuối tháng 9"
-    ("+1.2M vs end of September").
+  - Below the amount is the change line, for example "+1.200.000 ₫ so với cuối tháng 9"
+    ("+₫1,200,000 vs end of September"). Every amount in Phase 2 uses full digits, through
+    `formatMoney`.
   - Then a 12-month sparkline. It is empty before the first point, and the first visible
     point starts the line.
   - Then "Tài sản X · Nợ Y" ("Assets X · Debts Y").
@@ -199,16 +208,19 @@ Phase 1 screen, unchanged.
 - **"Tài sản" (Assets) card:** one row per asset account, showing:
   - the emoji or type glyph;
   - the name;
-  - "cập nhật 12 thg 10" ("updated 12 Oct"), from `balance_date`;
+  - "cập nhật 12 thg 10" ("updated 12 Oct"), from `balance_date` in the locale's short date
+    format (not a hand-built string);
   - the balance.
 - **"Nợ" (Debts) card:** the same rows for debt accounts. The amount is shown in the error
   colour.
 - **Plan 2: "Cho vay / Đi vay" (Lent / Borrowed) card:** open loans. Each row shows:
   - the person and the direction ("Nam nợ bạn" / "Bạn nợ Lan", that is, "Nam owes you" / "You owe Lan");
-  - the remaining amount, with "đã trả 2/5tr" ("paid 2/5M") when partly repaid;
+  - the remaining amount, with "đã trả 2.000.000 / 5.000.000 ₫" ("repaid ₫2,000,000 of ₫5,000,000")
+    when partly repaid;
   - a due pill: "còn N ngày" (≤ 7 days), "hôm nay", or "quá hạn N ngày" ("N days left" /
     "today" / "N days overdue");
-  - a one-tap **"Đã trả"** ("Paid") button, which records the whole remaining amount at today's date.
+  - a one-tap **"Đã trả"** ("Repaid") button, which records the whole remaining amount at today's
+    date. ("Paid" on a lent row would ask "by whom?".)
 
   Below the rows is a collapsed "Đã xong (N)" ("Done (N)") list of settled loans. With no
   loans at all, only a "＋ Cho vay / đi vay" ("＋ Lend / borrow") row is shown.
@@ -233,7 +245,8 @@ Phase 1 screen, unchanged.
   - a new account → POST;
   - an existing one → PUT `/accounts/{id}` if a metadata field changed, then
     PUT `/balance` if the user changed the balance or the as-of date;
-  - a failed save keeps the sheet open.
+  - a failed save keeps the sheet open. Both PUTs are idempotent, so the retry re-sends
+    whichever of the two still differs from what the sheet loaded.
 - **Delete** confirms ("Xoá "VCB"? Lịch sử số dư cũng bị xoá.", that is, "Delete "VCB"? Its
   balance history is deleted too."). Then the sheet closes and the snackbar offers Undo.
 
@@ -273,7 +286,8 @@ These all animate:
   - `accounts: [{name, kind, type, balance, balance_date}]`;
   - in plan 2, `loans: [{id, person, direction, remaining, due}]`.
 
-  It also returns a `display` net-worth card for the main currency.
+  It also returns a `display` net-worth card for the `currency` argument, else the currency
+  `GET /assets` would default to.
 - **`expenses.account_create(name, kind, type?, balance, as_of?, currency?, currency_evidence?)`**:
   - The description says: "only when the user asked for a new account or agreed to one you
     proposed".
@@ -285,6 +299,9 @@ These all animate:
   - `account` is a name, matched ignoring case, accents and spacing, like `find_category`.
   - No match → `{"error": "unknown_account", "accounts": [{name, kind, currency}]}`. The
     model asks before creating one, and never creates one unasked.
+  - Several matches (names are not unique) → `{"error": "ambiguous_account", "accounts":
+    [{id, name, kind, currency, balance}]}`; the model asks which one, then calls again with
+    the `id`. `account` therefore also accepts an id.
   - The amount is in the account's currency.
   - The description must own the "còn", "số dư", "balance" and "I have X in…" sentences, or
     `expenses.log` will log "VCB còn 12tr" ("VCB has 12M left") as a 12M expense.
@@ -308,10 +325,11 @@ These all animate:
 - **Net-worth card.** Its events are `net_worth`, `account_created` and `balance_set`, and it
   carries exactly 8 params: `currency, net, assetsTotal, debtsTotal, change, accountName,
   accountBalance, event`.
-  - For `balance_set` it shows "VCB: 12.000.000 ₫ · Tài sản ròng 152tr" ("VCB: 12,000,000 ₫ ·
-    Net worth 152M").
+  - For `balance_set` it shows two lines, "VCB: 12.000.000 ₫" and "Tài sản ròng 152.000.000 ₫"
+    ("VCB: ₫12,000,000" / "Net worth ₫152,000,000").
   - Open → `view=assets`.
-- **Loan card (plan 2).** Its events are `lent` and `repaid`, and it carries exactly 8 params:
+- **Loan card (plan 2).** Its events are `loan_added` and `repaid` (the `direction` param words
+  it), and it carries exactly 8 params:
   `loanId, person, direction, amount, remaining, currency, due, event`.
   - Open → `view=assets&loan=<id>`.
 - Old clients show `DefaultChatCard`.
@@ -319,7 +337,9 @@ These all animate:
 ### 5.3 Evals
 Add routing cases (the eval set used for tool choice; the plan names the file):
 - "VCB còn 12tr" → `balance_set`, not `log`;
-- "cho Nam mượn 500k" ("lent Nam 500k") → `lend`;
+- "cho Nam mượn 500k" ("lent Nam 500k") → `lend(direction=lent)`;
+- "Nam nợ tôi 500k" ("Nam owes me 500k") → `lend(direction=lent)`;
+- "mượn Lan 2tr" ("borrowed 2M from Lan") → `lend(direction=borrowed)`;
 - "Nam trả 200k rồi" ("Nam paid back 200k") with two loans open to Nam → `ambiguous_loan`,
   then a question.
 
@@ -334,8 +354,10 @@ Then rerun `tools/evals/language_drift.py`.
   - Params: `loanId, person, direction, remaining, currency, due`.
   - A loan logged with a past due date gets one push, worded as overdue, on the first scan.
   - Nothing repeats and nothing comes the day before.
-- **Order within a scan:** full budget events first, then loan due events, then early budget
-  events, then the recap.
+- **Order within a scan:** `TRIGGERS = [loan_due_events, budget_events]`, so loan due events,
+  then full budget events, then early ones, then the recap. `_scan_user` runs triggers in order
+  and cannot interleave them. Due pushes go first because one delayed a day by the quota would
+  re-fire as a wrong "quá hạn 1 ngày", while a full warning delayed a day is still true.
 - **A per-type gate replaces `BUDGET_PUSHES`.**
   - `LIVE_PUSH_TYPES: frozenset[str] = frozenset()` lives in `triggers.py`. Every trigger's
     events are filtered through it.
@@ -347,8 +369,12 @@ Then rerun `tools/evals/language_drift.py`.
     burns the key.
 - **Clients.** `ExpensesAppEntry.notification` and the web `expensesNotification` word it by
   direction and by due versus overdue:
-  - "Nam hẹn trả bạn 500k hôm nay" ("Nam is due to pay you 500k today");
-  - "Khoản vay của Lan đã quá hạn 3 ngày" ("Your loan from Lan is 3 days overdue").
+  - due today: "Nam hẹn trả bạn 500.000 ₫ hôm nay" / "Hôm nay bạn hẹn trả Lan 500.000 ₫"
+    ("Nam is due to pay you ₫500,000 today" / "You're due to pay Lan ₫500,000 today");
+  - overdue: "Nam nợ bạn 500.000 ₫, quá hạn 3 ngày" / "Bạn nợ Lan 500.000 ₫, quá hạn 3 ngày"
+    ("Nam owes you ₫500,000, 3 days overdue" / "You owe Lan ₫500,000, 3 days overdue").
+
+  These reuse the row's phrasing, so the app has one vocabulary.
 
   The tap opens `view=assets&loan=<id>`.
 
