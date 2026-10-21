@@ -71,6 +71,7 @@
     <string name="expenses_prompt_log">Spent $14 on lunch</string>
     <string name="expenses_prompt_food">How much did I spend on food this month?</string>
     <string name="expenses_data_expenses">The amount, currency, description, category and date of each expense you log, and the categories you name</string>
+    <string name="expenses_data_push">Budget warnings and a weekly recap by notification</string>
     <string name="expenses_tool_log">Logged an expense</string>
     <string name="expenses_tool_summary">Added up your spending</string>
     <string name="expenses_tool_update">Updated an expense</string>

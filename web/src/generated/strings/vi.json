@@ -281,6 +281,7 @@
   "expenses_prompt_log": "Ăn trưa hết 50k",
   "expenses_prompt_food": "Tháng này mình tiêu bao nhiêu cho ăn uống?",
   "expenses_data_expenses": "Số tiền, loại tiền, mô tả, danh mục và ngày của mỗi khoản chi bạn ghi, cùng các danh mục bạn đặt tên",
+  "expenses_data_push": "Cảnh báo ngân sách và bản tóm tắt hằng tuần qua thông báo",
   "expenses_tool_log": "Đã ghi khoản chi",
   "expenses_tool_summary": "Đã cộng chi tiêu",
   "expenses_tool_update": "Đã sửa khoản chi",

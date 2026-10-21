@@ -41,7 +41,7 @@ class ExpensesAppEntry : AppEntry {
         AppPrompt(R.string.expenses_prompt_food, sendNow = true),
     )
 
-    override val dataUse = listOf(R.string.expenses_data_expenses)
+    override val dataUse = listOf(R.string.expenses_data_expenses, R.string.expenses_data_push)
 
     // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
     override fun toolLabel(tool: String): Int? = when (tool) {
