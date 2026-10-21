@@ -185,16 +185,21 @@ export const addCategoryLabel = (t: (key: string) => string): string => `＋ ${t
 
 /**
  * The emoji field (CategoriesSheet.kt EmojiField). The web cannot force the emoji keyboard, so any text is accepted
- * and nextEmoji keeps one grapheme of it; while empty, the glyph the category falls back to stands in its place.
+ * and nextEmoji keeps one grapheme of it; while empty, the glyph the category falls back to stands in its place. An
+ * account's fallback is its type's emoji glyph (plan 1 deviation 7).
  */
-export function EmojiField({ emoji, onEmoji, fallback }: { emoji: string; onEmoji(e: string): void; fallback: IconName }) {
+export function EmojiField({ emoji, onEmoji, fallback }: {
+  emoji: string;
+  onEmoji(e: string): void;
+  fallback: IconName | { emoji: string };
+}) {
   const { t } = useT();
   return (
     <div className="relative grid w-16 shrink-0 place-items-center self-stretch">
       <AnimatePresence initial={false}>
         {emoji === "" && (
           <motion.span key="fallback" {...fadeMotion} aria-hidden className="pointer-events-none absolute text-label2">
-            <Icon name={fallback} />
+            {typeof fallback === "string" ? <Icon name={fallback} /> : <span className="text-title-large">{fallback.emoji}</span>}
           </motion.span>
         )}
       </AnimatePresence>
