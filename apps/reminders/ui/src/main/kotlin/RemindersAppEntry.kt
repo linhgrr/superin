@@ -7,10 +7,12 @@ import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppNotification
 import com.superin.platform.sdk.AppPrompt
+import com.superin.platform.sdk.NotificationArg
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
+import java.util.Locale
 
 /** Reminders's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val REMINDERS_ACCENT = AppAccent.Teal
@@ -47,14 +49,14 @@ class RemindersAppEntry : AppEntry {
         else -> null
     }
 
-    override fun notification(data: Map<String, String>): AppNotification? {
+    override fun notification(data: Map<String, String>, locale: Locale): AppNotification? {
         if (data["type"] != "reminder") return null
         // The user's own words, carried as data: the backend wrote no sentence here.
         val text = data["text"] ?: return null
         return AppNotification(
             titleRes = R.string.reminders_push_title,
             bodyRes = R.string.reminders_push_body,
-            bodyArgs = listOf(text),
+            bodyArgs = listOf(NotificationArg.Text(text)),
         )
     }
 

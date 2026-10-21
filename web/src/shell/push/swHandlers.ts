@@ -43,13 +43,13 @@ export async function showPush(
   } catch (e) {
     console.error(e);
   }
-  const { t } = makeTranslator(locale);
+  const translator = makeTranslator(locale);
   let content: PushContent;
   try {
-    content = pushContent(data, t, deps.notifiers);
+    content = pushContent(data, translator, deps.notifiers);
   } catch (e) {
     console.error(e);
-    content = fallbackContent(t);
+    content = fallbackContent(translator.t);
   }
   await deps.show(content.title, { body: content.body ?? undefined, data: { route: content.route } });
 }

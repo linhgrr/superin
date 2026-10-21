@@ -25,7 +25,9 @@ async def _scan_user(app, user_id: str, trigger_apps: dict) -> None:
     # Gate before partition: no model or kill-switch off → every event is templated.
     compose_available = model is not None and settings.notify_compose_enabled
     entitled = {loaded.manifest.id for loaded in await entitled_apps(app.state, user_id)}
-    ctx = AppContext(user_id=user_id)
+    # Triggers read the user's local time (a budget push waits for 08:00); the device's zone is the one known.
+    _, timezone = await _user_locale_tz(user_id)
+    ctx = AppContext(user_id=user_id, timezone=timezone)
     composed: list[tuple[str, TriggerEvent]] = []
 
     for app_id, loaded in trigger_apps.items():

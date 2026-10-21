@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from server.main import create_app
-from server.models import NotificationPref, NotifiedEvent, RateCounter, UserApp
+from server.models import Device, NotificationPref, NotifiedEvent, RateCounter, UserApp
 from server.scheduler import scan_once
 from server.sdk import AppContext
 from server.tests.conftest import FIXTURE_APPS, make_settings
@@ -153,3 +153,18 @@ async def test_scanner_binds_app_id_onto_each_trigger_call(demo_app):
     await scan_once(demo_app)
 
     assert seen == ["demo"]
+
+
+async def test_the_scan_gives_triggers_the_users_device_timezone(demo_app):
+    seen: list[str | None] = []
+
+    async def recording(ctx: AppContext) -> list:
+        seen.append(ctx.timezone)
+        return []
+
+    demo_app.state.registry.apps["demo"].triggers.append(recording)
+    await UserApp(user_id="u1", app_id="demo").insert()
+    await Device(user_id="u1", fcm_token="t", locale="vi", timezone="Asia/Ho_Chi_Minh").insert()
+    await UserApp(user_id="u2", app_id="demo").insert()  # no device: no zone
+    await scan_once(demo_app)
+    assert sorted(seen, key=str) == ["Asia/Ho_Chi_Minh", None]

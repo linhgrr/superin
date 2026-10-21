@@ -7,10 +7,12 @@ import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppNotification
 import com.superin.platform.sdk.AppPrompt
+import com.superin.platform.sdk.NotificationArg
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.ui.AppIcon
 import com.superin.platform.sdk.ui.DefaultChatCard
+import java.util.Locale
 
 /** Todo's hue (spec §1), one value for the AppEntry and its card so the two cannot drift apart. */
 internal val TODO_ACCENT = AppAccent.Green
@@ -47,13 +49,13 @@ class TodoAppEntry : AppEntry {
         else -> null
     }
 
-    override fun notification(data: Map<String, String>): AppNotification? {
+    override fun notification(data: Map<String, String>, locale: Locale): AppNotification? {
         if (data["type"] != "todo_due") return null
         val taskId = data["todo_id"] ?: return null
         return AppNotification(
             titleRes = R.string.todo_push_due_title,
             bodyRes = R.string.todo_push_due_body,
-            bodyArgs = listOf(data["title"].orEmpty()),
+            bodyArgs = listOf(NotificationArg.Text(data["title"].orEmpty())),
             params = mapOf("taskId" to taskId),
         )
     }

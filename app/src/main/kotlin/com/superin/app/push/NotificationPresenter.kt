@@ -16,6 +16,7 @@ import com.superin.app.MainActivity
 import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppRegistry
+import com.superin.platform.sdk.NotificationArg
 import java.util.concurrent.atomic.AtomicInteger
 
 class NotificationPresenter(private val context: Context, entries: List<AppEntry> = AppRegistry.load()) {
@@ -93,13 +94,21 @@ class NotificationPresenter(private val context: Context, entries: List<AppEntry
 
     private fun resolvePlugin(data: Map<String, String>): Content? {
         val appId = data["app_id"] ?: return null
-        val notification = entriesById[appId]?.notification(data) ?: return null
+        val locale = context.resources.configuration.locales[0]
+        val notification = entriesById[appId]?.notification(data, locale) ?: return null
         return Content(
-            title = context.getString(notification.titleRes),
-            body = context.getString(notification.bodyRes, *notification.bodyArgs.toTypedArray()),
+            title = context.getString(notification.titleRes, *resolve(notification.titleArgs)),
+            body = context.getString(notification.bodyRes, *resolve(notification.bodyArgs)),
             deepLinkRoute = AppRegistry.routeOf(appId, notification.params),
         )
     }
+
+    private fun resolve(args: List<NotificationArg>): Array<String> = args.map { arg ->
+        when (arg) {
+            is NotificationArg.Text -> arg.value
+            is NotificationArg.Res -> context.getString(arg.id)
+        }
+    }.toTypedArray()
 
     private fun fallbackTitle(): String = context.getString(R.string.push_notification_fallback_title)
 
