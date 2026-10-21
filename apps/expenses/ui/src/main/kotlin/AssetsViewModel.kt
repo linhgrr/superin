@@ -102,7 +102,16 @@ class AssetsViewModel(private val api: ExpensesApi, private val today: () -> Loc
                 api.editAccount(id, it)
                 onDetailsSaved()
             }
-            balance?.let { api.setBalance(id, it) }
+            balance?.let {
+                try {
+                    api.setBalance(id, it)
+                } catch (e: Exception) {
+                    // The details are stored: reload, so the row shows them while the sheet offers the retry.
+                    // The failure still lands (launchGuarded), and the reload keeps it.
+                    if (edit != null) load(reload = false)
+                    throw e
+                }
+            }
         }
     }
 
@@ -125,8 +134,8 @@ class AssetsViewModel(private val api: ExpensesApi, private val today: () -> Loc
     }
 
     // As ExpensesViewModel's: never cancelled (the write may have happened), one at a time (a double tap on
-    // Save sends one), and the reload goes through load(), so the newest view wins. A save whose details went
-    // through and whose balance failed reloads nothing: saveAccount's onDetailsSaved tells the sheet instead.
+    // Save sends one), and the reload goes through load(), so the newest view wins. A failed write reloads
+    // nothing, except a save whose details went through before its balance failed (see saveAccount).
     private fun mutate(onSuccess: () -> Unit, call: suspend () -> Unit) {
         if (mutation?.isActive == true) return
         mutation = launchGuarded {

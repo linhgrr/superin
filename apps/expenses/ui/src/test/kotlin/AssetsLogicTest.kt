@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 
 private val TODAY = LocalDate.of(2026, 10, 5)
@@ -144,6 +145,13 @@ class AssetsLogicTest {
         assertEquals("+₫1,200,000", signedMoney("1200000", "VND", Locale.US))
         assertEquals("-$30.00", signedMoney("-30", "USD", Locale.US))
         assertEquals("$0.00", signedMoney("0", "USD", Locale.US))
+    }
+
+    @Test
+    fun `a month mid-sentence keeps the Vietnamese tháng lowercase`() {
+        val september = YearMonth.of(2026, 9)
+        assertEquals("September", monthInSentence(september, Locale.US))
+        assertEquals("tháng 9", monthInSentence(september, Locale.forLanguageTag("vi-VN")))
     }
 
     @Test

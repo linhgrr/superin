@@ -203,13 +203,15 @@ private fun NetWorthHero(content: AssetsOut, locale: Locale) {
     val net = formatMoney(content.net, currency, locale)
     // The month before the current one is the second-last point's.
     val previous = content.months.getOrNull(content.months.size - 2)?.month?.let(YearMonth::parse)
-    val change = content.changeVsLastMonth?.takeIf { previous != null }?.let {
-        // LLLL: the standalone month name, which reads right mid-sentence in both languages.
+    val changed = content.changeVsLastMonth
+    val change = if (changed != null && previous != null) {
         stringResource(
             R.string.expenses_assets_change,
-            signedMoney(it, currency, locale),
-            DateTimeFormatter.ofPattern("LLLL", locale).format(previous),
+            signedMoney(changed, currency, locale),
+            monthInSentence(previous, locale),
         )
+    } else {
+        null
     }
     val split = stringResource(
         R.string.expenses_assets_split,

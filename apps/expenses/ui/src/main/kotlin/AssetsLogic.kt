@@ -9,6 +9,8 @@ import java.io.Serializable
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.util.Currency
 import java.util.Locale
 
@@ -171,6 +173,13 @@ internal fun countedAmount(from: String, to: String, progress: Float, currency: 
     val digits = runCatching { Currency.getInstance(currency).defaultFractionDigits }.getOrDefault(2).coerceAtLeast(0)
     return (start + (BigDecimal(to) - start) * step).setScale(digits, RoundingMode.HALF_EVEN).toPlainString()
 }
+
+/**
+ * A month's name as it reads mid-sentence: "vs end of September", "so với cuối tháng 9". MMMM, the format form:
+ * LLLL, the standalone one, capitalises Vietnamese's "Tháng".
+ */
+internal fun monthInSentence(month: YearMonth, locale: Locale): String =
+    DateTimeFormatter.ofPattern("MMMM", locale).format(month)
 
 /** The change line's figure: a "+" before a rise; formatMoney writes a fall's minus itself. */
 internal fun signedMoney(amount: String, currency: String, locale: Locale): String =

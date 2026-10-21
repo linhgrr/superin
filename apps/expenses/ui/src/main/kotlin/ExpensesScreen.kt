@@ -383,6 +383,10 @@ fun ExpensesScreen(
     // view's first open, and hold its account until the view has loaded.
     LaunchedEffect(openAssets) {
         val asked = openAssets ?: return@LaunchedEffect
+        // Sheets never stack: arriving on Assets closes whichever Spending sheet is open.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
         view = ExpensesView.Assets
         onOpenAssets(asked.currency)
         pendingAccount = asked.account

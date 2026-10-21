@@ -238,12 +238,19 @@ class AssetsViewModelTest {
     }
 
     @Test
-    fun `a save whose balance fails after its details went through reports the details as saved`() =
+    fun `a save whose balance fails after its details went through reports them and reloads the row`() =
         runTest(dispatcher) {
             val writes = mutableListOf<String>()
+            var gets = 0
             val http = platformHttp(dispatcher) { request ->
                 when {
-                    request.method == HttpMethod.Get -> respond(assets("USD"), HttpStatusCode.OK, JSON_HEADERS)
+                    request.method == HttpMethod.Get -> {
+                        gets++
+                        // Once the details PUT went through, the server holds the new name.
+                        val page = assets("USD")
+                        val stored = if ("details" in writes) page.replace("\"VCB\"", "\"VCB Gold\"") else page
+                        respond(stored, HttpStatusCode.OK, JSON_HEADERS)
+                    }
                     request.url.encodedPath.endsWith("/balance") -> {
                         writes += "balance"
                         respond(
@@ -274,6 +281,9 @@ class AssetsViewModelTest {
 
             assertEquals(listOf("details", "balance"), writes)
             assertEquals(listOf("details saved"), events)
+            // The row shows the stored details, and the failure stands for the sheet to show.
+            assertEquals(2, gets)
+            assertEquals(listOf("VCB Gold"), data(vm).value.accounts.map { it.name })
             assertEquals(UserMessage(R.string.expenses_future_date), data(vm).error)
         }
 

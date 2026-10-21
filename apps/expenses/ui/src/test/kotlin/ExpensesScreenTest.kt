@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -1047,6 +1048,90 @@ class ExpensesScreenTest {
         // Assets first, then debts, each in the server's order.
         assertTrue(top("VCB") < top("Cash"))
         assertTrue(top("Cash") < top("Visa"))
+    }
+
+    @Test
+    @Config(qualifiers = "vi-rVN-h1000dp")
+    fun `in Vietnamese the change line keeps tháng lowercase mid-sentence`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+            )
+        }
+
+        compose.onNode(hasContentDescription("so với cuối tháng 9", substring = true)).assertIsDisplayed()
+        // The row's date, also mid-sentence: the locale's short month, lowercase too.
+        compose.onNodeWithText("cập nhật 1 thg 10").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a two-currency Assets view shows its chips and a negative net, and one currency shows none`() {
+        val owing = AssetsOut(
+            currencies = listOf("USD", "VND"),
+            currency = "USD",
+            net = "-500",
+            assetsTotal = "300",
+            debtsTotal = "800",
+            changeVsLastMonth = null,
+            months = monthEnds("-500"),
+            accounts = listOf(CASH, VISA),
+        )
+        var assets by mutableStateOf<ScreenState<AssetsOut>>(ScreenState.Data(owing))
+        var picked: String? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = assets,
+                openAssets = ON_ASSETS,
+                onSelectAssetsCurrency = { picked = it },
+            )
+        }
+
+        compose.onNodeWithText("USD").assertIsDisplayed()
+        compose.onNodeWithText("VND").performClick()
+        assertEquals("VND", picked)
+        // Below zero, and still the hero's plain net: the hero speaks it whole (its colour is not reachable here).
+        compose.onNodeWithContentDescription("Net worth. -$500.00. Assets $300.00 · Debts $800.00").assertIsDisplayed()
+
+        assets = ScreenState.Data(owing.copy(currencies = listOf("USD")))
+        compose.onNodeWithText("USD").assertDoesNotExist()
+        compose.onNodeWithText("VND").assertDoesNotExist()
+    }
+
+    @Test
+    fun `arriving on Assets closes whichever Spending sheet is open`() {
+        var target by mutableStateOf<AssetsTarget?>(null)
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = target,
+                onOpenAssetsConsumed = { target = null },
+            )
+        }
+        val spending = string(R.string.expenses_view_spending)
+        // Each Spending sheet in turn: the expense editor, the budget editor, the categories sheet.
+        val sheets = listOf(
+            string(R.string.expenses_editor_edit) to { open("Lunch") },
+            "Budget USD" to { open(string(R.string.expenses_budget_set)) },
+            string(R.string.expenses_categories_title) to {
+                compose.onNode(hasScrollToIndexAction())
+                    .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+                open(string(R.string.expenses_categories_manage))
+            },
+        )
+        for ((title, openSheet) in sheets) {
+            openSheet()
+            compose.onNodeWithText(title).assertIsDisplayed()
+
+            target = ON_ASSETS
+
+            compose.onNodeWithContentDescription(HERO).assertIsDisplayed()
+            compose.onNodeWithText(title).assertDoesNotExist()
+            open(spending)
+        }
     }
 
     @Test
