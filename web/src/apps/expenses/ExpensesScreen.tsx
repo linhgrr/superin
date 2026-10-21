@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthName, monthOf, ymdIn } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
@@ -114,6 +114,17 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   useEffect(() => {
     budgetAttemptedNow.current = budgetAttempted;
   }, [budgetAttempted]);
+  // The same for the expense editor, which a budget card's arrival closes while rendering (ExpensesScreen.kt
+  // closeEditor). After close(), which already forgot it, the second errorShown is a no-op.
+  const editorOpen = editor?.open === true;
+  const editorAttempted = editorOpen && editor.attempted;
+  const editorAttemptedNow = useRef(false);
+  useEffect(() => {
+    if (!editorOpen && editorAttemptedNow.current) c.errorShown();
+  }, [editorOpen, c]);
+  useEffect(() => {
+    editorAttemptedNow.current = editorAttempted;
+  }, [editorAttempted]);
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   const items = data?.value.items;
@@ -181,8 +192,8 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   if (budgetArrived && data) {
     setPendingBudget(null);
     setCardCurrency(budgetArrived.currency);
-    // Sheets never stack: the budget editor replaces whichever one is open (the categories sheet's attempt is forgotten
-    // above). It lands with the first month that has the currency, before the accessory can open an expense editor.
+    // Sheets never stack: the budget editor replaces whichever one is open (the categories sheet's and the expense
+    // editor's attempts are forgotten above).
     if (editor?.open) setEditor({ ...editor, open: false });
     setManaging(false);
     setCategoryAttempted(false);
@@ -254,7 +265,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const saveBudget = () => {
     if (!budgetEditor || !data) return;
     setBudgetEditor({ ...budgetEditor, attempted: true });
-    if (budgetDraftValid(budgetEditor.draft)) {
+    if (budgetDraftValid(budgetEditor.draft, data.value.categories.map((cat) => cat.key))) {
       c.saveBudget(budgetEditor.currency, budgetDraftToLimits(budgetEditor.draft), data.value.month, () => closeBudget(true));
     }
   };
@@ -263,7 +274,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   // month's own budget must not change.
   const turnOffBudget = (currency: string, month: string) => {
     setBudgetEditor((b) => b && { ...b, attempted: true });
-    c.turnOffBudget(currency, (removed: BudgetIn) => {
+    c.turnOffBudget(currency, month, (removed: BudgetIn) => {
       closeBudget(true);
       snackbar.show({
         text: t("expenses_budget_turned_off", currency),
@@ -615,6 +626,8 @@ function TotalHero({ content, total, offer, onOpenBudget }: {
   onOpenBudget(currency: string): void;
 }) {
   const { t, locale } = useT();
+  // False once the hero swap starts to fade this one out.
+  const present = useIsPresent();
   const previous = previousTotal(content);
   const current = formatMoney(total.total, total.currency, locale);
   const difference = previous && comparisonOf(total.total, previous.total);
@@ -644,8 +657,9 @@ function TotalHero({ content, total, offer, onOpenBudget }: {
           </FadeSwap>
         </AnimatePresence>
       </AnimatedRow>
-      {/* Opens the editor on last month's spending; only for a currency the server can budget. */}
-      <AnimatedRow shown={offer !== null && !offer.active} className="pt-3">
+      {/* Opens the editor on last month's spending; only for a currency the server can budget. An outgoing total hero
+          offers nothing while the ring fades in (ExpensesScreen.kt MonthSummary). */}
+      <AnimatedRow shown={present && offer !== null && !offer.active} className="pt-3">
         {offer && (
           // A 40px tonal pill inside a 48px target, as Material's FilledTonalButton in its touch box.
           <button type="button" onClick={() => onOpenBudget(offer.currency)} className="flex min-h-12 w-fit items-center">

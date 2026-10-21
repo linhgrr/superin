@@ -17,6 +17,7 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_unknown_category: { key: "expenses_unknown_category" },
   expenses_budget_incomplete: { key: "expenses_budget_incomplete" },
   expenses_bad_day: { key: "expenses_bad_day" },
+  expenses_no_budget: { key: "expenses_no_budget" },
   expenses_custom_categories_off: { key: "expenses_custom_categories_off" },
   expenses_category_name_required: { key: "expenses_category_name_required" },
   expenses_category_limit: { key: "expenses_category_limit" },
@@ -231,10 +232,18 @@ export function parseLimit(text: string): Decimal | null {
   return d.scale <= 2 && precision - d.scale <= 10 ? d : null;
 }
 
-export const budgetDraftValid = (d: BudgetDraft): boolean => {
-  const limits = Object.values(d.limits);
-  return limits.length > 0 && limits.every((v) => parseLimit(v) !== null);
+/**
+ * Every field parses, and each of `keys` (the user's current categories) has one (BudgetEditor.kt BudgetDraft.isValid):
+ * a category a reload added while the editor was open is an empty row, and a PUT without it is incomplete.
+ */
+export const budgetDraftValid = (d: BudgetDraft, keys: readonly string[]): boolean => {
+  const all = new Set([...Object.keys(d.limits), ...keys]);
+  return all.size > 0 && [...all].every((key) => parseLimit(d.limits[key] ?? "") !== null);
 };
+
+/** Whether an inactive budget has a suggestion worth the "Suggested from" banner: one above 0 (BudgetEditor.kt). */
+export const suggestsAnything = (budget: CurrencyBudget): boolean =>
+  !budget.active && Object.values(budget.suggested ?? {}).some(isPositive);
 
 /** The live Total as toPlainString writes it: every limit that parses; a bad one counts as nothing until fixed. */
 export const budgetDraftTotal = (d: BudgetDraft): string =>

@@ -1,12 +1,12 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { makeTranslator } from "@/platform/strings";
 import type { CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
   barTone, budgetCardOf, budgetDraftOf, budgetDraftToLimits, budgetDraftTotal, budgetDraftValid, categoryDeletedText, categoryPillText,
   DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate,
-  draftValid, expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, limitLineOf, lookOf, nextEmoji, parseLimit,
-  relativeDay, type BudgetDraft, type ExpenseCard, type ExpenseDraft,
+  draftValid, expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, isPositive, limitLineOf, lookOf, nextEmoji,
+  overBy, parseLimit, relativeDay, ringFigureOf, suggestsAnything, type BudgetDraft, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -362,14 +362,23 @@ test("the total is the sum of every valid limit", () => {
 });
 
 test("an empty or bad limit makes the draft invalid", () => {
+  const keys = ["food", "other"];
   const ok: BudgetDraft = { limits: { food: "100", other: "0" } };
-  expect(budgetDraftValid(ok)).toBe(true);
-  expect(budgetDraftValid({ limits: { ...ok.limits, other: "" } })).toBe(false);
-  expect(budgetDraftValid({ limits: { ...ok.limits, other: "-5" } })).toBe(false);
-  expect(budgetDraftValid({ limits: { ...ok.limits, other: "abc" } })).toBe(false);
-  expect(budgetDraftValid({ limits: {} })).toBe(false);
+  expect(budgetDraftValid(ok, keys)).toBe(true);
+  expect(budgetDraftValid({ limits: { ...ok.limits, other: "" } }, keys)).toBe(false);
+  expect(budgetDraftValid({ limits: { ...ok.limits, other: "-5" } }, keys)).toBe(false);
+  expect(budgetDraftValid({ limits: { ...ok.limits, other: "abc" } }, keys)).toBe(false);
+  expect(budgetDraftValid({ limits: {} }, [])).toBe(false);
   // The PUT's limits are plain decimal strings, never "3E+6".
   expect(budgetDraftToLimits({ limits: { food: "3000000", other: "0,5" } })).toEqual({ food: "3000000", other: "0.5" });
+});
+
+test("a category the draft does not hold yet keeps Save disabled", () => {
+  // A reload added coffee while the editor was open: its row is empty, so the PUT would be incomplete.
+  const keys = ["food", "coffee", "other"];
+  const draft: BudgetDraft = { limits: { food: "100", other: "0" } };
+  expect(budgetDraftValid(draft, keys)).toBe(false);
+  expect(budgetDraftValid({ limits: { ...draft.limits, coffee: "50" } }, keys)).toBe(true);
 });
 
 test("an active budget opens on its limits, an inactive one on its suggestions", () => {
@@ -389,6 +398,15 @@ test("an active budget opens on its limits, an inactive one on its suggestions",
   expect(fromSuggested.limits.food).toBe("2800000");
   expect(fromSuggested.limits.bills).toBe("0");
   expect(fromSuggested.limits.other).toBe("");
+});
+
+test("the suggested banner shows only when a suggestion is above 0", () => {
+  expect(suggestsAnything(budgetOf(false, [], { food: "2800000", bills: "0" }))).toBe(true);
+  // Nothing spent last month: all-zero fields are no suggestion to review.
+  expect(suggestsAnything(budgetOf(false, [], { food: "0", bills: "0.00" }))).toBe(false);
+  expect(suggestsAnything(budgetOf(false))).toBe(false);
+  // An active budget opens on its own limits, never on a suggestion.
+  expect(suggestsAnything(budgetOf(true, [], { food: "2800000" }))).toBe(false);
 });
 
 test("bar tones are normal below 80 percent, warning from 80, over above the limit or on a 0 limit", () => {
@@ -420,4 +438,27 @@ test("a bar's fraction is spent over limit within 0 and 1, and full for spending
   expect(fractionOf("1", "0")).toBe(1);
   expect(fractionOf("0", "0")).toBe(0);
   expect(fractionOf("-5", "100")).toBe(0);
+});
+
+// Web-only helpers behind the budget hero and bars, over the tested comparisonOf/decimalOf.
+describe("the ring figure, the over amount and isPositive", () => {
+  test("the ring says the absolute remaining and whether it is over", () => {
+    expect(ringFigureOf("-700000")).toEqual({ amount: "700000", over: true });
+    expect(ringFigureOf("383.50")).toEqual({ amount: "383.50", over: false });
+    // Exactly spent: 0 left, not over.
+    expect(ringFigureOf("0")).toEqual({ amount: "0", over: false });
+  });
+
+  test("an over row says by how much, as toPlainString writes it", () => {
+    expect(overBy("26.50", "0")).toBe("26.50");
+    expect(overBy("326.50", "300")).toBe("26.50");
+    expect(overBy("300", "300")).toBe("0");
+  });
+
+  test("isPositive is above 0 only", () => {
+    expect(isPositive("0.00")).toBe(false);
+    expect(isPositive("0")).toBe(false);
+    expect(isPositive("-1")).toBe(false);
+    expect(isPositive("0.01")).toBe(true);
+  });
 });

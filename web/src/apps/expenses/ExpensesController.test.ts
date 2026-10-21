@@ -538,10 +538,11 @@ test("turning a budget off hands back what DELETE returned, and saving that puts
   await flush();
 
   let removed: BudgetIn | null = null;
-  c.turnOffBudget("VND", (b) => (removed = b));
+  const month = content(c).month;
+  c.turnOffBudget("VND", month, (b) => (removed = b));
   await flush();
   expect(removed).toEqual(removedBody);
-  c.saveBudget("VND", removed!.limits);
+  c.saveBudget("VND", removed!.limits, month);
   await flush();
 
   expect(log.filter((l) => l.startsWith("DELETE") || l.startsWith("PUT"))).toEqual([
@@ -564,9 +565,10 @@ test("undo saves to the month the budget was turned off in", async () => {
   await flush();
 
   let removed: BudgetIn | null = null;
-  c.turnOffBudget("VND", (b) => (removed = b));
-  await flush();
+  // One month for both: the one the user turned the budget off in.
   const turnedOffIn = content(c).month;
+  c.turnOffBudget("VND", turnedOffIn, (b) => (removed = b));
+  await flush();
   // The user steps back a month before tapping Undo; September's own budget must not change.
   c.previousMonth();
   await flush();

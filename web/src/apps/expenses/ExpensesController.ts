@@ -146,10 +146,13 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.mutate(async () => void (await this.api.putBudget(currency, month, { limits })), onSuccess);
   }
 
-  /** `onOff` gets the limits DELETE returned; Undo saves exactly those back with `saveBudget`. */
-  turnOffBudget(currency: string, onOff?: (b: BudgetIn) => void): void {
+  /**
+   * Off from `month` onward. `onOff` gets the limits DELETE returned; Undo saves exactly those back with `saveBudget`
+   * to the same `month`, which the screen captures once for both.
+   */
+  turnOffBudget(currency: string, month: string, onOff?: (b: BudgetIn) => void): void {
     this.mutate(async (signal) => {
-      const b = await this.api.deleteBudget(currency, this.month);
+      const b = await this.api.deleteBudget(currency, month);
       if (!signal.aborted) onOff?.(b);
     });
   }

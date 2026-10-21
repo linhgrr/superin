@@ -12,7 +12,9 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { CategoryGlyph } from "./CategoriesSheet";
 import type { CategoryOut, CurrencyBudget, CurrencyTotal } from "./expensesApi";
-import { budgetDraftTotal, budgetDraftValid, formatMoney, isPositive, lookOf, type BudgetDraft, type CategoryLook } from "./expensesLogic";
+import {
+  budgetDraftTotal, budgetDraftValid, formatMoney, isPositive, lookOf, suggestsAnything, type BudgetDraft, type CategoryLook,
+} from "./expensesLogic";
 
 /** Where a limit row's field starts: the row's 16px inset, the 24px glyph box, the field's own 16px. The separator lines up on it. */
 const LIMIT_TEXT_INDENT = 56;
@@ -50,7 +52,7 @@ export function BudgetEditorSheet({
   const heading = t("expenses_budget_title", currency);
   const previousMonth = monthName(addMonths(month, -1), locale);
   const total = formatMoney(budgetDraftTotal(draft), currency, locale);
-  const valid = budgetDraftValid(draft);
+  const valid = budgetDraftValid(draft, categories.map((c) => c.key));
   // The limit fields, for Return's move to the next one.
   const fields = useRef<HTMLDivElement>(null);
   const focusField = (i: number) => fields.current?.querySelectorAll("input")[i]?.focus();
@@ -69,8 +71,9 @@ export function BudgetEditorSheet({
           </button>
         </div>
         <p className="px-4 pt-1 text-body-medium text-label2">{t("expenses_budget_applies", monthYearLabel(month, locale))}</p>
-        {/* First budget for this currency: the fields hold last month's spending, to review. */}
-        <AnimatedRow shown={!budget.active} className="px-4 pt-3">
+        {/* First budget for this currency: the fields hold last month's spending, to review. Nothing spent last month
+            leaves nothing to review, so no banner over all-zero fields. */}
+        <AnimatedRow shown={suggestsAnything(budget)} className="px-4 pt-3">
           <p className="rounded-md bg-tint-soft p-3 text-body-medium text-tint">{t("expenses_budget_suggested", previousMonth)}</p>
         </AnimatedRow>
         {/* "Total" and the sum of the fields, cross-faded as they change; only the current sum is spoken. */}
