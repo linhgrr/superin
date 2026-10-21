@@ -2,13 +2,26 @@ import { expect, test } from "vitest";
 import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
-import { createExpensesApi, type CurrencyTotal, type Expense } from "./expensesApi";
+import {
+  createExpensesApi, type CategoryDeleted, type CategoryOut, type CurrencyTotal, type Expense,
+} from "./expensesApi";
 import { canGoNext, currencies, ExpensesController, selectedTotal, type ExpensesContent } from "./ExpensesController";
+
+const CATS: CategoryOut[] = [
+  { key: "food", name: null, emoji: null, is_default: true },
+  { key: "c1a2b3c4", name: "Coffee", emoji: "☕", is_default: false },
+  { key: "other", name: null, emoji: null, is_default: true },
+];
+const DELETED: CategoryDeleted = {
+  id: "a".repeat(24), position: 1, category: CATS[1], moved_expense_ids: ["b".repeat(24)], moved_limits: [],
+};
 
 const month = (items: Expense[]) => json(200, {
   items,
   totals: [...new Set(items.map((e) => e.currency))].map((currency) => ({ currency, total: "10", by_category: [] })),
   previous_totals: [],
+  categories: CATS,
+  custom_categories: true,
 });
 const data = (c: ExpensesController): Extract<ScreenState<ExpensesContent>, { kind: "data" }> => {
   const s = c.getState();
@@ -37,7 +50,7 @@ const EXPENSES = "/v1/apps/expenses/expenses";
 const row = (id: string, amount: string, currency = "USD", day = "2026-10-05", category: Expense["category"] = "food"): Expense =>
   ({ id, amount, currency, title: `T${id}`, category, spent_on: day, created_at: "2026-10-05T00:00:00Z" });
 const page = (items: Expense[], totals: CurrencyTotal[] = [], previous: CurrencyTotal[] = []) =>
-  ({ items, totals, previous_totals: previous });
+  ({ items, totals, previous_totals: previous, categories: CATS, custom_categories: true });
 const total = (currency: string, amount: string): CurrencyTotal =>
   ({ currency, total: amount, by_category: [{ category: "food", total: amount }] });
 
@@ -165,6 +178,91 @@ test("delete then restore puts the same row back under its id", async () => {
     expect(restores[0]).toContain(part);
   }
   expect(content(c).items.map((i) => i.id)).toEqual(["id1"]);
+});
+
+test("the month carries the user's categories and whether new ones are allowed", async () => {
+  const { http } = await fakeHttp(() => json(200, { ...page([]), custom_categories: false }));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  expect(content(c).categories.map((x) => x.key)).toEqual(["food", "c1a2b3c4", "other"]);
+  expect(content(c).customCategories).toBe(false);
+});
+
+// Not in the Kotlin file: there the generated model refuses the page; here a missing field would reach lookOf.
+test("a month from a server without categories reads as none, with adding off", async () => {
+  const { http } = await fakeHttp(() => json(200, { items: [], totals: [], previous_totals: [] }));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  expect(content(c).categories).toEqual([]);
+  expect(content(c).customCategories).toBe(false);
+});
+
+test("deleting a category hands back what DELETE returned, and restoring sends exactly that", async () => {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
+    if (req.method === "GET") return json(200, page([]));
+    return json(200, req.method === "DELETE" ? DELETED : CATS[1]);
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let got: CategoryDeleted | null = null;
+  c.deleteCategory("c1a2b3c4", (d) => (got = d));
+  await flush();
+  expect(got).toEqual(DELETED);
+  c.restoreCategory(got!);
+  await flush();
+  const restore = log.find((l) => l.startsWith("POST /v1/apps/expenses/categories/c1a2b3c4/restore"));
+  expect(JSON.parse(restore!.slice(restore!.indexOf("{")))).toEqual(DELETED);
+  expect(log.filter((l) => l.startsWith("GET"))).toHaveLength(3);
+});
+
+test("creating a category hands the new row to onCreated, then the month reloads", async () => {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
+    return req.method === "GET" ? json(200, page([])) : json(200, { key: "c9", name: "Pets", emoji: null, is_default: false });
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let made: CategoryOut | null = null;
+  c.createCategory({ name: "Pets", emoji: null }, (row) => (made = row));
+  await flush();
+  expect(made!.key).toBe("c9");
+  expect(log.filter((l) => l.startsWith("GET"))).toHaveLength(2);
+});
+
+test("editing sends both fields, nulls included, so a reset reaches the server", async () => {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    log.push(`${req.method} ${new URL(req.url).pathname} ${await req.text()}`.trim());
+    return req.method === "GET" ? json(200, page([])) : json(200, { key: "food", name: null, emoji: null, is_default: true });
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  c.updateCategory("food", { name: null, emoji: null });
+  await flush();
+  expect(log).toContain('PUT /v1/apps/expenses/categories/food {"name":null,"emoji":null}');
+});
+
+// Not in the brief's list: the category writes share mutate()'s guard, so a failure stays inline and nothing reloads.
+test("a refused category write carries the plugin's message and runs no callback", async () => {
+  const { http, seen } = await fakeHttp((req) =>
+    req.method === "GET" ? json(200, page([])) : envelope("expenses_category_locked", 409));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let deleted = false;
+  c.deleteCategory("other", () => (deleted = true));
+  await flush();
+  expect(deleted).toBe(false);
+  expect(data(c).error).toEqual({ key: "expenses_category_locked" });
+  expect(seen.filter((r) => r.method === "GET")).toHaveLength(1);
 });
 
 test("a failed month switch leaves the month matching what is on screen", async () => {

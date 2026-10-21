@@ -1,12 +1,33 @@
 import re
-import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, tool
+from server.sdk import AppContext, AppError, tool
 
+from .categories import (
+    DEFAULTS,
+    create_category,
+    delete_category,
+    find_category,
+    update_category,
+    user_categories,
+)
+from .categories import plain as _plain
 from .ledger import month_of, month_range, previous_month, totals
-from .models import Amount, Category, Currency, Expense, ExpenseTitle, Month, to_mongo, to_out
+from .models import (
+    Amount,
+    CategoryEmoji,
+    CategoryIn,
+    CategoryName,
+    CategoryRef,
+    Currency,
+    Expense,
+    ExpenseCategory,
+    ExpenseTitle,
+    Month,
+    to_mongo,
+    to_out,
+)
 
 _CURRENCY = (
     " currency is the ISO 4217 code of the currency the user named in this message."
@@ -22,10 +43,27 @@ _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; lea
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
 
 
-def _plain(text: str) -> str:
-    # Case, diacritics and spacing do not count: "50.000 Dong" with a stroke and "50.000 dong" are one quote.
-    folded = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
-    return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
+_CATEGORY = (
+    " category is the user's category: its key or its name from expenses.categories. When none"
+    " fits, the result is unknown_category with the user's categories: pick one of them, or ask the"
+    " user whether to create one -- never create one they did not ask for."
+)
+
+
+def _category_row(row: ExpenseCategory) -> dict:
+    # A default the user never renamed speaks its English label; the model talks in the user's language anyway.
+    label = next((v for k, v in DEFAULTS.items() if k == row.key), row.key)
+    return {"key": row.key, "name": row.name or label, "emoji": row.emoji, "is_default": row.key in DEFAULTS}
+
+
+async def _resolve(ctx: AppContext, text: str) -> tuple[ExpenseCategory | None, dict | None]:
+    rows = await user_categories(ctx)
+    row = find_category(rows, text)
+    return row, None if row else {"error": "unknown_category", "categories": [_category_row(r) for r in rows]}
+
+
+def _error(e: AppError) -> dict:
+    return {"error": e.code.removeprefix("expenses_")}
 
 
 # Over _plain(evidence): a sign or a word for a currency. k is thousand, not a currency.
@@ -68,7 +106,7 @@ def _row(expense: Expense) -> dict:
     return to_out(expense).model_dump(mode="json")
 
 
-async def _card(ctx: AppContext, expense: Expense, event: str) -> dict:
+async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
     month_total = next(
@@ -89,6 +127,8 @@ async def _card(ctx: AppContext, expense: Expense, event: str) -> dict:
             "amount": f"{expense.amount:f}",
             "currency": expense.currency,
             "category": expense.category,
+            "categoryName": (category.name if category else None) or "",
+            "categoryEmoji": (category.emoji if category else None) or "",
             "spentOn": expense.spent_on.isoformat(),
             "monthTotal": f"{month_total:f}",
             "event": event,
@@ -103,14 +143,17 @@ def _month(ctx: AppContext, month: str | None) -> str | None:
     return month_of(today) if today else None
 
 
-@tool("expenses.log", 'Log one expense the user made. amount is a decimal string such as "14.50".' + _CURRENCY + _DAY)
+@tool(
+    "expenses.log",
+    'Log one expense the user made. amount is a decimal string such as "14.50".' + _CURRENCY + _DAY + _CATEGORY,
+)
 async def expenses_log(
     ctx: AppContext,
     amount: Amount,
     currency: Currency,
     currency_evidence: str,
     title: ExpenseTitle,
-    category: Category,
+    category: CategoryRef,
     spent_on: date | None = None,
 ) -> dict:
     if not _names_currency(currency_evidence, ctx.user_message, currency):
@@ -120,21 +163,25 @@ async def expenses_log(
     day = spent_on or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
+    row, missing = await _resolve(ctx, category)
+    if missing:
+        return missing
     expense = await ctx.repo(Expense).insert(
-        amount=amount, currency=currency, title=title, category=category, spent_on=day
+        amount=amount, currency=currency, title=title, category=row.key, spent_on=day
     )
     out = _row(expense)
-    out["display"] = await _card(ctx, expense, "logged")
+    out["display"] = await _card(ctx, expense, "logged", row)
     return out
 
 
 @tool(
     "expenses.list",
-    "List the user's expenses, newest day first. category narrows it to one category. limit is capped at 50." + _MONTH,
+    "List the user's expenses, newest day first. category narrows it to one category (key or name)."
+    " limit is capped at 50." + _MONTH,
     read_only=True,
 )
 async def expenses_list(
-    ctx: AppContext, month: Month | None = None, category: Category | None = None, limit: int = 20
+    ctx: AppContext, month: Month | None = None, category: CategoryRef | None = None, limit: int = 20
 ) -> list[dict] | dict:
     month = _month(ctx, month)
     if month is None:
@@ -142,7 +189,10 @@ async def expenses_list(
     start, end = month_range(month)
     clauses = [Expense.spent_on >= start, Expense.spent_on < end]
     if category is not None:
-        clauses.append(Expense.category == category)
+        row, missing = await _resolve(ctx, category)
+        if missing:
+            return missing
+        clauses.append(Expense.category == row.key)
     rows = await ctx.repo(Expense).find(*clauses).sort("-spent_on", "-_id").limit(max(1, min(limit, 50))).to_list()
     return [_row(r) for r in rows]
 
@@ -169,7 +219,7 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
 @tool(
     "expenses.update",
     "Change an expense by its id (from expenses.list): any of amount, currency, title, category, spent_on."
-    " Leave out what stays the same.",
+    " Leave out what stays the same." + _CATEGORY,
 )
 async def expenses_update(
     ctx: AppContext,
@@ -177,11 +227,16 @@ async def expenses_update(
     amount: Amount | None = None,
     currency: Currency | None = None,
     title: ExpenseTitle | None = None,
-    category: Category | None = None,
+    category: CategoryRef | None = None,
     spent_on: date | None = None,
 ) -> dict:
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}
+    if category is not None:
+        row, missing = await _resolve(ctx, category)
+        if missing:
+            return missing
+        category = row.key
     given = {"amount": amount, "currency": currency, "title": title, "category": category, "spent_on": spent_on}
     fields = {k: v for k, v in given.items() if v is not None}
     repo = ctx.repo(Expense)
@@ -189,7 +244,7 @@ async def expenses_update(
     if expense is None:
         return {"error": "not_found"}
     out = _row(expense)
-    out["display"] = await _card(ctx, expense, "updated")
+    out["display"] = await _card(ctx, expense, "updated", find_category(await user_categories(ctx), expense.category))
     return out
 
 
@@ -200,4 +255,67 @@ async def expenses_delete(ctx: AppContext, expense_id: str) -> dict:
     return {"deleted": expense_id}
 
 
-TOOLS = [expenses_log, expenses_list, expenses_summary, expenses_update, expenses_delete]
+@tool(
+    "expenses.categories",
+    "The user's expense categories in their order: key, name, emoji, and whether it is a default.",
+    read_only=True,
+)
+async def expenses_categories(ctx: AppContext) -> list[dict]:
+    return [_category_row(r) for r in await user_categories(ctx)]
+
+
+@tool(
+    "expenses.category_create",
+    "Create an expense category. Only when the user asked for a new category or agreed to one you"
+    " proposed. emoji is one emoji that fits it.",
+)
+async def expenses_category_create(ctx: AppContext, name: CategoryName, emoji: CategoryEmoji | None = None) -> dict:
+    try:
+        return _category_row(await create_category(ctx, CategoryIn(name=name, emoji=emoji)))
+    except AppError as e:
+        return _error(e)
+
+
+@tool(
+    "expenses.category_update",
+    "Rename a category or change its emoji. category is its key or name; leave out what stays the same.",
+)
+async def expenses_category_update(
+    ctx: AppContext, category: CategoryRef, name: CategoryName | None = None, emoji: CategoryEmoji | None = None
+) -> dict:
+    row, missing = await _resolve(ctx, category)
+    if missing:
+        return missing
+    try:
+        body = CategoryIn(name=name if name is not None else row.name, emoji=emoji if emoji is not None else row.emoji)
+        return _category_row(await update_category(ctx, row.key, body))
+    except AppError as e:
+        return _error(e)
+
+
+@tool(
+    "expenses.category_delete",
+    "Delete a category; its expenses move to Other. Confirm with the user first. Other itself cannot be deleted.",
+)
+async def expenses_category_delete(ctx: AppContext, category: CategoryRef) -> dict:
+    row, missing = await _resolve(ctx, category)
+    if missing:
+        return missing
+    try:
+        gone = await delete_category(ctx, row.key)
+    except AppError as e:
+        return _error(e)
+    return {"deleted": row.key, "moved_expenses": len(gone.moved_expense_ids)}
+
+
+TOOLS = [
+    expenses_log,
+    expenses_list,
+    expenses_summary,
+    expenses_update,
+    expenses_delete,
+    expenses_categories,
+    expenses_category_create,
+    expenses_category_update,
+    expenses_category_delete,
+]

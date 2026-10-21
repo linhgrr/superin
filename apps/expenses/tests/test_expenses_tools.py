@@ -30,6 +30,8 @@ async def test_log_writes_and_returns_a_card_with_the_month_category_total(expen
         "amount": "14",
         "currency": "USD",
         "category": "food",
+        "categoryName": "",
+        "categoryEmoji": "",
         "spentOn": "2026-10-05",
         "monthTotal": "26.50",
         "event": "logged",
@@ -128,7 +130,7 @@ async def test_delete_removes(expenses_client, expenses_user):
         {"amount": "0", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": "food"},
         {"amount": "1.999", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": "food"},
         {"amount": "5", "currency": "dollars", "currency_evidence": "USD", "title": "x", "category": "food"},
-        {"amount": "5", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": "groceries"},
+        {"amount": "5", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": " "},
     ],
 )
 async def test_dispatch_rejects_what_rest_rejects(expenses_client, expenses_user, args):
@@ -137,18 +139,11 @@ async def test_dispatch_rejects_what_rest_rejects(expenses_client, expenses_user
     assert result.ok is False and result.error_code == "tool_invalid_arguments"
 
 
-async def test_the_model_sees_amount_as_a_string_and_category_as_an_enum(expenses_client):
+async def test_the_model_sees_amount_as_a_string_and_category_as_free_text(expenses_client):
     schema = tools().expenses_log.__tool__.params_schema
     assert schema["properties"]["amount"]["type"] == "string"
-    assert set(schema["properties"]["category"]["enum"]) == {
-        "food",
-        "transport",
-        "shopping",
-        "bills",
-        "entertainment",
-        "health",
-        "other",
-    }
+    assert schema["properties"]["category"]["type"] == "string"
+    assert "enum" not in schema["properties"]["category"]
 
 
 async def test_the_log_description_tells_the_model_to_ask_for_a_missing_currency(expenses_client):
@@ -215,9 +210,19 @@ async def test_without_a_chat_message_the_evidence_must_still_name_a_currency(ex
     assert await tools().expenses_log(c, Decimal("14"), "USD", "14", "x", "food") == {"error": "ask_currency"}
 
 
-async def test_five_tools_registered(expenses_client):
+async def test_nine_tools_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
-    assert {"expenses.log", "expenses.list", "expenses.summary", "expenses.update", "expenses.delete"} <= names
+    assert {
+        "expenses.log",
+        "expenses.list",
+        "expenses.summary",
+        "expenses.update",
+        "expenses.delete",
+        "expenses.categories",
+        "expenses.category_create",
+        "expenses.category_update",
+        "expenses.category_delete",
+    } <= names
 
 
 async def test_tools_refuse_a_future_date_against_the_users_today(expenses_client, expenses_user, monkeypatch):
@@ -247,3 +252,48 @@ async def test_without_a_zone_the_bound_is_utc_today_plus_one(expenses_client, e
     }
     ok = await t.expenses_log(c, Decimal("3"), "USD", "USD", "Coffee", "food", date(2026, 10, 6))
     assert ok["spent_on"] == "2026-10-06"
+
+
+def categories_module():
+    return sys.modules["superin_apps.expenses.service.categories"]
+
+
+async def test_log_takes_a_category_by_name_and_the_card_carries_its_look(expenses_client, expenses_user):
+    t = tools()
+    await expenses_client.put("/v1/apps/expenses/categories/food", json={"name": "Ăn uống", "emoji": "🍜"})
+    out = await t.expenses_log(
+        ctx(expenses_user), Decimal("45000"), "VND", "VND", "Bún chả", "an uong", date(2026, 10, 5)
+    )
+    assert out["category"] == "food"
+    assert out["display"]["params"]["categoryName"] == "Ăn uống"
+    assert out["display"]["params"]["categoryEmoji"] == "🍜"
+    by_label = await t.expenses_log(
+        ctx(expenses_user), Decimal("1"), "USD", "USD", "Bus", "Transport", date(2026, 10, 5)
+    )
+    assert by_label["category"] == "transport"
+
+
+async def test_an_unknown_category_lists_the_users_categories_and_writes_nothing(expenses_client, expenses_user):
+    t = tools()
+    out = await t.expenses_log(ctx(expenses_user), Decimal("3"), "USD", "USD", "Latte", "coffee", date(2026, 10, 5))
+    assert out["error"] == "unknown_category"
+    assert [c["key"] for c in out["categories"]][:2] == ["food", "transport"]
+    assert out["categories"][0] == {"key": "food", "name": "Food", "emoji": None, "is_default": True}
+    assert await t.expenses_list(ctx(expenses_user), month="2026-10") == []
+
+
+async def test_category_tools_create_rename_and_delete(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    assert (await t.expenses_category_create(ctx(expenses_user), "Coffee", "☕")) == {"error": "custom_categories_off"}
+    monkeypatch.setattr(categories_module(), "CUSTOM_CATEGORIES", True)
+    made = await t.expenses_category_create(ctx(expenses_user), "Coffee", "☕")
+    assert made["name"] == "Coffee" and made["is_default"] is False
+    renamed = await t.expenses_category_update(ctx(expenses_user), "coffee", name="Cà phê")
+    assert renamed["name"] == "Cà phê" and renamed["emoji"] == "☕"
+    await t.expenses_log(ctx(expenses_user), Decimal("3"), "USD", "USD", "Latte", "ca phe", date(2026, 10, 5))
+    assert await t.expenses_category_delete(ctx(expenses_user), "Cà phê") == {
+        "deleted": made["key"],
+        "moved_expenses": 1,
+    }
+    assert await t.expenses_category_delete(ctx(expenses_user), "other") == {"error": "category_locked"}
+    assert (await t.expenses_categories(ctx(expenses_user)))[-1]["key"] == "other"

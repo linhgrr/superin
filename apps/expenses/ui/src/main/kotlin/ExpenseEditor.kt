@@ -11,12 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import com.superin.apps.expenses.generated.CategoryIn
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
@@ -39,6 +41,7 @@ import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import com.superin.platform.sdk.ui.theme.animatedEnabled
 import java.io.Serializable
 import java.math.BigDecimal
 import java.time.Instant
@@ -60,7 +63,7 @@ internal data class ExpenseDraft(
     val amount: String,
     val currency: String,
     val title: String,
-    val category: ExpenseCategory,
+    val category: String,
     val day: LocalDate,
 ) : Serializable {
     private val parsed: BigDecimal? get() = amount.trim().replace(',', '.').toBigDecimalOrNull()
@@ -79,7 +82,7 @@ internal data class ExpenseDraft(
             amount = it.amount,
             currency = it.currency,
             title = it.title,
-            category = ExpenseUpdate.Category.entries.first { c -> c.value == category.wire },
+            category = category,
             spentOn = it.spentOn,
         )
     }
@@ -88,18 +91,24 @@ internal data class ExpenseDraft(
         amount = parsed!!.toPlainString(),
         currency = currency,
         title = title.trim(),
-        category = ExpenseIn.Category.entries.first { it.value == category.wire },
+        category = category,
         spentOn = day.toString(),
     )
 
     companion object {
         private val CURRENCY = Regex("^[A-Z]{3}$")
 
-        fun of(e: ExpenseOut) = ExpenseDraft(
+        /**
+         * [e] as the editor opens it. A category missing from [categories] was deleted while the month
+         * was loaded: the server has moved the expense to Other, so the draft says so too, a chip is
+         * selected, and Save does not send a dead key.
+         */
+        fun of(e: ExpenseOut, categories: List<CategoryOut>) = ExpenseDraft(
             e.amount,
             e.currency,
             e.title,
-            ExpenseCategory.of(e.category.value),
+            // An empty list is no evidence: nothing loaded says the key is gone.
+            e.category.takeIf { key -> categories.isEmpty() || categories.any { it.key == key } } ?: OTHER_KEY,
             LocalDate.parse(e.spentOn),
         )
     }
@@ -114,6 +123,10 @@ internal fun defaultCurrency(recent: List<String>, locale: Locale): String =
  * lives in [ExpensesScreen], which decides what Save and Delete call.
  *
  * @param currencies the month's currencies; the dropdown adds the locale's and the draft's own.
+ * @param categories the user's categories, the chips in their order.
+ * @param canAddCategory whether the chips end with "＋ Add" (the server's rollout switch).
+ * @param onAddCategory creates one from the inline row; its callback gets the stored category,
+ *   which the draft then selects.
  * @param today the latest date the picker offers: an expense is something already spent.
  * @param error the failure standing over the list, drawn here because the scrim hides the
  *   screen's own snackbar. [ExpensesScreen] passes it only once Save or Delete was tried.
@@ -126,6 +139,9 @@ internal fun ExpenseEditorSheet(
     onDraft: (ExpenseDraft) -> Unit,
     dirty: Boolean,
     currencies: List<String>,
+    categories: List<CategoryOut>,
+    canAddCategory: Boolean,
+    onAddCategory: (CategoryIn, (CategoryOut) -> Unit) -> Unit,
     today: LocalDate,
     error: UserMessage?,
     onSave: () -> Unit,
@@ -134,8 +150,17 @@ internal fun ExpenseEditorSheet(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     var picking by rememberSaveable { mutableStateOf(false) }
+    // The inline "＋ Add" row: open or not, and what it holds. Sheets never stack (spec §1.5).
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    var newEmoji by rememberSaveable { mutableStateOf("") }
+    // The create answers after a round trip: select the new key on the draft as it is then, not as it was.
+    val currentDraft by rememberUpdatedState(draft)
 
-    SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
+    // A half-typed new category is an edit too: leaving asks before throwing it away. Only while its
+    // row shows: a name left in a closed row is not on screen, so it is not the user's to lose.
+    val typingCategory = adding && canAddCategory && newName.isNotBlank()
+    SuperinEditorSheet(dirty = dirty || typingCategory, onDismiss = onDismiss) {
         // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
             Modifier
@@ -197,20 +222,52 @@ internal fun ExpenseEditorSheet(
                 // Each chip's 48 dp layout box keeps wrapped rows apart; xs adds a little air (CapsuleChip's KDoc).
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                ExpenseCategory.entries.forEach { category ->
+                categories.forEach { category ->
+                    val look = lookOf(category.key, categories)
                     CapsuleChip(
-                        selected = draft.category == category,
-                        onClick = { onDraft(draft.copy(category = category)) },
-                        label = stringResource(category.label),
+                        selected = draft.category == category.key,
+                        onClick = { onDraft(draft.copy(category = category.key)) },
+                        label = look.label,
                         singleChoice = true,
-                        leadingIcon = {
-                            Icon(
-                                painterResource(category.icon),
-                                contentDescription = null,
-                                Modifier.size(FilterChipDefaults.IconSize),
-                            )
-                        },
+                        leadingIcon = { ChipGlyph(look) },
                     )
+                }
+                if (canAddCategory) {
+                    CapsuleChip(selected = adding, onClick = { adding = !adding }, label = addCategoryLabel())
+                }
+            }
+
+            // Inside the same sheet, under the chips: a new category's emoji and name.
+            AnimatedRow(Unit.takeIf { adding && canAddCategory }) {
+                InsetGroup {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EmojiField(newEmoji, { newEmoji = it }, DefaultCategory.Other.icon)
+                        TextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            label = { Text(stringResource(R.string.expenses_category_field_name)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Done,
+                            ),
+                            colors = insetFieldColors(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                onAddCategory(CategoryIn(newName.trim(), newEmoji.ifEmpty { null })) { created ->
+                                    onDraft(currentDraft.copy(category = created.key))
+                                    adding = false
+                                    newName = ""
+                                    newEmoji = ""
+                                }
+                            },
+                            enabled = newName.isNotBlank(),
+                            colors = ButtonDefaults.textButtonColors().animatedEnabled(newName.isNotBlank()),
+                            modifier = Modifier.padding(end = Spacing.xs),
+                        ) { Text(stringResource(R.string.expenses_category_add)) }
+                    }
                 }
             }
 
@@ -265,6 +322,16 @@ internal fun ExpenseEditorSheet(
                 picking = false
             },
         )
+    }
+}
+
+/** A chip's leading glyph at the chip's icon size; an emoji sized to match rather than at titleMedium. */
+@Composable
+private fun ChipGlyph(look: CategoryLook) {
+    if (look.emoji != null) {
+        Text(look.emoji, style = MaterialTheme.typography.labelLarge)
+    } else {
+        CategoryGlyph(look, Modifier.size(FilterChipDefaults.IconSize))
     }
 }
 
@@ -351,10 +418,17 @@ private fun ExpenseEditorPreview(darkTheme: Boolean, error: UserMessage? = null)
     SuperinTheme(darkTheme = darkTheme) {
         ExpenseEditorSheet(
             editing = true,
-            draft = ExpenseDraft("14.50", "USD", "Lunch", ExpenseCategory.Food, LocalDate.of(2026, 10, 5)),
+            draft = ExpenseDraft("14.50", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5)),
             onDraft = {},
             dirty = false,
             currencies = listOf("USD", "VND"),
+            categories = listOf(
+                CategoryOut("food", null, null, true),
+                CategoryOut("c1a2b3c4", "Coffee", "☕", false),
+                CategoryOut("other", null, null, true),
+            ),
+            canAddCategory = true,
+            onAddCategory = { _, _ -> },
             today = LocalDate.of(2026, 10, 5),
             error = error,
             onSave = {},

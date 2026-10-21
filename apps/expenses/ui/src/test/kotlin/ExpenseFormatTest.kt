@@ -1,6 +1,7 @@
 package com.superin.apps.expenses
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -41,10 +42,10 @@ class ExpenseFormatTest {
     }
 
     @Test
-    fun `every server category maps to its own entry, and an unknown one to Other`() {
+    fun `every seeded category maps to its own entry, and a custom key to none`() {
         listOf("food", "transport", "shopping", "bills", "entertainment", "health", "other").forEach {
-            assertEquals(it, ExpenseCategory.of(it).wire)
+            assertEquals(it, DefaultCategory.of(it)?.key)
         }
-        assertEquals(ExpenseCategory.Other, ExpenseCategory.of("rent"))
+        assertNull(DefaultCategory.of("c1a2b3c4"))
     }
 }

@@ -2,6 +2,9 @@ package com.superin.apps.expenses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.apps.expenses.generated.CategoryDeleted
+import com.superin.apps.expenses.generated.CategoryIn
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
@@ -33,6 +36,9 @@ data class ExpensesContent(
     val totals: List<CurrencyTotal>,
     val previousTotals: List<CurrencyTotal>,
     val selectedCurrency: String?,
+    // The user's categories in their order, and whether they may add one (categories.py CUSTOM_CATEGORIES).
+    val categories: List<CategoryOut> = emptyList(),
+    val customCategories: Boolean = false,
 ) {
     val currencies: List<String> get() = totals.map { it.currency }
     val selectedTotal: CurrencyTotal? get() = totals.firstOrNull { it.currency == selectedCurrency }
@@ -105,6 +111,18 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     fun restore(expense: ExpenseOut) = mutate(onSuccess = {}) { api.restore(expense.id, expense.toInput()) }
 
+    fun createCategory(input: CategoryIn, onCreated: (CategoryOut) -> Unit = {}) =
+        mutate(onSuccess = {}) { onCreated(api.createCategory(input)) }
+
+    fun updateCategory(key: String, input: CategoryIn, onSuccess: () -> Unit = {}) =
+        mutate(onSuccess) { api.updateCategory(key, input) }
+
+    /** [onDeleted] gets what DELETE returned; Undo restores that, not anything kept on screen. */
+    fun deleteCategory(key: String, onDeleted: (CategoryDeleted) -> Unit = {}) =
+        mutate(onSuccess = {}) { onDeleted(api.deleteCategory(key)) }
+
+    fun restoreCategory(deleted: CategoryDeleted) = mutate(onSuccess = {}) { api.restoreCategory(deleted) }
+
     private fun load(reload: Boolean) {
         loadJob?.cancel()
         val target = month
@@ -139,8 +157,16 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         val currencies = page.totals.map { it.currency }
         val selected = chosenCurrency?.takeIf { it in currencies }
             ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
-        val content =
-            ExpensesContent(target, YearMonth.from(today()), page.items, page.totals, page.previousTotals, selected)
+        val content = ExpensesContent(
+            target,
+            YearMonth.from(today()),
+            page.items,
+            page.totals,
+            page.previousTotals,
+            selected,
+            page.categories,
+            page.customCategories,
+        )
         // Keep an error a mutation raised while this load was in flight.
         _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }
     }

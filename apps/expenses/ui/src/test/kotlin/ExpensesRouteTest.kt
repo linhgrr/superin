@@ -39,7 +39,11 @@ class ExpensesRouteTest {
         val months = mutableListOf<String?>()
         val http = platformHttp(dispatcher) { request ->
             months += request.url.parameters["month"]
-            respond("""{"items":[],"totals":[],"previous_totals":[]}""", HttpStatusCode.OK, JSON_HEADERS)
+            respond(
+                """{"items":[],"totals":[],"previous_totals":[],"categories":[],"custom_categories":false}""",
+                HttpStatusCode.OK,
+                JSON_HEADERS,
+            )
         }
         val vm = ExpensesViewModel(ExpensesApi(http)) { LocalDate.of(2026, 10, 5) }
         val restoration = StateRestorationTester(compose)

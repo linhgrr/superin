@@ -27,6 +27,8 @@ import kotlinx.serialization.Contextual
  * @param items 
  * @param totals 
  * @param previousTotals 
+ * @param categories 
+ * @param customCategories 
  */
 @Serializable
 
@@ -39,7 +41,13 @@ data class ExpenseMonth (
     val totals: kotlin.collections.List<CurrencyTotal>,
 
     @SerialName(value = "previous_totals")
-    val previousTotals: kotlin.collections.List<CurrencyTotal>
+    val previousTotals: kotlin.collections.List<CurrencyTotal>,
+
+    @SerialName(value = "categories")
+    val categories: kotlin.collections.List<CategoryOut>,
+
+    @SerialName(value = "custom_categories")
+    val customCategories: kotlin.Boolean
 
 ) {
 

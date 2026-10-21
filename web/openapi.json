@@ -1181,6 +1181,316 @@
     }
    }
   },
+  "/v1/apps/expenses/categories": {
+   "get": {
+    "summary": "Read Categories",
+    "operationId": "read_categories_v1_apps_expenses_categories_get",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/CategoryOut"
+         },
+         "title": "Response Read Categories V1 Apps Expenses Categories Get"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Add Category",
+    "operationId": "add_category_v1_apps_expenses_categories_post",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/categories/{key}": {
+   "put": {
+    "summary": "Put Category",
+    "operationId": "put_category_v1_apps_expenses_categories__key__put",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9_]{1,32}$",
+       "title": "Key"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remove Category",
+    "operationId": "remove_category_v1_apps_expenses_categories__key__delete",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9_]{1,32}$",
+       "title": "Key"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryDeleted"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/categories/{key}/restore": {
+   "post": {
+    "summary": "Undo Remove Category",
+    "operationId": "undo_remove_category_v1_apps_expenses_categories__key__restore_post",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9_]{1,32}$",
+       "title": "Key"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryDeleted"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/expenses/expenses": {
    "get": {
     "summary": "Read Month",
@@ -3599,19 +3909,129 @@
     "title": "ApiErrorBody",
     "description": "The `error` object carried by every failure response."
    },
+   "CategoryDeleted": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Id"
+     },
+     "position": {
+      "type": "integer",
+      "title": "Position"
+     },
+     "category": {
+      "$ref": "#/components/schemas/CategoryOut"
+     },
+     "moved_expense_ids": {
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$"
+      },
+      "type": "array",
+      "title": "Moved Expense Ids"
+     },
+     "moved_limits": {
+      "items": {
+       "$ref": "#/components/schemas/MovedLimit"
+      },
+      "type": "array",
+      "title": "Moved Limits"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "position",
+     "category",
+     "moved_expense_ids",
+     "moved_limits"
+    ],
+    "title": "CategoryDeleted",
+    "description": "What DELETE /categories/{key} answers and the only body its restore takes (wave-2 §1.4).\n\nEvery field required: it is both a response and a request body, and a defaulted field would\nsplit it into -Input/-Output schemas."
+   },
+   "CategoryIn": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 40,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 16,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "emoji"
+    ],
+    "title": "CategoryIn"
+   },
+   "CategoryOut": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "is_default": {
+      "type": "boolean",
+      "title": "Is Default"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key",
+     "name",
+     "emoji",
+     "is_default"
+    ],
+    "title": "CategoryOut"
+   },
    "CategoryTotal": {
     "properties": {
      "category": {
       "type": "string",
-      "enum": [
-       "food",
-       "transport",
-       "shopping",
-       "bills",
-       "entertainment",
-       "health",
-       "other"
-      ],
       "title": "Category"
      },
      "total": {
@@ -4259,15 +4679,7 @@
      },
      "category": {
       "type": "string",
-      "enum": [
-       "food",
-       "transport",
-       "shopping",
-       "bills",
-       "entertainment",
-       "health",
-       "other"
-      ],
+      "pattern": "^[a-z0-9_]{1,32}$",
       "title": "Category"
      },
      "spent_on": {
@@ -4308,13 +4720,26 @@
       },
       "type": "array",
       "title": "Previous Totals"
+     },
+     "categories": {
+      "items": {
+       "$ref": "#/components/schemas/CategoryOut"
+      },
+      "type": "array",
+      "title": "Categories"
+     },
+     "custom_categories": {
+      "type": "boolean",
+      "title": "Custom Categories"
      }
     },
     "type": "object",
     "required": [
      "items",
      "totals",
-     "previous_totals"
+     "previous_totals",
+     "categories",
+     "custom_categories"
     ],
     "title": "ExpenseMonth"
    },
@@ -4338,15 +4763,6 @@
      },
      "category": {
       "type": "string",
-      "enum": [
-       "food",
-       "transport",
-       "shopping",
-       "bills",
-       "entertainment",
-       "health",
-       "other"
-      ],
       "title": "Category"
      },
      "spent_on": {
@@ -4414,15 +4830,7 @@
       "anyOf": [
        {
         "type": "string",
-        "enum": [
-         "food",
-         "transport",
-         "shopping",
-         "bills",
-         "entertainment",
-         "health",
-         "other"
-        ]
+        "pattern": "^[a-z0-9_]{1,32}$"
        },
        {
         "type": "null"
@@ -4620,6 +5028,29 @@
     ],
     "title": "MessagePage",
     "description": "A bounded, cursor-paginated slice of one conversation's transcript."
+   },
+   "MovedLimit": {
+    "properties": {
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "from_month": {
+      "type": "string",
+      "title": "From Month"
+     },
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     }
+    },
+    "type": "object",
+    "required": [
+     "currency",
+     "from_month",
+     "amount"
+    ],
+    "title": "MovedLimit"
    },
    "NoteCreate": {
     "properties": {

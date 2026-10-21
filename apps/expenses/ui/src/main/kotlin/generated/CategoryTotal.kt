@@ -32,27 +32,12 @@ import kotlinx.serialization.Contextual
 data class CategoryTotal (
 
     @SerialName(value = "category")
-    val category: CategoryTotal.Category,
+    val category: kotlin.String,
 
     @SerialName(value = "total")
     val total: kotlin.String
 
 ) {
 
-    /**
-     * 
-     *
-     * Values: food,transport,shopping,bills,entertainment,health,other
-     */
-    @Serializable
-    enum class Category(val value: kotlin.String) {
-        @SerialName(value = "food") food("food"),
-        @SerialName(value = "transport") transport("transport"),
-        @SerialName(value = "shopping") shopping("shopping"),
-        @SerialName(value = "bills") bills("bills"),
-        @SerialName(value = "entertainment") entertainment("entertainment"),
-        @SerialName(value = "health") health("health"),
-        @SerialName(value = "other") other("other");
-    }
 
 }

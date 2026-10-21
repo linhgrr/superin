@@ -365,6 +365,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Categories */
+        get: operations["read_categories_v1_apps_expenses_categories_get"];
+        put?: never;
+        /** Add Category */
+        post: operations["add_category_v1_apps_expenses_categories_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/categories/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Category */
+        put: operations["put_category_v1_apps_expenses_categories__key__put"];
+        post?: never;
+        /** Remove Category */
+        delete: operations["remove_category_v1_apps_expenses_categories__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/categories/{key}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Remove Category */
+        post: operations["undo_remove_category_v1_apps_expenses_categories__key__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/expenses/expenses": {
         parameters: {
             query?: never;
@@ -800,13 +853,46 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /**
+         * CategoryDeleted
+         * @description What DELETE /categories/{key} answers and the only body its restore takes (wave-2 §1.4).
+         *
+         *     Every field required: it is both a response and a request body, and a defaulted field would
+         *     split it into -Input/-Output schemas.
+         */
+        CategoryDeleted: {
+            /** Id */
+            id: string;
+            /** Position */
+            position: number;
+            category: components["schemas"]["CategoryOut"];
+            /** Moved Expense Ids */
+            moved_expense_ids: string[];
+            /** Moved Limits */
+            moved_limits: components["schemas"]["MovedLimit"][];
+        };
+        /** CategoryIn */
+        CategoryIn: {
+            /** Name */
+            name: string | null;
+            /** Emoji */
+            emoji: string | null;
+        };
+        /** CategoryOut */
+        CategoryOut: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string | null;
+            /** Emoji */
+            emoji: string | null;
+            /** Is Default */
+            is_default: boolean;
+        };
         /** CategoryTotal */
         CategoryTotal: {
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "food" | "transport" | "shopping" | "bills" | "entertainment" | "health" | "other";
+            /** Category */
+            category: string;
             /** Total */
             total: string;
         };
@@ -1061,11 +1147,8 @@ export interface components {
             currency: string;
             /** Title */
             title: string;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "food" | "transport" | "shopping" | "bills" | "entertainment" | "health" | "other";
+            /** Category */
+            category: string;
             /**
              * Spent On
              * Format: date
@@ -1080,6 +1163,10 @@ export interface components {
             totals: components["schemas"]["CurrencyTotal"][];
             /** Previous Totals */
             previous_totals: components["schemas"]["CurrencyTotal"][];
+            /** Categories */
+            categories: components["schemas"]["CategoryOut"][];
+            /** Custom Categories */
+            custom_categories: boolean;
         };
         /** ExpenseOut */
         ExpenseOut: {
@@ -1091,11 +1178,8 @@ export interface components {
             currency: string;
             /** Title */
             title: string;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "food" | "transport" | "shopping" | "bills" | "entertainment" | "health" | "other";
+            /** Category */
+            category: string;
             /**
              * Spent On
              * Format: date
@@ -1116,7 +1200,7 @@ export interface components {
             /** Title */
             title?: string | null;
             /** Category */
-            category?: ("food" | "transport" | "shopping" | "bills" | "entertainment" | "health" | "other") | null;
+            category?: string | null;
             /** Spent On */
             spent_on?: string | null;
         };
@@ -1190,6 +1274,15 @@ export interface components {
             items: components["schemas"]["MessageOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /** MovedLimit */
+        MovedLimit: {
+            /** Currency */
+            currency: string;
+            /** From Month */
+            from_month: string;
+            /** Amount */
+            amount: string;
         };
         /** NoteCreate */
         NoteCreate: {
@@ -2356,6 +2449,224 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_categories_v1_apps_expenses_categories_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryOut"][];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    add_category_v1_apps_expenses_categories_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_category_v1_apps_expenses_categories__key__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_category_v1_apps_expenses_categories__key__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryDeleted"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_remove_category_v1_apps_expenses_categories__key__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryDeleted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryOut"];
+                };
             };
             /** @description Coded client error */
             "4XX": {

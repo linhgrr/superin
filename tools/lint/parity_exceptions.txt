@@ -94,6 +94,14 @@ BillingViewModelTest.kt: sign out clears terminal tokens so a later account can 
 BillingViewModelTest.kt: signing in after a sign-out syncs this device's purchases, a cold start leaves it to Play — Play Billing purchase flow; the web reads the plan and cannot buy
 BillingViewModelTest.kt: the Store asking the server re-reads the plan — unaudited gap, seeded 2026-10-20: port it or give the real reason
 BillingViewModelTest.kt: the catalogue reads loading until Play answers, then available — Play Billing purchase flow; the web reads the plan and cannot buy
+CategoriesSheetTest.kt: Add is absent while new categories are not allowed — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: Add opens a blank page whose Save creates the category — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: Delete asks first, names Other, and only the dialog's Delete calls onDelete — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: Other's edit page has no Delete — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: a category deleted elsewhere while its page is open sends the sheet back to the list — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: a custom category's Save is disabled with an empty name — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: a default's Restore default name saves a null name and keeps the emoji — Compose UI test; the web has no component tests
+CategoriesSheetTest.kt: the list shows every category, marks custom ones, and Other says it cannot be deleted — Compose UI test; the web has no component tests
 ChatScreenTest.kt: Superin can also offers an app that is not installed, and Install asks for it — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a Premium user at the cap gets the message and no Upgrade button — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a bundled app draws its own card and is handed an open when entitled — Compose UI test; the web has no component tests
@@ -206,6 +214,7 @@ ExpensesChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for par
 ExpensesChatCardTest.kt: Edit and the card itself call onOpen — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a card from an earlier month says that month — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a deleted card shows Undo only and ignores taps — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a renamed category's card shows its name — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: an error shows inline — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: shows the amount, title, category and day pills and the month line like the mock — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the updated event reads Expense updated — Compose UI test; the web has no component tests

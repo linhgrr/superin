@@ -49,7 +49,11 @@ internal data class ExpenseCard(
     val title: String,
     val amount: String,
     val currency: String,
-    val category: ExpenseCategory,
+    val categoryKey: String,
+    // The user's name and emoji for it, from the card; null on a default they never renamed or on a
+    // card stored before categories were the user's (the client localizes by key then).
+    val categoryName: String? = null,
+    val categoryEmoji: String? = null,
     val spentOn: LocalDate,
     val monthTotal: String,
     val event: ExpenseCardEvent,
@@ -64,7 +68,9 @@ internal fun expenseCardOf(card: ChatCard): ExpenseCard? {
         title = card.title,
         amount = p["amount"]?.takeIf { it.toBigDecimalOrNull() != null } ?: return null,
         currency = p["currency"] ?: return null,
-        category = ExpenseCategory.of(p["category"] ?: return null),
+        categoryKey = p["category"] ?: return null,
+        categoryName = p["categoryName"]?.ifEmpty { null },
+        categoryEmoji = p["categoryEmoji"]?.ifEmpty { null },
         spentOn = p["spentOn"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null,
         monthTotal = p["monthTotal"]?.takeIf { it.toBigDecimalOrNull() != null } ?: return null,
         event = if (p["event"] == "updated") ExpenseCardEvent.Updated else ExpenseCardEvent.Logged,
@@ -162,9 +168,10 @@ internal fun ExpensesChatCard(
     ) {
         Text(formatMoney(card.amount, card.currency, locale), style = MaterialTheme.typography.headlineSmall)
         Text(card.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val category = stringResource(card.category.label)
+        val category = card.categoryName ?: defaultLabel(card.categoryKey)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Pill(category)
+            // The emoji the user gave the category, before its name; a default has none.
+            Pill(listOfNotNull(card.categoryEmoji?.takeIf { it.isNotBlank() }, category).joinToString(" "))
             Pill(dayLabel(card.spentOn, today, locale))
         }
         Text(
@@ -209,7 +216,16 @@ private fun ExpensesChatCardDark() = ExpensesChatCardPreview()
 @Composable
 private fun ExpensesChatCardPreview() {
     val today = LocalDate.of(2026, 10, 5)
-    val logged = ExpenseCard("1", "Lunch", "14", "USD", ExpenseCategory.Food, today, "326.50", ExpenseCardEvent.Logged)
+    val logged = ExpenseCard(
+        expenseId = "1",
+        title = "Lunch",
+        amount = "14",
+        currency = "USD",
+        categoryKey = "food",
+        spentOn = today,
+        monthTotal = "326.50",
+        event = ExpenseCardEvent.Logged,
+    )
     SuperinTheme {
         Column(Modifier.padding(Spacing.base)) {
             ExpensesChatCard(logged, ExpenseCardUi(), today, {}, {}, {})

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,11 +31,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.superin.apps.expenses.generated.CategoryDeleted
+import com.superin.apps.expenses.generated.CategoryIn
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
@@ -74,24 +79,31 @@ private fun expense(
     amount: String,
     title: String,
     day: String = "2026-10-05",
-    category: ExpenseOut.Category = ExpenseOut.Category.food,
+    category: String = "food",
     currency: String = "USD",
 ) = ExpenseOut(id, amount, currency, title, category, day, createdAt = "${day}T09:00:00Z")
 
-private fun total(currency: String, total: String, vararg byCategory: Pair<CategoryTotal.Category, String>) =
+private fun total(currency: String, total: String, vararg byCategory: Pair<String, String>) =
     CurrencyTotal(currency, total, byCategory.map { (category, sum) -> CategoryTotal(category, sum) })
 
 // One USD month in the server's order (newest day first, largest category first):
 // food 14.50 + 312.00 = 326.50, bills 290.00, 616.50 in all.
 private val LUNCH = expense("e1", "14.50", "Lunch")
 private val GROCERIES = expense("e2", "312.00", "Groceries", day = "2026-10-04")
-private val POWER = expense("e3", "290.00", "Electricity", day = "2026-10-01", category = ExpenseOut.Category.bills)
+private val POWER = expense("e3", "290.00", "Electricity", day = "2026-10-01", category = "bills")
 private val USD_ITEMS = listOf(LUNCH, GROCERIES, POWER)
 private val USD = total(
     "USD",
     "616.50",
-    CategoryTotal.Category.food to "326.50",
-    CategoryTotal.Category.bills to "290.00",
+    "food" to "326.50",
+    "bills" to "290.00",
+)
+
+private val CATS = listOf(
+    CategoryOut("food", null, null, true),
+    CategoryOut("bills", null, null, true),
+    CategoryOut("c1a2b3c4", "Coffee", "☕", false),
+    CategoryOut("other", null, null, true),
 )
 
 private fun content(
@@ -99,7 +111,9 @@ private fun content(
     totals: List<CurrencyTotal> = listOf(USD),
     previous: List<CurrencyTotal> = emptyList(),
     selected: String? = "USD",
-) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected)
+    categories: List<CategoryOut> = CATS,
+    custom: Boolean = true,
+) = ExpensesContent(OCTOBER, OCTOBER, items, totals, previous, selected, categories, custom)
 
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable
@@ -115,6 +129,11 @@ private fun ExpensesScreenUnderTest(
     onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (ExpenseOut, (ExpenseOut) -> Unit) -> Unit = { _, _ -> },
     onRestore: (ExpenseOut) -> Unit = {},
+    onCreateCategory: (CategoryIn, (CategoryOut) -> Unit) -> Unit = { _, _ -> },
+    onUpdateCategory: (String, CategoryIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteCategory: (String, (CategoryDeleted) -> Unit) -> Unit = { _, _ -> },
+    onRestoreCategory: (CategoryDeleted) -> Unit = {},
+    onErrorShown: () -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -132,7 +151,11 @@ private fun ExpensesScreenUnderTest(
                 onUpdate = onUpdate,
                 onDelete = onDelete,
                 onRestore = onRestore,
-                onErrorShown = {},
+                onCreateCategory = onCreateCategory,
+                onUpdateCategory = onUpdateCategory,
+                onDeleteCategory = onDeleteCategory,
+                onRestoreCategory = onRestoreCategory,
+                onErrorShown = onErrorShown,
             )
         }
     }
@@ -205,7 +228,7 @@ class ExpensesScreenTest {
     @Test
     fun `currency chips appear only when the month has two currencies, and tapping one selects it`() {
         val pho = expense("e4", "50000", "Phở", currency = "VND")
-        val vnd = total("VND", "50000", CategoryTotal.Category.food to "50000")
+        val vnd = total("VND", "50000", "food" to "50000")
         var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
         var selected: String? = null
         compose.setContent { ExpensesScreenUnderTest(state, onSelectCurrency = { selected = it }) }
@@ -283,7 +306,7 @@ class ExpensesScreenTest {
         compose.onNode(hasSetTextAction() and hasText("Lunch")).performTextReplacement("Team lunch")
         saveButton().performClick()
 
-        val body = ExpenseUpdate("14.50", "USD", "Team lunch", ExpenseUpdate.Category.food, "2026-10-05")
+        val body = ExpenseUpdate("14.50", "USD", "Team lunch", "food", "2026-10-05")
         assertEquals("e1" to body, updated)
         // Closed by onSuccess.
         compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
@@ -312,7 +335,7 @@ class ExpensesScreenTest {
         saveButton().assertIsEnabled().performClick()
 
         // USD is the month's newest expense's currency; today and the first category are the defaults.
-        assertEquals(ExpenseIn("14", "USD", "Lunch", ExpenseIn.Category.food, "2026-10-05"), created)
+        assertEquals(ExpenseIn("14", "USD", "Lunch", "food", "2026-10-05"), created)
         compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
     }
 
@@ -408,6 +431,166 @@ class ExpensesScreenTest {
         assertEquals(1, refreshed)
     }
 
+    @Test
+    fun `a renamed category with an emoji shows its name and emoji in the bars and the rows`() {
+        val renamed = listOf(CategoryOut("food", "Eating out", "🍜", true)) + CATS.drop(1)
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(categories = renamed))) }
+        compose.onAllNodesWithText("Eating out", useUnmergedTree = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("🍜", useUnmergedTree = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expense whose key is missing from the list reads as Other`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(items = listOf(GROCERIES.copy(category = "gone")))))
+        }
+        compose.onAllNodesWithText("Other", useUnmergedTree = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expense whose category was deleted opens on Other, and Save sends Other`() {
+        var updated: ExpenseUpdate? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = listOf(GROCERIES.copy(category = "gone")))),
+                onUpdate = { _, body, _ -> updated = body },
+            )
+        }
+        compose.onNodeWithText("Groceries").performClick()
+        compose.onNode(hasText("Other") and isSelected()).assertExists()
+        saveButton().performClick()
+        assertEquals(OTHER_KEY, updated?.category)
+    }
+
+    @Test
+    fun `the editor's chips are the user's categories, and Add creates one inline and selects it`() {
+        var created: CategoryIn? = null
+        var saved: ExpenseIn? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onCreate = { input, _ -> saved = input },
+                onCreateCategory = { input, done ->
+                    created = input
+                    done(CategoryOut("c9", "Pets", null, false))
+                },
+            )
+        }
+        val nameField = hasSetTextAction() and hasText(string(R.string.expenses_category_field_name))
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("＋ " + string(R.string.expenses_category_add), useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
+        compose.onNode(nameField).performTextInput("Pets")
+        compose.onNodeWithText(string(R.string.expenses_category_add)).performClick()
+        assertEquals(CategoryIn(name = "Pets", emoji = null), created)
+        // The row closes once the category exists...
+        compose.onNode(nameField).assertDoesNotExist()
+
+        // ...and the expense is saved under it.
+        compose.onNodeWithText(string(R.string.expenses_field_amount)).performTextInput("3")
+        compose.onNodeWithText(string(R.string.expenses_field_title)).performTextInput("Kibble")
+        saveButton().performClick()
+        assertEquals("c9", saved?.category)
+    }
+
+    @Test
+    fun `a name left in the closed inline Add row does not make leaving ask`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content())) }
+        val addChip = "＋ " + string(R.string.expenses_category_add)
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText(addChip, useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
+            .performTextInput("Pe")
+        // Closing the row hides the half-typed name; the expense itself is untouched.
+        compose.onNodeWithText(addChip, useUnmergedTree = true).performClick()
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(SdkR.string.superin_discard_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed save's error stays on its page of the categories sheet`() {
+        val limit = UserMessage(R.string.expenses_category_limit)
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                state,
+                // What a failed create looks like from here: no callback, an error on the state.
+                onCreateCategory = { _, _ -> state = ScreenState.Data(content(), error = limit) },
+                onErrorShown = { state = ScreenState.Data(content()) },
+            )
+        }
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).performClick()
+        compose.onNodeWithText("＋ " + string(R.string.expenses_category_add)).performClick()
+        compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_category_field_name)))
+            .performTextInput("Pets")
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_limit)).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(string(SdkR.string.superin_cd_back)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_edit)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_category_limit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the inline Add is absent while new categories are not allowed`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(custom = false))) }
+        compose.onNodeWithText(string(R.string.expenses_add)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("＋ " + string(R.string.expenses_category_add), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `Manage categories opens the sheet, deleting closes it, and Undo sends what DELETE returned`() {
+        val gone = CategoryDeleted(
+            id = "a".repeat(24),
+            position = 2,
+            category = CATS[2],
+            movedExpenseIds = listOf("e1"),
+            movedLimits = emptyList(),
+        )
+        var restored: CategoryDeleted? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onDeleteCategory = { _, done -> done(gone) },
+                onRestoreCategory = { restored = it },
+            )
+        }
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).performClick()
+        compose.onNodeWithText("Coffee", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(string(R.string.expenses_category_delete)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_categories_title)).assertDoesNotExist()
+        compose.onNodeWithText("Moved 1 expense to Other").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(gone, restored)
+    }
+
+    @Test
+    fun `an empty month still offers Manage categories`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = emptyList(), totals = emptyList(), selected = null)),
+            )
+        }
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(string(R.string.expenses_categories_manage)))
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).assertIsDisplayed()
+    }
+
     /** The shell's bottom chrome in these tests: a navigation bar plus the floating tab bar. */
     private val shellChrome = WindowInsets(bottom = 100.dp)
 
@@ -421,7 +604,7 @@ class ExpensesScreenTest {
                     total(
                         "USD",
                         "30.00",
-                        CategoryTotal.Category.food to "30.00",
+                        "food" to "30.00",
                     ),
                 ),
             ),
@@ -451,6 +634,30 @@ class ExpensesScreenTest {
     }
 
     @Test
+    fun `an empty month's Manage categories scrolls clear of the accessory`() {
+        // The device defect: on an empty month the row stayed half under "Add expense" at max scroll.
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = emptyList(), totals = emptyList(), selected = null)),
+                chrome = shellChrome,
+            )
+        }
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+
+        val accessory = compose.onNodeWithText(string(R.string.expenses_add)).getUnclippedBoundsInRoot()
+        val manage = compose.onNodeWithText(string(R.string.expenses_categories_manage))
+        manage.assertIsDisplayed()
+        val row = manage.getUnclippedBoundsInRoot()
+        assertTrue(
+            "manage row ends at ${row.bottom}, accessory starts at ${accessory.top}",
+            row.bottom <= accessory.top,
+        )
+        // Still the empty state above it, on the same page.
+        compose.onNodeWithText(string(R.string.expenses_empty_title)).assertIsDisplayed()
+    }
+
+    @Test
     fun `the accessory sits on the shell's chrome once, with no imePadding under it`() {
         // Spec §2: the accessory's bottom is ime.union(chrome) -- with no keyboard, the chrome alone.
         compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content()), chrome = shellChrome) }
@@ -464,7 +671,7 @@ class ExpensesScreenTest {
     fun `a currency switch cross-fades the total but exposes one total at a time`() {
         val pho = expense("e4", "50000", "Phở", currency = "VND")
         // A month's VND total no row repeats; its one category bar does, hence onFirst below.
-        val vnd = total("VND", "75000", CategoryTotal.Category.food to "75000")
+        val vnd = total("VND", "75000", "food" to "75000")
         val both = listOf(pho) + USD_ITEMS
         var state by mutableStateOf<ScreenState<ExpensesContent>>(
             ScreenState.Data(content(items = both, totals = listOf(USD, vnd))),

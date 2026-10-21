@@ -34,6 +34,6 @@ internal fun ExpenseOut.toInput(): ExpenseIn = ExpenseIn(
     amount = amount,
     currency = currency,
     title = title,
-    category = ExpenseIn.Category.entries.first { it.value == category.value },
+    category = category,
     spentOn = spentOn,
 )

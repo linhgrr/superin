@@ -28,7 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +36,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.expenses.generated.CategoryDeleted
+import com.superin.apps.expenses.generated.CategoryIn
+import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
@@ -45,6 +48,7 @@ import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.AccessoryButton
 import com.superin.platform.sdk.ui.CapsuleChip
 import com.superin.platform.sdk.ui.IllustratedState
+import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.InsetSeparator
 import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
@@ -53,6 +57,7 @@ import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SectionHeader
+import com.superin.platform.sdk.ui.SettingsRow
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
@@ -114,6 +119,10 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
         onUpdate = vm::update,
         onDelete = vm::delete,
         onRestore = vm::restore,
+        onCreateCategory = vm::createCategory,
+        onUpdateCategory = vm::updateCategory,
+        onDeleteCategory = vm::deleteCategory,
+        onRestoreCategory = vm::restoreCategory,
         onErrorShown = vm::errorShown,
     )
 }
@@ -125,6 +134,9 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
  * @param today what "Today" and "Yesterday" mean, a new expense's date and the picker's last day.
  * @param editExpenseId an expense to open in the editor once it is in the loaded month; the
  *   Screen calls [onEditConsumed] when it has, so a later reload does not reopen it.
+ * @param onCreateCategory creates a category, from the categories sheet or the editor's inline row,
+ *   and hands back the stored one.
+ * @param onDeleteCategory hands back what DELETE returned, which is what Undo sends to [onRestoreCategory].
  */
 @Composable
 fun ExpensesScreen(
@@ -141,11 +153,16 @@ fun ExpensesScreen(
     onUpdate: (String, ExpenseUpdate, () -> Unit) -> Unit,
     onDelete: (ExpenseOut, (ExpenseOut) -> Unit) -> Unit,
     onRestore: (ExpenseOut) -> Unit,
+    onCreateCategory: (CategoryIn, (CategoryOut) -> Unit) -> Unit,
+    onUpdateCategory: (String, CategoryIn, () -> Unit) -> Unit,
+    onDeleteCategory: (String, (CategoryDeleted) -> Unit) -> Unit,
+    onRestoreCategory: (CategoryDeleted) -> Unit,
     onErrorShown: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
-    val items = data?.value?.items
+    val loaded = data?.value
+    val items = loaded?.items
 
     // The editor's own state, saved across a rotation, as NotesScreen's: which expense is open,
     // what it opened with (the dirty check) and what has been typed since.
@@ -154,14 +171,17 @@ fun ExpensesScreen(
     var draft by rememberSaveable { mutableStateOf<ExpenseDraft?>(null) }
     // Whether this editor tried a save or a delete; only then is the standing error its own.
     var actionAttempted by rememberSaveable(target) { mutableStateOf(false) }
-    val inlineError = target != null && actionAttempted
+    // The categories sheet, and whether it tried a write: only then is the standing error its own.
+    var managing by rememberSaveable { mutableStateOf(false) }
+    var categoryAttempted by rememberSaveable(managing) { mutableStateOf(false) }
+    val inlineError = (target != null && actionAttempted) || (managing && categoryAttempted)
 
     fun openEditor(expense: ExpenseOut?) {
-        val start = expense?.let(ExpenseDraft::of) ?: ExpenseDraft(
+        val start = expense?.let { ExpenseDraft.of(it, loaded?.categories.orEmpty()) } ?: ExpenseDraft(
             amount = "",
             currency = defaultCurrency(items.orEmpty().map { it.currency }, locale),
             title = "",
-            category = ExpenseCategory.Food,
+            category = loaded?.categories?.firstOrNull()?.key ?: OTHER_KEY,
             day = today,
         )
         target = expense?.id ?: NEW_EXPENSE
@@ -178,8 +198,16 @@ fun ExpensesScreen(
         if (actionAttempted) onErrorShown()
     }
 
+    // The same for the categories sheet.
+    fun closeCategories() {
+        managing = false
+        if (categoryAttempted) onErrorShown()
+    }
+
     LaunchedEffect(editExpenseId, items) {
         val expense = items?.find { it.id == editExpenseId } ?: return@LaunchedEffect
+        // Sheets never stack: a card's Edit replaces the categories sheet.
+        if (managing) closeCategories()
         openEditor(expense)
         onEditConsumed()
     }
@@ -198,6 +226,29 @@ fun ExpensesScreen(
                 snackbar.currentSnackbarData?.dismiss()
                 val result = snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long)
                 if (result == SnackbarResult.ActionPerformed) onRestore(removed)
+            }
+        }
+    }
+
+    // Deleting a category closes the sheet first: its scrim would hide the Undo. The texts are
+    // read here, in composition, and the count filled in by the callback from what DELETE moved.
+    val resources = LocalResources.current
+    val categoryDeletedText = stringResource(R.string.expenses_category_deleted)
+    val otherName = lookOf(OTHER_KEY, loaded?.categories.orEmpty()).label
+    fun deleteCategory(category: CategoryOut) {
+        categoryAttempted = true
+        onDeleteCategory(category.key) { deleted ->
+            managing = false
+            val moved = deleted.movedExpenseIds.size
+            val text = if (moved == 0) {
+                categoryDeletedText
+            } else {
+                resources.getQuantityString(R.plurals.expenses_category_moved, moved, moved, otherName)
+            }
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(text, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onRestoreCategory(deleted)
             }
         }
     }
@@ -239,6 +290,7 @@ fun ExpensesScreen(
                     onNextMonth,
                     onSelectCurrency,
                     ::openEditor,
+                    onManage = { managing = true },
                 )
             }
         }
@@ -259,7 +311,14 @@ fun ExpensesScreen(
             draft = open,
             onDraft = { draft = it },
             dirty = open != seed,
-            currencies = data?.value?.currencies.orEmpty(),
+            currencies = loaded?.currencies.orEmpty(),
+            categories = loaded?.categories.orEmpty(),
+            canAddCategory = loaded?.customCategories == true,
+            // A failed create shows inside this sheet, as a failed save does.
+            onAddCategory = { input, done ->
+                actionAttempted = true
+                onCreateCategory(input, done)
+            },
             today = today,
             // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
             error = if (actionAttempted) data?.error else null,
@@ -274,6 +333,31 @@ fun ExpensesScreen(
             // Only an expense still in the loaded month can be deleted and put back.
             onDelete = expense?.let { { delete(it) } },
             onDismiss = ::closeEditor,
+        )
+    }
+
+    if (managing && loaded != null) {
+        CategoriesSheet(
+            categories = loaded.categories,
+            canAdd = loaded.customCategories,
+            error = if (categoryAttempted) data?.error else null,
+            onCreate = { input, done ->
+                categoryAttempted = true
+                onCreateCategory(input) { done() }
+            },
+            onUpdate = { key, input, done ->
+                categoryAttempted = true
+                onUpdateCategory(key, input, done)
+            },
+            onDelete = ::deleteCategory,
+            onDismiss = ::closeCategories,
+            // A failed write's error stays on the page that tried it, not on the next one.
+            onPageChange = {
+                if (categoryAttempted) {
+                    onErrorShown()
+                    categoryAttempted = false
+                }
+            },
         )
     }
 }
@@ -293,6 +377,7 @@ private fun ExpensesList(
     onNextMonth: () -> Unit,
     onSelectCurrency: (String) -> Unit,
     onOpen: (ExpenseOut) -> Unit,
+    onManage: () -> Unit,
 ) {
     // Two currencies are never summed: the list, like the total, is the selected one's. The
     // server sends the month newest day first, so grouping keeps the days in order. Totals
@@ -317,13 +402,18 @@ private fun ExpensesList(
         if (content.items.isEmpty()) {
             item(key = "empty") {
                 // An item, so the pull reaches it through the list and it fades with the rows; centred
-                // in the viewport, as the shell's empty states are.
-                Column(rowMotion().fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
-                    IllustratedState(
-                        MascotPose.Rest,
-                        title = stringResource(R.string.expenses_empty_title),
-                        body = stringResource(R.string.expenses_empty_body),
-                    )
+                // in the viewport, as the shell's empty states are. The way into the categories sheet
+                // is the page's foot, inside it: a separate item after a viewport-high one stayed half
+                // under the accessory on a device.
+                Column(rowMotion().fillParentMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        IllustratedState(
+                            MascotPose.Rest,
+                            title = stringResource(R.string.expenses_empty_title),
+                            body = stringResource(R.string.expenses_empty_body),
+                        )
+                    }
+                    ManageCategoriesRow(onManage)
                 }
             }
         } else {
@@ -336,6 +426,7 @@ private fun ExpensesList(
                 itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
                     ExpenseRow(
                         expense = row,
+                        categories = content.categories,
                         locale = locale,
                         onOpen = { onOpen(row) },
                         modifier = rowMotion().insetGroupItem(i, rows.size),
@@ -344,6 +435,19 @@ private fun ExpensesList(
                 }
             }
         }
+        // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
+        // inside its empty item.
+        if (content.items.isNotEmpty()) {
+            item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
+        }
+    }
+}
+
+/** The way into the categories sheet (spec 1.5): the foot of the month, full or empty. */
+@Composable
+private fun ManageCategoriesRow(onManage: () -> Unit, modifier: Modifier = Modifier) {
+    InsetGroup(modifier.padding(top = Spacing.xl, bottom = Spacing.base)) {
+        SettingsRow(stringResource(R.string.expenses_categories_manage), onClick = onManage, chevron = true)
     }
 }
 
@@ -409,7 +513,7 @@ private fun MonthSummary(
                 )
             }
         }
-        AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, locale) }
+        AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, content.categories, locale) }
     }
 }
 
@@ -437,27 +541,33 @@ private fun comparisonText(
 
 /** One row per category with spending, largest first as the server sorts them, each with an amount / max bar. */
 @Composable
-private fun CategoryCard(total: CurrencyTotal, locale: Locale) {
+private fun CategoryCard(total: CurrencyTotal, categories: List<CategoryOut>, locale: Locale) {
     val max = total.byCategory.maxOfOrNull { BigDecimal(it.total) } ?: BigDecimal.ZERO
     RaisedCard(Modifier.fillMaxWidth().padding(top = Spacing.base, bottom = Spacing.sm)) {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Text(stringResource(R.string.expenses_by_category), style = MaterialTheme.typography.titleSmall)
-            total.byCategory.forEach { CategoryBar(it, max, total.currency, locale) }
+            total.byCategory.forEach { CategoryBar(it, categories, max, total.currency, locale) }
         }
     }
 }
 
 @Composable
-private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, locale: Locale) {
-    val category = ExpenseCategory.of(row.category.value)
+private fun CategoryBar(
+    row: CategoryTotal,
+    categories: List<CategoryOut>,
+    max: BigDecimal,
+    currency: String,
+    locale: Locale,
+) {
+    val look = lookOf(row.category, categories)
     // A layout fraction, not money: the one place a float is right.
     val target = if (max.signum() > 0) BigDecimal(row.total).divide(max, MathContext.DECIMAL32).toFloat() else 0f
     val fraction by animateFloatAsState(target, Motion.medium(), label = "categoryBar")
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(category.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            CategoryGlyph(look, tint = MaterialTheme.colorScheme.primary)
             Text(
-                stringResource(category.label),
+                look.label,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
             )
@@ -483,12 +593,13 @@ private fun CategoryBar(row: CategoryTotal, max: BigDecimal, currency: String, l
 @Composable
 private fun ExpenseRow(
     expense: ExpenseOut,
+    categories: List<CategoryOut>,
     locale: Locale,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     separator: Boolean = false,
 ) {
-    val category = ExpenseCategory.of(expense.category.value)
+    val look = lookOf(expense.category, categories)
     Column(modifier) {
         if (separator) InsetSeparator(startIndent = RowTextIndent)
         Row(
@@ -506,11 +617,7 @@ private fun ExpenseRow(
                 contentAlignment = Alignment.Center,
             ) {
                 // Decorative: the category's name is the row's second line.
-                Icon(
-                    painterResource(category.icon),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                CategoryGlyph(look, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Column(Modifier.weight(1f).padding(horizontal = Spacing.md)) {
                 Text(
@@ -520,7 +627,7 @@ private fun ExpenseRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(category.label),
+                    look.label,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -531,10 +638,10 @@ private fun ExpenseRow(
 }
 
 private val PREVIEW_ITEMS = listOf(
-    ExpenseOut("1", "14.50", "USD", "Lunch", ExpenseOut.Category.food, "2026-10-05", "2026-10-05T12:00:00Z"),
-    ExpenseOut("2", "50000", "VND", "Phở", ExpenseOut.Category.food, "2026-10-05", "2026-10-05T08:00:00Z"),
-    ExpenseOut("3", "312.00", "USD", "Groceries", ExpenseOut.Category.food, "2026-10-04", "2026-10-04T18:00:00Z"),
-    ExpenseOut("4", "290.00", "USD", "Electricity", ExpenseOut.Category.bills, "2026-10-01", "2026-10-01T09:00:00Z"),
+    ExpenseOut("1", "14.50", "USD", "Lunch", "food", "2026-10-05", "2026-10-05T12:00:00Z"),
+    ExpenseOut("2", "50000", "VND", "Phở", "food", "2026-10-05", "2026-10-05T08:00:00Z"),
+    ExpenseOut("3", "312.00", "USD", "Groceries", "food", "2026-10-04", "2026-10-04T18:00:00Z"),
+    ExpenseOut("4", "290.00", "USD", "Electricity", "bills", "2026-10-01", "2026-10-01T09:00:00Z"),
 )
 
 private val PREVIEW_TOTALS = listOf(
@@ -542,11 +649,19 @@ private val PREVIEW_TOTALS = listOf(
         "USD",
         "616.50",
         listOf(
-            CategoryTotal(CategoryTotal.Category.food, "326.50"),
-            CategoryTotal(CategoryTotal.Category.bills, "290.00"),
+            CategoryTotal("food", "326.50"),
+            CategoryTotal("bills", "290.00"),
         ),
     ),
-    CurrencyTotal("VND", "50000", listOf(CategoryTotal(CategoryTotal.Category.food, "50000"))),
+    CurrencyTotal("VND", "50000", listOf(CategoryTotal("food", "50000"))),
+)
+
+// Food renamed with an emoji, a custom category, and Other: how a user's own list reads.
+private val PREVIEW_CATEGORIES = listOf(
+    CategoryOut("food", "Eating out", "🍜", true),
+    CategoryOut("bills", null, null, true),
+    CategoryOut("c1a2b3c4", "Coffee", "☕", false),
+    CategoryOut("other", null, null, true),
 )
 
 private val PREVIEW_PREVIOUS = listOf(CurrencyTotal("USD", "520.30", emptyList()))
@@ -591,6 +706,8 @@ private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, er
                     totals = if (empty) emptyList() else PREVIEW_TOTALS,
                     previousTotals = if (empty) emptyList() else PREVIEW_PREVIOUS,
                     selectedCurrency = if (empty) null else "USD",
+                    categories = PREVIEW_CATEGORIES,
+                    customCategories = true,
                 ),
                 error = error,
             ),
@@ -605,6 +722,10 @@ private fun ExpensesScreenPreview(darkTheme: Boolean, empty: Boolean = false, er
             onUpdate = { _, _, _ -> },
             onDelete = { _, _ -> },
             onRestore = {},
+            onCreateCategory = { _, _ -> },
+            onUpdateCategory = { _, _, _ -> },
+            onDeleteCategory = { _, _ -> },
+            onRestoreCategory = {},
             onErrorShown = {},
         )
     }
