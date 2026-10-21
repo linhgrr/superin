@@ -4,7 +4,7 @@ import type { Accent } from "@/platform/AppEntry";
 import { dayOrNull } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
-import type { CategoryDeleted, CategoryOut, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
+import type { CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
 
@@ -153,7 +153,12 @@ export const draftOf = (e: Expense, categories: readonly CategoryOut[]): Expense
 export const defaultCurrency = (recent: readonly string[], locale: Locale): string =>
   recent[0] ?? (locale === "vi" ? "VND" : "USD");
 
-type Decimal = { unscaled: bigint; scale: number };
+/** BigDecimal as its unscaled value and scale: the value is `unscaled × 10^-scale`, and the scale is kept, as Java's is. */
+export type Decimal = { unscaled: bigint; scale: number };
+
+const ZERO = BigInt(0);
+const TEN = BigInt(10);
+const DECIMAL_ZERO: Decimal = { unscaled: ZERO, scale: 0 };
 
 /** A server decimal string as BigDecimal's unscaled value and scale ("1.5E-1" is 15 at scale 2); null for one that
  *  BigDecimal would refuse. */
@@ -163,6 +168,33 @@ function decimalOf(s: string): Decimal | null {
   if (!m || digits === "") return null;
   const unscaled = BigInt(digits);
   return { unscaled: m[1] === "-" ? -unscaled : unscaled, scale: (m[3] ?? "").length - Number(m[4] ?? "0") };
+}
+
+/** A server amount Kotlin would read with BigDecimal(…), which throws on garbage; here garbage reads as 0. */
+const amountOrZero = (s: string): Decimal => decimalOf(s) ?? DECIMAL_ZERO;
+
+/** `d`'s unscaled value at `scale`, which is at least `d.scale`: exact, as BigDecimal aligns two scales. */
+const unscaledAt = (d: Decimal, scale: number): bigint => d.unscaled * TEN ** BigInt(scale - d.scale);
+
+/** BigDecimal.compareTo: -1, 0 or 1, scale ignored ("1.0" equals "1"). */
+function compareDecimals(a: Decimal, b: Decimal): number {
+  const scale = Math.max(a.scale, b.scale);
+  const x = unscaledAt(a, scale);
+  const y = unscaledAt(b, scale);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** BigDecimal.add: the larger scale. */
+function addDecimals(a: Decimal, b: Decimal): Decimal {
+  const scale = Math.max(a.scale, b.scale);
+  return { unscaled: unscaledAt(a, scale) + unscaledAt(b, scale), scale };
+}
+
+/** BigDecimal.toPlainString: no exponent, no grouping, "." whatever the language. */
+function plainOf(d: Decimal): string {
+  if (d.scale <= 0) return (d.unscaled * TEN ** BigInt(-d.scale)).toString();
+  const digits = (d.unscaled < ZERO ? -d.unscaled : d.unscaled).toString().padStart(d.scale + 1, "0");
+  return `${d.unscaled < ZERO ? "-" : ""}${digits.slice(0, -d.scale)}.${digits.slice(-d.scale)}`;
 }
 
 /**
@@ -176,13 +208,95 @@ export function comparisonOf(current: string, previous: string): { down: boolean
   const b = decimalOf(previous);
   if (a === null || b === null) return null;
   const scale = Math.max(a.scale, b.scale, 0);
-  const at = (d: Decimal) => d.unscaled * BigInt(10) ** BigInt(scale - d.scale);
-  const difference = at(a) - at(b);
-  if (difference === BigInt(0)) return null;
-  const digits = (difference < BigInt(0) ? -difference : difference).toString().padStart(scale + 1, "0");
-  const amount = scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
-  return { down: difference < BigInt(0), amount };
+  const difference = unscaledAt(a, scale) - unscaledAt(b, scale);
+  if (difference === ZERO) return null;
+  return { down: difference < ZERO, amount: plainOf({ unscaled: difference < ZERO ? -difference : difference, scale }) };
 }
+
+/** Whether a server amount is above 0 (BigDecimal.signum() > 0). */
+export const isPositive = (amount: string): boolean => amountOrZero(amount).unscaled > ZERO;
+
+/** The budget editor's fields: one limit per category key, as typed (BudgetEditor.kt BudgetDraft). */
+export type BudgetDraft = { limits: Record<string, string> };
+
+/**
+ * One limit as typed (BudgetEditor.kt BudgetDraft.parse): BigDecimal's own grammar after a comma becomes the point, so
+ * "3000,5" is 3000.5 and "3,000.5" is no number. The server's Limit (models.py): >= 0, 2 decimals, 12 digits.
+ */
+export function parseLimit(text: string): Decimal | null {
+  const d = decimalOf(text.trim().replaceAll(",", "."));
+  if (d === null || d.unscaled < ZERO) return null;
+  // BigDecimal.precision(): the unscaled value's digits, 1 for 0.
+  const precision = d.unscaled.toString().length;
+  return d.scale <= 2 && precision - d.scale <= 10 ? d : null;
+}
+
+export const budgetDraftValid = (d: BudgetDraft): boolean => {
+  const limits = Object.values(d.limits);
+  return limits.length > 0 && limits.every((v) => parseLimit(v) !== null);
+};
+
+/** The live Total as toPlainString writes it: every limit that parses; a bad one counts as nothing until fixed. */
+export const budgetDraftTotal = (d: BudgetDraft): string =>
+  plainOf(Object.values(d.limits).reduce((sum, v) => addDecimals(sum, parseLimit(v) ?? DECIMAL_ZERO), DECIMAL_ZERO));
+
+/** The PUT's limits: plain decimal strings, never "3E+6". Only for a valid draft. */
+export const budgetDraftToLimits = (d: BudgetDraft): Record<string, string> =>
+  Object.fromEntries(Object.entries(d.limits).map(([key, v]) => [key, plainOf(parseLimit(v)!)]));
+
+/** BigDecimal.stripTrailingZeros().toPlainString(): "15.00" reads "15"; an amount that is no decimal reads empty. */
+function shownLimit(amount: string): string {
+  const d = decimalOf(amount);
+  if (d === null) return "";
+  let { unscaled, scale } = d;
+  while (scale > 0 && unscaled % TEN === ZERO) {
+    unscaled /= TEN;
+    scale -= 1;
+  }
+  return plainOf({ unscaled, scale });
+}
+
+/**
+ * The editor's fields as it opens (BudgetEditor.kt BudgetDraft.of): an active budget on its limits, an inactive one on
+ * last month's spending (spec §3.3); a category in neither is an empty field. One field per category, in their order.
+ */
+export function budgetDraftOf(budget: CurrencyBudget, categories: readonly CategoryOut[]): BudgetDraft {
+  // A Map, not an object: a key is the user's, and must never meet Object.prototype's.
+  const known = new Map(budget.active ? budget.rows.map((r) => [r.category, r.limit]) : Object.entries(budget.suggested ?? {}));
+  return { limits: Object.fromEntries(categories.map((c) => [c.key, shownLimitOrEmpty(known.get(c.key))])) };
+}
+const shownLimitOrEmpty = (amount: string | undefined): string => (amount === undefined ? "" : shownLimit(amount));
+
+/** BudgetViews.kt BarTone: a bar's colour against its limit. */
+export type BarTone = "normal" | "warning" | "over";
+
+/** Spec §3.1: primary under 80%, amber from 80%, red over; spending under a 0 limit is over. */
+export function barTone(spent: string, limit: string): BarTone {
+  const s = amountOrZero(spent);
+  const l = amountOrZero(limit);
+  if (compareDecimals(s, l) > 0) return "over";
+  const times = (d: Decimal, k: number): Decimal => ({ unscaled: d.unscaled * BigInt(k), scale: d.scale });
+  return l.unscaled > ZERO && compareDecimals(times(s, 10), times(l, 8)) >= 0 ? "warning" : "normal";
+}
+
+/** spent / limit as a layout fraction in 0..1 (BudgetViews.kt fractionOf); the one place a float is right. */
+export function fractionOf(spent: string, limit: string): number {
+  if (amountOrZero(limit).unscaled <= ZERO) return isPositive(spent) ? 1 : 0;
+  const fraction = Number(spent) / Number(limit);
+  return Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+}
+
+/**
+ * What the ring says inside (BudgetViews.kt BudgetHero): `remaining`'s absolute value, and whether it is over. A
+ * budget exactly spent has 0 left.
+ */
+export function ringFigureOf(remaining: string): { amount: string; over: boolean } {
+  const d = amountOrZero(remaining);
+  return { amount: plainOf({ unscaled: d.unscaled < ZERO ? -d.unscaled : d.unscaled, scale: d.scale }), over: d.unscaled < ZERO };
+}
+
+/** How far `spent` is over `limit`, as toPlainString writes it: an over row's "Over X" (BudgetViews.kt BudgetBar). */
+export const overBy = (spent: string, limit: string): string => comparisonOf(spent, limit)?.amount ?? "0";
 
 /** The full row as a create/restore body: Undo puts back exactly what was deleted. */
 export const expenseToInput = (e: Expense): ExpenseIn =>
@@ -192,11 +306,13 @@ export const expenseToInput = (e: Expense): ExpenseIn =>
  * What expenses.log / expenses.update put in their card (apps/expenses/service/tools.py `_card`). `spentOn` is
  * "YYYY-MM-DD"; `cardId` is the platform's id for this one card, null on cards stored before it existed.
  * `categoryName`/`categoryEmoji` are the category as the user named it when the card was made: null for a default's
- * own name, and on a card stored before categories were the user's.
+ * own name, and on a card stored before categories were the user's. `monthLimit` is the category's limit that month:
+ * null with no active budget or on a card from before budgets.
  */
 export type ExpenseCard = {
   expenseId: string; title: string; amount: string; currency: string; categoryKey: string;
-  categoryName: string | null; categoryEmoji: string | null; spentOn: string; monthTotal: string; event: "logged" | "updated"; cardId: string | null;
+  categoryName: string | null; categoryEmoji: string | null; spentOn: string; monthTotal: string; monthLimit: string | null;
+  event: "logged" | "updated"; cardId: string | null;
 };
 
 /** Kotlin's toBigDecimalOrNull: a plain or exponent-form decimal. */
@@ -218,8 +334,66 @@ export function expenseCardOf(card: components["schemas"]["ChatCard"]): ExpenseC
     expenseId, title: card.title, amount, currency, categoryKey: category,
     // An empty string is no name: the server writes "" for a default's.
     categoryName: p.categoryName || null, categoryEmoji: p.categoryEmoji || null, spentOn, monthTotal,
+    // "" when no budget is active, absent on an older card: both mean no limit line.
+    monthLimit: decimalOrNull(p.monthLimit),
     event: p.event === "updated" ? "updated" : "logged", cardId: card.id ?? null,
   };
+}
+
+/**
+ * The card's category month against its limit (ExpensesChatCard.kt LimitLine, spec §4.2): "326 / 400 · 74 left", or
+ * "· 26 over" in red; null with no limit.
+ */
+export function limitLineOf(card: ExpenseCard, { t, locale }: Pick<Translator, "t" | "locale">): { text: string; over: boolean } | null {
+  if (card.monthLimit === null) return null;
+  const difference = comparisonOf(card.monthTotal, card.monthLimit);
+  const over = difference !== null && !difference.down;
+  return {
+    text: t(
+      over ? "expenses_card_budget_over" : "expenses_card_budget_left",
+      formatMoney(card.monthTotal, card.currency, locale),
+      formatMoney(card.monthLimit, card.currency, locale),
+      formatMoney(difference?.amount ?? "0", card.currency, locale),
+    ),
+    over,
+  };
+}
+
+/**
+ * What expenses.budget_set puts in its card (apps/expenses/service/tools.py `_budget_card`). `fromMonth` is "YYYY-MM";
+ * `dailyLeft` is null when the budget was set for a past month, which has no days left.
+ */
+export type BudgetCard = {
+  currency: string; totalLimit: string; totalSpent: string; dailyLeft: string | null; fromMonth: string; categoryCount: number;
+  cardId: string | null;
+};
+
+/** YearMonth.parse's "uuuu-MM", for the years a card can carry. */
+const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Kotlin's toIntOrNull: an optional sign and digits, within Int. */
+function intOrNull(s: string | undefined): number | null {
+  if (s === undefined || !/^[+-]?\d+$/.test(s)) return null;
+  const n = Number(s);
+  return n >= -2147483648 && n <= 2147483647 ? n : null;
+}
+
+/** A budget_set card with every field readable, else null (and the entry falls back to the default card). */
+export function budgetCardOf(card: components["schemas"]["ChatCard"]): BudgetCard | null {
+  const p = card.params ?? {};
+  if (p.event !== "budget_set") return null;
+  const currency = p.currency || null;
+  const totalLimit = decimalOrNull(p.totalLimit);
+  const totalSpent = decimalOrNull(p.totalSpent);
+  // "" means none; anything else must be a number.
+  const dailyLeft = p.dailyLeft ? decimalOrNull(p.dailyLeft) : null;
+  const fromMonth = p.fromMonth !== undefined && YEAR_MONTH.test(p.fromMonth) ? p.fromMonth : null;
+  const categoryCount = intOrNull(p.categoryCount);
+  if (currency === null || totalLimit === null || totalSpent === null || (p.dailyLeft && dailyLeft === null) || fromMonth === null
+    || categoryCount === null) {
+    return null;
+  }
+  return { currency, totalLimit, totalSpent, dailyLeft, fromMonth, categoryCount, cardId: card.id ?? null };
 }
 
 /**

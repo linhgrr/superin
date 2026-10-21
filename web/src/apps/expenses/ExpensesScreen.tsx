@@ -9,10 +9,11 @@ import type { ScreenState } from "@/platform/screenState";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
+import { GlideHeight } from "@/platform/ui/GlideHeight";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, InsetRow, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { itemMotion, medium } from "@/platform/ui/motion";
+import { itemMotion } from "@/platform/ui/motion";
 import { MonthSwitcher } from "@/platform/ui/MonthSwitcher";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
@@ -20,17 +21,20 @@ import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
 import type { UserMessage } from "@/platform/userMessage";
+import { BudgetEditorSheet } from "./BudgetEditorSheet";
+import { BudgetCategoryCard, BudgetHero, CategoryBarRow } from "./BudgetViews";
 import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
 import {
-  createExpensesApi, type CategoryDeleted, type CategoryIn, type CategoryOut, type CurrencyTotal, type Expense,
+  createExpensesApi, type BudgetIn, type CategoryDeleted, type CategoryIn, type CategoryOut, type CurrencyBudget, type CurrencyTotal,
+  type Expense,
 } from "./expensesApi";
 import {
-  canGoNext, currencies, ExpensesController, previousTotal, selectedTotal, type ExpensesContent,
+  canGoNext, currencies, ExpensesController, isCurrentMonth, previousTotal, selectedBudget, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
 import {
-  categoryDeletedText, comparisonOf, defaultCurrency, draftOf, draftToInputOrNull, draftToUpdate, draftValid, formatMoney, lookOf, OTHER_KEY,
-  relativeDay, type ExpenseDraft,
+  budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, defaultCurrency, draftOf, draftToInputOrNull,
+  draftToUpdate, draftValid, formatMoney, lookOf, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
@@ -50,11 +54,27 @@ const sameDraft = (a: ExpenseDraft, b: ExpenseDraft) =>
   a.amount === b.amount && a.currency === b.currency && a.title === b.title && a.category === b.category && a.day === b.day;
 
 /**
+ * The budget editor (ExpensesScreen.kt's `budgetFor`, `budgetSeed`, `budgetDraft` and `budgetAttempted`): whose budget,
+ * the fields it opened with (the dirty check), what has been typed since, and whether Save or Turn off was tried in
+ * it. `budget` is the one it opened on, drawn only if a reload drops the currency while the sheet slides out. Closing
+ * keeps it with `open` false, as the expense editor's.
+ */
+export type BudgetEditor = {
+  currency: string; budget: CurrencyBudget; seed: BudgetDraft; draft: BudgetDraft; attempted: boolean; open: boolean;
+};
+
+const sameLimits = (a: BudgetDraft, b: BudgetDraft) => {
+  const keys = Object.keys(a.limits);
+  return keys.length === Object.keys(b.limits).length && keys.every((k) => a.limits[k] === b.limits[k]);
+};
+
+/**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
  * in, its methods out, so ExpensesScreen stays a pure function of its props. It owns what is not the controller's:
- * the editor, the categories sheet and the Undo snackbar a delete offers. `params.spentOn` and `params.expenseId` are Expenses' own keys,
- * set by its chat card (apps/expenses/service/tools.py `_card`): that month is shown once, then that expense's
- * editor opens once it is in the loaded month.
+ * the editor, the categories sheet, the budget editor and the Undo snackbar a delete offers. `params.spentOn` and
+ * `params.expenseId` are Expenses' own keys, set by its chat card (apps/expenses/service/tools.py `_card`): that month
+ * is shown once, then that expense's editor opens once it is in the loaded month. `params.openBudget` is set by the
+ * budget card (`_budget_card`): that currency's budget editor opens once it is in the loaded month's budgets.
  */
 export function ExpensesRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
   // A card's Edit lands here with the expense's day: the controller opens on its month.
@@ -82,6 +102,18 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   useEffect(() => {
     categoryAttemptedNow.current = categoryAttempted;
   }, [categoryAttempted]);
+  // The budget editor, as the expense editor's; closed with `open` false so it slides out still showing its fields.
+  const [budgetEditor, setBudgetEditor] = useState<BudgetEditor | null>(null);
+  const budgetOpen = budgetEditor?.open === true;
+  const budgetAttempted = budgetOpen && budgetEditor.attempted;
+  // The same for the budget editor, which a card's Edit or a reload that drops its currency closes while rendering.
+  const budgetAttemptedNow = useRef(false);
+  useEffect(() => {
+    if (!budgetOpen && budgetAttemptedNow.current) c.errorShown();
+  }, [budgetOpen, c]);
+  useEffect(() => {
+    budgetAttemptedNow.current = budgetAttempted;
+  }, [budgetAttempted]);
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   const items = data?.value.items;
@@ -109,6 +141,22 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setManaging(false);
     setCategoryAttempted(false);
   };
+  // And for the budget editor.
+  const closeBudget = (attempted: boolean) => {
+    if (attempted) c.errorShown();
+    setBudgetEditor((b) => b && { ...b, open: false });
+  };
+
+  function openBudgetEditor(currency: string) {
+    const month = data?.value;
+    const budget = month?.budgets.find((b) => b.currency === currency);
+    if (!month || !budget) return;
+    // Sheets never stack: the budget editor replaces whichever one is open.
+    if (editor?.open) close(editor.attempted);
+    if (managing) closeCategories();
+    const seed = budgetDraftOf(budget, month.categories);
+    setBudgetEditor({ currency, budget, seed, draft: seed, attempted: false, open: true });
+  }
 
   // The card's expense opens once it is in the loaded month, then never again: a later reload does not reopen it.
   // Kept until then, so the card's month landing opens it. Adjusted while rendering, so the sheet opens with the month.
@@ -116,14 +164,44 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const arrived = pendingEdit !== null ? items?.find((e) => e.id === pendingEdit) : undefined;
   if (arrived) {
     setPendingEdit(null);
-    // Sheets never stack: a card's Edit replaces the categories sheet (its attempt's failure is forgotten above).
+    // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor (an attempt's failure is
+    // forgotten above).
     setManaging(false);
     setCategoryAttempted(false);
+    if (budgetOpen) setBudgetEditor({ ...budgetEditor, open: false });
     openEditor(arrived);
   }
 
+  // The budget card's Open: that currency's editor, over that currency's month, once it is in the loaded budgets; then
+  // never again. Adjusted while rendering, as the card's Edit is; the controller hears which currency to show from the
+  // effect after it.
+  const [pendingBudget, setPendingBudget] = useState<string | null>(params.openBudget ?? null);
+  const [cardCurrency, setCardCurrency] = useState<string | null>(null);
+  const budgetArrived = pendingBudget !== null ? data?.value.budgets.find((b) => b.currency === pendingBudget) : undefined;
+  if (budgetArrived && data) {
+    setPendingBudget(null);
+    setCardCurrency(budgetArrived.currency);
+    // Sheets never stack: the budget editor replaces whichever one is open (the categories sheet's attempt is forgotten
+    // above). It lands with the first month that has the currency, before the accessory can open an expense editor.
+    if (editor?.open) setEditor({ ...editor, open: false });
+    setManaging(false);
+    setCategoryAttempted(false);
+    const seed = budgetDraftOf(budgetArrived, data.value.categories);
+    setBudgetEditor({ currency: budgetArrived.currency, budget: budgetArrived, seed, draft: seed, attempted: false, open: true });
+  }
+  useEffect(() => {
+    if (cardCurrency !== null) c.selectCurrency(cardCurrency);
+  }, [cardCurrency, c]);
+
+  // A reload can drop the open currency (no spending this month or last, its budget turned off elsewhere). The editor
+  // then has nothing to edit, so it closes instead of standing over the month and keeping later errors out of the
+  // snackbar. Adjusted while rendering; the effect above forgets its attempt's failure.
+  if (budgetOpen && data && !data.value.budgets.some((b) => b.currency === budgetEditor.currency)) {
+    setBudgetEditor({ ...budgetEditor, open: false });
+  }
+
   // A sheet draws its own write's failure inline; a snackbar would sit behind its scrim, saying it twice.
-  const inlineError = (editor?.open === true && editor.attempted) || (managing && categoryAttempted);
+  const inlineError = (editor?.open === true && editor.attempted) || (managing && categoryAttempted) || budgetAttempted;
   useErrorSnackbar({
     error: inlineError ? undefined : data?.error,
     reloadFailed: data?.reloadFailed === true,
@@ -171,6 +249,29 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       onCreated();
     });
   };
+
+  // Every limit from the month on screen onward; closed only once the write landed, so a failed save keeps the sheet.
+  const saveBudget = () => {
+    if (!budgetEditor || !data) return;
+    setBudgetEditor({ ...budgetEditor, attempted: true });
+    if (budgetDraftValid(budgetEditor.draft)) {
+      c.saveBudget(budgetEditor.currency, budgetDraftToLimits(budgetEditor.draft), data.value.month, () => closeBudget(true));
+    }
+  };
+  // Turning a budget off closes the editor first, as deleting a category does; Undo puts back exactly the limits DELETE
+  // returned, in `month`, the one turned off: the user may have stepped to another month before tapping Undo, and that
+  // month's own budget must not change.
+  const turnOffBudget = (currency: string, month: string) => {
+    setBudgetEditor((b) => b && { ...b, attempted: true });
+    c.turnOffBudget(currency, (removed: BudgetIn) => {
+      closeBudget(true);
+      snackbar.show({
+        text: t("expenses_budget_turned_off", currency),
+        action: { label: t("expenses_undo"), onClick: () => c.saveBudget(currency, removed.limits, month) },
+        long: true,
+      });
+    });
+  };
   return (
     <ExpensesScreen
       state={state}
@@ -209,6 +310,18 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
         c.errorShown();
         setCategoryAttempted(false);
       }}
+      budgetEditor={budgetEditor}
+      onOpenBudget={openBudgetEditor}
+      onBudgetDraft={(draft) => setBudgetEditor((b) => b && { ...b, draft })}
+      onSaveBudget={saveBudget}
+      onTurnOffBudget={(currency) => data && turnOffBudget(currency, data.value.month)}
+      onDismissBudget={() => closeBudget(budgetAttempted)}
+      // Sheets never stack: the categories sheet takes the budget editor's place (plan 2 deviation 4).
+      onBudgetManageCategories={() => {
+        closeBudget(budgetAttempted);
+        setCategoryAttempted(false);
+        setManaging(true);
+      }}
     />
   );
 }
@@ -224,11 +337,16 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
  *   is the standing error its own.
  * @param onCreateCategory creates a category from the categories sheet; `onAddCategory` from the editor's inline row.
  * @param onDeleteCategory hands what DELETE returned to the route's Undo.
+ * @param budgetEditor the budget editor's state; null until the first open.
+ * @param onOpenBudget a currency's budget editor: the ring's card, or "Set a budget".
+ * @param onTurnOffBudget turns the currency's budget off from the month on screen; the route offers Undo.
+ * @param onBudgetManageCategories swaps the budget editor for the categories sheet.
  */
 export function ExpensesScreen({
   state, refreshing, today, editor, managing, categoryAttempted,
   onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onDraft, onSave, onDelete, onDismissEditor,
   onAddCategory, onManage, onCreateCategory, onUpdateCategory, onDeleteCategory, onDismissCategories, onCategoryPageChange,
+  budgetEditor, onOpenBudget, onBudgetDraft, onSaveBudget, onTurnOffBudget, onDismissBudget, onBudgetManageCategories,
 }: {
   state: ScreenState<ExpensesContent>;
   refreshing: boolean;
@@ -252,12 +370,21 @@ export function ExpensesScreen({
   onDeleteCategory(category: CategoryOut): void;
   onDismissCategories(): void;
   onCategoryPageChange(): void;
+  budgetEditor: BudgetEditor | null;
+  onOpenBudget(currency: string): void;
+  onBudgetDraft(draft: BudgetDraft): void;
+  onSaveBudget(): void;
+  onTurnOffBudget(currency: string): void;
+  onDismissBudget(): void;
+  onBudgetManageCategories(): void;
 }) {
   const { t } = useT();
   const data = state.kind === "data" ? state : null;
   const error: UserMessage | null = data?.error ?? null;
   // Only an expense still in the loaded month can be deleted and put back.
   const editing = editor && editor.target !== NEW_EXPENSE ? data?.value.items.find((e) => e.id === editor.target) : undefined;
+  // The budget as the month has it now; the one the editor opened on only while it slides out after a reload dropped it.
+  const budget = budgetEditor && (data?.value.budgets.find((b) => b.currency === budgetEditor.currency) ?? budgetEditor.budget);
   return (
     <PluginScaffold
       accessory={
@@ -276,6 +403,7 @@ export function ExpensesScreen({
               onSelectCurrency={onSelectCurrency}
               onOpen={onOpen}
               onManage={onManage}
+              onOpenBudget={onOpenBudget}
             />
           </PullToRefresh>
         )}
@@ -311,6 +439,26 @@ export function ExpensesScreen({
           onDelete={onDeleteCategory}
           onDismiss={onDismissCategories}
           onPageChange={onCategoryPageChange}
+          budgetActive={data.value.budgets.some((b) => b.active)}
+        />
+      )}
+      {data && budgetEditor && budget && (
+        <BudgetEditorSheet
+          open={budgetEditor.open}
+          currency={budgetEditor.currency}
+          month={data.value.month}
+          budget={budget}
+          categories={data.value.categories}
+          previous={data.value.previousTotals.find((p) => p.currency === budgetEditor.currency) ?? null}
+          draft={budgetEditor.draft}
+          onDraft={onBudgetDraft}
+          dirty={!sameLimits(budgetEditor.draft, budgetEditor.seed)}
+          // Only once Save or Turn off was tried in this editor: before that, a standing error is a refresh's.
+          error={budgetEditor.attempted ? error : null}
+          onSave={onSaveBudget}
+          onTurnOff={budget.active ? () => onTurnOffBudget(budgetEditor.currency) : null}
+          onManageCategories={onBudgetManageCategories}
+          onDismiss={onDismissBudget}
         />
       )}
     </PluginScaffold>
@@ -342,7 +490,7 @@ function daysOf(content: ExpensesContent): [string, Expense[]][] {
  * The loaded month as one column: the large title, the month capsule, then the empty state, or the summary and
  * the days as inset groups, and last the way into the categories sheet. Every item moves with rowMotion.
  */
-function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage }: {
+function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage, onOpenBudget }: {
   content: ExpensesContent;
   today: string;
   onPreviousMonth(): void;
@@ -350,9 +498,13 @@ function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCu
   onSelectCurrency(code: string): void;
   onOpen(expense: Expense): void;
   onManage(): void;
+  onOpenBudget(currency: string): void;
 }) {
   const translator = useT();
   const { t } = translator;
+  // Empty only with nothing to show at all: a month with a budget, or last month's spending to suggest one from, keeps
+  // its summary even before its first expense.
+  const empty = content.items.length === 0 && content.budgets.length === 0;
   return (
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
@@ -363,19 +515,19 @@ function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCu
         <motion.div key="month" {...itemMotion} className="px-4">
           <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
         </motion.div>
-        {content.items.length === 0 && (
+        {empty && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
           <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
             <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
           </motion.div>
         )}
-        {content.items.length > 0 && (
+        {!empty && (
           <motion.div key="summary" {...itemMotion} className="px-4">
-            <MonthSummary content={content} onSelectCurrency={onSelectCurrency} />
+            <MonthSummary content={content} onSelectCurrency={onSelectCurrency} onOpenBudget={onOpenBudget} />
           </motion.div>
         )}
         {/* A day is never an ObjectId or one of the keys above, so the keys cannot collide. */}
-        {content.items.length > 0 && daysOf(content).map(([day, rows]) => (
+        {!empty && daysOf(content).map(([day, rows]) => (
           <motion.div key={day} {...itemMotion}>
             <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
             <InsetGroup className="relative">
@@ -400,21 +552,21 @@ function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCu
   );
 }
 
-/** The currency chips, the total, the comparison line and the category card (ExpensesScreen.kt MonthSummary). */
-function MonthSummary({ content, onSelectCurrency }: { content: ExpensesContent; onSelectCurrency(code: string): void }) {
-  const { t, locale } = useT();
+/**
+ * The currency chips, then the hero (ExpensesScreen.kt MonthSummary): the ring and the budget bars with an active
+ * budget (spec §3.1), else the total, the comparison line, "Set a budget" and the category card.
+ */
+function MonthSummary({ content, onSelectCurrency, onOpenBudget }: {
+  content: ExpensesContent;
+  onSelectCurrency(code: string): void;
+  onOpenBudget(currency: string): void;
+}) {
+  const { t } = useT();
   const codes = currencies(content);
-  const total = selectedTotal(content);
-  const previous = previousTotal(content);
-  const current = total && formatMoney(total.total, total.currency, locale);
-  const difference = total && previous && comparisonOf(total.total, previous.total);
-  const comparison = total && difference
-    ? t(
-      difference.down ? "expenses_vs_previous_down" : "expenses_vs_previous_up",
-      formatMoney(difference.amount, total.currency, locale),
-      monthName(addMonths(content.month, -1), locale),
-    )
-    : null;
+  const budget = selectedBudget(content);
+  // A month with a budget but no spending yet still has a hero: its total is 0.
+  const total = selectedTotal(content) ?? (budget ? { currency: budget.currency, total: "0", by_category: [] } : null);
+  const active = budget?.active ? budget : null;
   return (
     // No gap: a hidden piece must leave none, so each piece carries its own spacing.
     <div className="flex flex-col">
@@ -425,14 +577,63 @@ function MonthSummary({ content, onSelectCurrency }: { content: ExpensesContent;
           ))}
         </div>
       </AnimatedRow>
+      {/* Swaps the two heroes with a cross-fade, the height gliding between them; within one, the ring and the bars ease
+          to new numbers. The outgoing hero only fades, so one is read aloud. */}
+      {total && (
+        <GlideHeight>
+          <AnimatePresence mode="popLayout" initial={false}>
+            {active ? (
+              <FadeSwap key="budget">
+                <BudgetHero
+                  budget={active}
+                  isCurrentMonth={isCurrentMonth(content)}
+                  categories={content.categories}
+                  onOpen={() => onOpenBudget(active.currency)}
+                />
+                <BudgetCategoryCard budget={active} categories={content.categories} />
+              </FadeSwap>
+            ) : (
+              <FadeSwap key="total">
+                <TotalHero content={content} total={total} offer={budget} onOpenBudget={onOpenBudget} />
+              </FadeSwap>
+            )}
+          </AnimatePresence>
+        </GlideHeight>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Today's hero (ExpensesScreen.kt TotalHero, spec §3.1, no active budget): the total, the comparison line, "Set a
+ * budget" when `offer` (inactive) offers one, and the category card.
+ */
+function TotalHero({ content, total, offer, onOpenBudget }: {
+  content: ExpensesContent;
+  total: CurrencyTotal;
+  offer: CurrencyBudget | null;
+  onOpenBudget(currency: string): void;
+}) {
+  const { t, locale } = useT();
+  const previous = previousTotal(content);
+  const current = formatMoney(total.total, total.currency, locale);
+  const difference = previous && comparisonOf(total.total, previous.total);
+  const comparison = difference
+    ? t(
+      difference.down ? "expenses_vs_previous_down" : "expenses_vs_previous_up",
+      formatMoney(difference.amount, total.currency, locale),
+      monthName(addMonths(content.month, -1), locale),
+    )
+    : null;
+  return (
+    // No gap: a hidden piece must leave none, so each piece carries its own spacing.
+    <div className="flex flex-col">
       {/* A currency switch cross-fades the total; the outgoing figure only fades, so one total is spoken. */}
       <div className="relative grid">
         <AnimatePresence mode="popLayout" initial={false}>
-          {current && (
-            <FadeSwap key={current} className="text-display-small text-label">
-              {current}
-            </FadeSwap>
-          )}
+          <FadeSwap key={current} className="text-display-small text-label">
+            {current}
+          </FadeSwap>
         </AnimatePresence>
       </div>
       {/* The line fades between texts, and in and out as the previous month gives it a direction. */}
@@ -443,8 +644,17 @@ function MonthSummary({ content, onSelectCurrency }: { content: ExpensesContent;
           </FadeSwap>
         </AnimatePresence>
       </AnimatedRow>
-      <AnimatedRow shown={total !== null && total.by_category.length > 0} className="pt-4 pb-2">
-        {total && <CategoryCard total={total} categories={content.categories} />}
+      {/* Opens the editor on last month's spending; only for a currency the server can budget. */}
+      <AnimatedRow shown={offer !== null && !offer.active} className="pt-3">
+        {offer && (
+          // A 40px tonal pill inside a 48px target, as Material's FilledTonalButton in its touch box.
+          <button type="button" onClick={() => onOpenBudget(offer.currency)} className="flex min-h-12 w-fit items-center">
+            <span className="flex h-10 items-center rounded-full bg-tint-soft px-5 text-label-large text-tint">{t("expenses_budget_set")}</span>
+          </button>
+        )}
+      </AnimatedRow>
+      <AnimatedRow shown={total.by_category.length > 0} className="pt-4 pb-2">
+        <CategoryCard total={total} categories={content.categories} />
       </AnimatedRow>
     </div>
   );
@@ -453,41 +663,23 @@ function MonthSummary({ content, onSelectCurrency }: { content: ExpensesContent;
 /** One row per category with spending, largest first as the server sorts them, each with an amount / max bar. */
 function CategoryCard({ total, categories }: { total: CurrencyTotal; categories: readonly CategoryOut[] }) {
   const { t, locale } = useT();
-  // A layout fraction, not money: the one place a float is right.
+  // A layout fraction, not money: the one place a float is right. No limit to measure against without a budget.
   const max = Math.max(...total.by_category.map((c) => Number(c.total)));
   return (
     <RaisedCard className="flex flex-col gap-3 p-4">
       <h2 className="text-title-small text-label">{t("expenses_by_category")}</h2>
       <AnimatePresence initial={false} mode="popLayout">
-        {total.by_category.map((row) => {
-          const look = lookOf(row.category, categories, t);
-          const fraction = max > 0 ? Number(row.total) / max : 0;
-          const amount = formatMoney(row.total, total.currency, locale);
-          return (
-            // By the key, never the look: two keys can read alike (a deleted one reads as Other).
-            <motion.div key={row.category} {...itemMotion} className="flex flex-col gap-1">
-              {/* One stop for assistive tech, "Food $326.50", as Habits' StatTile: the drawn pair is hidden from it. */}
-              <span className="sr-only">{`${look.label} ${amount}`}</span>
-              <div aria-hidden className="flex items-center gap-2">
-                <span className="grid shrink-0 place-items-center text-tint">
-                  <CategoryGlyph look={look} />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-body-medium text-label">{look.label}</span>
-                <span className="shrink-0 text-label-large text-label">{amount}</span>
-              </div>
-              <div aria-hidden className="h-1 rounded-full bg-gray-fill">
-                {/* A transform, so reduced motion snaps it. */}
-                <motion.div
-                  initial={false}
-                  animate={{ scaleX: fraction }}
-                  style={{ originX: 0 }}
-                  transition={medium}
-                  className="h-full w-full rounded-full bg-tint"
-                />
-              </div>
-            </motion.div>
-          );
-        })}
+        {total.by_category.map((row) => (
+          // By the key, never the look: two keys can read alike (a deleted one reads as Other).
+          <motion.div key={row.category} {...itemMotion}>
+            <CategoryBarRow
+              look={lookOf(row.category, categories, t)}
+              trailing={formatMoney(row.total, total.currency, locale)}
+              fraction={max > 0 ? Number(row.total) / max : 0}
+              tone="normal"
+            />
+          </motion.div>
+        ))}
       </AnimatePresence>
     </RaisedCard>
   );

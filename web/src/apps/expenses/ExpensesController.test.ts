@@ -513,7 +513,7 @@ test("saving a budget PUTs every limit for the viewed month, then the month relo
   const getsBefore = gets().length;
   let saved = false;
 
-  c.saveBudget("VND", { food: "3000000", other: "0" }, () => (saved = true));
+  c.saveBudget("VND", { food: "3000000", other: "0" }, undefined, () => (saved = true));
   await flush();
 
   expect(log.filter((l) => l.startsWith("PUT"))).toEqual([
@@ -542,6 +542,36 @@ test("turning a budget off hands back what DELETE returned, and saving that puts
   await flush();
   expect(removed).toEqual(removedBody);
   c.saveBudget("VND", removed!.limits);
+  await flush();
+
+  expect(log.filter((l) => l.startsWith("DELETE") || l.startsWith("PUT"))).toEqual([
+    "DELETE /v1/apps/expenses/budgets/VND?month=2026-10",
+    `PUT /v1/apps/expenses/budgets/VND?month=2026-10 ${JSON.stringify(removedBody)}`,
+  ]);
+});
+
+test("undo saves to the month the budget was turned off in", async () => {
+  const removedBody = { limits: { food: "3000000" } };
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search} ${await req.text()}`.trim());
+    if (req.method === "GET") return json(200, page([]));
+    return json(200, req.method === "DELETE" ? removedBody : budget("VND", { active: true }));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+
+  let removed: BudgetIn | null = null;
+  c.turnOffBudget("VND", (b) => (removed = b));
+  await flush();
+  const turnedOffIn = content(c).month;
+  // The user steps back a month before tapping Undo; September's own budget must not change.
+  c.previousMonth();
+  await flush();
+  expect(content(c).month).toBe("2026-09");
+  c.saveBudget("VND", removed!.limits, turnedOffIn);
   await flush();
 
   expect(log.filter((l) => l.startsWith("DELETE") || l.startsWith("PUT"))).toEqual([

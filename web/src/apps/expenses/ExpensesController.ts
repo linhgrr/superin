@@ -138,9 +138,12 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.mutate(async () => void (await this.api.restoreCategory(d)));
   }
 
-  /** Every category's limit for the viewed month onward (spec §2.3). */
-  saveBudget(currency: string, limits: Record<string, string>, onSuccess?: () => void): void {
-    this.mutate(async () => void (await this.api.putBudget(currency, this.month, { limits })), onSuccess);
+  /**
+   * Every category's limit from `month` ("YYYY-MM") onward (spec §2.3): the viewed month by default. Undo passes the
+   * month the budget was turned off in, which the user may since have stepped away from.
+   */
+  saveBudget(currency: string, limits: Record<string, string>, month: string = this.month, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.putBudget(currency, month, { limits })), onSuccess);
   }
 
   /** `onOff` gets the limits DELETE returned; Undo saves exactly those back with `saveBudget`. */

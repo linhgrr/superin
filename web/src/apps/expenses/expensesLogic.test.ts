@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { makeTranslator } from "@/platform/strings";
-import type { CategoryOut } from "./expensesApi";
+import type { CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
-  categoryDeletedText, categoryPillText, DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate, draftValid,
-  expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, lookOf, nextEmoji, relativeDay, type ExpenseCard, type ExpenseDraft,
+  barTone, budgetCardOf, budgetDraftOf, budgetDraftToLimits, budgetDraftTotal, budgetDraftValid, categoryDeletedText, categoryPillText,
+  DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate,
+  draftValid, expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, limitLineOf, lookOf, nextEmoji, parseLimit,
+  relativeDay, type BudgetDraft, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -225,7 +227,7 @@ test("an exponent-form server amount opens in the editor as a plain number", () 
 // ExpensesChatCardTest.kt
 const LUNCH: ExpenseCard = {
   expenseId: "e1", title: "Lunch", amount: "14", currency: "USD", categoryKey: "food", categoryName: null, categoryEmoji: null,
-  spentOn: "2026-10-05", monthTotal: "326.50", event: "logged", cardId: null,
+  spentOn: "2026-10-05", monthTotal: "326.50", monthLimit: null, event: "logged", cardId: null,
 };
 const without = (p: Record<string, string>, key: string) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== key));
 
@@ -265,4 +267,157 @@ test("the comparison takes negative totals, and refuses a total that is not a de
     expect(comparisonOf(bad, "1")).toBeNull();
     expect(comparisonOf("1", bad)).toBeNull();
   }
+});
+
+test("a card from before budgets has no limit line", () => {
+  const params = { expenseId: "e1", amount: "14", currency: "USD", category: "food", spentOn: "2026-10-05", monthTotal: "326.50" };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "Lunch", params };
+  // No key at all (an old card) and "" (no active budget) both mean no limit.
+  expect(expenseCardOf(card)!.monthLimit).toBeNull();
+  expect(expenseCardOf({ ...card, params: { ...params, monthLimit: "" } })!.monthLimit).toBeNull();
+  expect(expenseCardOf({ ...card, params: { ...params, monthLimit: "400" } })!.monthLimit).toBe("400");
+
+  expect(limitLineOf(LUNCH, makeTranslator("en"))).toBeNull();
+});
+
+test("a card with a month limit shows the limit line, left or over", () => {
+  const en = makeTranslator("en");
+  expect(limitLineOf({ ...LUNCH, monthLimit: "400" }, en)).toEqual({ text: "$326.50 / $400.00 · $73.50 left", over: false });
+  expect(limitLineOf({ ...LUNCH, monthLimit: "300" }, en)).toEqual({ text: "$326.50 / $300.00 · $26.50 over", over: true });
+  // Not in the Kotlin file: exactly at the limit nothing is left, and nothing is over.
+  expect(limitLineOf({ ...LUNCH, monthLimit: "326.5" }, en)).toEqual({ text: "$326.50 / $326.50 · $0.00 left", over: false });
+});
+
+test("a budget card parses its params and an expense card is not a budget card", () => {
+  const params: Record<string, string> = {
+    currency: "VND", totalLimit: "10500000", totalSpent: "5800000", dailyLeft: "390000", fromMonth: "2026-10",
+    categoryCount: "8", openBudget: "VND", event: "budget_set",
+  };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "VND", params, id: "c1" };
+  expect(budgetCardOf(card)).toEqual({
+    currency: "VND", totalLimit: "10500000", totalSpent: "5800000", dailyLeft: "390000", fromMonth: "2026-10", categoryCount: 8,
+    cardId: "c1",
+  });
+  // A past month's card has no per-day figure.
+  expect(budgetCardOf({ ...card, params: { ...params, dailyLeft: "" } })!.dailyLeft).toBeNull();
+  for (const key of Object.keys(params).filter((k) => k !== "dailyLeft" && k !== "openBudget")) {
+    expect(budgetCardOf({ ...card, params: without(params, key) }), key).toBeNull();
+  }
+  expect(budgetCardOf({ ...card, params: { ...params, fromMonth: "October" } })).toBeNull();
+  expect(budgetCardOf({ ...card, params: { ...params, categoryCount: "many" } })).toBeNull();
+  expect(budgetCardOf({ ...card, params: { ...params, totalLimit: "lots" } })).toBeNull();
+
+  const expense: components["schemas"]["ChatCard"] = {
+    app_id: "expenses", title: "Lunch",
+    params: {
+      expenseId: "e1", amount: "14", currency: "USD", category: "food", spentOn: "2026-10-05", monthTotal: "326.50",
+      monthLimit: "400", event: "logged",
+    },
+  };
+  expect(budgetCardOf(expense)).toBeNull();
+});
+
+// Not in the Kotlin file: the parse at its edges, as YearMonth.parse and toIntOrNull read them.
+test("a budget card refuses a month out of range and a per-day figure that is not a number", () => {
+  const params = {
+    currency: "USD", totalLimit: "1000", totalSpent: "616.50", fromMonth: "2026-10", categoryCount: "4", event: "budget_set",
+  };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "USD", params };
+  expect(budgetCardOf(card)).toMatchObject({ dailyLeft: null, cardId: null, categoryCount: 4 });
+  expect(budgetCardOf({ ...card, params: { ...params, fromMonth: "2026-13" } })).toBeNull();
+  expect(budgetCardOf({ ...card, params: { ...params, fromMonth: "2026-1" } })).toBeNull();
+  expect(budgetCardOf({ ...card, params: { ...params, dailyLeft: "soon" } })).toBeNull();
+  expect(budgetCardOf({ ...card, params: { ...params, currency: "" } })).toBeNull();
+  expect(budgetCardOf({ ...card, params: { ...params, categoryCount: "4.5" } })).toBeNull();
+});
+
+// BudgetEditorTest.kt
+const budgetCats: CategoryOut[] = [
+  { key: "food", name: null, emoji: null, is_default: true },
+  { key: "bills", name: null, emoji: null, is_default: true },
+  { key: "other", name: null, emoji: null, is_default: true },
+];
+const budgetOf = (active: boolean, rows: CurrencyBudget["rows"] = [], suggested: Record<string, string> | null = null): CurrencyBudget => ({
+  currency: "VND", active, total_limit: "0", total_spent: "0", remaining: "0", rows, suggested,
+});
+
+test("a limit is a number of at least 0 with up to two decimals", () => {
+  expect(parseLimit("0")).toEqual({ unscaled: BigInt(0), scale: 0 });
+  expect(parseLimit(" 15.5 ")).toEqual({ unscaled: BigInt(155), scale: 1 });
+  // One separator only: a comma is the decimal point, so a thousands comma is no number.
+  expect(parseLimit("3,000.5")).toBeNull();
+  expect(parseLimit("3000,5")).toEqual({ unscaled: BigInt(30005), scale: 1 });
+  expect(parseLimit("-1")).toBeNull();
+  expect(parseLimit("1.234")).toBeNull();
+  expect(parseLimit("")).toBeNull();
+  expect(parseLimit("lots")).toBeNull();
+  // The server's 12 digits: 10 before the point.
+  expect(parseLimit("12345678901")).toBeNull();
+});
+
+test("the total is the sum of every valid limit", () => {
+  expect(budgetDraftTotal({ limits: { food: "100", other: "0.5" } })).toBe("100.5");
+  // A bad field counts as nothing until fixed.
+  expect(budgetDraftTotal({ limits: { food: "100", other: "x" } })).toBe("100");
+});
+
+test("an empty or bad limit makes the draft invalid", () => {
+  const ok: BudgetDraft = { limits: { food: "100", other: "0" } };
+  expect(budgetDraftValid(ok)).toBe(true);
+  expect(budgetDraftValid({ limits: { ...ok.limits, other: "" } })).toBe(false);
+  expect(budgetDraftValid({ limits: { ...ok.limits, other: "-5" } })).toBe(false);
+  expect(budgetDraftValid({ limits: { ...ok.limits, other: "abc" } })).toBe(false);
+  expect(budgetDraftValid({ limits: {} })).toBe(false);
+  // The PUT's limits are plain decimal strings, never "3E+6".
+  expect(budgetDraftToLimits({ limits: { food: "3000000", other: "0,5" } })).toEqual({ food: "3000000", other: "0.5" });
+});
+
+test("an active budget opens on its limits, an inactive one on its suggestions", () => {
+  const active = budgetOf(true, [
+    { category: "food", limit: "3000000", spent: "0" },
+    { category: "bills", limit: "15.00", spent: "0" },
+  ]);
+  const fromActive = budgetDraftOf(active, budgetCats);
+  expect(fromActive.limits.food).toBe("3000000");
+  // Shown without trailing zeros.
+  expect(fromActive.limits.bills).toBe("15");
+  // A category in neither is an empty field to fill.
+  expect(fromActive.limits.other).toBe("");
+  expect(Object.keys(fromActive.limits)).toEqual(["food", "bills", "other"]);
+
+  const fromSuggested = budgetDraftOf(budgetOf(false, [], { food: "2800000", bills: "0" }), budgetCats);
+  expect(fromSuggested.limits.food).toBe("2800000");
+  expect(fromSuggested.limits.bills).toBe("0");
+  expect(fromSuggested.limits.other).toBe("");
+});
+
+test("bar tones are normal below 80 percent, warning from 80, over above the limit or on a 0 limit", () => {
+  expect(barTone("79", "100")).toBe("normal");
+  expect(barTone("80", "100")).toBe("warning");
+  expect(barTone("100", "100")).toBe("warning");
+  expect(barTone("101", "100")).toBe("over");
+  expect(barTone("1", "0")).toBe("over");
+  expect(barTone("0", "0")).toBe("normal");
+});
+
+// Not in the Kotlin file: the decimal arithmetic at its edges, never through a float.
+test("limits add, compare and strip exactly, exponent forms included", () => {
+  expect(parseLimit("1e2")).toEqual({ unscaled: BigInt(1), scale: -2 });
+  expect(budgetDraftToLimits({ limits: { food: "1e2", other: " 0.10 " } })).toEqual({ food: "100", other: "0.10" });
+  expect(budgetDraftTotal({ limits: { food: "0.1", bills: "0.2", other: "1e2" } })).toBe("100.3");
+  expect(budgetDraftTotal({ limits: {} })).toBe("0");
+  expect(parseLimit("9999999999.99")).toEqual({ unscaled: BigInt(999999999999), scale: 2 });
+  const big = budgetOf(true, [{ category: "food", limit: "3E+6", spent: "0" }, { category: "bills", limit: "0.00", spent: "0" }]);
+  expect(budgetDraftOf(big, budgetCats).limits).toEqual({ food: "3000000", bills: "0", other: "" });
+  expect(barTone("79.99", "100")).toBe("normal");
+  expect(barTone("0.8", "1")).toBe("warning");
+  expect(barTone("100.01", "100")).toBe("over");
+});
+
+test("a bar's fraction is spent over limit within 0 and 1, and full for spending under a 0 limit", () => {
+  expect(fractionOf("50", "100")).toBe(0.5);
+  expect(fractionOf("150", "100")).toBe(1);
+  expect(fractionOf("1", "0")).toBe(1);
+  expect(fractionOf("0", "0")).toBe(0);
+  expect(fractionOf("-5", "100")).toBe(0);
 });
