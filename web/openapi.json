@@ -1970,6 +1970,418 @@
     }
    }
   },
+  "/v1/apps/expenses/assets": {
+   "get": {
+    "summary": "Read Assets",
+    "operationId": "read_assets_v1_apps_expenses_assets_get",
+    "parameters": [
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "pattern": "^[A-Z]{3}$"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Currency"
+      }
+     },
+     {
+      "name": "today",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "format": "date"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Today"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AssetsOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/accounts": {
+   "post": {
+    "summary": "Add Account",
+    "operationId": "add_account_v1_apps_expenses_accounts_post",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccountIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/accounts/{account_id}": {
+   "put": {
+    "summary": "Put Account",
+    "operationId": "put_account_v1_apps_expenses_accounts__account_id__put",
+    "parameters": [
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Account Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccountEdit"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remove Account",
+    "operationId": "remove_account_v1_apps_expenses_accounts__account_id__delete",
+    "parameters": [
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Account Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountDeleted"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/accounts/{account_id}/balance": {
+   "put": {
+    "summary": "Put Balance",
+    "operationId": "put_balance_v1_apps_expenses_accounts__account_id__balance_put",
+    "parameters": [
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Account Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BalanceIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/accounts/{account_id}/restore": {
+   "post": {
+    "summary": "Undo Remove Account",
+    "operationId": "undo_remove_account_v1_apps_expenses_accounts__account_id__restore_post",
+    "parameters": [
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Account Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccountDeleted"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/habits/habits": {
    "get": {
     "summary": "Get Habits",
@@ -3971,6 +4383,199 @@
  },
  "components": {
   "schemas": {
+   "AccountDeleted": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Id"
+     },
+     "account": {
+      "$ref": "#/components/schemas/AccountOut"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "snapshots": {
+      "items": {
+       "$ref": "#/components/schemas/SnapshotRow"
+      },
+      "type": "array",
+      "maxItems": 3700,
+      "minItems": 1,
+      "title": "Snapshots"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "account",
+     "created_at",
+     "snapshots"
+    ],
+    "title": "AccountDeleted",
+    "description": "What DELETE /accounts/{id} answers and the only body its restore takes (spec §3). Every field required: it is\nboth a response and a request body."
+   },
+   "AccountEdit": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 16,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "kind": {
+      "type": "string",
+      "pattern": "^(asset|debt)$",
+      "title": "Kind"
+     },
+     "type": {
+      "type": "string",
+      "pattern": "^[a-z_]{1,20}$",
+      "title": "Type"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "emoji",
+     "kind",
+     "type"
+    ],
+    "title": "AccountEdit",
+    "description": "PUT /accounts/{id}: the details only. The currency is fixed and no snapshot is written (spec §3)."
+   },
+   "AccountIn": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 16,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "kind": {
+      "type": "string",
+      "pattern": "^(asset|debt)$",
+      "title": "Kind"
+     },
+     "type": {
+      "type": "string",
+      "pattern": "^[a-z_]{1,20}$",
+      "title": "Type"
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency"
+     },
+     "balance": {
+      "type": "string",
+      "title": "Balance"
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date",
+      "title": "As Of"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "emoji",
+     "kind",
+     "type",
+     "currency",
+     "balance",
+     "as_of"
+    ],
+    "title": "AccountIn",
+    "description": "POST /accounts' body (spec §3). Every field required, as_of included: the generated Kotlin leaves a defaulted\nproperty out of the body, and the server's UTC today is not the device's local one."
+   },
+   "AccountOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "type": {
+      "type": "string",
+      "title": "Type"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "balance": {
+      "type": "string",
+      "title": "Balance"
+     },
+     "balance_date": {
+      "type": "string",
+      "format": "date",
+      "title": "Balance Date"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "emoji",
+     "kind",
+     "type",
+     "currency",
+     "balance",
+     "balance_date"
+    ],
+    "title": "AccountOut",
+    "description": "Also inside AccountDeleted, a request body: no defaulted field."
+   },
    "ActivityOut": {
     "properties": {
      "id": {
@@ -4073,6 +4678,98 @@
     ],
     "title": "ApiErrorBody",
     "description": "The `error` object carried by every failure response."
+   },
+   "AssetsOut": {
+    "properties": {
+     "currencies": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Currencies"
+     },
+     "currency": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Currency"
+     },
+     "net": {
+      "type": "string",
+      "title": "Net"
+     },
+     "assets_total": {
+      "type": "string",
+      "title": "Assets Total"
+     },
+     "debts_total": {
+      "type": "string",
+      "title": "Debts Total"
+     },
+     "change_vs_last_month": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Change Vs Last Month"
+     },
+     "months": {
+      "items": {
+       "$ref": "#/components/schemas/MonthNet"
+      },
+      "type": "array",
+      "title": "Months"
+     },
+     "accounts": {
+      "items": {
+       "$ref": "#/components/schemas/AccountOut"
+      },
+      "type": "array",
+      "title": "Accounts"
+     }
+    },
+    "type": "object",
+    "required": [
+     "currencies",
+     "currency",
+     "net",
+     "assets_total",
+     "debts_total",
+     "change_vs_last_month",
+     "months",
+     "accounts"
+    ],
+    "title": "AssetsOut",
+    "description": "GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only."
+   },
+   "BalanceIn": {
+    "properties": {
+     "balance": {
+      "type": "string",
+      "title": "Balance"
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date",
+      "title": "As Of"
+     }
+    },
+    "type": "object",
+    "required": [
+     "balance",
+     "as_of"
+    ],
+    "title": "BalanceIn",
+    "description": "PUT /accounts/{id}/balance (spec §2's as-of rule). Both required, as AccountIn's as_of is."
    },
    "BudgetIn": {
     "properties": {
@@ -5360,6 +6057,31 @@
     "title": "MessagePage",
     "description": "A bounded, cursor-paginated slice of one conversation's transcript."
    },
+   "MonthNet": {
+    "properties": {
+     "month": {
+      "type": "string",
+      "title": "Month"
+     },
+     "net": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Net"
+     }
+    },
+    "type": "object",
+    "required": [
+     "month",
+     "net"
+    ],
+    "title": "MonthNet"
+   },
    "MovedLimit": {
     "properties": {
      "currency": {
@@ -6041,6 +6763,25 @@
      "items"
     ],
     "title": "ShoppingItems"
+   },
+   "SnapshotRow": {
+    "properties": {
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     },
+     "balance": {
+      "type": "string",
+      "title": "Balance"
+     }
+    },
+    "type": "object",
+    "required": [
+     "date",
+     "balance"
+    ],
+    "title": "SnapshotRow"
    },
    "StoreAppOut": {
     "properties": {

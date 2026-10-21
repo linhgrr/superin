@@ -22,6 +22,10 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_category_name_required: { key: "expenses_category_name_required" },
   expenses_category_limit: { key: "expenses_category_limit" },
   expenses_category_locked: { key: "expenses_category_locked" },
+  expenses_bad_account_type: { key: "expenses_bad_account_type" },
+  expenses_account_limit: { key: "expenses_account_limit" },
+  expenses_future_date: { key: "expenses_future_date" },
+  expenses_date_too_old: { key: "expenses_date_too_old" },
 };
 
 /** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */

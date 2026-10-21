@@ -12,6 +12,10 @@
     <string name="expenses_category_name_required">Give the category a name.</string>
     <string name="expenses_category_limit">You have as many categories as you can have.</string>
     <string name="expenses_category_locked">Other can\'t be deleted.</string>
+    <string name="expenses_bad_account_type">That type doesn\'t fit this kind of account.</string>
+    <string name="expenses_account_limit">You can keep up to 30 accounts.</string>
+    <string name="expenses_future_date">That date is in the future. Pick today or earlier.</string>
+    <string name="expenses_date_too_old">That date is too far back.</string>
     <string name="expenses_category_food">Food</string>
     <string name="expenses_category_transport">Transport</string>
     <string name="expenses_category_shopping">Shopping</string>

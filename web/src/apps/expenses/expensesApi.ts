@@ -12,6 +12,13 @@ export type CategoryDeleted = components["schemas"]["CategoryDeleted"];
 export type CurrencyBudget = components["schemas"]["CurrencyBudget"];
 export type BudgetIn = components["schemas"]["BudgetIn"];
 export type BudgetRow = components["schemas"]["BudgetRow"];
+export type AssetsOut = components["schemas"]["AssetsOut"];
+export type MonthNet = components["schemas"]["MonthNet"];
+export type AccountOut = components["schemas"]["AccountOut"];
+export type AccountIn = components["schemas"]["AccountIn"];
+export type AccountEdit = components["schemas"]["AccountEdit"];
+export type BalanceIn = components["schemas"]["BalanceIn"];
+export type AccountDeleted = components["schemas"]["AccountDeleted"];
 
 export interface ExpensesApi {
   /** One month ("YYYY-MM"), unpaginated (<= 500 rows server-side), with its totals and the previous month's, the
@@ -34,12 +41,23 @@ export interface ExpensesApi {
   /** What came off, moved expense ids included: the only body `restoreCategory` may be given. */
   deleteCategory(key: string): Promise<CategoryDeleted>;
   restoreCategory(deleted: CategoryDeleted): Promise<CategoryOut>;
+  /** One currency's Assets view: the net, its change, the 12 month-ends and the accounts. `currency` is the one asked
+   *  for, null for the user's first; `today` ("YYYY-MM-DD") is the device's day, which ends the twelve months. */
+  assets(currency: string | null, today: string): Promise<AssetsOut>;
+  createAccount(input: AccountIn): Promise<AccountOut>;
+  /** The details only: the currency is fixed, and the balance has its own write. */
+  editAccount(id: string, input: AccountEdit): Promise<AccountOut>;
+  setBalance(id: string, input: BalanceIn): Promise<AccountOut>;
+  /** The account with its whole history: the only body `restoreAccount` may be given. */
+  deleteAccount(id: string): Promise<AccountDeleted>;
+  restoreAccount(deleted: AccountDeleted): Promise<AccountOut>;
 }
 
 /** ExpensesApi.kt over the one `platform.http`. No status handling: `Http` throws an `ApiError` on any non-2xx,
  *  which the controller maps through `toUserMessage`. */
 export function createExpensesApi(http: Http): ExpensesApi {
   const one = (expense_id: string) => ({ params: { path: { expense_id } } });
+  const acct = (account_id: string) => ({ params: { path: { account_id } } });
   return {
     month: (month, today) => must(http.api.GET("/v1/apps/expenses/expenses", { params: { query: { month, today } } })),
     putBudget: (currency, month, input) =>
@@ -55,5 +73,14 @@ export function createExpensesApi(http: Http): ExpensesApi {
     deleteCategory: (key) => must(http.api.DELETE("/v1/apps/expenses/categories/{key}", { params: { path: { key } } })),
     restoreCategory: (d) =>
       must(http.api.POST("/v1/apps/expenses/categories/{key}/restore", { params: { path: { key: d.category.key } }, body: d })),
+    assets: (currency, today) =>
+      must(http.api.GET("/v1/apps/expenses/assets", { params: { query: currency === null ? { today } : { currency, today } } })),
+    createAccount: (input) => must(http.api.POST("/v1/apps/expenses/accounts", { body: input })),
+    editAccount: (id, input) => must(http.api.PUT("/v1/apps/expenses/accounts/{account_id}", { ...acct(id), body: input })),
+    setBalance: (id, input) =>
+      must(http.api.PUT("/v1/apps/expenses/accounts/{account_id}/balance", { ...acct(id), body: input })),
+    deleteAccount: (id) => must(http.api.DELETE("/v1/apps/expenses/accounts/{account_id}", acct(id))),
+    restoreAccount: (d) =>
+      must(http.api.POST("/v1/apps/expenses/accounts/{account_id}/restore", { ...acct(d.id), body: d })),
   };
 }
