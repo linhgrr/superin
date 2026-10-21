@@ -192,7 +192,7 @@ private fun ExpensesScreenUnderTest(
     openBudget: String? = null,
     onOpenBudgetConsumed: () -> Unit = {},
     onSaveBudget: (String, Map<String, String>, YearMonth, () -> Unit) -> Unit = { _, _, _, _ -> },
-    onTurnOffBudget: (String, (BudgetIn) -> Unit) -> Unit = { _, _ -> },
+    onTurnOffBudget: (String, YearMonth, (BudgetIn) -> Unit) -> Unit = { _, _, _ -> },
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -809,7 +809,7 @@ class ExpensesScreenTest {
     @Test
     fun `turning a budget off closes the editor and its Undo saves the returned limits back`() {
         val returned = BudgetIn(limits = mapOf("food" to "400", "bills" to "250", "c1a2b3c4" to "0", "other" to "350"))
-        var turnedOff: String? = null
+        var turnedOff: Pair<String, YearMonth>? = null
         var saved: Triple<String, Map<String, String>, YearMonth>? = null
         var state by mutableStateOf<ScreenState<ExpensesContent>>(
             ScreenState.Data(content(budgets = listOf(USD_BUDGET))),
@@ -817,8 +817,8 @@ class ExpensesScreenTest {
         compose.setContent {
             ExpensesScreenUnderTest(
                 state,
-                onTurnOffBudget = { currency, onOff ->
-                    turnedOff = currency
+                onTurnOffBudget = { currency, month, onOff ->
+                    turnedOff = currency to month
                     onOff(returned)
                 },
                 onSaveBudget = { currency, limits, month, _ -> saved = Triple(currency, limits, month) },
@@ -827,7 +827,8 @@ class ExpensesScreenTest {
         openActiveBudget()
         compose.onNodeWithText("Turn off budget USD").performScrollTo().performClick()
 
-        assertEquals("USD", turnedOff)
+        // DELETE and Undo both use the month the user acted in.
+        assertEquals("USD" to OCTOBER, turnedOff)
         compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
         compose.onNodeWithText("Budget USD turned off").assertIsDisplayed()
         // The user steps back to September before Undo: the limits go back to October, where they were.

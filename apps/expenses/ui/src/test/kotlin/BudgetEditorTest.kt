@@ -52,17 +52,27 @@ class BudgetEditorTest {
 
     @Test
     fun `an empty or bad limit makes the draft invalid`() {
+        val keys = listOf("food", "other")
         val ok = BudgetDraft(mapOf("food" to "100", "other" to "0"))
-        assertTrue(ok.isValid)
-        assertFalse(ok.copy(limits = ok.limits + ("other" to "")).isValid)
-        assertFalse(ok.copy(limits = ok.limits + ("other" to "-5")).isValid)
-        assertFalse(ok.copy(limits = ok.limits + ("other" to "abc")).isValid)
-        assertFalse(BudgetDraft(emptyMap()).isValid)
+        assertTrue(ok.isValid(keys))
+        assertFalse(ok.copy(limits = ok.limits + ("other" to "")).isValid(keys))
+        assertFalse(ok.copy(limits = ok.limits + ("other" to "-5")).isValid(keys))
+        assertFalse(ok.copy(limits = ok.limits + ("other" to "abc")).isValid(keys))
+        assertFalse(BudgetDraft(emptyMap()).isValid(emptyList()))
         // The PUT's limits are plain decimal strings, never "3E+6".
         assertEquals(
             mapOf("food" to "3000000", "other" to "0.5"),
             BudgetDraft(mapOf("food" to "3000000", "other" to "0,5")).toLimits(),
         )
+    }
+
+    @Test
+    fun `a category the draft does not hold yet keeps Save disabled`() {
+        // A reload added coffee while the editor was open: its row is empty, so the PUT would be incomplete.
+        val keys = listOf("food", "coffee", "other")
+        val draft = BudgetDraft(mapOf("food" to "100", "other" to "0"))
+        assertFalse(draft.isValid(keys))
+        assertTrue(draft.copy(limits = draft.limits + ("coffee" to "50")).isValid(keys))
     }
 
     @Test
@@ -87,6 +97,16 @@ class BudgetEditorTest {
         assertEquals("2800000", fromSuggested.limits["food"])
         assertEquals("0", fromSuggested.limits["bills"])
         assertEquals("", fromSuggested.limits["other"])
+    }
+
+    @Test
+    fun `the suggested banner shows only when a suggestion is above 0`() {
+        assertTrue(suggestsAnything(budget(active = false, suggested = mapOf("food" to "2800000", "bills" to "0"))))
+        // Nothing spent last month: all-zero fields are no suggestion to review.
+        assertFalse(suggestsAnything(budget(active = false, suggested = mapOf("food" to "0", "bills" to "0.00"))))
+        assertFalse(suggestsAnything(budget(active = false)))
+        // An active budget opens on its own limits, never on a suggestion.
+        assertFalse(suggestsAnything(budget(active = true, suggested = mapOf("food" to "2800000"))))
     }
 
     @Test

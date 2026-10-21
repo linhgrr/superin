@@ -55,7 +55,12 @@ private val LimitGlyphSize = 24.dp
 
 /** The budget editor's fields: one limit per category key, as typed. Strings only, so rememberSaveable keeps it. */
 internal data class BudgetDraft(val limits: Map<String, String>) : Serializable {
-    val isValid: Boolean get() = limits.isNotEmpty() && limits.values.all { parse(it) != null }
+    /**
+     * Every field parses, and each of [keys] (the user's current categories) has one: a category a reload
+     * added while the editor was open is an empty row, and a PUT without it is incomplete.
+     */
+    fun isValid(keys: Collection<String>): Boolean =
+        (limits.keys + keys).let { all -> all.isNotEmpty() && all.all { parse(limits[it].orEmpty()) != null } }
 
     /** The live Total: every limit that parses; a bad one counts as nothing until fixed. */
     val total: BigDecimal get() = limits.values.mapNotNull(::parse).fold(BigDecimal.ZERO, BigDecimal::add)
@@ -81,6 +86,10 @@ internal data class BudgetDraft(val limits: Map<String, String>) : Serializable 
         private fun shown(amount: String) = BigDecimal(amount).stripTrailingZeros().toPlainString()
     }
 }
+
+/** Whether an inactive budget has a suggestion worth the "Suggested from" banner: one above 0. */
+internal fun suggestsAnything(budget: CurrencyBudget): Boolean =
+    !budget.active && budget.suggested.orEmpty().values.any { BigDecimal(it).signum() > 0 }
 
 /**
  * The budget editor (spec §3.3, mockup editors.html ①), in ExpenseEditorSheet's shape: the draft
@@ -110,6 +119,7 @@ internal fun BudgetEditorSheet(
     val locale = LocalConfiguration.current.locales[0]
     // LLLL: the standalone month name, which reads right mid-sentence in both languages.
     val previousMonth = DateTimeFormatter.ofPattern("LLLL", locale).format(month.minusMonths(1))
+    val valid = draft.isValid(categories.map { it.key })
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         // No spacedBy: a row that comes and goes brings its own gap, so the gap eases with it.
         Column(
@@ -128,9 +138,9 @@ internal fun BudgetEditorSheet(
                 )
                 Button(
                     onClick = onSave,
-                    enabled = draft.isValid,
+                    enabled = valid,
                     shape = PillShape,
-                    colors = ButtonDefaults.buttonColors().animatedEnabled(draft.isValid),
+                    colors = ButtonDefaults.buttonColors().animatedEnabled(valid),
                 ) { Text(stringResource(R.string.expenses_save)) }
             }
             Text(
@@ -142,8 +152,9 @@ internal fun BudgetEditorSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = BudgetSheetEdge.padding(top = Spacing.xs),
             )
-            // First budget for this currency: the fields hold last month's spending, to review.
-            AnimatedRow(previousMonth.takeUnless { budget.active }, topGap = Spacing.md) {
+            // First budget for this currency: the fields hold last month's spending, to review. Nothing
+            // spent last month leaves nothing to review, so no banner over all-zero fields.
+            AnimatedRow(previousMonth.takeIf { suggestsAnything(budget) }, topGap = Spacing.md) {
                 Text(
                     stringResource(R.string.expenses_budget_suggested, it),
                     style = MaterialTheme.typography.bodyMedium,

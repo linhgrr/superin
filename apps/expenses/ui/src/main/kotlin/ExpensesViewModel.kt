@@ -141,8 +141,11 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         onSuccess: () -> Unit = {},
     ) = mutate(onSuccess) { api.putBudget(currency, month, BudgetIn(limits = limits)) }
 
-    /** [onOff] gets the limits DELETE returned; Undo saves exactly those back with [saveBudget]. */
-    fun turnOffBudget(currency: String, onOff: (BudgetIn) -> Unit = {}) =
+    /**
+     * Off from [month] onward. [onOff] gets the limits DELETE returned; Undo saves exactly those back
+     * with [saveBudget] to the same [month], which the screen captures once for both.
+     */
+    fun turnOffBudget(currency: String, month: YearMonth, onOff: (BudgetIn) -> Unit = {}) =
         mutate(onSuccess = {}) { onOff(api.deleteBudget(currency, month)) }
 
     private fun load(reload: Boolean) {

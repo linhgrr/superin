@@ -32,6 +32,7 @@ internal val EXPENSES_MESSAGES = mapOf(
     "expenses_unknown_category" to UserMessage(R.string.expenses_unknown_category),
     "expenses_budget_incomplete" to UserMessage(R.string.expenses_budget_incomplete),
     "expenses_bad_day" to UserMessage(R.string.expenses_bad_day),
+    "expenses_no_budget" to UserMessage(R.string.expenses_no_budget),
     "expenses_custom_categories_off" to UserMessage(R.string.expenses_custom_categories_off),
     "expenses_category_name_required" to UserMessage(R.string.expenses_category_name_required),
     "expenses_category_limit" to UserMessage(R.string.expenses_category_limit),

@@ -149,8 +149,8 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
  * @param openBudget a currency whose budget editor opens once it is in the loaded month's budgets;
  *   the Screen calls [onOpenBudgetConsumed] when it has, as with [editExpenseId].
  * @param onSaveBudget sets every category's limit from the given month onward.
- * @param onTurnOffBudget hands back the limits DELETE returned, which Undo sends back to [onSaveBudget]
- *   for the month they were turned off in.
+ * @param onTurnOffBudget turns the budget off from the given month onward and hands back the limits DELETE
+ *   returned, which Undo sends back to [onSaveBudget] for that same month.
  */
 @Composable
 fun ExpensesScreen(
@@ -175,7 +175,7 @@ fun ExpensesScreen(
     openBudget: String?,
     onOpenBudgetConsumed: () -> Unit,
     onSaveBudget: (String, Map<String, String>, YearMonth, () -> Unit) -> Unit,
-    onTurnOffBudget: (String, (BudgetIn) -> Unit) -> Unit,
+    onTurnOffBudget: (String, YearMonth, (BudgetIn) -> Unit) -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -320,7 +320,7 @@ fun ExpensesScreen(
     // to another month before tapping Undo, and that month's own budget must not change.
     fun turnOffBudget(currency: String, month: YearMonth) {
         budgetAttempted = true
-        onTurnOffBudget(currency) { removed ->
+        onTurnOffBudget(currency, month) { removed ->
             closeBudget()
             val text = resources.getString(R.string.expenses_budget_turned_off, currency)
             scope.launch {
@@ -432,7 +432,7 @@ fun ExpensesScreen(
             error = if (budgetAttempted) data?.error else null,
             onSave = {
                 budgetAttempted = true
-                if (budgetOpen.isValid) {
+                if (budgetOpen.isValid(loaded.categories.map { it.key })) {
                     onSaveBudget(budgetCurrency, budgetOpen.toLimits(), loaded.month) { closeBudget() }
                 }
             },
@@ -956,7 +956,7 @@ private fun ExpensesScreenPreview(
             openBudget = null,
             onOpenBudgetConsumed = {},
             onSaveBudget = { _, _, _, _ -> },
-            onTurnOffBudget = { _, _ -> },
+            onTurnOffBudget = { _, _, _ -> },
         )
     }
 }

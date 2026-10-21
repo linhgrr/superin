@@ -577,10 +577,11 @@ class ExpensesViewModelTest {
         idle()
 
         var removed: BudgetIn? = null
-        vm.turnOffBudget("VND") { removed = it }
+        val month = content(vm).month
+        vm.turnOffBudget("VND", month) { removed = it }
         idle()
         assertEquals(mapOf("food" to "3000000"), removed?.limits)
-        vm.saveBudget("VND", removed!!.limits)
+        vm.saveBudget("VND", removed!!.limits, month)
         idle()
 
         assertEquals(
@@ -611,9 +612,10 @@ class ExpensesViewModelTest {
         idle()
 
         var removed: BudgetIn? = null
-        vm.turnOffBudget("VND") { removed = it }
-        idle()
+        // One month for both: the one the user turned the budget off in.
         val turnedOffIn = content(vm).month
+        vm.turnOffBudget("VND", turnedOffIn) { removed = it }
+        idle()
         // The user steps back a month before tapping Undo; September's own budget must not change.
         vm.previousMonth()
         idle()
