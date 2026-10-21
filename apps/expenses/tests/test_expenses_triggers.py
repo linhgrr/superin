@@ -47,8 +47,8 @@ async def spend(client, amount: str, category: str, day: str, currency: str = "V
     assert (await client.post("/v1/apps/expenses/expenses", json=body)).status_code < 300
 
 
-async def limit(user, month: str, **limits: str) -> None:
-    await budgets().write_limits(ctx(user), "VND", month, {k: Decimal(v) for k, v in limits.items()})
+async def limit(user, month: str, currency: str = "VND", **limits: str) -> None:
+    await budgets().write_limits(ctx(user), currency, month, {k: Decimal(v) for k, v in limits.items()})
 
 
 def by_key(events) -> dict:
@@ -109,6 +109,34 @@ async def test_full_eighty_and_pace_with_their_keys_and_params(expenses_client, 
     assert not any(e.compose for e in events)
 
 
+async def test_a_usd_warning_spreads_what_is_left_to_the_cent(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 10, 12))  # 22 days left, today included
+    await limit(expenses_user, "2026-10", currency="USD", food="100")
+    await spend(expenses_client, "85", "food", "2026-10-02", currency="USD")
+    [event] = await triggers().budget_events(ctx(expenses_user))
+    assert event.key == "budget:2026-10:USD:food:early"
+    assert event.params["dailyLeft"] == "0.68"  # 15 / 22 = 0.6818..., floored to the cent
+
+
+async def test_two_budgets_in_two_currencies_each_give_their_events(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 10, 12))
+    await limit(expenses_user, "2026-10", food="100")
+    await limit(expenses_user, "2026-10", currency="USD", transport="100")
+    await spend(expenses_client, "100", "food", "2026-10-02")
+    await spend(expenses_client, "85", "transport", "2026-10-03", currency="USD")
+    events = await triggers().budget_events(ctx(expenses_user))
+    assert [e.key for e in events] == ["budget:2026-10:VND:food:full", "budget:2026-10:USD:transport:early"]
+    assert [e.params["currency"] for e in events] == ["VND", "USD"]
+
+
+async def test_on_the_last_day_what_is_left_is_all_for_today(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 31, 12))  # one day left: today
+    await limit(expenses_user, "2026-10", food="1000")
+    await spend(expenses_client, "850", "food", "2026-10-05")
+    [event] = await triggers().budget_events(ctx(expenses_user))
+    assert event.type == "expenses_budget_80" and event.params["dailyLeft"] == "150"
+
+
 async def test_pace_and_eighty_share_one_early_key(expenses_client, expenses_user, monkeypatch):
     await limit(expenses_user, "2026-10", food="1000")
     await spend(expenses_client, "400", "food", "2026-10-02")
@@ -167,10 +195,10 @@ async def test_the_recap_comes_only_on_sunday_evening(expenses_client, expenses_
 
 
 async def test_the_recap_needs_an_expense_in_the_last_fourteen_days(expenses_client, expenses_user, monkeypatch):
-    await spend(expenses_client, "50", "food", "2026-10-04")  # 15 days before Sunday 18th
+    await spend(expenses_client, "50", "food", "2026-10-04")  # 14 days before Sunday 18th: day 15, today counted
     at(monkeypatch, datetime(2026, 10, 18, 19, 30))
     assert await triggers().budget_events(ctx(expenses_user)) == []
-    await spend(expenses_client, "50", "food", "2026-10-05")  # 14 days back, today included
+    await spend(expenses_client, "50", "food", "2026-10-05")  # 13 days before: day 14, today counted
     [recap] = await triggers().budget_events(ctx(expenses_user))
     assert recap.key == "recap:2026-W42" and recap.compose is False  # templated: no report path for AI pushes
 

@@ -3,14 +3,14 @@ daily quota and the per-app switch are the platform's. Events carry data only: t
 clients word them (ExpensesAppEntry.notification)."""
 
 from datetime import date, datetime, time, timedelta
-from decimal import ROUND_FLOOR, Decimal
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, TriggerEvent
 
 from .budgets import active_currencies, versions
 from .categories import user_categories
-from .ledger import ceil2, currency_budgets, days_in, minor_unit, month_of, totals
+from .ledger import ceil2, currency_budgets, month_of, per_day_left, totals
 from .models import CurrencyBudget, Expense, ExpenseCategory
 
 # ponytail: a rollout switch, not config (spec §7). Android builds before plan 3 have no
@@ -42,11 +42,6 @@ def _kind(spent: Decimal, limit: Decimal, projected: Decimal | None) -> str | No
     if projected is not None and projected > limit:
         return "pace"
     return None
-
-
-def _per_day(left: Decimal, currency: str, today: date) -> str:
-    days = days_in(month_of(today)) - today.day + 1
-    return f"{(max(left, Decimal(0)) / days).quantize(minor_unit(currency), ROUND_FLOOR):f}"
 
 
 def _look(categories: dict[str, ExpenseCategory], key: str) -> tuple[str, str]:
@@ -83,7 +78,7 @@ def budget_warnings(
                     "spent": f"{r.spent:f}",
                     "limit": f"{r.limit:f}",
                     "projectedOver": f"{ceil2(r.projected - r.limit):f}" if kind == "pace" else "",
-                    "dailyLeft": _per_day(r.limit - r.spent, b.currency, today),
+                    "dailyLeft": f"{per_day_left(r.limit - r.spent, b.currency, today):f}",
                 },
             )
             (full if kind == "full" else early).append(event)
