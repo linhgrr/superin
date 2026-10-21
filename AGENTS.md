@@ -104,3 +104,18 @@ same file.
   `gh workflow run roborazzi-record.yml --ref <branch>` -- and committed from its `roborazzi-goldens`
   artifact. Never record on Windows: its font rendering differs. A new or changed SDK `@Preview`
   ships with re-recorded goldens, because verify fails on a missing golden.
+
+## Two clients
+
+The Android app (`app/`, `apps/*/ui`) and the web PWA (`web/`) are two clients of one server.
+
+- A behaviour change or bug fix in a feature both clients have lands in both, in the same
+  branch — or the commit message names the follow-up for the other one.
+- Shared text goes through Android's `strings.xml`; the codegen copies it to
+  `web/src/generated/strings`.
+- Shared visual tokens go through the generated block: the theme's colours, hues and type
+  tiers are read from `ui.theme`'s `Color.kt` and `Type.kt` into `web/src/generated/tokens.css`.
+  Change them in Kotlin and regenerate, never in `globals.css`.
+- `tools/lint/check_parity.py` stays green: a Kotlin test with a web port keeps its title
+  there, or `tools/lint/parity_exceptions.txt` says why not. Port the test or give the reason;
+  never add a reason-free line.

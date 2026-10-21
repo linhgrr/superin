@@ -6,6 +6,8 @@ import { createShoppingApi, type ShoppingItem, type ShoppingPatch } from "./shop
 import { bought, ShoppingController, toBuy, type ShoppingContent } from "./ShoppingController";
 import { ADD_BATCH } from "./shoppingLogic";
 
+// ShoppingViewModelTest.kt
+
 const ITEMS = "/v1/apps/shopping/items";
 const ADDED = { added: ["n1"], already_listed: [], restored: [] };
 

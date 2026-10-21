@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../generated/tokens.css";
 
 @font-face {
   font-family: "Inter";
@@ -7,74 +8,20 @@
   font-display: swap;
 }
 
-:root {
-  --c-grouped: #f4f5fa; --c-card: #ffffff; --c-sheet: #f4f5fa; --c-elevated: #ffffff;
-  --c-label: #0a0a0f; --c-label2: #636368; --c-outline: #8a8a8f; --c-hairline: #00000014;
-  --c-tint: #3150f5; --c-tint-soft: #3150f51a; --c-gray-fill: #7676801f; --c-segment-thumb: #ffffff;
-  --c-sent: #3150f5; --c-received: #e9e9ef; --c-red: #bf1f17; --c-red-soft: #bf1f171a;
-  --c-frosted: #fafafdf0; --c-active-dot: #16a34a;
-  /* The sent bubble's text: white in both themes (Bubble.kt), so the dark blocks leave it. */
-  --c-on-sent: #ffffff;
-  color-scheme: light;
-}
-:root[data-theme="dark"] {
-  --c-grouped: #000000; --c-card: #1c1c1f; --c-sheet: #1c1c1f; --c-elevated: #2a2a2f;
-  --c-label: #ffffff; --c-label2: #9c9ca4; --c-outline: #7a7a80; --c-hairline: #ffffff1f;
-  --c-tint: #98a5ff; --c-tint-soft: #7c8dff29; --c-gray-fill: #7676803d; --c-segment-thumb: #5a5a60;
-  --c-sent: #3d5afe; --c-received: #2a2a2f; --c-red: #ff7a73; --c-red-soft: #ff7a731f;
-  --c-frosted: #1e1e22f0; --c-active-dot: #16a34a;
-  color-scheme: dark;
-}
+/* The theme colours, hues and type tiers: generated from the Android theme, see tokens.css. */
+/* The sent bubble's text: white in both themes (Bubble.kt), so the dark blocks leave it. */
+:root { --c-on-sent: #ffffff; }
 /* The modal scrim: black in both themes, so it is not in the theme blocks. Also on ::backdrop,
    which before Safari 17.4 inherits nothing from :root. */
 :root, ::backdrop { --c-scrim: #00000066; }
-/* Dark-system users get dark colours before JS sets data-theme. Keep this list equal to the dark block above. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --c-grouped: #000000; --c-card: #1c1c1f; --c-sheet: #1c1c1f; --c-elevated: #2a2a2f;
-    --c-label: #ffffff; --c-label2: #9c9ca4; --c-outline: #7a7a80; --c-hairline: #ffffff1f;
-    --c-tint: #98a5ff; --c-tint-soft: #7c8dff29; --c-gray-fill: #7676803d; --c-segment-thumb: #5a5a60;
-    --c-sent: #3d5afe; --c-received: #2a2a2f; --c-red: #ff7a73; --c-red-soft: #ff7a731f;
-    --c-frosted: #1e1e22f0; --c-active-dot: #16a34a;
-    color-scheme: dark;
-  }
-}
-
 
 @theme inline {
   --font-sans: "Inter", system-ui, sans-serif;
-  --color-grouped: var(--c-grouped); --color-card: var(--c-card); --color-sheet: var(--c-sheet);
-  --color-elevated: var(--c-elevated); --color-label: var(--c-label); --color-label2: var(--c-label2);
-  --color-outline: var(--c-outline); --color-hairline: var(--c-hairline); --color-tint: var(--c-tint);
-  --color-tint-soft: var(--c-tint-soft); --color-gray-fill: var(--c-gray-fill);
-  --color-segment-thumb: var(--c-segment-thumb); --color-sent: var(--c-sent);
-  --color-received: var(--c-received); --color-on-sent: var(--c-on-sent); --color-red: var(--c-red); --color-red-soft: var(--c-red-soft);
-  --color-frosted: var(--c-frosted); --color-active-dot: var(--c-active-dot); --color-scrim: var(--c-scrim);
+  --color-on-sent: var(--c-on-sent); --color-scrim: var(--c-scrim);
 }
 
 @theme {
-  --color-accent-iris: #3150f5; --color-accent-teal: #0d9488; --color-accent-green: #16a34a;
-  --color-accent-violet: #8b5cf6; --color-accent-sky: #0284c7; --color-accent-orange: #ea580c;
-  --color-accent-pink: #ec4899; --color-accent-indigo: #6366f1;
-
   --radius-xs: 8px; --radius-md: 16px; --radius-lg: 24px; --radius-xl: 28px;
-
-  /* Type.kt tiers: size / line height / tracking / weight. */
-  --text-display-large: 57px; --text-display-large--line-height: 64px; --text-display-large--letter-spacing: -0.035em; --text-display-large--font-weight: 700;
-  --text-display-medium: 45px; --text-display-medium--line-height: 52px; --text-display-medium--letter-spacing: -0.035em; --text-display-medium--font-weight: 700;
-  --text-display-small: 34px; --text-display-small--line-height: 41px; --text-display-small--letter-spacing: -0.035em; --text-display-small--font-weight: 700;
-  --text-headline-large: 28px; --text-headline-large--line-height: 34px; --text-headline-large--letter-spacing: -0.03em; --text-headline-large--font-weight: 700;
-  --text-headline-medium: 22px; --text-headline-medium--line-height: 28px; --text-headline-medium--letter-spacing: -0.03em; --text-headline-medium--font-weight: 700;
-  --text-headline-small: 20px; --text-headline-small--line-height: 25px; --text-headline-small--letter-spacing: -0.03em; --text-headline-small--font-weight: 600;
-  --text-title-large: 20px; --text-title-large--line-height: 25px; --text-title-large--letter-spacing: -0.03em; --text-title-large--font-weight: 600;
-  --text-title-medium: 17px; --text-title-medium--line-height: 22px; --text-title-medium--letter-spacing: -0.025em; --text-title-medium--font-weight: 600;
-  --text-title-small: 15px; --text-title-small--line-height: 20px; --text-title-small--letter-spacing: -0.02em; --text-title-small--font-weight: 600;
-  --text-body-large: 17px; --text-body-large--line-height: 22px; --text-body-large--letter-spacing: -0.025em; --text-body-large--font-weight: 400;
-  --text-body-medium: 15px; --text-body-medium--line-height: 20px; --text-body-medium--letter-spacing: -0.02em; --text-body-medium--font-weight: 400;
-  --text-body-small: 13px; --text-body-small--line-height: 18px; --text-body-small--letter-spacing: -0.01em; --text-body-small--font-weight: 400;
-  --text-label-large: 15px; --text-label-large--line-height: 20px; --text-label-large--letter-spacing: -0.02em; --text-label-large--font-weight: 600;
-  --text-label-medium: 13px; --text-label-medium--line-height: 18px; --text-label-medium--letter-spacing: -0.01em; --text-label-medium--font-weight: 500;
-  --text-label-small: 11px; --text-label-small--line-height: 13px; --text-label-small--letter-spacing: 0em; --text-label-small--font-weight: 600;
 }
 
 html, body { height: 100%; }

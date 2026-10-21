@@ -4,6 +4,8 @@ import { OFFLINE_WRITE } from "@/platform/online";
 import { ReminderCardController } from "./ReminderCardController";
 import { createRemindersApi } from "./remindersApi";
 
+// RemindersChatCardTest.kt
+
 const WEEKLY_R1 = {
   id: "r1", text: "Đi tắm", at: null,
   repeat: { every: "week", time: "07:00", start: "2026-09-01", tz: "Asia/Ho_Chi_Minh", interval: 2, weekdays: [0, 2] },

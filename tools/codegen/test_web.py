@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.codegen.web import android_text, build_tables, icon_table, read_strings
+from tools.codegen.web import _THEME, android_text, build_tables, icon_table, read_strings, theme_css
 
 
 def test_android_text_collapses_whitespace_and_unescapes():
@@ -89,3 +89,27 @@ def test_icon_table_rejects_other_translate(tmp_path):
     _icon(tmp_path, '<group android:translateY="24"><path android:pathData="M1Z"/></group>')
     with pytest.raises(ValueError, match="superin_ic_bad"):
         icon_table(tmp_path)
+
+
+def test_theme_css_reads_the_android_theme():
+    css = theme_css(Path(__file__).resolve().parents[2])
+    light, dark = css.split(':root[data-theme="dark"]')[0], css.split(':root[data-theme="dark"]')[1]
+    assert "--c-tint-soft: #3150f51a;" in light and "--c-grouped: #f4f5fa;" in light
+    assert "--c-tint-soft: #7c8dff29;" in dark and "--c-grouped: #000000;" in dark
+    assert "--color-grouped: var(--c-grouped);" in css and "--color-accent-teal: #0d9488;" in css
+    assert "--text-label-small--letter-spacing: 0em; --text-label-small--font-weight: 600;" in css
+
+
+def test_theme_css_fails_on_a_field_it_cannot_read(tmp_path):
+    repo = Path(__file__).resolve().parents[2]
+    theme = tmp_path / _THEME
+    theme.mkdir(parents=True)
+    (theme / "Type.kt").write_text((repo / _THEME / "Type.kt").read_text(encoding="utf-8"), encoding="utf-8")
+    color = (
+        (repo / _THEME / "Color.kt")
+        .read_text(encoding="utf-8")
+        .replace("card = Color(0xFF1C1C1F),", "card = Color.Transparent,")
+    )
+    (theme / "Color.kt").write_text(color, encoding="utf-8")
+    with pytest.raises(ValueError, match="DarkSuperinColors"):
+        theme_css(tmp_path)
