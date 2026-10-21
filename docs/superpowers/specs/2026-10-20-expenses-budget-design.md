@@ -169,8 +169,9 @@ Unique index `(user_id, currency, from_month)`. `app.toml` adds `expenses.budget
 - **`DELETE /budgets/{currency}?month=M`**: writes `limits = None` at M (and drops later
   versions). Returns the limits that were active, for the screen's Undo, which simply PUTs
   them back.
-- **Create a category** with `month = M`: for each currency with an active budget at M,
-  write a version at M = the resolved limits + `{new key: limits[currency] or 0}`.
+- **Create a category** writes no budget version (amended in plan 2): a key missing from
+  `limits` already reads 0 (§2.2), which is all that write would have stored. The user sets
+  the new category's limit in the budget editor.
 - **Delete a category:** in **every** version (all currencies, past ones too) that has the
   key: `other += amount`, remove the key, record `{currency, from_month, amount}`. Past
   months stay consistent because their expenses moved to Other too.
@@ -181,7 +182,8 @@ Unique index `(user_id, currency, from_month)`. `app.toml` adds `expenses.budget
 
 `GET /expenses?month=M&today=D` (`today` optional; ±1 day of server UTC, else 422
 `expenses_bad_day`) gains `budgets: [CurrencyBudget]`, one per currency that has spending
-in M **or** an active budget at M:
+in M, spending in M−1 (so the 1st of a month can still offer "Set a budget"; amended in
+plan 2) **or** an active budget at M:
 
 ```
 CurrencyBudget {
@@ -238,7 +240,8 @@ Unchanged.
   `previous_totals`), amount field (decimal keyboard, ≥ 0, required).
 - First budget for a currency: fields prefilled from `suggested`, with the banner
   "Suggested from September — review, then Save".
-- "Manage categories" → §1.5 list. "Turn off budget VND" → DELETE, snackbar with Undo.
+- "Manage categories" closes this sheet and opens the §1.5 list (sheets never stack;
+  amended in plan 2). "Turn off budget VND" → DELETE, snackbar with Undo.
 - Save → PUT; a failed save keeps the sheet open (as the expense editor does).
 
 ### 3.4 `Content(params)`
@@ -253,7 +256,9 @@ chat card's Open).
   category names. It answers "how much food money is left?".
 - `expenses.budget_set(currency, limits: {key: amount}, month?)`:
   - Any category missing → **writes nothing**, returns
-    `{"error": "confirm_suggestions", "suggested": {key: amount}}` for the missing keys. The
+    `{"error": "confirm_suggestions", "suggested": {key: amount}, "names": {key: name}}` for
+    the missing keys: the current limit when a budget is active, else last month's spending
+    ceiled as in §2.4 (amended in plan 2). The
     description: read the suggested numbers to the user, apply their changes, then call
     again with every category. The server enforces this; the description alone is not
     trusted (wave-2 lesson).
@@ -338,7 +343,9 @@ title and body (`chat-push.html` ③), e.g. "Food is going fast" / "At this pace
 - Platform: `_scan_user` passes the device timezone.
 
 **Android:** ViewModel tests for the budget and category flows; Robolectric screen tests;
-golden screenshots for the hero (active, over, no budget), the editors and both cards.
+light and dark `@Preview`s for the hero (active, over, no budget), the editors and both
+cards. (Amended in plan 2: golden infrastructure exists only in `:platform-sdk`, and
+recording needs Actions, which is blocked.)
 **Web:** vitest for logic and controllers (`expensesLogic`, `ExpensesController`, the card
 controller). **Evals:** rerun `tools/evals/language_drift.py` (tool descriptions changed).
 **On device:** emulator walkthrough per plan, screenshots in `.superpowers/screens/budget/`.
