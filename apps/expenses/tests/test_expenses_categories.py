@@ -179,3 +179,52 @@ async def test_restore_refuses_a_key_that_is_live_and_keeps_the_undo(expenses_cl
     r = await expenses_client.post(f"{CATS}/bills/restore", json=forged)
     assert r.status_code == 404
     await _still_restorable(expenses_client, body)
+
+
+BUDGETS = "/v1/apps/expenses/budgets"
+
+
+async def put_budget(client, month: str, **limits: str) -> None:
+    keys = [c["key"] for c in (await client.get(CATS)).json()]
+    body = {"limits": {k: limits.get(k, "0") for k in keys}}
+    assert (await client.put(f"{BUDGETS}/VND", params={"month": month}, json=body)).status_code == 200
+
+
+async def limits(client, month: str) -> dict[str, str]:
+    [b] = (await client.get(EXPENSES, params={"month": month})).json()["budgets"]
+    return {r["category"]: r["limit"] for r in b["rows"]}
+
+
+async def test_deleting_a_category_folds_its_limit_into_other_in_every_version(expenses_client, custom_on):
+    coffee = (await expenses_client.post(CATS, json={"name": "Coffee", "emoji": None})).json()["key"]
+    await put_budget(expenses_client, "2026-09", **{coffee: "100", "other": "50"})
+    await put_budget(expenses_client, "2026-10", **{coffee: "200", "other": "50"})
+    gone = (await expenses_client.delete(f"{CATS}/{coffee}")).json()
+    assert sorted((m["from_month"], m["amount"]) for m in gone["moved_limits"]) == [
+        ("2026-09", "100"),
+        ("2026-10", "200"),
+    ]
+    assert (await limits(expenses_client, "2026-09"))["other"] == "150"
+    assert (await limits(expenses_client, "2026-10"))["other"] == "250"
+    restored = await expenses_client.post(f"{CATS}/{coffee}/restore", json=gone)
+    assert restored.status_code == 200
+    october = await limits(expenses_client, "2026-10")
+    assert october[coffee] == "200" and october["other"] == "50"
+
+
+async def test_undo_never_drops_other_below_zero(expenses_client, custom_on):
+    coffee = (await expenses_client.post(CATS, json={"name": "Coffee", "emoji": None})).json()["key"]
+    await put_budget(expenses_client, "2026-10", **{coffee: "200", "other": "50"})
+    gone = (await expenses_client.delete(f"{CATS}/{coffee}")).json()
+    await put_budget(expenses_client, "2026-10", other="100")  # Other lowered in between
+    await expenses_client.post(f"{CATS}/{coffee}/restore", json=gone)
+    october = await limits(expenses_client, "2026-10")
+    assert october["other"] == "0" and october[coffee] == "200"
+
+
+async def test_restore_refuses_a_negative_moved_limit(expenses_client, custom_on):
+    coffee = (await expenses_client.post(CATS, json={"name": "Coffee", "emoji": None})).json()["key"]
+    await put_budget(expenses_client, "2026-10", **{coffee: "200"})
+    gone = (await expenses_client.delete(f"{CATS}/{coffee}")).json()
+    gone["moved_limits"][0]["amount"] = "-5"
+    assert (await expenses_client.post(f"{CATS}/{coffee}/restore", json=gone)).status_code == 422

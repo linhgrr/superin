@@ -15,6 +15,8 @@ export const EXPENSES_ACCENT: Accent = "sky";
 export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_not_found: { key: "expenses_not_found" },
   expenses_unknown_category: { key: "expenses_unknown_category" },
+  expenses_budget_incomplete: { key: "expenses_budget_incomplete" },
+  expenses_bad_day: { key: "expenses_bad_day" },
   expenses_custom_categories_off: { key: "expenses_custom_categories_off" },
   expenses_category_name_required: { key: "expenses_category_name_required" },
   expenses_category_limit: { key: "expenses_category_limit" },

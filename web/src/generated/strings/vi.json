@@ -220,6 +220,7 @@
   "expenses_not_found": "Khoản chi này không còn nữa.",
   "expenses_unknown_category": "Danh mục này không còn nữa.",
   "expenses_budget_incomplete": "Hãy đặt hạn mức cho mọi danh mục.",
+  "expenses_bad_day": "Ngày trên máy có vẻ sai. Kiểm tra lại rồi thử lại.",
   "expenses_custom_categories_off": "Sắp có thể tạo danh mục mới.",
   "expenses_category_name_required": "Hãy đặt tên cho danh mục.",
   "expenses_category_limit": "Bạn đã có số danh mục tối đa.",

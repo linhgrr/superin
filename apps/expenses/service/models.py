@@ -119,7 +119,7 @@ class CategoryDeleted(BaseModel):
     position: int
     category: CategoryOut
     moved_expense_ids: list[ObjectIdStr]
-    # Always empty until plan 2 folds limits into Other.
+    # The limits folded into Other, per version.
     moved_limits: list[MovedLimit]
 
 

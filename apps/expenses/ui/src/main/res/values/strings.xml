@@ -6,6 +6,7 @@
     <string name="expenses_not_found">That expense no longer exists.</string>
     <string name="expenses_unknown_category">That category no longer exists.</string>
     <string name="expenses_budget_incomplete">Set a limit for every category.</string>
+    <string name="expenses_bad_day">This device\'s date looks wrong. Check it, then try again.</string>
     <string name="expenses_custom_categories_off">New categories are coming soon.</string>
     <string name="expenses_category_name_required">Give the category a name.</string>
     <string name="expenses_category_limit">You have as many categories as you can have.</string>
