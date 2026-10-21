@@ -113,7 +113,7 @@ async def put_budget(
 async def turn_off_budget(currency: CurrencyPath, month: MonthQuery, ctx: AppContext = Ctx) -> BudgetIn:
     limits = active_limits(await versions(ctx, currency), currency, month)
     if limits is None:
-        raise AppError("expenses_not_found", status_code=404)
+        raise AppError("expenses_no_budget", status_code=404)
     keys = [r.key for r in await user_categories(ctx)]
     await write_limits(ctx, currency, month, None)
     # Every current category, so the Undo's PUT passes check_limits.

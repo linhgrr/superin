@@ -397,6 +397,21 @@ async def test_budget_off_writes_a_tombstone_and_says_when_there_is_none(expense
     assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is None
 
 
+async def test_the_budget_tools_default_month_follows_the_users_local_day_across_a_month_boundary(
+    expenses_client, expenses_user, monkeypatch
+):
+    # 2026-10-31 17:30 UTC is already 2026-11-01 00:30 in Ho Chi Minh City (spec §6).
+    t = tools()
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 31, 17, 30, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(t, "datetime", Frozen)
+    assert (await t.expenses_budget(ctx(expenses_user)))["month"] == "2026-11"
+
+
 async def test_budget_tools_without_a_zone_need_a_month(expenses_client, expenses_user):
     no_zone = ctx(expenses_user, timezone=None)
     assert await tools().expenses_budget(no_zone) == {"error": "timezone_unknown"}

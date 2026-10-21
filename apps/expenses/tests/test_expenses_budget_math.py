@@ -39,12 +39,20 @@ def total(currency: str, **by_key: str):
 
 @pytest.mark.parametrize(
     ("spent", "suggested"),
-    [("2740000", "2800000"), ("14.37", "15"), ("0", "0"), ("100", "100"), ("0.5", "0.50"), ("99.1", "100")],
+    [
+        ("2740000", "2800000"),
+        ("14.37", "15"),
+        ("0", "0"),
+        ("100", "100"),
+        ("0.5", "0.50"),
+        ("99.1", "100"),
+        ("0.05", "0.05"),
+    ],
 )
 async def test_suggestions_round_up_to_two_significant_digits(expenses_client, spent, suggested):
     got = ledger().ceil2(Decimal(spent))
-    assert got == Decimal(suggested)
-    assert "E" not in str(got)
+    # The text itself: never an exponent, never more than two decimals.
+    assert str(got) == suggested
 
 
 async def test_a_month_reads_the_latest_version_at_or_before_it(expenses_client):
@@ -106,9 +114,21 @@ async def test_projection_and_pace_start_on_day_seven_and_pick_the_largest_overs
     [early] = ledger().currency_budgets(OCT, KEYS, spent, [], v, date(2026, 10, 6))
     assert all(r.projected is None for r in early.rows) and early.pace is None
     [b] = ledger().currency_budgets(OCT, KEYS, spent, [], v, date(2026, 10, 10))
-    # food 70/10*31 = 217 (117 over); transport 62 (12 over); other has a 0 limit, never the pace.
+    # food 70/10*31 = 217 (117 over, said as ~120); transport 62 (12 over); other has a 0 limit, never the pace.
     assert {r.category: r.projected for r in b.rows} == {"food": 217, "transport": 62, "other": Decimal("15.50")}
-    assert b.pace.category == "food" and b.pace.over == 117
+    assert b.pace.category == "food" and str(b.pace.over) == "120"
+
+
+async def test_a_category_already_over_its_limit_is_never_the_pace(expenses_client):
+    # food is over already (it shows "Over X"); transport, still under, is the one on pace to go over.
+    v = [version("USD", OCT, {"food": "50", "transport": "50", "other": "100"})]
+    spent = [total("USD", food="80", transport="20", other="5")]
+    [b] = ledger().currency_budgets(OCT, KEYS, spent, [], v, date(2026, 10, 10))
+    assert b.pace.category == "transport" and str(b.pace.over) == "12"
+    [only_over] = ledger().currency_budgets(
+        OCT, KEYS, [total("USD", food="80", transport="5", other="5")], [], v, date(2026, 10, 10)
+    )
+    assert only_over.pace is None
 
 
 async def test_currencies_come_sorted_and_two_currencies_never_mix(expenses_client):

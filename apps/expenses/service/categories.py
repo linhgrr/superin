@@ -13,7 +13,7 @@ from pymongo.errors import DuplicateKeyError
 
 from server.sdk import AppContext, AppError
 
-from .budgets import versions
+from .budgets import plain_amount, versions
 from .models import (
     CategoryDeleted,
     CategoryIn,
@@ -144,7 +144,7 @@ async def _fold_limits(ctx: AppContext, key: str) -> list[MovedLimit]:
         if v.limits is None or key not in v.limits:
             continue
         amount = v.limits.pop(key)
-        v.limits[OTHER] = v.limits.get(OTHER, Decimal(0)) + amount
+        v.limits[OTHER] = plain_amount(v.limits.get(OTHER, Decimal(0)) + amount)
         await repo.update(str(v.id), to_mongo({"limits": v.limits}))
         moved.append(MovedLimit(currency=v.currency, from_month=v.from_month, amount=amount))
     return moved
@@ -158,8 +158,8 @@ async def _unfold_limits(ctx: AppContext, key: str, moved: list[MovedLimit]) -> 
         v = by_version.get((m.currency, m.from_month))
         if v is None or v.limits is None:
             continue
-        v.limits[OTHER] = max(Decimal(0), v.limits.get(OTHER, Decimal(0)) - m.amount)
-        v.limits[key] = m.amount
+        v.limits[OTHER] = plain_amount(max(Decimal(0), v.limits.get(OTHER, Decimal(0)) - m.amount))
+        v.limits[key] = plain_amount(m.amount)
         await repo.update(str(v.id), to_mongo({"limits": v.limits}))
 
 

@@ -106,6 +106,16 @@ async def test_the_month_read_carries_budgets_and_checks_today(expenses_client):
     assert no_day["budgets"][0]["daily_left"] is None
 
 
+async def test_a_limit_written_with_an_exponent_comes_back_plain(expenses_client):
+    r = await expenses_client.put(f"{BUDGETS}/VND", params={"month": "2026-10"}, json=full(food="3e6"))
+    assert r.status_code == 200
+    b = r.json()
+    assert [row["limit"] for row in b["rows"] if row["category"] == "food"] == ["3000000"]
+    assert all("E" not in row["limit"].upper() for row in b["rows"]) and "E" not in b["total_limit"].upper()
+    off = (await expenses_client.delete(f"{BUDGETS}/VND", params={"month": "2026-10"})).json()
+    assert off["limits"]["food"] == "3000000"
+
+
 async def test_an_edit_applies_from_its_month_on_and_earlier_months_keep_theirs(expenses_client):
     await expenses_client.put(f"{BUDGETS}/VND", params={"month": "2026-08"}, json=full(food="1000"))
     await expenses_client.put(f"{BUDGETS}/VND", params={"month": "2026-10"}, json=full(food="2000"))
@@ -125,7 +135,8 @@ async def test_delete_turns_it_off_and_returns_what_undo_puts_back(expenses_clie
     assert off.status_code == 200 and off.json() == full(food="3000000")
     page = (await expenses_client.get(EXPENSES, params={"month": "2026-10"})).json()
     assert page["budgets"] == [] or not page["budgets"][0]["active"]
-    assert (await expenses_client.delete(f"{BUDGETS}/VND", params={"month": "2026-10"})).status_code == 404
+    again = await expenses_client.delete(f"{BUDGETS}/VND", params={"month": "2026-10"})
+    assert again.status_code == 404 and again.json()["error"]["code"] == "expenses_no_budget"
     back = await expenses_client.put(f"{BUDGETS}/VND", params={"month": "2026-10"}, json=off.json())
     assert back.json()["active"]
 

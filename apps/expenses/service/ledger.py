@@ -94,8 +94,9 @@ def ceil2(amount: Decimal) -> Decimal:
     if amount <= 0:
         return Decimal(0)
     quantum = Decimal(1).scaleb(amount.adjusted() - 1)
-    # quantize to at least units, so 2.8E+6 is written 2800000.
-    return ((amount / quantum).to_integral_value(ROUND_CEILING) * quantum).quantize(min(quantum, Decimal(1)))
+    # Quantize to at least units, so 2.8E+6 is written 2800000, and to at most cents, so 0.05 is not 0.050.
+    rounded = (amount / quantum).to_integral_value(ROUND_CEILING) * quantum
+    return rounded.quantize(max(min(quantum, Decimal(1)), Decimal("0.01")))
 
 
 def currency_budgets(
@@ -156,7 +157,10 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
         )
         for k in keys
     ]
-    overs = [r for r in rows if r.projected is not None and r.limit > 0 and r.projected > r.limit]
+    # A row already over shows "Over X" itself, so the pace is among the rows still within their limit.
+    overs = [
+        r for r in rows if r.projected is not None and r.limit > 0 and r.spent <= r.limit and r.projected > r.limit
+    ]
     worst = max(overs, key=lambda r: r.projected - r.limit, default=None)
     return CurrencyBudget(
         currency=currency,
@@ -169,7 +173,8 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
         daily_left=(max(remaining, Decimal(0)) / (days - today.day + 1)).quantize(unit, ROUND_FLOOR)
         if current
         else None,
-        pace=BudgetPace(category=worst.category, over=worst.projected - worst.limit) if worst else None,
+        # A forecast, said as "~1.3M": two significant digits, rounded up.
+        pace=BudgetPace(category=worst.category, over=ceil2(worst.projected - worst.limit)) if worst else None,
     )
 
 

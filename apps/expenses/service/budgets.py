@@ -28,6 +28,12 @@ def active_limits(rows: list, currency: str, month: str) -> dict[str, Decimal] |
     return None if version is None else version.limits
 
 
+def plain_amount(amount: Decimal) -> Decimal:
+    """The amount with no exponent: "3e6" parses to Decimal('3E+6'), whose str() is "3E+6"; it is kept as
+    3000000. Every limit written goes through this, so the server never returns an exponent."""
+    return amount.quantize(Decimal(1)) if amount.as_tuple().exponent > 0 else amount
+
+
 def check_limits(keys: list[str], limits: dict) -> None:
     """A budget names every category, and only those (spec §2.3)."""
     if set(limits) - set(keys):
@@ -40,6 +46,8 @@ async def write_limits(ctx: AppContext, currency: str, month: str, limits: dict[
     """Upsert the version at `month` (None turns the budget off from there) and drop every later one."""
     repo = ctx.repo(ExpenseBudget)
     await repo.find(ExpenseBudget.currency == currency, ExpenseBudget.from_month > month).delete()
+    if limits is not None:
+        limits = {k: plain_amount(v) for k, v in limits.items()}
     fields = {"limits": limits, "updated_at": utc_now()}
     row = await repo.find_one(ExpenseBudget.currency == currency, ExpenseBudget.from_month == month)
     if row is None:
