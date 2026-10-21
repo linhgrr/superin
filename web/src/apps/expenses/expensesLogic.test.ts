@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { components } from "@/generated/api";
-import { makeTranslator } from "@/platform/strings";
+import { makeTranslator, type Locale } from "@/platform/strings";
 import type { CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
   barTone, budgetCardOf, budgetDraftOf, budgetDraftToLimits, budgetDraftTotal, budgetDraftValid, categoryDeletedText, categoryPillText,
   DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate,
-  draftValid, expenseCardOf, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
+  draftValid, expenseCardOf, expensesNotification, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
   currencyOptions, newExpenseCurrency, newExpenseDay, nextEmoji, overBy, parseLimit, relativeDay, ringFigureOf, suggestsAnything,
   type BudgetDraft, type ExpenseCard, type ExpenseDraft,
 } from "./expensesLogic";
@@ -505,4 +505,117 @@ describe("the ring figure, the over amount and isPositive", () => {
     expect(isPositive("-1")).toBe(false);
     expect(isPositive("0.01")).toBe(true);
   });
+});
+
+// ExpensesAppEntryTest.kt
+const LOCALE: Locale = "en";
+const money = (amount: string, currency = "USD") => formatMoney(amount, currency, LOCALE);
+const warning = (type: string, extra: Record<string, string> = {}): Record<string, string> => ({
+  type, currency: "USD", category: "food", categoryName: "", categoryEmoji: "",
+  spent: "1500", limit: "2000", projectedOver: "", dailyLeft: "25.50", ...extra,
+});
+const recapBase: Record<string, string> = { type: "expenses_weekly_recap", currency: "USD", weekSpent: "120", previousWeekSpent: "90.50" };
+
+test("a pace push names the category and says how far over and how much a day", () => {
+  const n = expensesNotification(warning("expenses_budget_pace", { projectedOver: "300" }), LOCALE)!;
+
+  expect(n.titleKey).toBe("expenses_push_pace_title");
+  expect(n.bodyKey).toBe("expenses_push_pace_body");
+  expect(n.titleArgs).toEqual([{ key: "expenses_category_food" }]);
+  expect(n.bodyArgs).toEqual([money("300"), money("25.50"), money("2000")]);
+});
+
+test("a named category is named by its own words", () => {
+  const data = warning("expenses_budget_pace", { category: "c1", categoryName: "Ăn uống", projectedOver: "300" });
+
+  expect(expensesNotification(data, LOCALE)!.titleArgs).toEqual(["Ăn uống"]);
+});
+
+test("an unknown category key without a name reads as Other", () => {
+  const n = expensesNotification(warning("expenses_budget_full", { category: "gone" }), LOCALE)!;
+
+  expect(n.titleArgs).toEqual([{ key: "expenses_category_other" }]);
+});
+
+test("the eighty percent and full pushes carry spent and limit", () => {
+  const eighty = expensesNotification(warning("expenses_budget_80"), LOCALE)!;
+  expect(eighty.titleKey).toBe("expenses_push_80_title");
+  expect(eighty.bodyKey).toBe("expenses_push_80_body");
+  expect(eighty.bodyArgs).toEqual([money("1500"), money("2000"), money("25.50")]);
+
+  const full = expensesNotification(warning("expenses_budget_full"), LOCALE)!;
+  expect(full.titleKey).toBe("expenses_push_full_title");
+  expect(full.bodyKey).toBe("expenses_push_full_body");
+  expect(full.bodyArgs).toEqual([money("1500"), money("2000")]);
+});
+
+test("the recap picks its body by what it knows", () => {
+  const base = { ...recapBase, dailyLeft: "", nearCategory: "", nearCategoryName: "", nearPercent: "" };
+
+  const plain = expensesNotification(base, LOCALE)!;
+  expect(plain.titleKey).toBe("expenses_push_recap_title");
+  expect(plain.bodyKey).toBe("expenses_push_recap_body");
+  expect(plain.bodyArgs).toEqual([money("120"), money("90.50")]);
+  expect(plain.titleArgs ?? []).toEqual([]);
+
+  const daily = expensesNotification({ ...base, dailyLeft: "25.50" }, LOCALE)!;
+  expect(daily.bodyKey).toBe("expenses_push_recap_body_daily");
+  expect(daily.bodyArgs).toEqual([money("120"), money("90.50"), money("25.50")]);
+
+  const near = expensesNotification({ ...base, dailyLeft: "25.50", nearCategory: "food", nearPercent: "85" }, LOCALE)!;
+  expect(near.bodyKey).toBe("expenses_push_recap_body_near");
+  expect(near.bodyArgs).toEqual([money("120"), money("90.50"), money("25.50"), { key: "expenses_category_food" }, "85"]);
+
+  const named = expensesNotification(
+    { ...base, dailyLeft: "25.50", nearCategory: "c1", nearCategoryName: "Cà phê", nearPercent: "85" }, LOCALE,
+  )!;
+  expect(named.bodyArgs[3]).toBe("Cà phê");
+});
+
+test("an incomplete near falls back to the richest body it can fill", () => {
+  const noDaily = expensesNotification({ ...recapBase, nearCategory: "food", nearPercent: "85" }, LOCALE)!;
+  expect(noDaily.bodyKey).toBe("expenses_push_recap_body");
+  expect(noDaily.bodyArgs).toEqual([money("120"), money("90.50")]);
+
+  const badPercent = expensesNotification(
+    { ...recapBase, dailyLeft: "25.50", nearCategory: "food", nearPercent: "high" }, LOCALE,
+  )!;
+  expect(badPercent.bodyKey).toBe("expenses_push_recap_body_daily");
+  expect(badPercent.bodyArgs).toEqual([money("120"), money("90.50"), money("25.50")]);
+});
+
+test("a recap daily amount that is not a decimal is treated as absent", () => {
+  const n = expensesNotification({ ...recapBase, dailyLeft: "soon" }, LOCALE)!;
+
+  expect(n.bodyKey).toBe("expenses_push_recap_body");
+  expect(n.bodyArgs).toEqual([money("120"), money("90.50")]);
+});
+
+test("money is written as the device locale writes it", () => {
+  const n = expensesNotification(warning("expenses_budget_pace", { projectedOver: "300" }), LOCALE)!;
+
+  expect(n.bodyArgs).toEqual(["$300.00", "$25.50", "$2,000.00"]);
+});
+
+test("a push is worded in its own currency", () => {
+  const data = warning("expenses_budget_full", { currency: "VND", spent: "1500000", limit: "2000000" });
+
+  expect(expensesNotification(data, LOCALE)!.bodyArgs).toEqual(["₫1,500,000", "₫2,000,000"]);
+});
+
+test("a budget push opens Expenses on the current month", () => {
+  expect(expensesNotification(warning("expenses_budget_full"), LOCALE)!.params).toEqual({});
+  const recap = { type: "expenses_weekly_recap", currency: "USD", weekSpent: "1", previousWeekSpent: "2" };
+  expect(expensesNotification(recap, LOCALE)!.params).toEqual({});
+});
+
+test("anything else is not Expenses' push", () => {
+  expect(expensesNotification(warning("reminder"), LOCALE)).toBeNull();
+  expect(expensesNotification({}, LOCALE)).toBeNull();
+  expect(expensesNotification(without(warning("expenses_budget_full"), "spent"), LOCALE)).toBeNull();
+  expect(expensesNotification(warning("expenses_budget_full", { limit: "" }), LOCALE)).toBeNull();
+  expect(expensesNotification(warning("expenses_budget_80", { spent: "lots" }), LOCALE)).toBeNull();
+  expect(expensesNotification(warning("expenses_budget_pace"), LOCALE)).toBeNull();
+  expect(expensesNotification(without(warning("expenses_budget_full"), "currency"), LOCALE)).toBeNull();
+  expect(expensesNotification({ type: "expenses_weekly_recap", currency: "USD", weekSpent: "1" }, LOCALE)).toBeNull();
 });

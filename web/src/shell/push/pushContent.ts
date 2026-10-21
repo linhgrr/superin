@@ -1,3 +1,4 @@
+import { expensesNotification } from "@/apps/expenses/expensesLogic";
 import { remindersNotification } from "@/apps/reminders/remindersLogic";
 import { todoNotification } from "@/apps/todo/todoLogic";
 import type { AppNotification, NotificationArg } from "@/platform/AppEntry";
@@ -10,7 +11,9 @@ export type Notifier = (data: Readonly<Record<string, string>>, locale: Locale) 
  * Each bundled plugin's push builder, by app id: what AppRegistry's entries hand NotificationPresenter, without the
  * React every AppEntry carries, so the service worker can bundle it. pushContent.test.ts pins it to BUNDLED.
  */
-export const NOTIFIERS: Readonly<Record<string, Notifier>> = { reminders: remindersNotification, todo: todoNotification };
+export const NOTIFIERS: Readonly<Record<string, Notifier>> = {
+  expenses: expensesNotification, reminders: remindersNotification, todo: todoNotification,
+};
 
 /** What one push shows (NotificationPresenter.Content). A null route opens the app where it is. */
 export type PushContent = { title: string; body: string | null; route: string | null };

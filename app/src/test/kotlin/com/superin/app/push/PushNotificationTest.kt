@@ -69,6 +69,30 @@ class PushNotificationTest {
     }
 
     @Test
+    fun `an Expenses budget push is localized and opens Expenses`() {
+        show(
+            mapOf(
+                "app_id" to "expenses",
+                "type" to "expenses_budget_pace",
+                "currency" to "USD",
+                "category" to "food",
+                "categoryName" to "",
+                "projectedOver" to "300",
+                "dailyLeft" to "25.50",
+                "limit" to "2000",
+            ),
+        )
+
+        val notification = notification()
+        assertEquals("Food is going fast", notification.title())
+        assertEquals(
+            AppRegistry.routeOf("expenses", emptyMap()),
+            shadowOf(notification.contentIntent).savedIntent
+                .getStringExtra(NotificationPresenter.EXTRA_DEEP_LINK_ROUTE),
+        )
+    }
+
+    @Test
     fun `a plugin push resolves its own strings inside the title and body`() {
         val entry = ArgsEntry()
 

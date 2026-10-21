@@ -24,6 +24,18 @@ test("todo due presentation is localized and carries the plugin route", () => {
   });
 });
 
+test("an Expenses budget push is localized and opens Expenses", () => {
+  const data = {
+    app_id: "expenses", type: "expenses_budget_pace", currency: "USD", category: "food", categoryName: "",
+    projectedOver: "300", dailyLeft: "25.50", limit: "2000",
+  };
+  expect(pushContent(data, en)).toEqual({
+    title: "Food is going fast",
+    body: "At this pace you'll go ~$300.00 over. $25.50 a day keeps you within $2,000.00.",
+    route: routeOf("expenses", {}),
+  });
+});
+
 test("a plugin push resolves its own strings inside the title and body", () => {
   let seen: Locale | null = null;
   const args: Notifier = (_data, locale) => {

@@ -1,6 +1,6 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
-import type { Accent } from "@/platform/AppEntry";
+import type { Accent, AppNotification, NotificationArg } from "@/platform/AppEntry";
 import { dayOrNull, daysInMonth, monthOf } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
@@ -100,6 +100,67 @@ export function formatMoney(amount: string, currency: string, locale: string): s
     FORMATS.set(key, format);
   }
   return format.format(value);
+}
+
+/**
+ * ExpensesAppEntry.kt notification(): Expenses' budget pushes. The keys are `apps/expenses/service/triggers.py`'s data:
+ * the server sends numbers and keys, never a sentence, and this words them in the device's language. An empty value is
+ * an absent one; a push missing a number it needs is dropped rather than shown with a hole in it. React-free: the
+ * service worker bundles it.
+ */
+export function expensesNotification(data: Readonly<Record<string, string>>, locale: Locale): AppNotification | null {
+  const text = (key: string): string | null => (data[key]?.trim() ? data[key] : null);
+
+  const money = (key: string): NotificationArg | null => {
+    const amount = text(key);
+    const currency = text("currency");
+    return amount === null || currency === null || decimalOf(amount) === null ? null : formatMoney(amount, currency, locale);
+  };
+
+  // A custom category is named by the user's own words, a default (or a vanished key) by its string.
+  const label = (key: string, name: string): NotificationArg | null => {
+    const named = text(name);
+    if (named !== null) return named;
+    const category = text(key);
+    return category === null ? null : { key: defaultLabelKey(category) };
+  };
+
+  const warning = (titleKey: string, bodyKey: string, ...body: string[]): AppNotification | null => {
+    const args = body.map(money);
+    const category = label("category", "categoryName");
+    if (category === null || args.some((a) => a === null)) return null;
+    return { titleKey, bodyKey, bodyArgs: args as NotificationArg[], titleArgs: [category], params: {} };
+  };
+
+  const recap = (): AppNotification | null => {
+    const week = money("weekSpent");
+    const previous = money("previousWeekSpent");
+    if (week === null || previous === null) return null;
+    const daily = money("dailyLeft");
+    const near = text("nearCategory") === null ? null : label("nearCategory", "nearCategoryName");
+    const percent = text("nearPercent");
+    const hasPercent = percent !== null && /^[+-]?\d+$/.test(percent) && Math.abs(Number(percent)) <= 2 ** 31;
+    const [bodyKey, rest]: [string, NotificationArg[]] =
+      daily !== null && near !== null && hasPercent
+        ? ["expenses_push_recap_body_near", [daily, near, percent]]
+        : daily !== null
+          ? ["expenses_push_recap_body_daily", [daily]]
+          : ["expenses_push_recap_body", []];
+    return { titleKey: "expenses_push_recap_title", bodyKey, bodyArgs: [week, previous, ...rest], params: {} };
+  };
+
+  switch (data.type) {
+    case "expenses_budget_pace":
+      return warning("expenses_push_pace_title", "expenses_push_pace_body", "projectedOver", "dailyLeft", "limit");
+    case "expenses_budget_80":
+      return warning("expenses_push_80_title", "expenses_push_80_body", "spent", "limit", "dailyLeft");
+    case "expenses_budget_full":
+      return warning("expenses_push_full_title", "expenses_push_full_body", "spent", "limit");
+    case "expenses_weekly_recap":
+      return recap();
+    default:
+      return null;
+  }
 }
 
 /** What the editor's fields hold, as typed (ExpenseEditor.kt ExpenseDraft). `day` is "YYYY-MM-DD". */
