@@ -26,10 +26,12 @@ const account = (currency: string): AccountOut => ({
 });
 // The twelve month-ends, 2025-11 to 2026-10; only October has a point.
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ month: addMonths("2025-11", i), net: i === 11 ? "12000" : null }));
-/** One currency's view, in the currency asked for (USD when none is). */
-const assets = (currency: string): AssetsOut => ({
+// The same loan once its last 300,000 was repaid.
+const LOAN_SETTLED: LoanOut = { ...LOAN, remaining: "0", settled: true };
+/** One currency's view, in the currency asked for (USD when none is), holding `loans`. */
+const assets = (currency: string, loans: LoanOut[] = []): AssetsOut => ({
   currencies: ["USD", "VND"], currency, net: "12000", assets_total: "12000", debts_total: "0", change_vs_last_month: null,
-  months: MONTHS, accounts: [account(currency)], loans: [], people: [],
+  months: MONTHS, accounts: [account(currency)], loans, people: [],
 });
 // What DELETE answers: the account and its whole history, oldest first.
 const DELETED: AccountDeleted = {
@@ -45,12 +47,12 @@ const data = (c: AssetsController): Extract<ScreenState<AssetsOut>, { kind: "dat
 
 /** Answers every GET in the currency it asks for, DELETE with DELETED and every other write with `write`; logs each
  *  request as "METHOD path?query body". */
-async function server(write: unknown = account("USD")) {
+async function server(write: unknown = account("USD"), held: LoanOut[] = [LOAN]) {
   const log: string[] = [];
   const { http } = await fakeHttp(async (req) => {
     const url = new URL(req.url);
     log.push(`${req.method} ${url.pathname}${url.search} ${await req.text()}`.trim());
-    if (req.method === "GET") return json(200, assets(url.searchParams.get("currency") ?? "USD"));
+    if (req.method === "GET") return json(200, assets(url.searchParams.get("currency") ?? "USD", held));
     // Restore, like every other write, answers the row.
     const loans = url.pathname.startsWith(LOANS);
     if (req.method === "DELETE") return json(200, loans ? LOAN_DELETED : DELETED);
@@ -283,7 +285,7 @@ test("a second Repaid tap while the write or its reload is pending sends nothing
   const { http } = await fakeHttp(async (req) => {
     if (req.method === "GET") {
       if (++gets > 1) await reloadGate;
-      return json(200, assets("USD"));
+      return json(200, assets("USD", [LOAN]));
     }
     writes.push(new URL(req.url).pathname);
     return json(200, LOAN);
@@ -304,14 +306,41 @@ test("a second Repaid tap while the write or its reload is pending sends nothing
   expect(writes).toHaveLength(1);
 });
 
+test("a Repaid for a loan that is already settled sends nothing", async () => {
+  const { c, gets, writes } = await server(undefined, [LOAN_SETTLED]);
+  c.open("USD");
+  await flush();
+  let done = false;
+  // A row still leaving the list holds the Repaid of its old remainder; the view has moved on.
+  c.repayLoan(NAM_ID, { amount: "300000", date: "2026-10-05" }, () => (done = true));
+  // A loan the view never held is no better.
+  c.repayLoan("c".repeat(24), { amount: "300000", date: "2026-10-05" });
+  // Nor is a remainder that is no longer the loan's.
+  c.repayLoan(NAM_ID, { amount: "100000", date: "2026-10-05" });
+  await flush();
+  expect(writes()).toEqual([]);
+  expect(done).toBe(false);
+  expect(gets()).toHaveLength(1);
+});
+
+test("a Repaid compares the remainder as a number", async () => {
+  const { c, writes } = await server();
+  c.open("USD");
+  await flush();
+  c.repayLoan(NAM_ID, { amount: "300000.00", date: "2026-10-05" });
+  await flush();
+  expect(writes()).toHaveLength(1);
+});
+
 test("a repayment over what remains carries the plugin message and runs no callback", async () => {
   const { http } = await fakeHttp((req) =>
-    req.method === "GET" ? json(200, assets("USD")) : envelope("expenses_repay_over", 422));
+    req.method === "GET" ? json(200, assets("USD", [LOAN])) : envelope("expenses_repay_over", 422));
   const c = new AssetsController(createExpensesApi(http), clock);
   c.open("USD");
   await flush();
   let done = false;
-  c.repayLoan(NAM_ID, { amount: "900000", date: "2026-10-05" }, () => (done = true));
+  // The view's remainder, which the server (the loan changed elsewhere) still refuses.
+  c.repayLoan(NAM_ID, { amount: "300000", date: "2026-10-05" }, () => (done = true));
   await flush();
   expect(data(c).error).toEqual({ key: "expenses_repay_over" });
   expect(done).toBe(false);

@@ -312,6 +312,14 @@ function compareDecimals(a: Decimal, b: Decimal): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
+/** BigDecimal.compareTo(…) == 0 on two server strings: "300000" and "300000.00" are the same amount. A string that is
+ *  no decimal is the same as nothing. */
+export function sameAmount(a: string, b: string): boolean {
+  const x = decimalOf(a);
+  const y = decimalOf(b);
+  return x !== null && y !== null && compareDecimals(x, y) === 0;
+}
+
 /** BigDecimal.add: the larger scale. */
 function addDecimals(a: Decimal, b: Decimal): Decimal {
   const scale = Math.max(a.scale, b.scale);

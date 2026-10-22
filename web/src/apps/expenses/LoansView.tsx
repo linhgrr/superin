@@ -79,7 +79,7 @@ export function LoanRow({ loan, today, separator, onOpen, onRepay }: {
             {formatMoney(shown, loan.currency, locale)}
           </span>
           <AnimatedRow shown={repay !== null}>
-            {repay && <RepaidButton titleId={`${id}-title`} onRepay={repay} />}
+            {repay && <RepaidButton loan={loan} onRepay={repay} />}
           </AnimatedRow>
         </span>
       </div>
@@ -87,15 +87,16 @@ export function LoanRow({ loan, today, separator, onOpen, onRepay }: {
   );
 }
 
-/** Repaid; once its row settles it fades out, and is no longer tappable while it does. */
-function RepaidButton({ titleId, onRepay }: { titleId: string; onRepay(): void }) {
+/** Repaid, named for whose loan it settles ("Nam owes you: Repaid"); once its row settles it fades out, and is no
+ *  longer tappable while it does. */
+function RepaidButton({ loan, onRepay }: { loan: LoanOut; onRepay(): void }) {
   const { t } = useT();
   const present = useIsPresent();
   return (
     <button
       type="button"
       onClick={onRepay}
-      aria-describedby={titleId}
+      aria-label={t("expenses_loan_repaid_for", t(titleKeyOf(loan), loan.person))}
       tabIndex={present ? undefined : -1}
       style={present ? undefined : { pointerEvents: "none" }}
       className="pointer-events-auto -me-3 flex min-h-12 items-center rounded-full px-3 text-label-large text-tint"
