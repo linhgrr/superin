@@ -42,7 +42,7 @@
   - the source toggle: "Tự ghi" / "Manual" and "Theo tài khoản" / "From an account"; with no account to pick, "Chưa có tài khoản tài sản" / "No asset account yet";
   - the due row: "Không có" / "None" (the existing `expenses_loan_due_none`) and a remove control;
   - the contribution buttons: "＋ Nạp" / "＋ Add" and "− Rút" / "− Take out". The plus and the minus are symbols prefixed in code, the words are the resources.
-- **The Store pattern (memory note `in-screen-segments-like-store.md`).** The title and the switch are fixed items, and a segment changes only the items under them; there is never a page slide. The Funds view's items are keyed `funds-loading`, `funds-error`, `funds-empty`, `funds-top`, `goal-<id>`, `funds-add` and `funds-reached`, never a Spending or an Assets key.
+- **The Store pattern (memory note `in-screen-segments-like-store.md`).** The title and the switch are fixed items, and a segment changes only the items under them; there is never a page slide. The Funds view's items are keyed `funds-loading`, `funds-error`, `funds-empty`, `funds-top` (Android's spacer) / `funds-open` (the web's wrapper), `goal-<id>`, `funds-add` and `funds-reached`, never a Spending or an Assets key.
   - **Android:** each is a LazyColumn item with `rowMotion()`. A goal keeps its `goal-<id>` key from open to reached, so it moves between the groups instead of being replaced.
   - **Web:** each is a `ViewItem` (itemMotion, `inert` and `aria-hidden` while leaving) under the list's `AnimatePresence initial={false} mode="popLayout"`. An open row is a `goal-<id>` ViewItem inside the `funds-open` ViewItem beside the `funds-add` ViewItem; a reached row sits inside the `funds-reached` ViewItem, as the loans card does.
 - **Every state change animates (owner rule).** The three-way segment glides. Each progress bar grows from 0 the first time it shows and eases to its new value after a write (Android `Animatable` with a `LocalInspectionMode` guard, as `Sparkline`; web `motion.div` with `initial={{ scaleX: 0 }}`). The row's line and its linked line open and close with `AnimatedRow`, and their colour fades (`animatedColor`, a CSS transition). The bar's colour fades. "Reached (N)" opens and closes, its chevron turning. The source toggle's account row and the contribution block open and close. Contribution rows ease in and out. Save's enabled colours fade (`ButtonDefaults.buttonColors().animatedEnabled(…)` on Android, `transition-opacity` on web). The accessory's label cross-fades between the three views.
@@ -1913,7 +1913,7 @@ In `values-vi/strings.xml`, after `expenses_tool_loans`:
 
 ```xml
     <string name="expenses_tool_goal_create">Đã tạo quỹ</string>
-    <string name="expenses_tool_goal_add">Đã ghi vào quỹ</string>
+    <string name="expenses_tool_goal_add">Đã cập nhật quỹ</string>
     <string name="expenses_tool_goals">Đã xem các quỹ</string>
 ```
 
@@ -3550,7 +3550,7 @@ and before `</resources>`:
     <string name="expenses_goal_delete_body">Các lần nạp và rút cũng bị xoá. Số dư tài khoản không đổi.</string>
     <string name="expenses_goal_deleted">Đã xoá quỹ</string>
     <string name="expenses_card_goal_created">Đã tạo quỹ</string>
-    <string name="expenses_card_goal_added">Đã ghi vào quỹ</string>
+    <string name="expenses_card_goal_added">Đã cập nhật quỹ</string>
     <string name="expenses_card_open_funds">Mở</string>
 ```
 
@@ -5012,7 +5012,8 @@ After `openLoanSheet`:
         if (loanFor != null) closeLoan()
         val seedNow = goal?.let(GoalDraft::of) ?: newGoal()
         goalFor = goal?.id ?: NEW_GOAL
-        goalSeed = seedNow
+        // The empty state's Tết button opens a clean sheet: its fill is the seed, so dismissing asks nothing.
+        goalSeed = start ?: seedNow
         goalDraft = start ?: seedNow
     }
 ```
@@ -6916,7 +6917,8 @@ After `closeLoan`:
     setAccountEditor((x) => x && { ...x, open: false });
     setLoanEditor((x) => x && { ...x, open: false });
     const seed = goal ? goalDraftOf(goal) : newGoal();
-    setGoalEditor({ target: goal?.id ?? NEW_GOAL, seed, draft: start ?? seed, attempted: false, open: true });
+    // The empty state's Tết button opens a clean sheet: its fill is the seed, so dismissing asks nothing.
+    setGoalEditor({ target: goal?.id ?? NEW_GOAL, seed: start ?? seed, draft: start ?? seed, attempted: false, open: true });
   }
   // A new goal's currency: the funds' own first, else the Spending view's, else the locale's.
   function newGoal(): GoalDraft {

@@ -53,7 +53,7 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
 - **Linking rules:**
   - An `account_id` must name one of this user's **asset** accounts, in the goal's **currency**, when it is written. Anything else returns 422 `expenses_goal_account`.
   - Two goals may link the same account. Both then read its full balance, and this is not checked.
-- **Read-time resolution** (Q11). A linked account that has since been deleted, has become a debt, or no longer matches the currency resolves as **unlinked**: progress is Σ contributions, and the sheet's account row reads "Không có" ("None").
+- **Read-time resolution** (Q11). A linked account that has since been deleted, has become a debt, or no longer matches the currency resolves as **unlinked**: progress is Σ contributions. **(plan 1)** `GoalOut.account_id` is then null, so the sheet opens that fund as "Tự ghi" ("Manual"), and Save clears the dead link. "Không có" ("None") remains only the due row's word. A restore whose account is gone brings the fund back unlinked.
   - Deleting an account writes nothing to goals, so the account's Undo relinks them for free.
 - **Overdraw:** a write whose final Σ contributions is below 0 returns 422 `expenses_goal_overdrawn`. Only the final sum counts, so a withdrawal dated before a deposit that was logged later is accepted. The sheet's Save check uses the same final sum. Plan 2's expenses are not checked (§2).
 - **Caps:**
@@ -139,12 +139,18 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
 - **"＋ Quỹ mới"** ("＋ New fund") ends the open rows.
 - **"Đã đạt (N)"** ("Reached (N)") follows, collapsed. It opens like the loans' "Đã xong" ("Done") group. A reached row shows "Đã đạt ✓" ("Reached ✓") and its amount, without a pace line.
 - **Empty state:** "Tạo quỹ đầu tiên" ("Make your first fund"), with the "🧧 Tết" chip (§4.3) and "Quỹ khác" ("Another fund").
+- **(plan 1) Rows and reloads:**
+  - The open rows have no section header.
+  - A bar is the tint colour, turns red while overdue, and is full once reached.
+  - The pace date shows its year only when it is more than 12 months away.
+  - Funds reloads quietly each time it is shown, because a balance changed elsewhere moves a linked fund.
+  - The empty state's "🧧 Tết" button opens the sheet already filled, as a clean sheet.
 
 ### 4.3 Goal sheet
 - **Fields:**
   - name, with the **"🧧 Tết" suggestion chip** while the name is empty on a new goal (Q17). It fills the name "Tết", the emoji 🧧, and `due` = the next Tết date after today, from a static table shared by both clients:
-    `2027-02-06, 2028-01-26, 2029-02-13, 2030-02-03, 2031-01-23, 2032-02-11, 2033-01-31, 2034-02-19, 2035-02-08, 2036-01-28`.
-    The plan checks this table against the Vietnamese calendar. After 2036 the chip is hidden (`ponytail:`).
+    `2027-02-06, 2028-01-26, 2029-02-13, 2030-02-02, 2031-01-23, 2032-02-11, 2033-01-31, 2034-02-19, 2035-02-08, 2036-01-28`.
+    The plan checks this table against the Vietnamese calendar. After 2036 the chip is hidden (`ponytail:`). **(plan 1)** 2030 is 2 February: in Vietnam (UTC+7) that is the day of the new moon, so the date differs from the Chinese 3 February. This was checked with Hồ Ngọc Đức's algorithm.
   - emoji;
   - currency, on create only;
   - target;
@@ -152,6 +158,10 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
   - **source**, a two-option toggle: "Tự ghi" / "Theo tài khoản" ("Manual" / "From an account"). "Theo tài khoản" shows an account row that picks one of `accounts` in the goal's currency. With none to pick, the row reads "Chưa có tài khoản tài sản" ("No asset account yet") and is disabled.
 - **Contribution rows, under "Tự ghi" only.** Each row shows a signed amount, a date and a remove control. Below them are "＋ Nạp" ("＋ Add") and "− Rút" ("− Take out"), each of which adds a row dated today. Rows animate in and out with stable ids, the pattern loans settled.
 - **Save** sends PUT of the whole goal, or POST for a new one. Save is disabled, with the reason shown, while the rows would overdraw.
+- **(plan 1) Row and write details:**
+  - A contribution row is typed as a positive amount. The "＋ Nạp" ("＋ Add") or "− Rút" ("− Take out") button that added the row sets its sign.
+  - The sheet has no note field. A note written from chat is kept through an edit.
+  - Saving goes through PUT of the whole goal. `/add` is the chat tool's write path (§3).
 - **Delete** confirms, then closes the sheet, and the snackbar offers Undo.
 
 ### 4.4 `Content(params)`
