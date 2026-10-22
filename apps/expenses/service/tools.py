@@ -19,6 +19,7 @@ from .categories import (
 from .categories import plain as _plain
 from .goals import (
     add_to_goal,
+    check_expense_fund,
     contributed,
     create_goal,
     find_goals,
@@ -89,7 +90,21 @@ _NOT_A_BALANCE = " A remaining balance is not an expense; use expenses.balance_s
 _NOT_A_LOAN = (
     " Money lent to or borrowed from a person is not an expense; use expenses.lend, and expenses.repay for a repayment."
 )
-_NOT_A_FUND = " Money put into or taken out of a fund is not an expense; use expenses.goal_add."
+_NOT_A_FUND = (
+    " Money put into a fund or taken back out of it is not an expense; use expenses.goal_add. Money spent from a fund"
+    " is an expense: log it with fund."
+)
+_FUND = (
+    ' fund is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
+    ' from the trip fund"): its name or its id from expenses.goals. Leave it out otherwise -- never guess one. Such an'
+    " expense stays out of the month's budget. The result unknown_fund lists the user's funds in that currency and"
+    " logs nothing: ask which one they meant, or whether to log it without a fund. The result ambiguous_fund lists the"
+    " matches with their ids: ask which one, then call again with its id."
+)
+_KEEPS_FUND = (
+    " An expense paid from a fund keeps it; the result bad_fund means that fund is in another currency, so the"
+    " currency stays."
+)
 
 
 def _category_row(row: ExpenseCategory) -> dict:
@@ -165,17 +180,21 @@ def _row(expense: Expense, names: dict[str, str]) -> dict:
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
+    # A fund's expense is outside the budget (spec §4.5, ruling 7): its card has no limit line.
+    month = month_of(expense.spent_on)
+    from_fund = expense.fund is not None
+    limits = None if from_fund else active_limits(await versions(ctx, expense.currency), expense.currency, month)
+    # The budget's figure against the limit; without a limit, the category's whole month, as the list shows it.
     month_total = next(
         (
             cat.total
-            for cur in await totals(ctx, month_of(expense.spent_on))
+            for cur in await totals(ctx, month, budgeted=limits is not None)
             if cur.currency == expense.currency
             for cat in cur.by_category
             if cat.category == expense.category
         ),
         expense.amount,
     )
-    limits = active_limits(await versions(ctx, expense.currency), expense.currency, month_of(expense.spent_on))
     return {
         "app_id": "expenses",
         "title": expense.title,
@@ -213,12 +232,26 @@ async def _currency_or_ask(ctx: AppContext, currency: str | None, evidence: str 
     return used[0], False
 
 
+async def _fund_of(ctx: AppContext, text: str, currency: str) -> str | dict:
+    """expenses.log's fund (spec §5.1, ruling 11): matched as expenses.goal_add matches a goal, among the user's funds
+    in the expense's currency. Answers its id, or the error with the funds to ask about."""
+    mine = [r for r in await user_goals(ctx) if r.currency == currency]
+    found = find_goals(mine, text)
+    if len(found) == 1:
+        return str(found[0].id)
+    return {
+        "error": "ambiguous_fund" if found else "unknown_fund",
+        "funds": [{"id": str(r.id), "name": r.name, "currency": r.currency} for r in found or mine],
+    }
+
+
 @tool(
     "expenses.log",
     'Log one expense the user made. amount is a decimal string such as "14.50".'
     + _CURRENCY
     + _DAY
     + _CATEGORY
+    + _FUND
     + _NOT_A_BALANCE
     + _NOT_A_LOAN
     + _NOT_A_FUND,
@@ -231,6 +264,7 @@ async def expenses_log(
     currency: Currency | None = None,
     currency_evidence: str | None = None,
     spent_on: date | None = None,
+    fund: GoalName | None = None,
 ) -> dict:
     picked = await _currency_or_ask(ctx, currency, currency_evidence)
     if isinstance(picked, dict):
@@ -244,8 +278,13 @@ async def expenses_log(
     row, missing = await _resolve(ctx, category)
     if missing:
         return missing
+    paid_from = None
+    if fund is not None:
+        paid_from = await _fund_of(ctx, fund, currency)
+        if isinstance(paid_from, dict):
+            return paid_from
     expense = await ctx.repo(Expense).insert(
-        amount=amount, currency=currency, title=title, category=row.key, spent_on=day
+        amount=amount, currency=currency, title=title, category=row.key, spent_on=day, fund=paid_from
     )
     out = _row(expense, await fund_names(ctx))
     if not named:
@@ -300,7 +339,7 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
 @tool(
     "expenses.update",
     "Change an expense by its id (from expenses.list): any of amount, currency, title, category, spent_on."
-    " Leave out what stays the same." + _CATEGORY,
+    " Leave out what stays the same." + _CATEGORY + _KEEPS_FUND,
 )
 async def expenses_update(
     ctx: AppContext,
@@ -318,9 +357,18 @@ async def expenses_update(
         if missing:
             return missing
         category = row.key
+    repo = ctx.repo(Expense)
+    if currency is not None:
+        # Its fund must be in the new currency (spec §1.2, ruling 3): the same check as the PATCH.
+        before = await repo.get(expense_id)
+        if before is None:
+            return {"error": "not_found"}
+        try:
+            await check_expense_fund(ctx, before, before.fund, currency)
+        except AppError as e:
+            return _error(e)
     given = {"amount": amount, "currency": currency, "title": title, "category": category, "spent_on": spent_on}
     fields = {k: v for k, v in given.items() if v is not None}
-    repo = ctx.repo(Expense)
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
     if expense is None:
         return {"error": "not_found"}
@@ -855,6 +903,7 @@ _GOAL_ADD = (
     " ask which one, never guess, then call again with its id. The result linked_goal means the fund follows an"
     " account's balance: use expenses.balance_set on that account instead. The result goal_overdrawn gives what the"
     " fund holds: tell the user, never take out more."
+    " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund."
 )
 _GOALS = (
     "The user's funds and savings goals: each fund's progress toward its target, its due date, how much to save each"
