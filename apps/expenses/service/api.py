@@ -29,6 +29,7 @@ from .categories import (
     user_categories,
 )
 from .ledger import assets_out, month_budgets, month_range, previous_month, totals
+from .loans import create_loan, delete_loan, edit_loan, find_loan, repay, restore_loan, to_loan_out
 from .models import (
     MONTH_PATTERN,
     AccountDeleted,
@@ -47,6 +48,10 @@ from .models import (
     ExpenseMonth,
     ExpenseOut,
     ExpenseUpdate,
+    LoanDeleted,
+    LoanIn,
+    LoanOut,
+    RepayIn,
     to_mongo,
     to_out,
 )
@@ -60,6 +65,7 @@ MONTH_CAP = 500
 MonthQuery = Annotated[str, Query(pattern=MONTH_PATTERN)]
 CurrencyPath = Annotated[str, Path(pattern=r"^[A-Z]{3}$")]
 AccountId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
+LoanId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 CurrencyQuery = Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")]
 
 
@@ -213,3 +219,32 @@ async def remove_account(account_id: AccountId, ctx: AppContext = Ctx) -> Accoun
 @router.post("/accounts/{account_id}/restore", response_model=AccountOut)
 async def undo_remove_account(account_id: AccountId, body: AccountDeleted, ctx: AppContext = Ctx) -> AccountOut:
     return to_account_out(await restore_account(ctx, account_id, body))
+
+
+@router.post("/loans", response_model=LoanOut, status_code=201)
+async def add_loan(body: LoanIn, ctx: AppContext = Ctx) -> LoanOut:
+    return to_loan_out(await create_loan(ctx, body))
+
+
+@router.put("/loans/{loan_id}", response_model=LoanOut)
+async def put_loan(loan_id: LoanId, body: LoanIn, ctx: AppContext = Ctx) -> LoanOut:
+    # The whole loan, repayments included (spec §4.4).
+    return to_loan_out(await edit_loan(ctx, loan_id, body))
+
+
+@router.post("/loans/{loan_id}/repay", response_model=LoanOut)
+async def repay_loan(loan_id: LoanId, body: RepayIn, ctx: AppContext = Ctx) -> LoanOut:
+    # One repayment more: the one-tap Repaid (spec §4.2).
+    row = await find_loan(ctx, loan_id)
+    return to_loan_out(await repay(ctx, row, body.amount, body.date))
+
+
+@router.delete("/loans/{loan_id}", response_model=LoanDeleted)
+async def remove_loan(loan_id: LoanId, ctx: AppContext = Ctx) -> LoanDeleted:
+    # The loan with its repayments: the only body /restore takes (spec §3).
+    return await delete_loan(ctx, loan_id)
+
+
+@router.post("/loans/{loan_id}/restore", response_model=LoanOut)
+async def undo_remove_loan(loan_id: LoanId, body: LoanDeleted, ctx: AppContext = Ctx) -> LoanOut:
+    return to_loan_out(await restore_loan(ctx, loan_id, body))
