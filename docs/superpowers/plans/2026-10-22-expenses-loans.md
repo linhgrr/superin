@@ -6494,7 +6494,8 @@ export function LoanSheet({
               label={t("expenses_loan_field_person")}
               value={draft.person}
               onChange={(person) => onDraft({ ...draft, person })}
-              autoCapitalize="sentences"
+              // A name capitalises each word ("Nguyễn Văn Nam"), as the Android sheet's KeyboardCapitalization.Words does.
+              autoCapitalize="words"
               enterKeyHint="next"
             />
           </InsetGroup>
