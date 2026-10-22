@@ -23,9 +23,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryOut
-import com.superin.apps.expenses.generated.CategoryTotal
 import com.superin.apps.expenses.generated.CurrencyBudget
-import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.InsetSeparator
@@ -97,7 +95,6 @@ internal fun suggestsAnything(budget: CurrencyBudget): Boolean =
  * lives in [ExpensesScreen], which decides what Save, Turn off and Manage categories do.
  *
  * @param month the month the budget applies from: the one on screen.
- * @param previous the previous month's spending in [currency], for each row's hint; null when none.
  * @param error a failed save or turn-off, drawn here because the scrim hides the screen's snackbar.
  * @param onTurnOff null when no budget is active, so there is nothing to turn off.
  */
@@ -107,7 +104,6 @@ internal fun BudgetEditorSheet(
     month: YearMonth,
     budget: CurrencyBudget,
     categories: List<CategoryOut>,
-    previous: CurrencyTotal?,
     draft: BudgetDraft,
     onDraft: (BudgetDraft) -> Unit,
     dirty: Boolean,
@@ -171,8 +167,8 @@ internal fun BudgetEditorSheet(
             InsetGroup(Modifier.padding(top = Spacing.sm)) {
                 categories.forEachIndexed { i, category ->
                     if (i > 0) InsetSeparator(startIndent = Spacing.base + LimitGlyphSize + Spacing.md)
-                    val spent = previous?.byCategory?.firstOrNull { it.category == category.key }?.total
-                        ?.takeIf { BigDecimal(it).signum() > 0 }
+                    // Last month's budget figure, as the suggestion beside it (plan 2): a fund's spending is not in it.
+                    val spent = budget.previousSpent?.get(category.key)?.takeIf { BigDecimal(it).signum() > 0 }
                     LimitRow(
                         look = lookOf(category.key, categories),
                         hint = spent?.let {
@@ -276,6 +272,14 @@ private val PREVIEW_CATEGORIES = listOf(
     CategoryOut("other", null, null, true),
 )
 
+// September's budgeted spending per category: each row's "Spent … in September" hint.
+private val PREVIEW_SEPTEMBER = mapOf(
+    "food" to "2740000",
+    "bills" to "2500000",
+    "transport" to "450000",
+    "c1a2b3c4" to "280000",
+)
+
 private val PREVIEW_ACTIVE = CurrencyBudget(
     currency = "VND",
     active = true,
@@ -290,6 +294,7 @@ private val PREVIEW_ACTIVE = CurrencyBudget(
         BudgetRow(category = "other", limit = "1000000", spent = "0"),
     ),
     fromMonth = "2026-10",
+    previousSpent = PREVIEW_SEPTEMBER,
 )
 
 private val PREVIEW_SUGGESTED = CurrencyBudget(
@@ -306,17 +311,7 @@ private val PREVIEW_SUGGESTED = CurrencyBudget(
         "c1a2b3c4" to "280000",
         "other" to "0",
     ),
-)
-
-private val PREVIEW_SEPTEMBER = CurrencyTotal(
-    currency = "VND",
-    total = "5970000",
-    byCategory = listOf(
-        CategoryTotal(category = "food", total = "2740000"),
-        CategoryTotal(category = "bills", total = "2500000"),
-        CategoryTotal(category = "transport", total = "450000"),
-        CategoryTotal(category = "c1a2b3c4", total = "280000"),
-    ),
+    previousSpent = PREVIEW_SEPTEMBER,
 )
 
 @Preview(name = "Budget editor, light", showBackground = true, widthDp = 360, heightDp = 800)
@@ -344,7 +339,6 @@ private fun BudgetEditorPreview(darkTheme: Boolean, budget: CurrencyBudget) {
             month = YearMonth.of(2026, 10),
             budget = budget,
             categories = PREVIEW_CATEGORIES,
-            previous = PREVIEW_SEPTEMBER,
             draft = BudgetDraft.of(budget, PREVIEW_CATEGORIES),
             onDraft = {},
             dirty = false,

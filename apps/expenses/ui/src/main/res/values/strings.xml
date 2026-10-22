@@ -269,4 +269,11 @@
     <string name="expenses_card_goal_created">Fund created</string>
     <string name="expenses_card_goal_added">Fund updated</string>
     <string name="expenses_card_open_funds">Open</string>
+    <!-- Spending from a fund (spec §4.5, plan 2). -->
+    <string name="expenses_fund_field">From a fund</string>
+    <string name="expenses_fund_none">None</string>
+    <string name="expenses_fund_deleted">Deleted fund</string>
+    <string name="expenses_from_fund">from the %1$s fund</string>
+    <string name="expenses_from_a_fund">from a fund</string>
+    <string name="expenses_goal_spent">Spent from this fund %1$s</string>
 </resources>

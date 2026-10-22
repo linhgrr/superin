@@ -208,6 +208,7 @@ fun ExpensesRoute(
         openFunds = pendingFunds,
         onOpenFundsConsumed = { pendingFunds = null },
         onOpenFunds = fundsVm::open,
+        onOpenSpending = vm::open,
         onRefreshFunds = fundsVm::refresh,
         onCreateGoal = fundsVm::createGoal,
         onSaveGoal = fundsVm::saveGoal,
@@ -246,6 +247,8 @@ fun ExpensesRoute(
  * @param openFunds the Funds view to show, and maybe a goal to open once it is loaded; the Screen calls
  *   [onOpenFundsConsumed] when it has taken it.
  * @param onOpenFunds the Funds view came on screen: it reloads quietly each time (deviation 11).
+ * @param onOpenSpending the Spending view came on screen: it reloads quietly each time, so a fund made on Funds reaches
+ *   the editor (ruling 10).
  * @param onSaveGoal puts the whole goal, contributions included (deviation 4).
  * @param onDeleteGoal hands back what DELETE returned, which is what Undo sends to [onRestoreGoal].
  */
@@ -299,6 +302,7 @@ fun ExpensesScreen(
     openFunds: FundsTarget?,
     onOpenFundsConsumed: () -> Unit,
     onOpenFunds: () -> Unit,
+    onOpenSpending: () -> Unit,
     onRefreshFunds: () -> Unit,
     onCreateGoal: (GoalIn, () -> Unit) -> Unit,
     onSaveGoal: (String, GoalIn, () -> Unit) -> Unit,
@@ -559,7 +563,8 @@ fun ExpensesScreen(
             ExpensesView.Assets -> onOpenAssets(loaded?.selectedCurrency)
             // Each time it shows, quietly over what stands: a balance set elsewhere moves a linked fund (deviation 11).
             ExpensesView.Funds -> onOpenFunds()
-            ExpensesView.Spending -> Unit
+            // Each time it shows again, quietly: a fund made, renamed or deleted on Funds (ruling 10).
+            ExpensesView.Spending -> onOpenSpending()
         }
     }
     // Spent once the view has loaded, found or not: an account gone since the link was made is ignored (spec §4.5).
@@ -904,34 +909,38 @@ fun ExpensesScreen(
     val open = draft
     if (id != null && open != null) {
         val expense = items?.find { it.id == id }
-        ExpenseEditorSheet(
-            editing = id != NEW_EXPENSE,
-            draft = open,
-            onDraft = { draft = it },
-            dirty = open != seed,
-            currencies = loaded?.currencies.orEmpty(),
-            categories = loaded?.categories.orEmpty(),
-            canAddCategory = loaded?.customCategories == true,
-            // A failed create shows inside this sheet, as a failed save does.
-            onAddCategory = { input, done ->
-                actionAttempted = true
-                onCreateCategory(input, done)
-            },
-            today = today,
-            // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
-            error = if (actionAttempted) data?.error else null,
-            onSave = {
-                actionAttempted = true
-                if (id == NEW_EXPENSE) {
-                    open.toInputOrNull()?.let { onCreate(it) { closeEditor() } }
-                } else if (open.isValid) {
-                    onUpdate(id, open.toUpdate()) { closeEditor() }
-                }
-            },
-            // Only an expense still in the loaded month can be deleted and put back.
-            onDelete = expense?.let { { delete(it) } },
-            onDismiss = ::closeEditor,
-        )
+        // Keyed by expense: another expense never inherits this one's add row, date picker or fund chips.
+        key(id) {
+            ExpenseEditorSheet(
+                editing = id != NEW_EXPENSE,
+                draft = open,
+                onDraft = { draft = it },
+                dirty = open != seed,
+                currencies = loaded?.currencies.orEmpty(),
+                categories = loaded?.categories.orEmpty(),
+                funds = loaded?.funds.orEmpty(),
+                canAddCategory = loaded?.customCategories == true,
+                // A failed create shows inside this sheet, as a failed save does.
+                onAddCategory = { input, done ->
+                    actionAttempted = true
+                    onCreateCategory(input, done)
+                },
+                today = today,
+                // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+                error = if (actionAttempted) data?.error else null,
+                onSave = {
+                    actionAttempted = true
+                    if (id == NEW_EXPENSE) {
+                        open.toInputOrNull()?.let { onCreate(it) { closeEditor() } }
+                    } else if (open.isValid) {
+                        onUpdate(id, open.toUpdate()) { closeEditor() }
+                    }
+                },
+                // Only an expense still in the loaded month can be deleted and put back.
+                onDelete = expense?.let { { delete(it) } },
+                onDismiss = ::closeEditor,
+            )
+        }
     }
 
     val budgetCurrency = budgetFor
@@ -943,7 +952,6 @@ fun ExpensesScreen(
             month = loaded.month,
             budget = budgetShown,
             categories = loaded.categories,
-            previous = loaded.previousTotals.find { it.currency == budgetCurrency },
             draft = budgetOpen,
             onDraft = { budgetDraft = it },
             dirty = budgetOpen != budgetSeed,
@@ -1055,6 +1063,7 @@ fun ExpensesScreen(
                 onDelete = { deleteGoal(goalId) }.takeIf { goalId != NEW_GOAL },
                 deleteName = goalSeed?.name.orEmpty(),
                 onDismiss = ::closeGoal,
+                spent = spentShown(fundsLoaded?.goals?.find { it.id == goalId }),
             )
         }
     }
@@ -1414,16 +1423,39 @@ private fun ExpenseRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Paid from a fund (spec §4.5): its own line, opening and closing as a reload adds or drops it.
+                AnimatedRow(fundMark(expense)) {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
             Text(formatMoney(expense.amount, expense.currency, locale), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
 
+/** The row's fund line (ruling 14): the fund's name, or "from a fund" once its goal is gone; null for no fund. */
+@Composable
+private fun fundMark(expense: ExpenseOut): String? {
+    if (expense.fund == null) return null
+    val name = expense.fundName ?: return stringResource(R.string.expenses_from_a_fund)
+    return stringResource(R.string.expenses_from_fund, name)
+}
+
 private val PREVIEW_ITEMS = listOf(
     ExpenseOut("1", "14.50", "USD", "Lunch", "food", "2026-10-05", "2026-10-05T12:00:00Z"),
     ExpenseOut("2", "50000", "VND", "Phở", "food", "2026-10-05", "2026-10-05T08:00:00Z"),
-    ExpenseOut("3", "312.00", "USD", "Groceries", "food", "2026-10-04", "2026-10-04T18:00:00Z"),
+    // Paid from a fund: its row shows "from the Holidays fund" (spec §4.5).
+    ExpenseOut(
+        "3",
+        "312.00",
+        "USD",
+        "Groceries",
+        "food",
+        "2026-10-04",
+        "2026-10-04T18:00:00Z",
+        fund = "g1",
+        fundName = "Holidays",
+    ),
     ExpenseOut("4", "290.00", "USD", "Electricity", "bills", "2026-10-01", "2026-10-01T09:00:00Z"),
 )
 
@@ -1602,6 +1634,7 @@ private fun ExpensesScreenPreview(
             openFunds = null,
             onOpenFundsConsumed = {},
             onOpenFunds = {},
+            onOpenSpending = {},
             onRefreshFunds = {},
             onCreateGoal = { _, _ -> },
             onSaveGoal = { _, _, _ -> },

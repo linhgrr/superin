@@ -51,6 +51,7 @@ class GoalSheetTest {
         onChange: (GoalDraft) -> Unit = {},
         onSave: (GoalDraft) -> Unit = {},
         onDelete: (() -> Unit)? = null,
+        spent: String? = null,
     ) {
         var draft by remember { mutableStateOf(start) }
         SuperinTheme {
@@ -70,11 +71,27 @@ class GoalSheetTest {
                 onDelete = onDelete,
                 deleteName = draft.name,
                 onDismiss = {},
+                spent = spent,
             )
         }
     }
 
     private fun save() = compose.onNodeWithText(string(R.string.expenses_save)).performScrollTo()
+
+    @Test
+    fun `the sheet says what the fund paid for under either source, and nothing while it paid for none`() {
+        var spent by mutableStateOf<String?>("12.50")
+        val start = GoalDraft.new("USD").copy(name = "Laptop", target = "1000")
+        compose.setContent { SheetUnderTest(start, accounts = listOf(VCB), spent = spent) }
+        val line = "Spent from this fund $12.50"
+
+        compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
+        // A linked fund still says it (ruling 4).
+        compose.onNodeWithText(string(R.string.expenses_goal_source_account)).performClick()
+        compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
+        spent = null
+        compose.onNodeWithText(line).assertDoesNotExist()
+    }
 
     @Test
     fun `a new fund needs a name and a target, and the Tết chip fills the name, the emoji and the next Tết`() {

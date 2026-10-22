@@ -1,5 +1,6 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -169,6 +170,7 @@ internal fun newExpenseDay(viewed: YearMonth, today: LocalDate): LocalDate =
  *
  * @param currencies the month's currencies; the dropdown adds the locale's and the draft's own.
  * @param categories the user's categories, the chips in their order.
+ * @param funds every goal of the user's; the fund row offers those in the draft's currency (spec §4.5).
  * @param canAddCategory whether the chips end with "＋ Add" (the server's rollout switch).
  * @param onAddCategory creates one from the inline row; its callback gets the stored category,
  *   which the draft then selects.
@@ -185,6 +187,7 @@ internal fun ExpenseEditorSheet(
     dirty: Boolean,
     currencies: List<String>,
     categories: List<CategoryOut>,
+    funds: List<FundOption>,
     canAddCategory: Boolean,
     onAddCategory: (CategoryIn, (CategoryOut) -> Unit) -> Unit,
     today: LocalDate,
@@ -238,7 +241,7 @@ internal fun ExpenseEditorSheet(
                 CurrencyField(
                     selected = draft.currency,
                     options = currencyOptions(currencies, draft.currency, locale),
-                    onSelect = { onDraft(draft.copy(currency = it)) },
+                    onSelect = { onDraft(draft.withCurrency(it, funds)) },
                 )
                 InsetSeparator()
                 TextField(
@@ -319,6 +322,12 @@ internal fun ExpenseEditorSheet(
             // No spacedBy here: the row below brings its own gap, so the gap opens and closes
             // with it instead of hopping at either end of the animation.
             Column(Modifier.fillMaxWidth()) {
+                // From a fund (spec §4.5, ruling 9): while the user has one in this currency, or the expense names one.
+                // FundChips brings its own bottom gap, so the gap opens and closes with the row.
+                val offered = fundsIn(funds, draft.currency)
+                AnimatedRow(offered.takeIf { it.isNotEmpty() || draft.fund != null }) { shown ->
+                    FundChips(shown, draft.fund, onPick = { onDraft(draft.copy(fund = it)) })
+                }
                 InsetGroup {
                     Row(
                         Modifier
@@ -377,6 +386,56 @@ private fun ChipGlyph(look: CategoryLook) {
         Text(look.emoji, style = MaterialTheme.typography.labelLarge)
     } else {
         CategoryGlyph(look, Modifier.size(FilterChipDefaults.IconSize))
+    }
+}
+
+/**
+ * The editor's "From a fund" row (spec §4.5, ruling 9): None, then each fund in the expense's currency, as the category
+ * chips. A fund no longer offered (its goal deleted) stays as a selected "Deleted fund" chip until another chip is
+ * picked, then fades out.
+ */
+@Composable
+private fun FundChips(offered: List<FundOption>, selected: String?, onPick: (String?) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Text(
+            stringResource(R.string.expenses_fund_field),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = ScreenEdge,
+        )
+        FlowRow(
+            ScreenEdge.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            CapsuleChip(
+                selected = selected == null,
+                onClick = { onPick(null) },
+                label = stringResource(R.string.expenses_fund_none),
+                singleChoice = true,
+            )
+            offered.forEach { fund ->
+                CapsuleChip(
+                    selected = selected == fund.id,
+                    onClick = { onPick(fund.id) },
+                    label = fund.name,
+                    singleChoice = true,
+                    leadingIcon = { Text(fund.emoji ?: GOAL_GLYPH, style = MaterialTheme.typography.labelLarge) },
+                )
+            }
+            // RowScope's AnimatedVisibility: it fades and narrows out, and the chips after it slide.
+            AnimatedVisibility(selected != null && offered.none { it.id == selected }) {
+                CapsuleChip(
+                    selected = true,
+                    // Already the pick: tapping it changes nothing (the server never re-checks it, ruling 3).
+                    onClick = {},
+                    label = stringResource(R.string.expenses_fund_deleted),
+                    singleChoice = true,
+                )
+            }
+        }
     }
 }
 
@@ -471,7 +530,7 @@ private fun ExpenseEditorPreview(darkTheme: Boolean, error: UserMessage? = null)
     SuperinTheme(darkTheme = darkTheme) {
         ExpenseEditorSheet(
             editing = true,
-            draft = ExpenseDraft("14.50", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5)),
+            draft = ExpenseDraft("14.50", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5), fund = "g1"),
             onDraft = {},
             dirty = false,
             currencies = listOf("USD", "VND"),
@@ -480,6 +539,7 @@ private fun ExpenseEditorPreview(darkTheme: Boolean, error: UserMessage? = null)
                 CategoryOut("c1a2b3c4", "Coffee", "☕", false),
                 CategoryOut("other", null, null, true),
             ),
+            funds = listOf(FundOption("g1", "Trip", null, "USD"), FundOption("g2", "Tết", "🧧", "VND")),
             canAddCategory = true,
             onAddCategory = { _, _ -> },
             today = LocalDate.of(2026, 10, 5),
