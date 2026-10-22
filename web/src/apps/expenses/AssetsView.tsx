@@ -70,7 +70,14 @@ export function CurrencyChips({ codes, selected, onSelect }: {
 export function ViewItem({ className, children, ref }: { className?: string; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
   const present = useIsPresent();
   return (
-    <motion.div ref={ref} {...itemMotion} aria-hidden={present ? undefined : true} className={className}>
+    // A leaving row is neither read aloud nor tappable: its handlers belong to the view the user just left.
+    <motion.div
+      ref={ref}
+      {...itemMotion}
+      aria-hidden={present ? undefined : true}
+      style={present ? undefined : { pointerEvents: "none" }}
+      className={className}
+    >
       {children}
     </motion.div>
   );
