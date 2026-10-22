@@ -309,6 +309,10 @@ class CurrencyBudget(BaseModel):
     daily_left: Money | None = None
     pace: BudgetPace | None = None
     suggested: dict[str, Money] | None = None
+    # Last month's budgeted spending per category, fund expenses left out (plan 2, ruling 6): the budget editor's
+    # "Spent … in September" hint under each row, the same figure `suggested` ceils. Only categories above 0. Response
+    # only, so it may default; this server always sends it.
+    previous_spent: dict[str, Money] | None = None
 
 
 def _fund_always_sent(schema: dict) -> None:

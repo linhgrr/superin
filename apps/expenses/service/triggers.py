@@ -103,6 +103,7 @@ def budget_warnings(
 
 async def _week(ctx: AppContext, first: date, last: date) -> tuple[dict[str, Decimal], dict[str, int]]:
     """Spent and expense count per currency, first..last inclusive. A week of rows: summed here."""
+    # Fund expenses included: the week's spending is a total, not a budget figure (ruling 6).
     rows = await ctx.repo(Expense).find(Expense.spent_on >= first, Expense.spent_on <= last).to_list()
     spent: dict[str, Decimal] = {}
     count: dict[str, int] = {}
@@ -169,8 +170,9 @@ async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
         return []  # no budget, no recap: the rest is not read (user_categories would seed defaults)
     rows = await user_categories(ctx)
     categories = {r.key: r for r in rows}
-    # previous=[]: suggestions are for the editor, not for pushes.
-    budgets = currency_budgets(month, [r.key for r in rows], await totals(ctx, month), [], budget_versions, today)
+    # previous=[]: suggestions are for the editor, not for pushes. A fund's expenses are no budget's (spec §4.5).
+    spent = await totals(ctx, month, budgeted=True)
+    budgets = currency_budgets(month, [r.key for r in rows], spent, [], budget_versions, today)
     events = budget_warnings(budgets, today, categories) if warnings_on else []
     if recap_open:
         recap = await _recap(ctx, today, budgets, categories)

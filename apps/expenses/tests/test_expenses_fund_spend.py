@@ -3,6 +3,7 @@ goal that counts it."""
 
 import sys
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from server.sdk import AppContext
 
@@ -157,3 +158,39 @@ async def test_the_expense_models_publish_fund_as_always_sent_and_keep_one_schem
     assert {"fund", "fund_name"} <= set(schemas["ExpenseOut"]["properties"])
     assert "funds" in schemas["ExpenseMonth"]["properties"]
     assert set(schemas["FundOption"]["required"]) == {"id", "name", "emoji", "currency"}
+
+
+async def test_the_budget_leaves_fund_expenses_out_while_the_month_total_keeps_them(expenses_client, expenses_user):
+    tet = await fund(expenses_client)
+    await budgets().write_limits(ctx(expenses_user), "VND", "2026-09", {"shopping": Decimal(1000000)})
+    # September: the Tết shopping, from the fund, and 200,000 of everyday shopping.
+    await log(expenses_client, fund=tet["id"], spent_on="2026-09-10")
+    await log(expenses_client, title="Áo", amount="200000", spent_on="2026-09-12")
+    september = (await expenses_client.get(EXPENSES, params={"month": "2026-09"})).json()
+    # The month total and the category list keep it (spec §4.5).
+    assert september["totals"] == [
+        {"currency": "VND", "total": "1700000", "by_category": [{"category": "shopping", "total": "1700000"}]}
+    ]
+    vnd = september["budgets"][0]
+    assert (vnd["active"], vnd["total_spent"], vnd["remaining"]) == (True, "200000", "800000")
+    assert next(r for r in vnd["rows"] if r["category"] == "shopping")["spent"] == "200000"
+    # August had no spending: no hint for any row.
+    assert vnd["previous_spent"] == {}
+    # October's budget is off: last month's suggestion and the editor's "Spent … in September" hint are budget figures
+    # too (ruling 6), while October's comparison with September is the month's total.
+    await budgets().write_limits(ctx(expenses_user), "VND", "2026-10", None)
+    october = (await expenses_client.get(EXPENSES, params={"month": "2026-10"})).json()
+    vnd = next(b for b in october["budgets"] if b["currency"] == "VND")
+    assert (vnd["active"], vnd["suggested"]["shopping"]) == (False, "200000")
+    assert vnd["previous_spent"] == {"shopping": "200000"}
+    assert october["previous_totals"][0]["total"] == "1700000"
+
+
+async def test_a_deleted_goals_expenses_stay_out_of_the_budget(expenses_client, expenses_user):
+    tet = await fund(expenses_client)
+    await budgets().write_limits(ctx(expenses_user), "VND", "2026-09", {"shopping": Decimal(1000000)})
+    await log(expenses_client, fund=tet["id"], spent_on="2026-09-10")
+    assert (await expenses_client.delete(f"{GOALS}/{tet['id']}")).status_code == 200
+    september = (await expenses_client.get(EXPENSES, params={"month": "2026-09"})).json()
+    # February's budget history never changes when its fund goes (spec §1.2): here, September's.
+    assert (september["budgets"][0]["total_spent"], september["totals"][0]["total"]) == ("0", "1500000")

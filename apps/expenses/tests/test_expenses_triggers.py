@@ -248,6 +248,62 @@ async def test_the_recap_without_a_budget_uses_the_weeks_main_currency(expenses_
     assert recap.params["currency"] == "VND" and recap.params["dailyLeft"] == "" and recap.params["nearCategory"] == ""
 
 
+async def test_budget_warnings_leave_fund_expenses_out(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    await limit(expenses_user, "2026-10", shopping="1000000")
+    goal = {
+        "name": "Tết",
+        "emoji": None,
+        "currency": "VND",
+        "target": "10000000",
+        "due": None,
+        "account_id": None,
+        "contributions": [],
+    }
+    tet = (await expenses_client.post("/v1/apps/expenses/goals", json=goal)).json()
+    body = {
+        "amount": "5000000",
+        "currency": "VND",
+        "title": "Đồ Tết",
+        "category": "shopping",
+        "spent_on": "2026-10-10",
+        "fund": tet["id"],
+    }
+    assert (await expenses_client.post("/v1/apps/expenses/expenses", json=body)).status_code == 201
+    # Five times the limit, all from the fund: no full, 80% or pace warning (spec §4.5).
+    assert await triggers().budget_events(ctx(expenses_user)) == []
+    await spend(expenses_client, "850000", "shopping", "2026-10-11")
+    early = by_key(await triggers().budget_events(ctx(expenses_user)))["budget:2026-10:VND:shopping:early"]
+    assert (early.type, early.params["spent"]) == ("expenses_budget_80", "850000")
+
+
+async def test_the_recap_week_sums_keep_fund_expenses(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 18, 19, 30))  # Sunday of ISO week 42
+    goal = {
+        "name": "Tết",
+        "emoji": None,
+        "currency": "VND",
+        "target": "10000000",
+        "due": None,
+        "account_id": None,
+        "contributions": [],
+    }
+    tet = (await expenses_client.post("/v1/apps/expenses/goals", json=goal)).json()
+    body = {
+        "amount": "500",
+        "currency": "VND",
+        "title": "x",
+        "category": "food",
+        "spent_on": "2026-10-14",
+        "fund": tet["id"],
+    }
+    assert (await expenses_client.post("/v1/apps/expenses/expenses", json=body)).status_code == 201
+    await spend(expenses_client, "100", "food", "2026-10-15")
+    recap = by_key(await triggers().budget_events(ctx(expenses_user)))["recap:2026-W42"]
+    # The week's spending is a total: the fund's 500 is in it (ruling 6).
+    assert recap.params["weekSpent"] == "600"
+
+
 class NoReads:
     """A context whose every read fails the test: a trigger whose types are all off must not touch the database."""
 

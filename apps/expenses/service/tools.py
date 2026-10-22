@@ -400,7 +400,8 @@ def _names(rows: list[ExpenseCategory]) -> dict[str, str]:
 
 def _named(budget: CurrencyBudget, names: dict[str, str]) -> dict:
     # Keys for the model to act on, names for it to speak.
-    out = budget.model_dump(mode="json")
+    # The editor's per-row hint is not the model's to speak; `suggested` already carries last month (plan 2).
+    out = budget.model_dump(mode="json", exclude={"previous_spent"})
     for row in out["rows"]:
         row["name"] = names.get(row["category"], row["category"])
     if out["pace"]:

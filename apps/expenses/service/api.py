@@ -144,7 +144,7 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         previous_totals=previous,
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
-        budgets=await month_budgets(ctx, month, today, current, previous),
+        budgets=await month_budgets(ctx, month, today),
         funds=[fund_option(g) for g in goals],
     )
 
