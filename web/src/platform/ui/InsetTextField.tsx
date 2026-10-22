@@ -29,7 +29,7 @@ export function InsetTextField({
   help?: string;
   inputMode?: "text" | "decimal";
   enterKeyHint?: "next" | "done";
-  autoCapitalize?: "sentences" | "none";
+  autoCapitalize?: "sentences" | "words" | "none";
   onEnter?(): void;
   separator?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;

@@ -85,8 +85,8 @@ export function LoanSheet({
               label={t("expenses_loan_field_person")}
               value={draft.person}
               onChange={(person) => onDraft({ ...draft, person })}
-              // InsetTextField offers sentences and none: the first letter of a name is the one that matters.
-              autoCapitalize="sentences"
+              // A name capitalises each word ("Nguyễn Văn Nam"), as Android's KeyboardCapitalization.Words does.
+              autoCapitalize="words"
               enterKeyHint="next"
             />
           </InsetGroup>
@@ -254,6 +254,8 @@ function RepaymentSlot({ repayment, separator, earliest, today, onChange, onRemo
       ref={ref}
       {...itemMotion}
       aria-hidden={present ? undefined : true}
+      // inert also takes the leaving row's inputs out of the focus order.
+      inert={!present}
       style={present ? undefined : { pointerEvents: "none" }}
       className="relative"
     >

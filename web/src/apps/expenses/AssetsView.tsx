@@ -76,6 +76,8 @@ export function ViewItem({ className, children, ref }: { className?: string; chi
       ref={ref}
       {...itemMotion}
       aria-hidden={present ? undefined : true}
+      // inert also blocks focus and the pointer-events-auto buttons inside (a loan row's Repaid).
+      inert={!present}
       style={present ? undefined : { pointerEvents: "none" }}
       className={className}
     >
