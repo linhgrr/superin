@@ -299,6 +299,7 @@ ShellNavigationTest.kt: Profile's last line scrolls clear of the floating bar �
 ShellNavigationTest.kt: TalkBack reads a plugin route's Back and Ask circles before the plugin — Compose UI test; the web has no component tests
 ShellNavigationTest.kt: a banner still queued behind another does not surface on Chat — Compose UI test; the web has no component tests
 ShellNavigationTest.kt: a deep link opens its plugin destination and is consumed — Compose UI test; the web has no component tests
+ShellNavigationTest.kt: a deep link to the plugin already on top opens it afresh, and one Back still leaves it — Compose UI test; the web has no component tests
 ShellNavigationTest.kt: a double tap on Back pops the plugin once, not the tab under it too — Compose UI test; the web has no component tests
 ShellNavigationTest.kt: a paywall opened from Profile installs nothing — Compose UI test; the web has no component tests
 ShellNavigationTest.kt: a plugin opened from an Activity row keeps My apps lit and backs out to Activity — Compose UI test; the web has no component tests
