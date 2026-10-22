@@ -182,6 +182,7 @@
     <string name="expenses_loan_you_paid_back">Bạn đã trả hết cho %1$s</string>
     <string name="expenses_loan_repaid_of">đã trả %1$s / %2$s</string>
     <string name="expenses_loan_repaid">Đã trả</string>
+    <string name="expenses_loan_repaid_for">%1$s: Đã trả</string>
     <string name="expenses_loan_due_today">hôm nay</string>
     <plurals name="expenses_loan_due_in">
         <item quantity="other">còn %d ngày</item>

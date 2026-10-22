@@ -184,6 +184,7 @@
     <string name="expenses_loan_you_paid_back">You paid %1$s back</string>
     <string name="expenses_loan_repaid_of">repaid %1$s of %2$s</string>
     <string name="expenses_loan_repaid">Repaid</string>
+    <string name="expenses_loan_repaid_for">%1$s: Repaid</string>
     <string name="expenses_loan_due_today">today</string>
     <plurals name="expenses_loan_due_in">
         <item quantity="one">%d day left</item>

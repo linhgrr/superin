@@ -56,10 +56,15 @@ private val MONTHS = (0L..11L).joinToString(",") { i ->
     """{"month":"$m","net":${if (i == 11L) "\"12000\"" else "null"}}"""
 }
 
-/** One currency's view, in the currency asked for (USD when none is). */
-private fun assets(currency: String) =
+/** One currency's view, in the currency asked for (USD when none is), holding [loans] (JSON objects, comma-joined). */
+private fun assets(currency: String, loans: String = "") =
     """{"currencies":["USD","VND"],"currency":"$currency","net":"12000","assets_total":"12000","debts_total":"0",""" +
-        """"change_vs_last_month":null,"months":[$MONTHS],"accounts":[${account(currency)}],"loans":[],"people":[]}"""
+        """"change_vs_last_month":null,"months":[$MONTHS],"accounts":[${account(currency)}],"loans":[$loans],""" +
+        """"people":[]}"""
+
+// The same loan once its last 300,000 was repaid.
+private val LOAN_SETTLED =
+    LOAN.replace(""""remaining":"300000","settled":false""", """"remaining":"0","settled":true""")
 
 // What DELETE answers: the account and its whole history, oldest first.
 private val DELETED =
@@ -85,7 +90,7 @@ class AssetsViewModelTest {
 
     /** Answers every GET in the currency it asks for and every write with [writeAnswer]; logs each request as
      *  "METHOD path?query body". */
-    private class Server(val writeAnswer: String = account("USD")) {
+    private class Server(val writeAnswer: String = account("USD"), val loans: String = LOAN) {
         val log = mutableListOf<String>()
         val gets get() = log.filter { it.startsWith("GET") }
         val writes get() = log.filterNot { it.startsWith("GET") }
@@ -98,7 +103,7 @@ class AssetsViewModelTest {
             server.log += "${request.method.value} ${request.url.encodedPath}$query $body".trim()
             val loans = request.url.encodedPath.startsWith(LOANS)
             val answer = when (request.method) {
-                HttpMethod.Get -> assets(request.url.parameters["currency"] ?: "USD")
+                HttpMethod.Get -> assets(request.url.parameters["currency"] ?: "USD", server.loans)
                 HttpMethod.Delete -> if (loans) LOAN_DELETED else DELETED
                 else -> if (loans) LOAN else server.writeAnswer // restore, like every other write, answers the row
             }
@@ -410,7 +415,7 @@ class AssetsViewModelTest {
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Get) {
                 if (++gets > 1) reloadGate.await()
-                respond(assets("USD"), HttpStatusCode.OK, JSON_HEADERS)
+                respond(assets("USD", LOAN), HttpStatusCode.OK, JSON_HEADERS)
             } else {
                 writes += request.url.encodedPath
                 respond(LOAN, HttpStatusCode.OK, JSON_HEADERS)
@@ -433,10 +438,44 @@ class AssetsViewModelTest {
     }
 
     @Test
+    fun `a Repaid for a loan that is already settled sends nothing`() = runTest(dispatcher) {
+        val server = Server(loans = LOAN_SETTLED)
+        val vm = vmOver(server)
+        vm.open("USD")
+        idle()
+        var done = false
+
+        // A row still leaving the list holds the Repaid of its old remainder; the view has moved on.
+        vm.repayLoan(NAM_ID, RepayIn("300000", "2026-10-05")) { done = true }
+        // A loan the view never held is no better.
+        vm.repayLoan("c".repeat(24), RepayIn("300000", "2026-10-05"))
+        // Nor is a remainder that is no longer the loan's.
+        vm.repayLoan(NAM_ID, RepayIn("100000", "2026-10-05"))
+        idle()
+
+        assertEquals(emptyList<String>(), server.writes)
+        assertFalse(done)
+        assertEquals(1, server.gets.size)
+    }
+
+    @Test
+    fun `a Repaid compares the remainder as a number`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server)
+        vm.open("USD")
+        idle()
+
+        vm.repayLoan(NAM_ID, RepayIn("300000.00", "2026-10-05"))
+        idle()
+
+        assertEquals(1, server.writes.size)
+    }
+
+    @Test
     fun `a repayment over what remains carries the plugin message and runs no callback`() = runTest(dispatcher) {
         val http = platformHttp(dispatcher) { request ->
             if (request.method == HttpMethod.Get) {
-                respond(assets("USD"), HttpStatusCode.OK, JSON_HEADERS)
+                respond(assets("USD", LOAN), HttpStatusCode.OK, JSON_HEADERS)
             } else {
                 respond(
                     """{"error":{"code":"expenses_repay_over","params":{},"request_id":"r"}}""",
@@ -450,7 +489,8 @@ class AssetsViewModelTest {
         idle()
         var done = false
 
-        vm.repayLoan(NAM_ID, RepayIn("900000", "2026-10-05")) { done = true }
+        // The view's remainder, which the server (the loan changed elsewhere) still refuses.
+        vm.repayLoan(NAM_ID, RepayIn("300000", "2026-10-05")) { done = true }
         idle()
 
         assertEquals(UserMessage(R.string.expenses_repay_over), data(vm).error)

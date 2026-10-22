@@ -266,9 +266,12 @@ class ExpensesAppEntryTest {
         assertEquals(mapOf("view" to "assets", "loan" to "l1", "currency" to "VND"), lent.params)
         val borrowed = requireNotNull(loanDueNotification(loanDue("borrowed"), locale, today))
         assertEquals(R.string.expenses_push_loan_due_borrowed, borrowed.bodyRes)
-        // The entry words it against the device's own today.
-        val now = requireNotNull(entry.notification(loanDue(due = LocalDate.now().toString()), locale))
-        assertEquals(R.string.expenses_push_loan_due_title, now.titleRes)
+        // The entry words it against the device's own today. Days away from it, both ways, so that a run crossing
+        // midnight cannot change the answer.
+        val soon = requireNotNull(entry.notification(loanDue(due = LocalDate.now().plusDays(30).toString()), locale))
+        assertEquals(R.string.expenses_push_loan_due_title, soon.titleRes)
+        val late = requireNotNull(entry.notification(loanDue(due = LocalDate.now().minusDays(30).toString()), locale))
+        assertEquals(R.string.expenses_push_loan_overdue_title, late.titleRes)
     }
 
     @Test

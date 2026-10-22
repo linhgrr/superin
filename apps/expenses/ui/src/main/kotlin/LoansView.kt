@@ -23,6 +23,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -175,7 +176,11 @@ private fun LoanRow(
                     color = animatedColor(tone, "loanAmount"),
                 )
                 AnimatedVisibility(!loan.settled, enter = Motion.rowEnter, exit = Motion.rowExit) {
-                    TextButton(onClick = onRepay) { Text(stringResource(R.string.expenses_loan_repaid)) }
+                    // Says whose loan it settles: a list of bare "Repaid" buttons tells TalkBack nothing.
+                    val label = stringResource(R.string.expenses_loan_repaid_for, loanTitle(loan))
+                    TextButton(onClick = onRepay, modifier = Modifier.semantics { contentDescription = label }) {
+                        Text(stringResource(R.string.expenses_loan_repaid))
+                    }
                 }
             }
         }

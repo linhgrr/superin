@@ -72,6 +72,8 @@ private const val PICK_DUE = -2
  * @param people the user's people, newest first: the person field suggests from them.
  * @param today the latest day the loan's date and a repayment's may be, and what "＋ Add repayment" dates.
  * @param error the Assets view's failure, drawn here because the scrim hides the screen's snackbar.
+ * @param onSave gets the loan to save: the draft without any repayment whose row is still leaving, so a Save during
+ *   that exit never sends what the user just removed.
  * @param onDelete null for a new loan; asks first, naming [deleteName].
  */
 @Composable
@@ -84,7 +86,7 @@ internal fun LoanSheet(
     people: List<String>,
     today: LocalDate,
     error: UserMessage?,
-    onSave: () -> Unit,
+    onSave: (LoanDraft) -> Unit,
     onDelete: (() -> Unit)?,
     deleteName: String,
     onDismiss: () -> Unit,
@@ -94,15 +96,17 @@ internal fun LoanSheet(
     // The date being picked (PICK_DATE, PICK_DUE, or a repayment's index); null while no picker is open.
     var picking by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
-    val suggestions = personSuggestions(people, draft.person)
+    val suggestions = remember(people, draft.person) { personSuggestions(people, draft.person) }
     // A stable id per repayment row, so a row keeps its state and animates in and out as others come and go. The rows
     // the sheet opened with take 0 until [openRows]; later ones count up from there.
     val openRows = rememberSaveable { draft.repayments.size }
     var rowKeys by rememberSaveable { mutableStateOf(List(draft.repayments.size) { it }) }
     var nextRowId by rememberSaveable { mutableIntStateOf(openRows) }
     val rowIds = if (rowKeys.size == draft.repayments.size) rowKeys else List(draft.repayments.size) { it }
-    // The row whose exit is running.
-    var leaving by remember { mutableStateOf<Int?>(null) }
+    // The rows whose exit is running, by id: removing one while another is still leaving keeps both leaving.
+    var leaving by remember { mutableStateOf(emptySet<Int>()) }
+    // What Save validates and sends: nothing that is leaving, though its row is still drawn for the exit.
+    val live = draft.copy(repayments = draft.repayments.filterIndexed { i, _ -> rowIds[i] !in leaving })
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
@@ -224,15 +228,15 @@ internal fun LoanSheet(
                                 dates,
                                 locale,
                                 enteredAtOpen = id < openRows,
-                                leaving = leaving == id,
+                                leaving = id in leaving,
                                 onAmount = { onDraft(draft.withRepayment(i, r.copy(amount = it))) },
                                 onPickDate = { picking = i },
                                 // The row leaves first; the draft loses it once it is gone.
-                                onRemove = { leaving = id },
+                                onRemove = { leaving = leaving + id },
                                 onGone = { index ->
                                     onDraft(draft.withoutRepayment(index))
                                     rowKeys = rowIds.filterIndexed { n, _ -> n != index }
-                                    leaving = null
+                                    leaving = leaving - id
                                 },
                             )
                         }
@@ -258,7 +262,7 @@ internal fun LoanSheet(
                     ) { Text(stringResource(R.string.expenses_loan_delete)) }
                 }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = onSave, enabled = draft.isValid, shape = PillShape) {
+                Button(onClick = { onSave(live) }, enabled = live.isValid, shape = PillShape) {
                     Text(stringResource(R.string.expenses_save))
                 }
             }

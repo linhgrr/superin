@@ -1510,6 +1510,8 @@ class ExpensesScreenTest {
         }
         toEnd()
 
+        // TalkBack hears whose loan the button settles.
+        compose.onNodeWithContentDescription("Nam owes you: Repaid").assertIsDisplayed()
         compose.onNodeWithText(string(R.string.expenses_loan_repaid)).performClick()
 
         assertEquals("l1" to RepayIn("350", "2026-10-05"), repaid)

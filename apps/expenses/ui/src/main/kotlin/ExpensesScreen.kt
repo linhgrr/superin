@@ -845,7 +845,8 @@ fun ExpensesScreen(
             today = today,
             // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
             error = if (loanAttempted) assetsData?.error else null,
-            onSave = { saveLoan(loanId, loanOpen) },
+            // The sheet's draft less the repayments still leaving it, not the screen's own.
+            onSave = { saveLoan(loanId, it) },
             onDelete = { deleteLoan(loanId) }.takeIf { loanId != NEW_LOAN },
             deleteName = loanSeed?.person.orEmpty(),
             onDismiss = ::closeLoan,

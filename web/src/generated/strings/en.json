@@ -395,6 +395,7 @@
   "expenses_loan_you_paid_back": "You paid %1$s back",
   "expenses_loan_repaid_of": "repaid %1$s of %2$s",
   "expenses_loan_repaid": "Repaid",
+  "expenses_loan_repaid_for": "%1$s: Repaid",
   "expenses_loan_due_today": "today",
   "expenses_loan_marked_repaid": "Marked as repaid",
   "expenses_loan_new": "New loan",

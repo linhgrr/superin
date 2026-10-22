@@ -45,7 +45,7 @@ class LoanSheetTest {
         start: LoanDraft,
         people: List<String> = emptyList(),
         onChange: (LoanDraft) -> Unit = {},
-        onSave: () -> Unit = {},
+        onSave: (LoanDraft) -> Unit = {},
         onDelete: (() -> Unit)? = null,
     ) {
         var draft by remember { mutableStateOf(start) }
@@ -148,6 +148,51 @@ class LoanSheetTest {
         assertEquals(listOf(RepaymentDraft("200", TODAY)), latest?.repayments)
         compose.onNodeWithText("100").assertDoesNotExist()
         compose.onNodeWithText("200").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a Save tapped while a removed repayment is still leaving sends the loan without it`() {
+        var saved: LoanDraft? = null
+        val start = LoanDraft.new("USD", TODAY).copy(
+            person = "Nam",
+            amount = "500",
+            repayments = listOf(RepaymentDraft("100", TODAY), RepaymentDraft("200", TODAY)),
+        )
+        compose.setContent { SheetUnderTest(start, onSave = { saved = it }) }
+        compose.mainClock.autoAdvance = false
+
+        compose.onAllNodesWithContentDescription(string(R.string.expenses_loan_repayment_remove))
+            .onFirst()
+            .performScrollTo()
+            .performClick()
+        // The exit has begun and not finished: the row is still drawn.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("100").assertExists()
+        compose.onNodeWithText(string(R.string.expenses_save)).performScrollTo().performClick()
+
+        assertEquals(listOf(RepaymentDraft("200", TODAY)), saved?.repayments)
+        assertEquals(listOf("200"), saved?.toInput()?.repayments?.map { it.amount })
+    }
+
+    @Test
+    fun `removing a second repayment while the first is still leaving keeps both leaving`() {
+        var saved: LoanDraft? = null
+        val start = LoanDraft.new("USD", TODAY).copy(
+            person = "Nam",
+            amount = "500",
+            repayments = listOf(RepaymentDraft("100", TODAY), RepaymentDraft("200", TODAY)),
+        )
+        compose.setContent { SheetUnderTest(start, onSave = { saved = it }) }
+        compose.mainClock.autoAdvance = false
+        val remove = string(R.string.expenses_loan_repayment_remove)
+
+        compose.onAllNodesWithContentDescription(remove).onFirst().performScrollTo().performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onAllNodesWithContentDescription(remove)[1].performScrollTo().performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText(string(R.string.expenses_save)).performScrollTo().performClick()
+
+        assertEquals(emptyList<RepaymentDraft>(), saved?.repayments)
     }
 
     @Test
