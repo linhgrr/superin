@@ -11,7 +11,7 @@ import { InsetTextField } from "@/platform/ui/InsetTextField";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { CategoryGlyph } from "./CategoriesSheet";
-import type { CategoryOut, CurrencyBudget, CurrencyTotal } from "./expensesApi";
+import type { CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
   budgetDraftTotal, budgetDraftValid, formatMoney, groupAmount, isPositive, lookOf, monthInSentence, suggestsAnything, type BudgetDraft,
   type CategoryLook,
@@ -25,20 +25,18 @@ const LIMIT_TEXT_INDENT = 56;
  * ExpensesRoute, which decides what Save, Turn off and Manage categories do.
  *
  * @param month the month ("YYYY-MM") the budget applies from: the one on screen.
- * @param previous the previous month's spending in `currency`, for each row's hint; null when none.
  * @param error a failed save or turn-off, drawn here because the scrim hides the screen's snackbar; passed only once
  *   one was tried.
  * @param onTurnOff null when no budget is active, so there is nothing to turn off.
  */
 export function BudgetEditorSheet({
-  open, currency, month, budget, categories, previous, draft, onDraft, dirty, error, onSave, onTurnOff, onManageCategories, onDismiss,
+  open, currency, month, budget, categories, draft, onDraft, dirty, error, onSave, onTurnOff, onManageCategories, onDismiss,
 }: {
   open: boolean;
   currency: string;
   month: string;
   budget: CurrencyBudget;
   categories: readonly CategoryOut[];
-  previous: CurrencyTotal | null;
   draft: BudgetDraft;
   onDraft(d: BudgetDraft): void;
   dirty: boolean;
@@ -91,7 +89,8 @@ export function BudgetEditorSheet({
         <div ref={fields} className="pt-2">
           <InsetGroup>
             {categories.map((category, i) => {
-              const spent = previous?.by_category.find((c) => c.category === category.key)?.total;
+              // Last month's budget figure, as the suggestion beside it (BudgetEditor.kt, plan 2).
+              const spent = budget.previous_spent?.[category.key];
               const last = i === categories.length - 1;
               return (
                 <LimitRow

@@ -44,7 +44,7 @@ import {
   budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
   draftValid, formatMoney, fundsTargetOf, goalDraftNew, goalDraftOf, goalDraftToInput, goalDraftValid, goalDraftWithTet, lookOf,
   loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid, loanToInput, monthInSentence,
-  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, type BudgetDraft, type ExpenseDraft, type GoalDraft,
+  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, spentShown, type BudgetDraft, type ExpenseDraft, type GoalDraft,
   type LoanDraft,
 } from "./expensesLogic";
 
@@ -59,7 +59,8 @@ const NEW_EXPENSE = "";
 export type ExpenseEditor = { target: string; seed: ExpenseDraft; draft: ExpenseDraft; attempted: boolean; open: boolean };
 
 const sameDraft = (a: ExpenseDraft, b: ExpenseDraft) =>
-  a.amount === b.amount && a.currency === b.currency && a.title === b.title && a.category === b.category && a.day === b.day;
+  a.amount === b.amount && a.currency === b.currency && a.title === b.title && a.category === b.category &&
+  a.day === b.day && (a.fund ?? null) === (b.fund ?? null);
 
 /**
  * The budget editor (ExpensesScreen.kt's `budgetFor`, `budgetSeed`, `budgetDraft` and `budgetAttempted`): whose budget,
@@ -208,6 +209,12 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   useEffect(() => {
     if (view === "funds") f.open();
   }, [view, f]);
+  // Each time Spending shows again it reloads quietly (ExpensesScreen.kt, ruling 10): a fund made, renamed or deleted
+  // on Funds reaches the editor's chips and the rows' marks. Before the first load (the mount's refreshIfUnloaded)
+  // open() does nothing.
+  useEffect(() => {
+    if (view === "spending") c.open();
+  }, [view, c]);
 
   // The account sheet, as the other sheets: closed with `open` false so it slides out still showing its fields.
   const [accountEditor, setAccountEditor] = useState<AccountEditor | null>(null);
@@ -362,7 +369,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       // is in the month on screen: a past month's expense would otherwise land today, out of sight.
       : {
         amount: "", currency: newExpenseCurrency(data?.value.selectedCurrency ?? null, (items ?? []).map((e) => e.currency), locale),
-        title: "", category: categories[0]?.key ?? OTHER_KEY, day: data ? newExpenseDay(data.value.month, today) : today,
+        title: "", category: categories[0]?.key ?? OTHER_KEY, day: data ? newExpenseDay(data.value.month, today) : today, fund: null,
       };
     setEditor({ target: expense?.id ?? NEW_EXPENSE, seed, draft: seed, attempted: false, open: true });
   }
@@ -878,13 +885,16 @@ export function ExpensesScreen({
         </div>
       </PullToRefresh>
       {editor && (
+        // Keyed by expense, as the goal sheet: another expense never inherits this one's state (ExpensesScreen.kt key(id)).
         <ExpenseEditorSheet
+          key={editor.target}
           open={editor.open}
           editing={editor.target !== NEW_EXPENSE}
           draft={editor.draft}
           dirty={!sameDraft(editor.draft, editor.seed)}
           currencies={data ? currencies(data.value) : []}
           categories={data?.value.categories ?? []}
+          funds={data?.value.funds ?? []}
           canAddCategory={data?.value.customCategories === true}
           onAddCategory={onAddCategory}
           today={today}
@@ -918,7 +928,6 @@ export function ExpensesScreen({
           month={data.value.month}
           budget={budget}
           categories={data.value.categories}
-          previous={data.value.previousTotals.find((p) => p.currency === budgetEditor.currency) ?? null}
           draft={budgetEditor.draft}
           onDraft={onBudgetDraft}
           dirty={!sameLimits(budgetEditor.draft, budgetEditor.seed)}
@@ -986,6 +995,7 @@ export function ExpensesScreen({
           onSave={onSaveGoal}
           onDelete={goalEditor.target !== NEW_GOAL ? () => onDeleteGoal(goalEditor.target) : null}
           deleteName={goalEditor.seed.name}
+          spent={spentShown(fundsData?.value.goals.find((g) => g.id === goalEditor.target))}
           onDismiss={onDismissGoal}
         />
       )}
@@ -1224,6 +1234,9 @@ function ExpenseRow({ expense, categories, separator, onOpen }: {
 }) {
   const { t, locale } = useT();
   const look = lookOf(expense.category, categories, t);
+  // The fund's name, or "from a fund" once its goal is gone (ExpensesScreen.kt fundMark).
+  const mark = expense.fund == null ? null
+    : expense.fund_name != null ? t("expenses_from_fund", expense.fund_name) : t("expenses_from_a_fund");
   return (
     <div className="relative">
       {separator && <Separator indent={TEXT_INDENT} />}
@@ -1239,6 +1252,10 @@ function ExpenseRow({ expense, categories, separator, onOpen }: {
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-title-small text-label">{expense.title}</span>
           <span className="truncate text-body-medium text-label2">{look.label}</span>
+          {/* Paid from a fund (spec §4.5, ruling 14): its own line, opening and closing as a reload changes it. */}
+          <AnimatedRow shown={mark !== null}>
+            {mark !== null && <span className="block truncate text-body-small text-tint">{mark}</span>}
+          </AnimatedRow>
         </span>
         <span className="shrink-0 text-title-small text-label">{formatMoney(expense.amount, expense.currency, locale)}</span>
       </button>
