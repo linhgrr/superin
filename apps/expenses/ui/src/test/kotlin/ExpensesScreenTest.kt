@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -1956,11 +1957,18 @@ class ExpensesScreenTest {
         }
         compose.onNodeWithText("Laptop").assertIsDisplayed()
 
-        // Deleted in chat: the row eases out, and a tap during its exit must not open a sheet for a gone fund.
+        // Deleted in chat: the data lands, and the row is no longer in the semantics tree, so no tap can reach it.
         compose.mainClock.autoAdvance = false
         funds = ScreenState.Data(fundsOf(listOf(RAINY)))
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText("Laptop").assertExists().performClick()
+        compose.onNodeWithText("Laptop").assertDoesNotExist()
+        // Frame by frame: a sheet that opened and was closed again a frame later (the gone-fund effect) would show
+        // in one of them, which a check after the clock settles would miss.
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+        }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
 

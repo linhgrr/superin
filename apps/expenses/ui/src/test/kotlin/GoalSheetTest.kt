@@ -115,7 +115,7 @@ class GoalSheetTest {
     }
 
     @Test
-    fun `From an account shows the account row, and with no account in the currency it says so`() {
+    fun `From an account shows the account row and hides the entries, and Manual brings them back`() {
         var latest: GoalDraft? = null
         val start = GoalDraft.new("USD").copy(name = "Nhà", target = "5000")
         compose.setContent { SheetUnderTest(start, accounts = listOf(VCB), onChange = { latest = it }) }

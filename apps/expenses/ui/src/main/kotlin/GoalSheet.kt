@@ -197,69 +197,72 @@ internal fun GoalSheet(
                     clearLabel = stringResource(R.string.expenses_goal_due_remove),
                 )
             }
-            CapsuleSegmentedControl(
-                listOf(
-                    stringResource(R.string.expenses_goal_source_manual),
-                    stringResource(R.string.expenses_goal_source_account),
-                ),
-                selectedIndex = if (draft.linked) 1 else 0,
-                onSelect = { onDraft(draft.withLinked(it == 1, accounts)) },
-                modifier = GoalEdge,
-                role = Role.RadioButton,
-            )
-            // From an account: the account row opens under the toggle (spec §4.6).
-            AnimatedVisibility(draft.linked, enter = Motion.rowEnter, exit = Motion.rowExit) {
-                InsetGroup {
-                    AccountField(
-                        selected = linkable.find { it.id == draft.accountId },
-                        options = linkable,
-                        onSelect = { onDraft(draft.copy(accountId = it.id)) },
-                    )
+            // No spacedBy: the blocks bring their own gap, so it opens and closes with them, not jumps.
+            Column(Modifier.fillMaxWidth()) {
+                CapsuleSegmentedControl(
+                    listOf(
+                        stringResource(R.string.expenses_goal_source_manual),
+                        stringResource(R.string.expenses_goal_source_account),
+                    ),
+                    selectedIndex = if (draft.linked) 1 else 0,
+                    onSelect = { onDraft(draft.withLinked(it == 1, accounts)) },
+                    modifier = GoalEdge,
+                    role = Role.RadioButton,
+                )
+                // From an account: the account row opens under the toggle (spec §4.6).
+                AnimatedVisibility(draft.linked, enter = Motion.rowEnter, exit = Motion.rowExit) {
+                    InsetGroup(Modifier.padding(top = Spacing.md)) {
+                        AccountField(
+                            selected = linkable.find { it.id == draft.accountId },
+                            options = linkable,
+                            onSelect = { onDraft(draft.copy(accountId = it.id)) },
+                        )
+                    }
                 }
-            }
-            // Manual: the contributions, which the server keeps but ignores while a link holds (spec §1.1).
-            AnimatedVisibility(!draft.linked, enter = Motion.rowEnter, exit = Motion.rowExit) {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Text(
-                        stringResource(R.string.expenses_goal_contributions),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = GoalEdge,
-                    )
-                    // The group grows and shrinks as rows come and go (spec §4.6).
-                    InsetGroup(Modifier.animateContentSize()) {
-                        draft.contributions.forEachIndexed { i, c ->
-                            val id = rowIds[i]
-                            // Keyed: a removal never moves a row's field state onto the next row.
-                            key(id) {
-                                ContributionSlot(
-                                    c,
-                                    index = i,
-                                    dates,
-                                    locale,
-                                    enteredAtOpen = id < openRows,
-                                    leaving = id in leaving,
-                                    onAmount = { onDraft(draft.withContribution(i, c.copy(amount = it))) },
-                                    onPickDate = { picking = i },
-                                    // The row leaves first; the draft loses it once it is gone.
-                                    onRemove = { leaving = leaving + id },
-                                    onGone = { index ->
-                                        onDraft(draft.withoutContribution(index))
-                                        rowKeys = rowIds.filterIndexed { n, _ -> n != index }
-                                        leaving = leaving - id
-                                    },
-                                )
+                // Manual: the contributions, which the server keeps but ignores while a link holds (spec §1.1).
+                AnimatedVisibility(!draft.linked, enter = Motion.rowEnter, exit = Motion.rowExit) {
+                    Column(Modifier.padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Text(
+                            stringResource(R.string.expenses_goal_contributions),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = GoalEdge,
+                        )
+                        // The group grows and shrinks as rows come and go (spec §4.6).
+                        InsetGroup(Modifier.animateContentSize()) {
+                            draft.contributions.forEachIndexed { i, c ->
+                                val id = rowIds[i]
+                                // Keyed: a removal never moves a row's field state onto the next row.
+                                key(id) {
+                                    ContributionSlot(
+                                        c,
+                                        index = i,
+                                        dates,
+                                        locale,
+                                        enteredAtOpen = id < openRows,
+                                        leaving = id in leaving,
+                                        onAmount = { onDraft(draft.withContribution(i, c.copy(amount = it))) },
+                                        onPickDate = { picking = i },
+                                        // The row leaves first; the draft loses it once it is gone.
+                                        onRemove = { leaving = leaving + id },
+                                        onGone = { index ->
+                                            onDraft(draft.withoutContribution(index))
+                                            rowKeys = rowIds.filterIndexed { n, _ -> n != index }
+                                            leaving = leaving - id
+                                        },
+                                    )
+                                }
                             }
+                            if (draft.contributions.isNotEmpty()) InsetSeparator()
+                            SettingsRow(
+                                "$PLUS " + stringResource(R.string.expenses_goal_put_in),
+                                onClick = { addRow(out = false) },
+                            )
+                            InsetSeparator()
+                            SettingsRow(
+                                "$MINUS " + stringResource(R.string.expenses_goal_take_out),
+                                onClick = { addRow(out = true) },
+                            )
                         }
-                        if (draft.contributions.isNotEmpty()) InsetSeparator()
-                        SettingsRow(
-                            "$PLUS " + stringResource(R.string.expenses_goal_put_in),
-                            onClick = { addRow(out = false) },
-                        )
-                        InsetSeparator()
-                        SettingsRow(
-                            "$MINUS " + stringResource(R.string.expenses_goal_take_out),
-                            onClick = { addRow(out = true) },
-                        )
                     }
                 }
             }

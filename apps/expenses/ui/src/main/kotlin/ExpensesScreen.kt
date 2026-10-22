@@ -22,9 +22,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -481,12 +483,16 @@ fun ExpensesScreen(
         newAccountCurrency(fundsLoaded?.goals?.firstOrNull()?.currency, loaded?.selectedCurrency, locale),
     )
 
+    // The goals as they are now: a row leaving the list still holds the handler it was composed with, whose own
+    // `fundsLoaded` is the list from before it left.
+    val liveGoals = rememberUpdatedState(fundsLoaded?.goals)
+
     /**
      * [goal]'s sheet, or a new goal's, which [start] may fill (the empty state's Tết). A goal the loaded view no longer
      * holds opens nothing: a row animating out keeps its old tap, as AssetsViewModel.repayLoan guards its Repaid.
      */
     fun openGoalSheet(goal: GoalOut?, start: GoalDraft? = null) {
-        if (goal != null && fundsLoaded?.goals?.none { it.id == goal.id } != false) return
+        if (goal != null && liveGoals.value?.none { it.id == goal.id } != false) return
         // Sheets never stack.
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -584,12 +590,13 @@ fun ExpensesScreen(
     // A card or a link asks for the Funds view (spec §4.4): show it, load it, and hold its goal until it has loaded.
     LaunchedEffect(openFunds) {
         val asked = openFunds ?: return@LaunchedEffect
-        // Sheets never stack: arriving on Funds closes whichever sheet is open.
+        // Sheets never stack: arriving on Funds closes whichever sheet is open, a goal's too (it may be another's).
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
         if (accountFor != null) closeAccount()
         if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
         view = ExpensesView.Funds
         onOpenFunds()
         pendingGoal = asked.goal
@@ -810,9 +817,9 @@ fun ExpensesScreen(
             }
         },
     ) { padding ->
-        // One list for all three views, as the Store's All | Installed (spec §4.6): the large title and the switch are fixed
-        // items that never move, and the switch changes only the items under them, which leave and arrive with
-        // rowMotion while the capsule glides. The pull refreshes the view on screen.
+        // One list for all three views, as the Store's All | Installed (spec §4.6): the large title and the switch
+        // are fixed items that never move, and the switch changes only the items under them, which leave and arrive
+        // with rowMotion while the capsule glides. The pull refreshes the view on screen.
         ExpensesViews(
             view = view,
             onView = { view = it },
@@ -1030,23 +1037,26 @@ fun ExpensesScreen(
     val goalId = goalFor
     val goalOpen = goalDraft
     if (goalId != null && goalOpen != null) {
-        GoalSheet(
-            editing = goalId != NEW_GOAL,
-            draft = goalOpen,
-            onDraft = { goalDraft = it },
-            dirty = goalOpen != goalSeed,
-            accounts = fundsLoaded?.accounts.orEmpty(),
-            // The funds' currencies, then the Spending view's, as the loan sheet offers them.
-            currencies = fundsLoaded?.goals.orEmpty().map { it.currency } + loaded?.currencies.orEmpty(),
-            today = today,
-            // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
-            error = if (goalAttempted) fundsData?.error else null,
-            // The sheet's draft less the contributions still leaving it, not the screen's own.
-            onSave = { saveGoal(goalId, it) },
-            onDelete = { deleteGoal(goalId) }.takeIf { goalId != NEW_GOAL },
-            deleteName = goalSeed?.name.orEmpty(),
-            onDismiss = ::closeGoal,
-        )
+        // Keyed by goal: another goal never inherits this one's rows, picker or delete prompt.
+        key(goalId) {
+            GoalSheet(
+                editing = goalId != NEW_GOAL,
+                draft = goalOpen,
+                onDraft = { goalDraft = it },
+                dirty = goalOpen != goalSeed,
+                accounts = fundsLoaded?.accounts.orEmpty(),
+                // The funds' currencies, then the Spending view's, as the loan sheet offers them.
+                currencies = fundsLoaded?.goals.orEmpty().map { it.currency } + loaded?.currencies.orEmpty(),
+                today = today,
+                // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+                error = if (goalAttempted) fundsData?.error else null,
+                // The sheet's draft less the contributions still leaving it, not the screen's own.
+                onSave = { saveGoal(goalId, it) },
+                onDelete = { deleteGoal(goalId) }.takeIf { goalId != NEW_GOAL },
+                deleteName = goalSeed?.name.orEmpty(),
+                onDismiss = ::closeGoal,
+            )
+        }
     }
 }
 
