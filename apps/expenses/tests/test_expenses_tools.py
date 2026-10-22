@@ -260,7 +260,7 @@ async def test_only_recent_expenses_decide_the_usual_currency(expenses_client, e
     assert (await _log(expenses_user, "ăn 12k"))["currency"] == "VND"
 
 
-async def test_eighteen_tools_registered(expenses_client):
+async def test_twenty_one_tools_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
     assert {
         "expenses.log",
@@ -281,6 +281,9 @@ async def test_eighteen_tools_registered(expenses_client):
         "expenses.lend",
         "expenses.repay",
         "expenses.loans",
+        "expenses.goal_create",
+        "expenses.goal_add",
+        "expenses.goals",
     } <= names
 
 
@@ -1100,3 +1103,212 @@ async def test_the_loan_tools_own_the_lending_sentences(expenses_client):
     assert schema["properties"]["amount"]["type"] == "string"
     assert set(t.expenses_repay.__tool__.params_schema["required"]) == {"person_or_id"}
     assert t.expenses_loans.__tool__.read_only and not t.expenses_lend.__tool__.read_only
+
+
+async def _fund(c, name: str, target: str = "10000000", **kw) -> dict:
+    out = await tools().expenses_goal_create(c, name, Decimal(target), currency="VND", currency_evidence="VND", **kw)
+    assert "error" not in out, out
+    return out
+
+
+async def test_goal_create_records_a_fund_in_the_named_currency_and_cards_it(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user, user_message="tạo quỹ mua laptop 20tr đồng trước Tết")
+    out = await t.expenses_goal_create(
+        c, "Laptop", Decimal("20000000"), currency="VND", currency_evidence="20tr đồng", due=date(2027, 2, 6)
+    )
+    card = out.pop("display")
+    # October to February, this month counted: five months of 4,000,000.
+    assert out == {
+        "id": out["id"],
+        "name": "Laptop",
+        "currency": "VND",
+        "progress": "0",
+        "target": "20000000",
+        "due": "2027-02-06",
+        "pace": {"per_month": "4000000", "months_left": 5},
+        "overdue_months": None,
+        "reached": False,
+        "account": None,
+    }
+    assert card == {
+        "app_id": "expenses",
+        "title": "Laptop",
+        "params": {
+            "goalId": out["id"],
+            "name": "Laptop",
+            "emoji": "",
+            "progress": "0",
+            "target": "20000000",
+            "currency": "VND",
+            "due": "2027-02-06",
+            "event": "goal_created",
+        },
+    }
+
+
+async def test_goal_create_follows_the_log_currency_rule_and_stops_at_the_cap(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user, user_message="tạo quỹ mua laptop 20tr")
+    assert await t.expenses_goal_create(c, "Laptop", Decimal("20000000")) == {"error": "ask_currency", "used": []}
+    await t.expenses_log(ctx(expenses_user), Decimal("40000"), "Phở", "food", "VND", "VND", date(2026, 10, 20))
+    out = await t.expenses_goal_create(c, "Laptop", Decimal("20000000"))
+    assert (out["currency"], out["currency_assumed"]) == ("VND", True)
+    monkeypatch.setattr(sys.modules["superin_apps.expenses.service.goals"], "GOAL_CAP", 1)
+    assert await t.expenses_goal_create(c, "Xe", Decimal("1"), "VND", "VND") == {"error": "goal_limit"}
+
+
+async def test_goal_create_links_an_asset_account_by_name_and_takes_its_currency(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("3000000"), "savings", None, "VND", "VND")
+    await t.expenses_account_create(c, "Visa", "debt", Decimal("100"), "credit_card", None, "USD", "USD")
+    out = await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), account="vcb tiet kiem")
+    assert (out["currency"], out["account"], out["progress"], "currency_assumed" in out) == (
+        "VND",
+        "VCB Tiết kiệm",
+        "3000000",
+        False,
+    )
+    assert out["display"]["params"]["progress"] == "3000000"
+    # Debts are no link: only asset accounts are matched or listed.
+    assert await t.expenses_goal_create(c, "Xe", Decimal("1"), account="Visa") == {
+        "error": "unknown_account",
+        "accounts": [{"name": "VCB Tiết kiệm", "currency": "VND"}],
+    }
+    # A currency the user named that is not the account's is refused, never converted.
+    named = await t.expenses_goal_create(
+        c, "Xe", Decimal("1"), currency="USD", currency_evidence="USD", account="VCB Tiết kiệm"
+    )
+    assert named == {"error": "goal_account"}
+    await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("1"), "savings", None, "VND", "VND")
+    two = await t.expenses_goal_create(c, "Xe", Decimal("1"), account="VCB Tiết kiệm")
+    assert two["error"] == "ambiguous_account" and len(two["accounts"]) == 2
+    by_id = await t.expenses_goal_create(c, "Xe", Decimal("1"), account=two["accounts"][1]["id"])
+    assert by_id["progress"] == "1"
+
+
+async def test_goal_add_puts_money_in_and_takes_it_out_and_never_overdraws(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    # No chat message: _fund's currency evidence "VND" is then judged on its own.
+    c = ctx(expenses_user)
+    await _fund(c, "Tết")
+    out = await t.expenses_goal_add(c, "quỹ tết", Decimal("2000000"), note="lương")
+    card = out.pop("display")
+    assert (out["progress"], out["reached"], out["pace"]) == ("2000000", False, None)
+    assert card["params"]["event"] == "goal_added" and card["params"]["progress"] == "2000000"
+    out = await t.expenses_goal_add(c, "Tet", Decimal("-500000"), date=date(2026, 10, 20))
+    assert out["progress"] == "1500000"
+    assert await t.expenses_goal_add(c, "Tết", Decimal("-1500001")) == {
+        "error": "goal_overdrawn",
+        "progress": "1500000",
+        "currency": "VND",
+    }
+    assert await t.expenses_goal_add(c, "Tết", Decimal("1"), date=date(2026, 10, 22)) == {"error": "future_date"}
+    assert await t.expenses_goal_add(c, "Tết", Decimal("1"), date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    no_zone = ctx(expenses_user, timezone=None)
+    assert await t.expenses_goal_add(no_zone, "Tết", Decimal("1")) == {"error": "timezone_unknown"}
+    assert (await t.expenses_goals(c))["goals"][0]["progress"] == "1500000"
+
+
+async def test_an_unknown_fund_lists_the_funds_two_ask_which_and_an_id_settles_it(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    first = await _fund(c, "Tết")
+    second = await _fund(c, "Tết", target="5000000")
+    unknown = await t.expenses_goal_add(c, "Laptop", Decimal("1"))
+    assert unknown["error"] == "unknown_goal" and [g["id"] for g in unknown["goals"]] == [first["id"], second["id"]]
+    two = await t.expenses_goal_add(c, "Tết", Decimal("1"))
+    assert two["error"] == "ambiguous_goal" and {g["target"] for g in two["goals"]} == {"10000000", "5000000"}
+    assert (await t.expenses_goal_add(c, second["id"], Decimal("1")))["progress"] == "1"
+    assert [g["progress"] for g in (await t.expenses_goals(c))["goals"]] == ["0", "1"]
+
+
+async def test_goal_add_to_a_linked_fund_names_its_account_and_balance_set(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "bank", None, "VND", "VND")
+    await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), account="VCB")
+    assert await t.expenses_goal_add(c, "Nhà", Decimal("1")) == {
+        "error": "linked_goal",
+        "account": "VCB",
+        "use": "expenses.balance_set",
+    }
+
+
+async def test_goals_lists_every_fund_compactly_in_the_views_order(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    assert await t.expenses_goals(c) == {"goals": []}
+    await _fund(c, "Laptop")
+    await _fund(c, "Tết", due=date(2027, 2, 6))
+    await _fund(c, "Xe", target="1")
+    await t.expenses_goal_add(c, "Xe", Decimal("1"))
+    rows = (await t.expenses_goals(c))["goals"]
+    assert [(g["name"], g["reached"]) for g in rows] == [("Tết", False), ("Laptop", False), ("Xe", True)]
+    assert set(rows[0]) == {
+        "id",
+        "name",
+        "currency",
+        "progress",
+        "target",
+        "due",
+        "pace",
+        "overdue_months",
+        "reached",
+        "account",
+    }
+    assert rows[0]["pace"] == {"per_month": "2000000", "months_left": 5}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("expenses_goal_create", {"name": " ", "target": "5"}),
+        ("expenses_goal_create", {"name": "x" * 41, "target": "5"}),
+        ("expenses_goal_create", {"name": "Tết", "target": "0"}),
+        ("expenses_goal_create", {"name": "Tết", "target": "1.234"}),
+        ("expenses_goal_add", {"goal": "Tết", "amount": "0"}),
+        ("expenses_goal_add", {"goal": "Tết", "amount": "-1.234"}),
+        ("expenses_goal_add", {"goal": "Tết", "amount": "5", "note": "x" * 101}),
+    ],
+)
+async def test_dispatch_refuses_a_bad_fund(expenses_client, expenses_user, tool, args):
+    result = await dispatch(getattr(tools(), tool).__tool__, ctx(expenses_user), args)
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"
+
+
+async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
+    t = tools()
+    create = t.expenses_goal_create.__tool__.description
+    assert '"tao quy mua laptop 20tr"' in create and "never create one" in create
+    add = t.expenses_goal_add.__tool__.description
+    for phrase in ('"de danh 2tr cho quy Tet"', '"rut 500k tu quy khan cap"', "linked_goal", "expenses.balance_set"):
+        assert phrase in add
+    assert "not an expense" in add and "goal_overdrawn" in add
+    goals = t.expenses_goals.__tool__.description
+    assert '"tiet kiem duoc bao nhieu roi"' in goals
+    log = t.expenses_log.__tool__.description
+    assert "Money put into or taken out of a fund is not an expense; use expenses.goal_add." in log
+    for text in (create, add, goals, log):
+        assert text.isascii()
+    assert set(t.expenses_goal_create.__tool__.params_schema["required"]) == {"name", "target"}
+    schema = t.expenses_goal_add.__tool__.params_schema
+    assert set(schema["required"]) == {"goal", "amount"}
+    assert schema["properties"]["amount"]["type"] == "string"
+    assert t.expenses_goals.__tool__.read_only and not t.expenses_goal_add.__tool__.read_only

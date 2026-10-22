@@ -120,13 +120,13 @@ function DuePill({ id, state }: { id: string; state: DueState }) {
   );
 }
 
-/** "Done (N)", opening and closing the settled rows (LoansView.kt DoneToggle); its chevron turns with it (spec §4.6). */
-export function DoneToggle({ count, open, onToggle }: { count: number; open: boolean; onToggle(): void }) {
-  const { t } = useT();
+/** "Done (N)" or "Reached (N)" (`label`), opening and closing its rows (LoansView.kt DoneToggle); its chevron turns
+ *  with it (spec §4.6). */
+export function DoneToggle({ label, open, onToggle }: { label: string; open: boolean; onToggle(): void }) {
   return (
     // aria-expanded is the web's own word for Kotlin's "Shown" / "Hidden" state description.
     <button type="button" onClick={onToggle} aria-expanded={open} className="mx-4 flex min-h-12 w-[calc(100%-2rem)] items-center px-4">
-      <span className="flex-1 text-start text-title-small text-label2">{t("expenses_loans_done", count)}</span>
+      <span className="flex-1 text-start text-title-small text-label2">{label}</span>
       <motion.span aria-hidden animate={{ rotate: open ? 180 : 0 }} transition={medium} className="grid text-label2">
         <Icon name="superin_ic_expand_more" />
       </motion.span>

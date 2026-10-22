@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -630,6 +632,90 @@ private fun NetWorthChatCardPreview() {
     }
 }
 
+internal enum class GoalEvent { Created, Added }
+
+/** What expenses.goal_create and expenses.goal_add put in their card (apps/expenses/service/tools.py `_goal_card`). */
+internal data class GoalCard(
+    val goalId: String,
+    val name: String,
+    // null: the card draws 🎯.
+    val emoji: String?,
+    val progress: String,
+    val target: String,
+    val currency: String,
+    // null without a due date.
+    val due: LocalDate?,
+    val event: GoalEvent,
+    val cardId: String?,
+)
+
+/** A goal card with every field readable, else null (and the AppEntry falls back to the default card). */
+internal fun goalCardOf(card: ChatCard): GoalCard? {
+    val p = card.params.orEmpty()
+    val event = when (p["event"]) {
+        "goal_created" -> GoalEvent.Created
+        "goal_added" -> GoalEvent.Added
+        else -> return null
+    }
+    fun text(key: String) = p[key]?.ifEmpty { null }
+    fun decimal(key: String) = text(key)?.takeIf { it.toBigDecimalOrNull() != null }
+    // "" is no emoji or no due date; both keys are always there (spec §5.2: exactly 8 params).
+    val emoji = p["emoji"] ?: return null
+    val due = when (val d = p["due"]) {
+        null -> return null
+        "" -> null
+        else -> runCatching { LocalDate.parse(d) }.getOrNull() ?: return null
+    }
+    return GoalCard(
+        goalId = text("goalId") ?: return null,
+        name = text("name") ?: return null,
+        emoji = emoji.ifEmpty { null },
+        progress = decimal("progress") ?: return null,
+        target = decimal("target")?.takeIf { BigDecimal(it).signum() > 0 } ?: return null,
+        currency = text("currency") ?: return null,
+        due = due,
+        event = event,
+        cardId = card.id,
+    )
+}
+
+/** The card's bar: progress over target, clamped to 0..1. Layout only, so a Float. */
+internal fun goalCardFill(card: GoalCard): Float =
+    BigDecimal(card.progress).divide(BigDecimal(card.target), MathContext.DECIMAL32).toFloat().coerceIn(0f, 1f)
+
+/**
+ * A fund after a chat write (spec §5.2): its emoji and name, "X / Y" and a bar. Open lands on the Funds view with the
+ * fund's sheet open. Nothing on it writes, so it has no ViewModel.
+ */
+@Composable
+internal fun GoalChatCard(card: GoalCard, onOpen: (() -> Unit)?) {
+    val locale = LocalConfiguration.current.locales[0]
+    val event = when (card.event) {
+        GoalEvent.Created -> R.string.expenses_card_goal_created
+        GoalEvent.Added -> R.string.expenses_card_goal_added
+    }
+    ActionCard(
+        icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
+        accent = EXPENSES_ACCENT,
+        appName = stringResource(R.string.expenses_title),
+        event = stringResource(event),
+        onClick = onOpen,
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_funds), open) } },
+    ) {
+        val title = (card.emoji ?: GOAL_GLYPH) + " " + card.name
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(
+                R.string.expenses_goal_progress,
+                formatMoney(card.progress, card.currency, locale),
+                formatMoney(card.target, card.currency, locale),
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        GoalBar(goalCardFill(card), SuperinTheme.colors.tint, Modifier.fillMaxWidth().padding(top = Spacing.xs))
+    }
+}
+
 @Preview(name = "Loan card, light", showBackground = true)
 @Composable
 private fun LoanChatCardLight() = LoanChatCardPreview()
@@ -649,6 +735,34 @@ private fun LoanChatCardPreview() {
             LoanChatCard(added.copy(remaining = "300000", event = LoanEvent.Repaid), onOpen = {})
             LoanChatCard(
                 added.copy(direction = BORROWED, person = "Lan", remaining = "0", event = LoanEvent.Repaid),
+                onOpen = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Goal card, light", showBackground = true)
+@Composable
+private fun GoalChatCardLight() = GoalChatCardPreview()
+
+@Preview(name = "Goal card, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun GoalChatCardDark() = GoalChatCardPreview()
+
+@Composable
+private fun GoalChatCardPreview() {
+    val created = GoalCard("g1", "Laptop", null, "0", "20000000", "VND", null, GoalEvent.Created, null)
+    SuperinTheme {
+        Column(Modifier.padding(Spacing.base)) {
+            GoalChatCard(created, onOpen = {})
+            GoalChatCard(
+                created.copy(
+                    name = "Tết",
+                    emoji = TET_GLYPH,
+                    progress = "3000000",
+                    target = "10000000",
+                    event = GoalEvent.Added,
+                ),
                 onOpen = {},
             )
         }

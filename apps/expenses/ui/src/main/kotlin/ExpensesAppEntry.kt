@@ -26,6 +26,9 @@ internal val NET_WORTH_EVENTS = setOf("net_worth", "account_created", "balance_s
 /** A loan card's own events (apps/expenses/service/tools.py `_loan_card`). */
 internal val LOAN_EVENTS = setOf("loan_added", "repaid")
 
+/** A goal card's own events (apps/expenses/service/tools.py `_goal_card`). */
+internal val GOAL_EVENTS = setOf("goal_created", "goal_added")
+
 /**
  * What opens the Assets view (spec §4.5, plan 1 deviation 1, plan 2 deviation 4): [account] an account whose sheet
  * opens once it is in the loaded view, [loan] a loan's, [currency] the currency the view's first open asks for (a
@@ -51,6 +54,20 @@ internal fun assetsTargetOf(params: Map<String, String>): AssetsTarget? {
         currency = params["currency"]?.ifEmpty { null },
         loan = loan,
     )
+}
+
+/**
+ * What opens the Funds view (spec §4.4): [goal] a goal whose sheet opens once it is in the loaded view. Public: the
+ * public [ExpensesRoute] takes it.
+ */
+data class FundsTarget(val goal: String?) : Serializable
+
+/** `view=funds`, a `goal` param, or a goal card's params (whose goal is its `goalId`); anything else opens nothing. */
+internal fun fundsTargetOf(params: Map<String, String>): FundsTarget? {
+    val goalCard = params["event"] in GOAL_EVENTS
+    val goal = params["goal"]?.ifEmpty { null } ?: params["goalId"]?.ifEmpty { null }?.takeIf { goalCard }
+    if (params["view"] != "funds" && goal == null) return null
+    return FundsTarget(goal)
 }
 
 /**
@@ -138,6 +155,9 @@ class ExpensesAppEntry : AppEntry {
         "expenses.lend" -> R.string.expenses_tool_lend
         "expenses.repay" -> R.string.expenses_tool_repay
         "expenses.loans" -> R.string.expenses_tool_loans
+        "expenses.goal_create" -> R.string.expenses_tool_goal_create
+        "expenses.goal_add" -> R.string.expenses_tool_goal_add
+        "expenses.goals" -> R.string.expenses_tool_goals
         else -> null
     }
 
@@ -220,11 +240,13 @@ class ExpensesAppEntry : AppEntry {
         val budget = if (expense == null) budgetCardOf(card) else null
         val netWorth = if (expense == null && budget == null) netWorthCardOf(card) else null
         val loan = if (expense == null && budget == null && netWorth == null) loanCardOf(card) else null
+        val goal = if (expense == null && budget == null && netWorth == null && loan == null) goalCardOf(card) else null
         when {
             expense != null -> ExpensesChatCardRoute(expense, platform, onOpen)
             budget != null -> BudgetChatCard(budget, LocalDate.now(), onOpen)
             netWorth != null -> NetWorthChatCard(netWorth, onOpen)
             loan != null -> LoanChatCard(loan, onOpen)
+            goal != null -> GoalChatCard(goal, onOpen)
             else -> DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
         }
     }
@@ -233,16 +255,18 @@ class ExpensesAppEntry : AppEntry {
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `expenseId` and `spentOn` are Expenses' own keys, set by its chat card
         // (apps/expenses/service/tools.py `_card`); `openBudget` by its budget card (`_budget_card`);
-        // `view`, `account` and `loan` by its links and its due push, and a net-worth or a loan card's own params open
-        // the Assets view too.
+        // `view`, `account`, `loan` and `goal` by its links and its due push, and a net-worth, a loan or a goal card's
+        // own params open the Assets or the Funds view too.
         // The platform never reads them.
         ExpensesRoute(
             viewModel { ExpensesViewModel(ExpensesApi(platform.http)) },
             viewModel { AssetsViewModel(ExpensesApi(platform.http)) },
+            viewModel { FundsViewModel(ExpensesApi(platform.http)) },
             editExpenseId = params["expenseId"],
             editMonth = params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
             openBudget = params["openBudget"],
             openAssets = assetsTargetOf(params),
+            openFunds = fundsTargetOf(params),
         )
     }
 }

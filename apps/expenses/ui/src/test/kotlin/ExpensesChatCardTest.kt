@@ -564,4 +564,65 @@ class ExpensesChatCardTest {
         compose.onNodeWithText(string(R.string.expenses_card_open_assets)).performClick()
         assertEquals(1, opened)
     }
+
+    @Test
+    fun `a goal card parses its params, and another Expenses card is not one`() {
+        val params = mapOf(
+            "goalId" to "g1",
+            "name" to "Tết",
+            "emoji" to "🧧",
+            "progress" to "2000000",
+            "target" to "10000000",
+            "currency" to "VND",
+            "due" to "2027-02-06",
+            "event" to "goal_added",
+        )
+        val card = ChatCard(appId = "expenses", title = "Tết", params = params, id = "c1")
+        assertEquals(
+            GoalCard(
+                "g1",
+                "Tết",
+                "🧧",
+                "2000000",
+                "10000000",
+                "VND",
+                LocalDate.of(2027, 2, 6),
+                GoalEvent.Added,
+                "c1",
+            ),
+            goalCardOf(card),
+        )
+        assertEquals(0.2f, goalCardFill(goalCardOf(card)!!), 0.0001f)
+        // No emoji, no due date: none on the card.
+        val bare = goalCardOf(card.copy(params = params + ("emoji" to "") + ("due" to "")))!!
+        assertNull(bare.emoji)
+        assertNull(bare.due)
+        for (key in params.keys) assertNull(key, goalCardOf(card.copy(params = params - key)))
+        assertNull(goalCardOf(card.copy(params = params + ("target" to "0"))))
+        assertNull(goalCardOf(card.copy(params = params + ("progress" to "lots"))))
+        assertNull(goalCardOf(card.copy(params = params + ("due" to "soon"))))
+        assertNull(goalCardOf(card.copy(params = params + ("event" to "repaid"))))
+        assertNull(goalCardOf(card.copy(params = null)))
+    }
+
+    @Test
+    fun `the goal card shows the fund, what is saved of what, and Open opens it`() {
+        val created = GoalCard("g1", "Laptop", null, "0", "2000", "USD", null, GoalEvent.Created, "c1")
+        val added = GoalCard("g2", "Trip", "🏖️", "300", "1200", "USD", null, GoalEvent.Added, "c2")
+        var opened = 0
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    GoalChatCard(created, onOpen = { opened++ })
+                    GoalChatCard(added, onOpen = null)
+                }
+            }
+        }
+
+        val texts =
+            listOf("Fund created", "🎯 Laptop", "$0.00 / $2,000.00", "Fund updated", "🏖️ Trip", "$300.00 / $1,200.00")
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_card_open_funds)).performClick()
+        assertEquals(1, opened)
+    }
 }

@@ -644,6 +644,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Goals */
+        get: operations["read_goals_v1_apps_expenses_goals_get"];
+        put?: never;
+        /** Add Goal */
+        post: operations["add_goal_v1_apps_expenses_goals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Goal */
+        put: operations["put_goal_v1_apps_expenses_goals__goal_id__put"];
+        post?: never;
+        /** Remove Goal */
+        delete: operations["remove_goal_v1_apps_expenses_goals__goal_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/goals/{goal_id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Contribute */
+        post: operations["contribute_v1_apps_expenses_goals__goal_id__add_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/goals/{goal_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Remove Goal */
+        post: operations["undo_remove_goal_v1_apps_expenses_goals__goal_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/habits/habits": {
         parameters: {
             query?: never;
@@ -1093,6 +1163,21 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * AddIn
+         * @description POST /goals/{id}/add (spec §3): one contribution more, + in or - out.
+         */
+        AddIn: {
+            /** Amount */
+            amount: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Note */
+            note: string | null;
+        };
+        /**
          * ApiErrorBody
          * @description The `error` object carried by every failure response.
          */
@@ -1302,6 +1387,22 @@ export interface components {
             clock?: ("12h" | "24h") | null;
             /** Client Message Id */
             client_message_id?: string | null;
+        };
+        /**
+         * Contribution
+         * @description Money put into an unlinked fund or taken out of it (spec §1.1): stored inside the goal, sent in GoalIn and
+         *     answered in GoalOut. Both a request and a response field: no default.
+         */
+        Contribution: {
+            /** Amount */
+            amount: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Note */
+            note: string | null;
         };
         /**
          * ConversationOut
@@ -1557,6 +1658,96 @@ export interface components {
             category?: string | null;
             /** Spent On */
             spent_on?: string | null;
+        };
+        /**
+         * GoalDeleted
+         * @description What DELETE /goals/{id} answers and the only body its restore takes (spec §3). Every field required: it is both
+         *     a response and a request body.
+         */
+        GoalDeleted: {
+            /** Id */
+            id: string;
+            goal: components["schemas"]["GoalOut"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * GoalIn
+         * @description POST /goals and PUT /goals/{id} (spec §3): the whole goal. Every field required, the nullable ones too: the
+         *     generated Kotlin leaves a defaulted property out of the body.
+         */
+        GoalIn: {
+            /** Name */
+            name: string;
+            /** Emoji */
+            emoji: string | null;
+            /** Currency */
+            currency: string;
+            /** Target */
+            target: string;
+            /** Due */
+            due: string | null;
+            /** Account Id */
+            account_id: string | null;
+            /** Contributions */
+            contributions: components["schemas"]["Contribution"][];
+        };
+        /**
+         * GoalOut
+         * @description Also inside GoalDeleted, a request body: no defaulted field. Everything from `account_name` on but
+         *     `contributions` is derived; a restore recomputes it.
+         */
+        GoalOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Emoji */
+            emoji: string | null;
+            /** Currency */
+            currency: string;
+            /** Target */
+            target: string;
+            /** Due */
+            due: string | null;
+            /** Account Id */
+            account_id: string | null;
+            /** Account Name */
+            account_name: string | null;
+            /** Contributions */
+            contributions: components["schemas"]["Contribution"][];
+            /** Progress */
+            progress: string;
+            /** Ratio */
+            ratio: string;
+            /** Reached */
+            reached: boolean;
+            pace: components["schemas"]["GoalPace"] | null;
+            /** Overdue Months */
+            overdue_months: number | null;
+        };
+        /**
+         * GoalPace
+         * @description What a dated, unreached goal must save each month to make its date (spec §2).
+         */
+        GoalPace: {
+            /** Per Month */
+            per_month: string;
+            /** Months Left */
+            months_left: number;
+        };
+        /**
+         * GoalsOut
+         * @description GET /goals (spec §3). Response only.
+         */
+        GoalsOut: {
+            /** Goals */
+            goals: components["schemas"]["GoalOut"][];
+            /** Accounts */
+            accounts: components["schemas"]["AccountOut"][];
         };
         /** GoogleSignInIn */
         GoogleSignInIn: {
@@ -3941,6 +4132,272 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoanOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_goals_v1_apps_expenses_goals_get: {
+        parameters: {
+            query?: {
+                today?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalsOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    add_goal_v1_apps_expenses_goals_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_goal_v1_apps_expenses_goals__goal_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_goal_v1_apps_expenses_goals__goal_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalDeleted"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    contribute_v1_apps_expenses_goals__goal_id__add_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_remove_goal_v1_apps_expenses_goals__goal_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalDeleted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalOut"];
                 };
             };
             /** @description Coded client error */

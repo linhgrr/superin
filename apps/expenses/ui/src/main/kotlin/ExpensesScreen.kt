@@ -22,9 +22,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -57,6 +59,10 @@ import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.GoalDeleted
+import com.superin.apps.expenses.generated.GoalIn
+import com.superin.apps.expenses.generated.GoalOut
+import com.superin.apps.expenses.generated.GoalsOut
 import com.superin.apps.expenses.generated.LoanDeleted
 import com.superin.apps.expenses.generated.LoanIn
 import com.superin.apps.expenses.generated.LoanOut
@@ -107,8 +113,11 @@ private const val NEW_ACCOUNT = ""
 /** The loan sheet's target while adding, as [NEW_EXPENSE]. */
 private const val NEW_LOAN = ""
 
-/** The two views under the large title (spec §4.1), in the switch's order. */
-internal enum class ExpensesView { Spending, Assets }
+/** The goal sheet's target while adding, as [NEW_EXPENSE]. */
+private const val NEW_GOAL = ""
+
+/** The three views under the large title (spec §4.1), in the switch's order. */
+internal enum class ExpensesView { Spending, Assets, Funds }
 
 /** The switch's place in the list, under the large title. */
 private const val SWITCH_INDEX = 1
@@ -131,15 +140,18 @@ private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
  * @param openBudget comes from the budget chat card: a currency whose budget editor opens once
  *   the month is loaded.
  * @param openAssets comes from a link or the net-worth card: the Assets view, perhaps an account's sheet.
+ * @param openFunds comes from a link or a goal card: the Funds view, perhaps a goal's sheet.
  */
 @Composable
 fun ExpensesRoute(
     vm: ExpensesViewModel,
     assetsVm: AssetsViewModel,
+    fundsVm: FundsViewModel,
     editExpenseId: String?,
     editMonth: YearMonth?,
     openBudget: String?,
     openAssets: AssetsTarget? = null,
+    openFunds: FundsTarget? = null,
 ) {
     // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
     // effect and saved, so recreating the Activity does not snap the user back to it.
@@ -153,6 +165,7 @@ fun ExpensesRoute(
     var pendingBudget by rememberSaveable(openBudget) { mutableStateOf(openBudget) }
     // The same for the Assets view: spent once, so a rotation leaves the user where they went.
     var pendingAssets by rememberSaveable(openAssets) { mutableStateOf(openAssets) }
+    var pendingFunds by rememberSaveable(openFunds) { mutableStateOf(openFunds) }
     ExpensesScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         today = LocalDate.now(),
@@ -191,6 +204,16 @@ fun ExpensesRoute(
         onDeleteLoan = assetsVm::deleteLoan,
         onRestoreLoan = assetsVm::restoreLoan,
         onAssetsErrorShown = assetsVm::errorShown,
+        funds = fundsVm.state.collectAsStateWithLifecycle().value,
+        openFunds = pendingFunds,
+        onOpenFundsConsumed = { pendingFunds = null },
+        onOpenFunds = fundsVm::open,
+        onRefreshFunds = fundsVm::refresh,
+        onCreateGoal = fundsVm::createGoal,
+        onSaveGoal = fundsVm::saveGoal,
+        onDeleteGoal = fundsVm::deleteGoal,
+        onRestoreGoal = fundsVm::restoreGoal,
+        onFundsErrorShown = fundsVm::errorShown,
     )
 }
 
@@ -219,6 +242,12 @@ fun ExpensesRoute(
  * @param onSaveLoan puts the whole loan; the one-tap Repaid's Undo sends the loan as it was through it too.
  * @param onRepayLoan the one-tap Repaid: all that remains, as of [today].
  * @param onDeleteLoan hands back what DELETE returned, which is what Undo sends to [onRestoreLoan].
+ * @param funds the Funds view's state, from its own ViewModel.
+ * @param openFunds the Funds view to show, and maybe a goal to open once it is loaded; the Screen calls
+ *   [onOpenFundsConsumed] when it has taken it.
+ * @param onOpenFunds the Funds view came on screen: it reloads quietly each time (deviation 11).
+ * @param onSaveGoal puts the whole goal, contributions included (deviation 4).
+ * @param onDeleteGoal hands back what DELETE returned, which is what Undo sends to [onRestoreGoal].
  */
 @Composable
 fun ExpensesScreen(
@@ -266,6 +295,16 @@ fun ExpensesScreen(
     onDeleteLoan: (String, (LoanDeleted) -> Unit) -> Unit,
     onRestoreLoan: (LoanDeleted) -> Unit,
     onAssetsErrorShown: () -> Unit,
+    funds: ScreenState<GoalsOut>,
+    openFunds: FundsTarget?,
+    onOpenFundsConsumed: () -> Unit,
+    onOpenFunds: () -> Unit,
+    onRefreshFunds: () -> Unit,
+    onCreateGoal: (GoalIn, () -> Unit) -> Unit,
+    onSaveGoal: (String, GoalIn, () -> Unit) -> Unit,
+    onDeleteGoal: (String, (GoalDeleted) -> Unit) -> Unit,
+    onRestoreGoal: (GoalDeleted) -> Unit,
+    onFundsErrorShown: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -311,6 +350,18 @@ fun ExpensesScreen(
     var doneOpen by rememberSaveable { mutableStateOf(false) }
     // A card's, a link's or a push's loan, held until the Assets view has loaded.
     var pendingLoan by rememberSaveable { mutableStateOf<String?>(null) }
+    val fundsData = funds as? ScreenState.Data
+    val fundsLoaded = fundsData?.value
+    // The goal sheet, as the loan sheet: which goal (NEW_GOAL while adding), what it opened with, what has been typed,
+    // and whether it tried a save or a delete.
+    var goalFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var goalSeed by rememberSaveable { mutableStateOf<GoalDraft?>(null) }
+    var goalDraft by rememberSaveable { mutableStateOf<GoalDraft?>(null) }
+    var goalAttempted by rememberSaveable(goalFor) { mutableStateOf(false) }
+    // Whether "Reached (N)" shows the reached funds; collapsed until the user opens it (spec §4.2).
+    var reachedOpen by rememberSaveable { mutableStateOf(false) }
+    // A card's or a link's goal, held until the Funds view has loaded.
+    var pendingGoal by rememberSaveable { mutableStateOf<String?>(null) }
     val inlineError = (target != null && actionAttempted) ||
         (managing && categoryAttempted) ||
         (budgetFor != null && budgetAttempted)
@@ -369,6 +420,14 @@ fun ExpensesScreen(
         if (loanAttempted) onAssetsErrorShown()
     }
 
+    // And for the goal sheet, whose failures are the Funds view's.
+    fun closeGoal() {
+        goalFor = null
+        goalSeed = null
+        goalDraft = null
+        if (goalAttempted) onFundsErrorShown()
+    }
+
     fun openBudgetEditor(currency: String) {
         val month = loaded ?: return
         val budget = month.budgets.find { it.currency == currency } ?: return
@@ -377,6 +436,7 @@ fun ExpensesScreen(
         if (managing) closeCategories()
         if (accountFor != null) closeAccount()
         if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
         val start = BudgetDraft.of(budget, month.categories)
         budgetFor = currency
         budgetSeed = start
@@ -389,6 +449,7 @@ fun ExpensesScreen(
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
         if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
         val start = account?.let { AccountDraft.of(it, today) } ?: AccountDraft.new(
             kind,
             newAccountCurrency(assetsLoaded?.currency, loaded?.selectedCurrency, locale),
@@ -407,6 +468,7 @@ fun ExpensesScreen(
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
         if (accountFor != null) closeAccount()
+        if (goalFor != null) closeGoal()
         val start = loan?.let(LoanDraft::of) ?: LoanDraft.new(
             newAccountCurrency(assetsLoaded?.currency, loaded?.selectedCurrency, locale),
             today,
@@ -416,6 +478,34 @@ fun ExpensesScreen(
         loanDraft = start
     }
 
+    // A new goal's currency: the funds' own first, else the Spending view's, else the locale's.
+    fun newGoal() = GoalDraft.new(
+        newAccountCurrency(fundsLoaded?.goals?.firstOrNull()?.currency, loaded?.selectedCurrency, locale),
+    )
+
+    // The goals as they are now: a row leaving the list still holds the handler it was composed with, whose own
+    // `fundsLoaded` is the list from before it left.
+    val liveGoals = rememberUpdatedState(fundsLoaded?.goals)
+
+    /**
+     * [goal]'s sheet, or a new goal's, which [start] may fill (the empty state's Tết). A goal the loaded view no longer
+     * holds opens nothing: a row animating out keeps its old tap, as AssetsViewModel.repayLoan guards its Repaid.
+     */
+    fun openGoalSheet(goal: GoalOut?, start: GoalDraft? = null) {
+        if (goal != null && liveGoals.value?.none { it.id == goal.id } != false) return
+        // Sheets never stack.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        if (accountFor != null) closeAccount()
+        if (loanFor != null) closeLoan()
+        val seedNow = goal?.let(GoalDraft::of) ?: newGoal()
+        goalFor = goal?.id ?: NEW_GOAL
+        // The empty state's Tết button opens a clean sheet: its fill is the seed, so dismissing asks nothing.
+        goalSeed = start ?: seedNow
+        goalDraft = start ?: seedNow
+    }
+
     LaunchedEffect(editExpenseId, items) {
         val expense = items?.find { it.id == editExpenseId } ?: return@LaunchedEffect
         // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor.
@@ -423,6 +513,7 @@ fun ExpensesScreen(
         if (budgetFor != null) closeBudget()
         if (accountFor != null) closeAccount()
         if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
         view = ExpensesView.Spending
         openEditor(expense)
         onEditConsumed()
@@ -452,6 +543,7 @@ fun ExpensesScreen(
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
+        if (goalFor != null) closeGoal()
         view = ExpensesView.Assets
         onOpenAssets(asked.currency)
         pendingAccount = asked.account
@@ -463,7 +555,12 @@ fun ExpensesScreen(
     // The key, not the live state: a card's effect may have changed the view before this one first runs.
     val shownView = view
     LaunchedEffect(shownView) {
-        if (shownView == ExpensesView.Assets) onOpenAssets(loaded?.selectedCurrency)
+        when (shownView) {
+            ExpensesView.Assets -> onOpenAssets(loaded?.selectedCurrency)
+            // Each time it shows, quietly over what stands: a balance set elsewhere moves a linked fund (deviation 11).
+            ExpensesView.Funds -> onOpenFunds()
+            ExpensesView.Spending -> Unit
+        }
     }
     // Spent once the view has loaded, found or not: an account gone since the link was made is ignored (spec §4.5).
     LaunchedEffect(pendingAccount, assetsLoaded?.accounts) {
@@ -489,6 +586,33 @@ fun ExpensesScreen(
     val openLoanId = loanFor?.takeIf { it != NEW_LOAN }
     val loanGone = openLoanId != null && assetsLoaded != null && assetsLoaded.loans.none { it.id == openLoanId }
     LaunchedEffect(loanGone) { if (loanGone) closeLoan() }
+
+    // A card or a link asks for the Funds view (spec §4.4): show it, load it, and hold its goal until it has loaded.
+    LaunchedEffect(openFunds) {
+        val asked = openFunds ?: return@LaunchedEffect
+        // Sheets never stack: arriving on Funds closes whichever sheet is open, a goal's too (it may be another's).
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        if (accountFor != null) closeAccount()
+        if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
+        view = ExpensesView.Funds
+        onOpenFunds()
+        pendingGoal = asked.goal
+        onOpenFundsConsumed()
+    }
+    // Spent once the view has loaded, found or not: a goal gone since the card was made is ignored (spec §4.4).
+    LaunchedEffect(pendingGoal, fundsLoaded?.goals) {
+        val id = pendingGoal ?: return@LaunchedEffect
+        val goals = fundsLoaded?.goals ?: return@LaunchedEffect
+        pendingGoal = null
+        goals.find { it.id == id }?.let { openGoalSheet(it) }
+    }
+    // A reload can drop the open goal (deleted in chat): the sheet closes, as the loan sheet does.
+    val openGoalId = goalFor?.takeIf { it != NEW_GOAL }
+    val goalGone = openGoalId != null && fundsLoaded != null && fundsLoaded.goals.none { it.id == openGoalId }
+    LaunchedEffect(goalGone) { if (goalGone) closeGoal() }
 
     // The one list both views share. A tap on the switch needs it on screen, so the title and the switch stay where
     // they are; a card or a link can change the view with the list scrolled past them, and the new view then starts
@@ -633,6 +757,32 @@ fun ExpensesScreen(
         }
     }
 
+    // Deleting a goal closes its sheet first, as deleting a loan does; Undo restores exactly what DELETE returned.
+    val goalDeletedText = stringResource(R.string.expenses_goal_deleted)
+    fun deleteGoal(id: String) {
+        goalAttempted = true
+        onDeleteGoal(id) { removed ->
+            closeGoal()
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(goalDeletedText, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onRestoreGoal(removed)
+            }
+        }
+    }
+
+    fun saveGoal(id: String, open: GoalDraft) {
+        goalAttempted = true
+        if (!open.isValid) return
+        when {
+            id == NEW_GOAL -> onCreateGoal(open.toInput()) { closeGoal() }
+            // Nothing that would be sent changed (a toggle there and back): nothing to send.
+            open.toInput() == goalSeed?.takeIf { it.isValid }?.toInput() -> closeGoal()
+            else -> onSaveGoal(id, open.toInput()) { closeGoal() }
+        }
+    }
+    val tetName = stringResource(R.string.expenses_goal_tet)
+
     // No imePadding: the accessory rides the keyboard by the union rule (spec §2). The scaffold
     // hosts the one snackbar, Undo and errors alike, above the accessory.
     SuperinScaffold(
@@ -641,40 +791,53 @@ fun ExpensesScreen(
             // The accessory follows the view (plan 1 deviation 8): its label cross-fades, and the outgoing one is
             // not spoken. Present from the start, enabled once its view has loaded.
             Crossfade(view, animationSpec = Motion.fast(), label = "accessory") { shown ->
-                if (shown == ExpensesView.Spending) {
-                    AccessoryButton(
+                when (shown) {
+                    ExpensesView.Spending -> AccessoryButton(
                         com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
                         label = stringResource(R.string.expenses_add),
                         onClick = { openEditor(null) },
                         modifier = Modifier.semanticsOnlyWhen(shown == view),
                         enabled = state is ScreenState.Data,
                     )
-                } else {
-                    AccessoryButton(
+                    ExpensesView.Assets -> AccessoryButton(
                         com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
                         label = stringResource(R.string.expenses_account_add),
                         onClick = { openAccountSheet(null) },
                         modifier = Modifier.semanticsOnlyWhen(shown == view),
                         enabled = assets is ScreenState.Data,
                     )
+                    ExpensesView.Funds -> AccessoryButton(
+                        com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                        label = stringResource(R.string.expenses_goal_new),
+                        onClick = { openGoalSheet(null) },
+                        modifier = Modifier.semanticsOnlyWhen(shown == view),
+                        enabled = funds is ScreenState.Data,
+                    )
                 }
             }
         },
     ) { padding ->
-        // One list for both views, as the Store's All | Installed (spec §4.6): the large title and the switch are fixed
-        // items that never move, and the switch changes only the items under them, which leave and arrive with
-        // rowMotion while the capsule glides. The pull refreshes the view on screen.
-        val spending = view == ExpensesView.Spending
+        // One list for all three views, as the Store's All | Installed (spec §4.6): the large title and the switch
+        // are fixed items that never move, and the switch changes only the items under them, which leave and arrive
+        // with rowMotion while the capsule glides. The pull refreshes the view on screen.
         ExpensesViews(
             view = view,
             onView = { view = it },
             padding = padding,
-            refreshing = if (spending) state.isRefreshing else assets.isRefreshing,
-            onRefresh = if (spending) onRefresh else onRefreshAssets,
+            refreshing = when (view) {
+                ExpensesView.Spending -> state.isRefreshing
+                ExpensesView.Assets -> assets.isRefreshing
+                ExpensesView.Funds -> funds.isRefreshing
+            },
+            onRefresh = when (view) {
+                ExpensesView.Spending -> onRefresh
+                ExpensesView.Assets -> onRefreshAssets
+                ExpensesView.Funds -> onRefreshFunds
+            },
             listState = listState,
         ) {
-            if (spending) {
-                spendingItems(
+            when (view) {
+                ExpensesView.Spending -> spendingItems(
                     state,
                     days,
                     today,
@@ -687,8 +850,7 @@ fun ExpensesScreen(
                     onManage = { managing = true },
                     onOpenBudget = ::openBudgetEditor,
                 )
-            } else {
-                assetsItems(
+                ExpensesView.Assets -> assetsItems(
                     assets,
                     today,
                     locale,
@@ -701,6 +863,18 @@ fun ExpensesScreen(
                     onOpenLoan = ::openLoanSheet,
                     onRepay = ::repay,
                     onAddLoan = { openLoanSheet(null) },
+                )
+                ExpensesView.Funds -> fundsItems(
+                    funds,
+                    today,
+                    locale,
+                    reachedOpen = reachedOpen,
+                    onRetry = onRefreshFunds,
+                    onOpen = { openGoalSheet(it) },
+                    onAdd = { openGoalSheet(null) },
+                    // Hidden after the Tết table's last date (deviation 14).
+                    onAddTet = newGoal().withTet(tetName, today)?.let { start -> { openGoalSheet(null, start) } },
+                    onToggleReached = { reachedOpen = !reachedOpen },
                 )
             }
         }
@@ -717,6 +891,13 @@ fun ExpensesScreen(
         snackbar,
         onShown = onAssetsErrorShown,
         onRetry = onRefreshAssets.takeIf { assetsData?.reloadFailed == true },
+    )
+    // The Funds view's failures share it too; one the goal sheet tried shows inside the sheet instead.
+    SuperinMessageSnackbar(
+        fundsData?.error.takeUnless { goalFor != null && goalAttempted },
+        snackbar,
+        onShown = onFundsErrorShown,
+        onRetry = onRefreshFunds.takeIf { fundsData?.reloadFailed == true },
     )
 
     val id = target
@@ -852,6 +1033,31 @@ fun ExpensesScreen(
             onDismiss = ::closeLoan,
         )
     }
+
+    val goalId = goalFor
+    val goalOpen = goalDraft
+    if (goalId != null && goalOpen != null) {
+        // Keyed by goal: another goal never inherits this one's rows, picker or delete prompt.
+        key(goalId) {
+            GoalSheet(
+                editing = goalId != NEW_GOAL,
+                draft = goalOpen,
+                onDraft = { goalDraft = it },
+                dirty = goalOpen != goalSeed,
+                accounts = fundsLoaded?.accounts.orEmpty(),
+                // The funds' currencies, then the Spending view's, as the loan sheet offers them.
+                currencies = fundsLoaded?.goals.orEmpty().map { it.currency } + loaded?.currencies.orEmpty(),
+                today = today,
+                // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+                error = if (goalAttempted) fundsData?.error else null,
+                // The sheet's draft less the contributions still leaving it, not the screen's own.
+                onSave = { saveGoal(goalId, it) },
+                onDelete = { deleteGoal(goalId) }.takeIf { goalId != NEW_GOAL },
+                deleteName = goalSeed?.name.orEmpty(),
+                onDismiss = ::closeGoal,
+            )
+        }
+    }
 }
 
 /**
@@ -977,11 +1183,15 @@ private fun ManageCategoriesRow(onManage: () -> Unit, modifier: Modifier = Modif
     }
 }
 
-/** "Spending | Assets" under the large title (spec §4.1): each view draws it with its own segment selected. */
+/** "Spending | Assets | Funds" under the large title (spec §4.1): each view draws it with its own segment selected. */
 @Composable
 internal fun ViewSwitch(view: ExpensesView, onView: (ExpensesView) -> Unit, modifier: Modifier = Modifier) {
     CapsuleSegmentedControl(
-        listOf(stringResource(R.string.expenses_view_spending), stringResource(R.string.expenses_view_assets)),
+        listOf(
+            stringResource(R.string.expenses_view_spending),
+            stringResource(R.string.expenses_view_assets),
+            stringResource(R.string.expenses_view_funds),
+        ),
         selectedIndex = view.ordinal,
         onSelect = { onView(ExpensesView.entries[it]) },
         modifier = modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
@@ -1388,6 +1598,16 @@ private fun ExpensesScreenPreview(
             onDeleteLoan = { _, _ -> },
             onRestoreLoan = {},
             onAssetsErrorShown = {},
+            funds = ScreenState.Loading,
+            openFunds = null,
+            onOpenFundsConsumed = {},
+            onOpenFunds = {},
+            onRefreshFunds = {},
+            onCreateGoal = { _, _ -> },
+            onSaveGoal = { _, _, _ -> },
+            onDeleteGoal = { _, _ -> },
+            onRestoreGoal = {},
+            onFundsErrorShown = {},
         )
     }
 }

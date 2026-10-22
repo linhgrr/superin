@@ -17,6 +17,17 @@ from .categories import (
     user_categories,
 )
 from .categories import plain as _plain
+from .goals import (
+    add_to_goal,
+    contributed,
+    create_goal,
+    find_goals,
+    goals_out,
+    order_goals,
+    resolve_account,
+    to_goal_out,
+    user_goals,
+)
 from .ledger import CurrencyNet, month_budgets, month_of, month_range, net_worth, previous_month, totals
 from .loans import create_loan, find_loans, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
@@ -36,11 +47,16 @@ from .models import (
     ExpenseCategory,
     ExpenseLoan,
     ExpenseTitle,
+    GoalIn,
+    GoalName,
+    GoalNote,
+    GoalOut,
     Limit,
     LoanIn,
     LoanNote,
     LoanPerson,
     Month,
+    SignedAmount,
     to_mongo,
     to_out,
 )
@@ -71,6 +87,7 @@ _NOT_A_BALANCE = " A remaining balance is not an expense; use expenses.balance_s
 _NOT_A_LOAN = (
     " Money lent to or borrowed from a person is not an expense; use expenses.lend, and expenses.repay for a repayment."
 )
+_NOT_A_FUND = " Money put into or taken out of a fund is not an expense; use expenses.goal_add."
 
 
 def _category_row(row: ExpenseCategory) -> dict:
@@ -200,7 +217,8 @@ async def _currency_or_ask(ctx: AppContext, currency: str | None, evidence: str 
     + _DAY
     + _CATEGORY
     + _NOT_A_BALANCE
-    + _NOT_A_LOAN,
+    + _NOT_A_LOAN
+    + _NOT_A_FUND,
 )
 async def expenses_log(
     ctx: AppContext,
@@ -808,6 +826,177 @@ async def expenses_loans(ctx: AppContext, person: LoanPerson | None = None, incl
     return {"loans": [_loan_row(r) for r in rows]}
 
 
+# Funds (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
+_GOAL_CREATE = (
+    "Create a fund the user saves toward: a target amount and, if they said one, the day they want it by"
+    ' ("tao quy mua laptop 20tr", "lap quy Tet 10tr", "start an emergency fund of $3000"). Only when the user asked'
+    " for a fund or agreed to one you proposed; never create one because a name was not found. It is not an"
+    " expense, and it moves no account's balance. name is the fund's name without the word fund (quy). target is a"
+    ' decimal string such as "20000000". due is the day they want it by, YYYY-MM-DD; leave it out when they named'
+    " none. account links the fund to one of the user's asset accounts, by its name or its id, so the fund's"
+    " progress is that account's balance; leave it out unless the user asked for it. With an account, the fund is in"
+    " the account's currency. The result unknown_account lists the asset accounts; ambiguous_account lists the"
+    " matches with their ids: ask which one, then call again with its id."
+)
+_GOAL_ADD = (
+    "Put money into one of the user's funds or take some out. A positive amount puts money in"
+    ' ("de danh 2tr cho quy Tet", "bo 500k vao quy khan cap", "put $100 in my laptop fund"); a negative one takes it'
+    ' out ("rut 500k tu quy khan cap", "take $50 out of the trip fund"). It is not an expense, and it moves no'
+    " account's balance. goal is the fund's name or its id from expenses.goals. amount is a decimal string in the"
+    ' fund\'s currency, such as "2000000" or "-500000". date is the user\'s local date, YYYY-MM-DD; never a future'
+    " date; leave it out for today. note is anything else they said about it; leave it out when there is nothing."
+    " The result unknown_goal lists the user's funds: ask which one they meant, or whether to create one with"
+    " expenses.goal_create -- never create one unasked. The result ambiguous_goal lists the matches with their ids:"
+    " ask which one, never guess, then call again with its id. The result linked_goal means the fund follows an"
+    " account's balance: use expenses.balance_set on that account instead. The result goal_overdrawn gives what the"
+    " fund holds: tell the user, never take out more."
+)
+_GOALS = (
+    "The user's funds and savings goals: each fund's progress toward its target, its due date, how much to save each"
+    " month to make it in time (pace), how many months it is overdue, whether it is reached, and the account it"
+    ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
+)
+
+
+def _goal_row(out: GoalOut) -> dict:
+    """A goal as every fund tool answers it (deviation 9): never the contributions, which can run to 500."""
+    return {
+        "id": out.id,
+        "name": out.name,
+        "currency": out.currency,
+        "progress": f"{out.progress:f}",
+        "target": f"{out.target:f}",
+        "due": None if out.due is None else out.due.isoformat(),
+        "pace": None
+        if out.pace is None
+        else {"per_month": f"{out.pace.per_month:f}", "months_left": out.pace.months_left},
+        "overdue_months": out.overdue_months,
+        "reached": out.reached,
+        "account": out.account_name,
+    }
+
+
+def _goal_card(out: GoalOut, event: str) -> dict:
+    # Spec §5.2: exactly these 8 params, "" for absent, read only by Expenses' own ChatCard. The title is the fund's
+    # name: data, not prose.
+    return {
+        "app_id": "expenses",
+        "title": out.name,
+        "params": {
+            "goalId": out.id,
+            "name": out.name,
+            "emoji": out.emoji or "",
+            "progress": f"{out.progress:f}",
+            "target": f"{out.target:f}",
+            "currency": out.currency,
+            "due": "" if out.due is None else out.due.isoformat(),
+            "event": event,
+        },
+    }
+
+
+async def _goal_now(ctx: AppContext, row) -> GoalOut:
+    # The tools date a pace by the user's local day (deviation 3); a read needs no zone.
+    return to_goal_out(row, await user_accounts(ctx), _net_today(ctx))
+
+
+@tool("expenses.goal_create", _GOAL_CREATE + _CURRENCY)
+async def expenses_goal_create(
+    ctx: AppContext,
+    name: GoalName,
+    target: Amount,
+    currency: Currency | None = None,
+    currency_evidence: str | None = None,
+    due: Day | None = None,
+    account: AccountName | None = None,
+) -> dict:
+    linked = None
+    named = True
+    if account is not None:
+        # Asset accounts only (deviation 8): a debt is no fund.
+        assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
+        found = find_accounts(assets, account)
+        if not found:
+            return {"error": "unknown_account", "accounts": [{"name": r.name, "currency": r.currency} for r in assets]}
+        if len(found) > 1:
+            return {
+                "error": "ambiguous_account",
+                "accounts": [
+                    {"id": str(r.id), "name": r.name, "currency": r.currency, "balance": f"{r.balance:f}"}
+                    for r in found
+                ],
+            }
+        linked = found[0]
+        # The account's currency, unless the user named another, which create_goal then refuses (goal_account).
+        typed = currency is not None and currency_evidence is not None
+        code = currency if typed and _names_currency(currency_evidence, ctx.user_message, currency) else linked.currency
+    else:
+        picked = await _currency_or_ask(ctx, currency, currency_evidence)
+        if isinstance(picked, dict):
+            return picked
+        code, named = picked
+    try:
+        row = await create_goal(
+            ctx,
+            GoalIn(
+                name=name,
+                emoji=None,
+                currency=code,
+                target=target,
+                due=due,
+                account_id=None if linked is None else str(linked.id),
+                contributions=[],
+            ),
+        )
+    except AppError as e:
+        return _error(e)
+    out = await _goal_now(ctx, row)
+    answer = _goal_row(out)
+    if not named:
+        answer["currency_assumed"] = True
+    answer["display"] = _goal_card(out, "goal_created")
+    return answer
+
+
+@tool("expenses.goal_add", _GOAL_ADD)
+async def expenses_goal_add(
+    ctx: AppContext, goal: GoalName, amount: SignedAmount, date: Day | None = None, note: GoalNote | None = None
+) -> dict:
+    rows = await user_goals(ctx)
+    accounts = await user_accounts(ctx)
+    today = _net_today(ctx)
+    found = find_goals(rows, goal)
+    if len(found) != 1:
+        listed = order_goals(found or rows, accounts)
+        return {
+            "error": "ambiguous_goal" if found else "unknown_goal",
+            "goals": [_goal_row(to_goal_out(r, accounts, today)) for r in listed],
+        }
+    row = found[0]
+    account = resolve_account(row, accounts)
+    if account is not None:
+        return {"error": "linked_goal", "account": account.name, "use": "expenses.balance_set"}
+    if date is not None and _is_future(ctx, date):
+        return {"error": "future_date"}
+    day = date or _today(ctx)
+    if day is None:
+        return {"error": "timezone_unknown"}
+    held = contributed(row)
+    if held + amount < 0:
+        return {"error": "goal_overdrawn", "progress": f"{held:f}", "currency": row.currency}
+    try:
+        row = await add_to_goal(ctx, row, amount, day, note)
+    except AppError as e:
+        return _error(e)
+    out = await _goal_now(ctx, row)
+    return _goal_row(out) | {"display": _goal_card(out, "goal_added")}
+
+
+@tool("expenses.goals", _GOALS, read_only=True)
+async def expenses_goals(ctx: AppContext) -> dict:
+    return {"goals": [_goal_row(g) for g in (await goals_out(ctx, _net_today(ctx))).goals]}
+
+
 TOOLS = [
     expenses_log,
     expenses_list,
@@ -827,4 +1016,7 @@ TOOLS = [
     expenses_lend,
     expenses_repay,
     expenses_loans,
+    expenses_goal_create,
+    expenses_goal_add,
+    expenses_goals,
 ]

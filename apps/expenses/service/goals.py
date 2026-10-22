@@ -1,0 +1,281 @@
+"""Funds and savings goals (spec §1.1, §2): a goal's progress is a linked asset account's balance, or the sum of the
+money the user recorded into it. Progress, ratio, pace and reached are derived when read, never stored, and so is
+whether the link still holds. Nothing here moves an account's balance or the net worth: a goal earmarks money the net
+worth already counts."""
+
+import re
+from datetime import UTC, date, datetime
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+
+from pydantic import ValidationError
+
+from server.sdk import AppContext, AppError
+
+from .accounts import check_day, to_account_out, user_accounts
+from .budgets import plain_amount
+from .categories import plain
+from .models import (
+    CONTRIBUTION_CAP,
+    GOAL_CAP,
+    Contribution,
+    ExpenseGoal,
+    GoalDeleted,
+    GoalIn,
+    GoalOut,
+    GoalPace,
+    GoalsOut,
+    to_mongo,
+)
+
+# ratio's places on the wire (spec §3).
+_RATIO_PLACES = Decimal("0.0001")
+# What a fund's name may carry around it that is not its name, once plain(): "quỹ Tết" is the fund "Tết" (deviation 7).
+_FUND_WORDS = re.compile(r"^quy\s+|\s+fund$")
+
+
+def _not_found() -> AppError:
+    return AppError("expenses_not_found", status_code=404)
+
+
+def resolve_account(goal, accounts: list):
+    """Spec §1.1's read-time resolution: the goal's account while it is still one of the user's asset accounts in the
+    goal's currency, else None, and the goal reads as unlinked. Deleting an account writes nothing here, so its Undo
+    relinks the goal."""
+    if goal.account_id is None:
+        return None
+    return next(
+        (a for a in accounts if str(a.id) == goal.account_id and a.kind == "asset" and a.currency == goal.currency),
+        None,
+    )
+
+
+def contributed(goal) -> Decimal:
+    """Σ contributions, each signed."""
+    return plain_amount(sum((c.amount for c in goal.contributions), Decimal(0)))
+
+
+def progress(goal, account) -> Decimal:
+    """Spec §2: a resolved account's balance, else Σ contributions."""
+    return account.balance if account is not None else contributed(goal)
+
+
+def ratio(have: Decimal, target: Decimal) -> Decimal:
+    """clamp(progress ÷ target, 0, 1), floored to 4 places (spec §2, §3, deviation 2): a bar never reads full before
+    the goal is reached."""
+    return min(max(have / target, Decimal(0)), Decimal(1)).quantize(_RATIO_PLACES, ROUND_FLOOR)
+
+
+def month_gap(start: date, end: date) -> int:
+    """Calendar months from start's month to end's: October to February is 4."""
+    return (end.year * 12 + end.month) - (start.year * 12 + start.month)
+
+
+def pace(target: Decimal, have: Decimal, due: date | None, today: date) -> GoalPace | None:
+    """Spec §2: a dated, unreached goal due today or later saves what is left over the months left, this month counted,
+    rounded up to the whole unit, which is 1 in every currency (deviation 2)."""
+    if due is None or have >= target or due < today:
+        return None
+    months_left = month_gap(today, due) + 1
+    per_month = ((target - have) / months_left).to_integral_value(ROUND_CEILING)
+    return GoalPace(per_month=plain_amount(per_month), months_left=months_left)
+
+
+def overdue_months(target: Decimal, have: Decimal, due: date | None, today: date) -> int | None:
+    """Spec §2: a dated, unreached goal past its date is at least one month overdue."""
+    if due is None or have >= target or due >= today:
+        return None
+    return max(1, month_gap(due, today))
+
+
+def is_reached(have: Decimal, target: Decimal) -> bool:
+    return have >= target
+
+
+def to_goal_out(row, accounts: list, today: date) -> GoalOut:
+    account = resolve_account(row, accounts)
+    have = progress(row, account)
+    return GoalOut(
+        id=str(row.id),
+        name=row.name,
+        emoji=row.emoji,
+        currency=row.currency,
+        target=row.target,
+        due=row.due,
+        account_id=None if account is None else str(account.id),
+        account_name=None if account is None else account.name,
+        contributions=row.contributions,
+        progress=have,
+        ratio=ratio(have, row.target),
+        reached=is_reached(have, row.target),
+        pace=pace(row.target, have, row.due, today),
+        overdue_months=overdue_months(row.target, have, row.due, today),
+    )
+
+
+def check_goal(body: GoalIn, accounts: list) -> None:
+    """Spec §1.1: every contribution dated as every write is, a link only to one of the user's asset accounts in the
+    goal's currency, and never more taken out than put in, counted at the end (a withdrawal dated before a deposit
+    logged later passes)."""
+    for c in body.contributions:
+        check_day(c.date)
+    if body.account_id is not None and resolve_account(body, accounts) is None:
+        raise AppError("expenses_goal_account", status_code=422)
+    if contributed(body) < 0:
+        raise AppError("expenses_goal_overdrawn", status_code=422)
+
+
+def _contributions(rows) -> list[dict]:
+    # Date order, stable, each amount plain and an empty note none: the stored list is what GoalOut answers.
+    return [
+        {"amount": plain_amount(c.amount), "date": c.date, "note": c.note or None}
+        for c in sorted(rows, key=lambda c: c.date)
+    ]
+
+
+def _fields(body: GoalIn) -> dict:
+    return {
+        "name": body.name,
+        "emoji": body.emoji,
+        "currency": body.currency,
+        "target": plain_amount(body.target),
+        "due": body.due,
+        "account_id": body.account_id,
+        "contributions": _contributions(body.contributions),
+    }
+
+
+async def user_goals(ctx: AppContext) -> list[ExpenseGoal]:
+    """Every goal of the user's, oldest first: at most GOAL_CAP."""
+    return await ctx.repo(ExpenseGoal).find().sort("created_at", "_id").to_list()
+
+
+def order_goals(rows: list, accounts: list) -> list:
+    """Spec §2's orders: open goals by due date, soonest first and undated last, ties oldest first; then reached ones,
+    newest first."""
+    reached = {str(r.id) for r in rows if is_reached(progress(r, resolve_account(r, accounts)), r.target)}
+    open_ = sorted(
+        (r for r in rows if str(r.id) not in reached),
+        key=lambda r: (r.due is None, r.due or date.max, r.created_at, str(r.id)),
+    )
+    done = sorted((r for r in rows if str(r.id) in reached), key=lambda r: (r.created_at, str(r.id)), reverse=True)
+    return open_ + done
+
+
+async def goals_out(ctx: AppContext, today: date) -> GoalsOut:
+    """GET /goals (spec §3): every goal in §2's order, and every asset account for the sheet's link picker."""
+    accounts = await user_accounts(ctx)
+    return GoalsOut(
+        goals=[to_goal_out(r, accounts, today) for r in order_goals(await user_goals(ctx), accounts)],
+        accounts=[to_account_out(a) for a in accounts if a.kind == "asset"],
+    )
+
+
+async def goal_out(ctx: AppContext, row: ExpenseGoal) -> GoalOut:
+    """One goal after a REST write, its pace dated by the server's UTC day (deviation 3): the clients reload the list
+    with their own day."""
+    return to_goal_out(row, await user_accounts(ctx), datetime.now(UTC).date())
+
+
+async def find_goal(ctx: AppContext, goal_id: str) -> ExpenseGoal:
+    row = await ctx.repo(ExpenseGoal).get(goal_id)
+    if row is None:
+        raise _not_found()
+    return row
+
+
+def _bare(name: str) -> str:
+    return _FUND_WORDS.sub("", plain(name))
+
+
+def find_goals(rows: list, text: str) -> list:
+    """A goal by its id, else every goal whose name matches ignoring case, accents, spacing, and a "quỹ" before it or a
+    "fund" after it (spec §5.1, deviation 7). Names are not unique, so this may be several."""
+    by_id = [r for r in rows if str(r.id) == text]
+    if by_id:
+        return by_id
+    wanted = _bare(text)
+    return [r for r in rows if _bare(r.name) == wanted]
+
+
+async def create_goal(ctx: AppContext, body: GoalIn) -> ExpenseGoal:
+    check_goal(body, await user_accounts(ctx))
+    if await ctx.repo(ExpenseGoal).count() >= GOAL_CAP:
+        raise AppError("expenses_goal_limit", status_code=409)
+    return await ctx.repo(ExpenseGoal).insert(**_fields(body))
+
+
+async def edit_goal(ctx: AppContext, goal_id: str, body: GoalIn) -> ExpenseGoal:
+    """PUT: the whole goal (spec §3). The currency is fixed at creation; linking or unlinking keeps the contributions
+    the body carries."""
+    row = await find_goal(ctx, goal_id)
+    if body.currency != row.currency:
+        raise AppError("expenses_goal_currency", status_code=422)
+    check_goal(body, await user_accounts(ctx))
+    updated = await ctx.repo(ExpenseGoal).update(goal_id, to_mongo(_fields(body)))
+    if updated is None:
+        raise _not_found()  # deleted meanwhile
+    return updated
+
+
+async def add_to_goal(ctx: AppContext, row: ExpenseGoal, amount: Decimal, day: date, note: str | None) -> ExpenseGoal:
+    """One contribution more (spec §3): expenses.goal_add's write. A linked goal's progress is its account's balance, so
+    nothing is recorded into it while the link resolves (deviation 5).
+
+    ponytail: read, then `$set` the whole list, as loans.repay. pydantic_ai runs one reply's tool calls concurrently
+    (server/agent/registry.py never sets `sequential`), so two goal_add calls on the same fund in one turn can both
+    read and both `$set`, losing one contribution while both report success (and passing the overdraw check together).
+    The later fix is an atomic `$push` in the SDK, or `sequential=True` on the tool.
+    """
+    check_day(day)
+    if resolve_account(row, await user_accounts(ctx)) is not None:
+        raise AppError("expenses_goal_linked", status_code=409)
+    if len(row.contributions) >= CONTRIBUTION_CAP:
+        raise AppError("expenses_contributions_full", status_code=409)
+    if contributed(row) + amount < 0:
+        raise AppError("expenses_goal_overdrawn", status_code=422)
+    listed = [*row.contributions, Contribution(amount=amount, date=day, note=note or None)]
+    updated = await ctx.repo(ExpenseGoal).update(str(row.id), to_mongo({"contributions": _contributions(listed)}))
+    if updated is None:
+        raise _not_found()
+    return updated
+
+
+async def delete_goal(ctx: AppContext, goal_id: str) -> GoalDeleted:
+    # The answer is built before anything is deleted: should it fail, the goal stays.
+    row = await find_goal(ctx, goal_id)
+    out = GoalDeleted(id=str(row.id), goal=await goal_out(ctx, row), created_at=row.created_at)
+    if await ctx.repo(ExpenseGoal).delete(goal_id) is None:
+        raise _not_found()  # deleted meanwhile
+    return out
+
+
+async def restore_goal(ctx: AppContext, goal_id: str, body: GoalDeleted) -> ExpenseGoal:
+    if body.id != goal_id or body.goal.id != goal_id:
+        raise _not_found()
+    g = body.goal
+    # The body is the client's word: check all of it before restore() claims the one-time marker, so a rejected body
+    # leaves the Undo usable.
+    try:
+        fields = GoalIn(
+            name=g.name,
+            emoji=g.emoji,
+            currency=g.currency,
+            target=g.target,
+            due=g.due,
+            account_id=g.account_id,
+            contributions=g.contributions,
+        )
+    except ValidationError:
+        raise _not_found() from None
+    accounts = await user_accounts(ctx)
+    # A link whose account has gone since the delete comes back unlinked: the Undo is the fund's (deviation 6).
+    if fields.account_id is not None and resolve_account(fields, accounts) is None:
+        fields = fields.model_copy(update={"account_id": None})
+    check_goal(fields, accounts)
+    if await ctx.repo(ExpenseGoal).count() >= GOAL_CAP:
+        raise AppError("expenses_goal_limit", status_code=409)
+    # ScopedRepo.restore brings back only a goal this user deleted, once (wave-2 §1.4).
+    row = await ctx.repo(ExpenseGoal).restore(goal_id, **_fields(fields), created_at=body.created_at)
+    if row is None:
+        raise _not_found()
+    return row

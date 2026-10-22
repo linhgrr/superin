@@ -28,6 +28,7 @@ from .categories import (
     update_category,
     user_categories,
 )
+from .goals import add_to_goal, create_goal, delete_goal, edit_goal, find_goal, goal_out, goals_out, restore_goal
 from .ledger import assets_out, month_budgets, month_range, previous_month, totals
 from .loans import create_loan, delete_loan, edit_loan, find_loan, repay, restore_loan, to_loan_out
 from .models import (
@@ -36,6 +37,7 @@ from .models import (
     AccountEdit,
     AccountIn,
     AccountOut,
+    AddIn,
     AssetsOut,
     BalanceIn,
     BudgetIn,
@@ -48,6 +50,10 @@ from .models import (
     ExpenseMonth,
     ExpenseOut,
     ExpenseUpdate,
+    GoalDeleted,
+    GoalIn,
+    GoalOut,
+    GoalsOut,
     LoanDeleted,
     LoanIn,
     LoanOut,
@@ -66,6 +72,7 @@ MonthQuery = Annotated[str, Query(pattern=MONTH_PATTERN)]
 CurrencyPath = Annotated[str, Path(pattern=r"^[A-Z]{3}$")]
 AccountId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 LoanId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
+GoalId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 CurrencyQuery = Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")]
 
 
@@ -248,3 +255,38 @@ async def remove_loan(loan_id: LoanId, ctx: AppContext = Ctx) -> LoanDeleted:
 @router.post("/loans/{loan_id}/restore", response_model=LoanOut)
 async def undo_remove_loan(loan_id: LoanId, body: LoanDeleted, ctx: AppContext = Ctx) -> LoanOut:
     return to_loan_out(await restore_loan(ctx, loan_id, body))
+
+
+@router.get("/goals", response_model=GoalsOut)
+async def read_goals(ctx: AppContext = Ctx, today: date | None = None) -> GoalsOut:
+    # `today` dates the pace and the overdue months; without one the server's UTC date stands in.
+    _check_today(today)
+    return await goals_out(ctx, today or datetime.now(UTC).date())
+
+
+@router.post("/goals", response_model=GoalOut, status_code=201)
+async def add_goal(body: GoalIn, ctx: AppContext = Ctx) -> GoalOut:
+    return await goal_out(ctx, await create_goal(ctx, body))
+
+
+@router.put("/goals/{goal_id}", response_model=GoalOut)
+async def put_goal(goal_id: GoalId, body: GoalIn, ctx: AppContext = Ctx) -> GoalOut:
+    # The whole goal, contributions included: the sheet's Save (deviation 4).
+    return await goal_out(ctx, await edit_goal(ctx, goal_id, body))
+
+
+@router.post("/goals/{goal_id}/add", response_model=GoalOut)
+async def contribute(goal_id: GoalId, body: AddIn, ctx: AppContext = Ctx) -> GoalOut:
+    row = await find_goal(ctx, goal_id)
+    return await goal_out(ctx, await add_to_goal(ctx, row, body.amount, body.date, body.note))
+
+
+@router.delete("/goals/{goal_id}", response_model=GoalDeleted)
+async def remove_goal(goal_id: GoalId, ctx: AppContext = Ctx) -> GoalDeleted:
+    # The goal with its contributions: the only body /restore takes (spec §3).
+    return await delete_goal(ctx, goal_id)
+
+
+@router.post("/goals/{goal_id}/restore", response_model=GoalOut)
+async def undo_remove_goal(goal_id: GoalId, body: GoalDeleted, ctx: AppContext = Ctx) -> GoalOut:
+    return await goal_out(ctx, await restore_goal(ctx, goal_id, body))

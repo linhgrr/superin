@@ -28,19 +28,24 @@ import { BudgetCategoryCard, BudgetHero, CategoryBarRow } from "./BudgetViews";
 import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
 import {
   createExpensesApi, type AccountOut, type AssetsOut, type BudgetIn, type CategoryDeleted, type CategoryIn, type CategoryOut,
-  type CurrencyBudget, type CurrencyTotal, type Expense, type LoanOut,
+  type CurrencyBudget, type CurrencyTotal, type Expense, type GoalOut, type GoalsOut, type LoanOut,
 } from "./expensesApi";
 import {
   canGoNext, currencies, ExpensesController, isCurrentMonth, previousTotal, selectedBudget, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
+import { FundsController } from "./FundsController";
+import { fundsItems } from "./FundsView";
+import { GoalSheet } from "./GoalSheet";
 import { LoanSheet } from "./LoanSheet";
 import {
   ASSET, accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, assetsTargetOf, newAccountCurrency, type AccountDraft,
   budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
-  draftValid, formatMoney, lookOf, loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid, loanToInput, monthInSentence,
-  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, type BudgetDraft, type ExpenseDraft, type LoanDraft,
+  draftValid, formatMoney, fundsTargetOf, goalDraftNew, goalDraftOf, goalDraftToInput, goalDraftValid, goalDraftWithTet, lookOf,
+  loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid, loanToInput, monthInSentence,
+  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, type BudgetDraft, type ExpenseDraft, type GoalDraft,
+  type LoanDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
@@ -101,6 +106,19 @@ const sameLoanDraft = (a: LoanDraft, b: LoanDraft) =>
   a.direction === b.direction && a.person === b.person && a.amount === b.amount && a.currency === b.currency && a.date === b.date
   && a.due === b.due && a.note === b.note && a.repayments.length === b.repayments.length
   && a.repayments.every((r, i) => r.amount === b.repayments[i].amount && r.date === b.repayments[i].date);
+
+/** The goal sheet's target while adding (ExpensesScreen.kt NEW_GOAL), as NEW_EXPENSE. */
+const NEW_GOAL = "";
+
+/**
+ * The goal sheet (ExpensesScreen.kt's `goalFor`, `goalSeed`, `goalDraft` and `goalAttempted`): which goal (NEW_GOAL to
+ * add), the fields it opened with, what has been typed since, and whether Save or Delete was tried in it. Closing keeps
+ * it with `open` false, so the sheet slides out still showing its fields.
+ */
+export type GoalEditor = { target: string; seed: GoalDraft; draft: GoalDraft; attempted: boolean; open: boolean };
+
+// A draft is plain data: two are the same when every field is.
+const sameGoalDraft = (a: GoalDraft, b: GoalDraft) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
@@ -173,13 +191,23 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const assets = useControllerState(a);
   const assetsData = assets.kind === "data" ? assets : null;
   const [target] = useState(() => assetsTargetOf(params));
-  const [view, setView] = useState<ExpensesView>(target ? "assets" : "spending");
+  // A goal card or a funds link opens on Funds (spec §4.4), held as Assets' target is.
+  const [fundsTarget] = useState(() => fundsTargetOf(params));
+  const [view, setView] = useState<ExpensesView>(target ? "assets" : fundsTarget ? "funds" : "spending");
   // The view loads when it shows (ExpensesScreen.kt LaunchedEffect(view)). Its first open asks for a card's currency
   // (none for a plain link: the server's first), else the Spending view's; a later one keeps the view's own.
   const onAssetsShown = useEffectEvent(() => a.open(target ? target.currency : (data?.value.selectedCurrency ?? null)));
   useEffect(() => {
     if (view === "assets") onAssetsShown();
   }, [view]);
+  // The Funds view (FundsViewModel): its own controller. Each time it shows it opens, which reloads quietly over the
+  // standing list (deviation 11).
+  const f = usePluginController(() => new FundsController(createExpensesApi(platform.http)));
+  const funds = useControllerState(f);
+  const fundsData = funds.kind === "data" ? funds : null;
+  useEffect(() => {
+    if (view === "funds") f.open();
+  }, [view, f]);
 
   // The account sheet, as the other sheets: closed with `open` false so it slides out still showing its fields.
   const [accountEditor, setAccountEditor] = useState<AccountEditor | null>(null);
@@ -207,6 +235,20 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   }, [loanAttempted]);
   // Whether "Done (N)" shows the settled loans; collapsed until the user opens it (spec §4.2).
   const [doneOpen, setDoneOpen] = useState(false);
+  // The goal sheet, as the loan sheet: closed with `open` false so it slides out still showing its fields.
+  const [goalEditor, setGoalEditor] = useState<GoalEditor | null>(null);
+  const goalOpen = goalEditor?.open === true;
+  const goalAttempted = goalOpen && goalEditor.attempted;
+  // One a render closes (another sheet opening, its goal gone) forgets its attempt's failure here.
+  const goalAttemptedNow = useRef(false);
+  useEffect(() => {
+    if (!goalOpen && goalAttemptedNow.current) f.errorShown();
+  }, [goalOpen, f]);
+  useEffect(() => {
+    goalAttemptedNow.current = goalAttempted;
+  }, [goalAttempted]);
+  // Whether "Reached (N)" shows the reached funds; collapsed until the user opens it (spec §4.2).
+  const [reachedOpen, setReachedOpen] = useState(false);
 
   // Sheets never stack. Only state is set here, so a render may call it; the effects above forget a closed sheet's
   // attempt.
@@ -216,6 +258,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setCategoryAttempted(false);
     setBudgetEditor((b) => b && { ...b, open: false });
     setLoanEditor((x) => x && { ...x, open: false });
+    setGoalEditor((x) => x && { ...x, open: false });
     const seed = account
       ? accountDraftOf(account, today)
       : accountDraftNew(kind, newAccountCurrency(assetsData?.value.currency ?? null, data?.value.selectedCurrency ?? null, locale), today);
@@ -233,6 +276,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setCategoryAttempted(false);
     setBudgetEditor((b) => b && { ...b, open: false });
     setAccountEditor((x) => x && { ...x, open: false });
+    setGoalEditor((x) => x && { ...x, open: false });
     const seed = loan
       ? loanDraftOf(loan)
       : loanDraftNew(newAccountCurrency(assetsData?.value.currency ?? null, data?.value.selectedCurrency ?? null, locale), today);
@@ -241,6 +285,37 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const closeLoan = (attempted: boolean) => {
     if (attempted) a.errorShown();
     setLoanEditor((x) => x && { ...x, open: false });
+  };
+  /**
+   * `goal`'s sheet, or a new goal's, which `start` may fill (the empty state's Tết). Sheets never stack. Only state is
+   * set here, so a render may call it.
+   */
+  function openGoalSheet(goal: GoalOut | null, start: GoalDraft | null = null) {
+    setEditor((e) => e && { ...e, open: false });
+    setManaging(false);
+    setCategoryAttempted(false);
+    setBudgetEditor((b) => b && { ...b, open: false });
+    setAccountEditor((x) => x && { ...x, open: false });
+    setLoanEditor((x) => x && { ...x, open: false });
+    const seed = goal ? goalDraftOf(goal) : newGoal();
+    // The empty state's Tết button opens a clean sheet: its fill is the seed, so dismissing asks nothing.
+    setGoalEditor({ target: goal?.id ?? NEW_GOAL, seed: start ?? seed, draft: start ?? seed, attempted: false, open: true });
+  }
+  // A row's tap. A row animating out keeps the handler it rendered with, so the goal is looked up in the controller's
+  // state as it is now, never in a list the row captured: one the loaded view no longer holds opens nothing, as
+  // AssetsController.repayLoan guards its Repaid.
+  function openLoadedGoal(goal: GoalOut) {
+    const now = f.getState();
+    const live = now.kind === "data" ? now.value.goals.find((g) => g.id === goal.id) : undefined;
+    if (live) openGoalSheet(live);
+  }
+  // A new goal's currency: the funds' own first, else the Spending view's, else the locale's.
+  function newGoal(): GoalDraft {
+    return goalDraftNew(newAccountCurrency(fundsData?.value.goals[0]?.currency ?? null, data?.value.selectedCurrency ?? null, locale));
+  }
+  const closeGoal = (attempted: boolean) => {
+    if (attempted) f.errorShown();
+    setGoalEditor((x) => x && { ...x, open: false });
   };
 
   // A card's or a link's account opens once the view has loaded, found or not: one gone since is ignored (spec §4.5).
@@ -267,6 +342,17 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   }
   if (loanOpen && loanEditor.target !== NEW_LOAN && assetsData && !assetsData.value.loans.some((x) => x.id === loanEditor.target)) {
     setLoanEditor({ ...loanEditor, open: false });
+  }
+  // The same for a goal (spec §4.4): a card's or a link's opens once the view has loaded, and replaces whichever sheet is
+  // open; one gone since is ignored, and a reload that drops the open one closes its sheet.
+  const [pendingGoal, setPendingGoal] = useState<string | null>(fundsTarget?.goal ?? null);
+  if (pendingGoal !== null && fundsData) {
+    setPendingGoal(null);
+    const found = fundsData.value.goals.find((g) => g.id === pendingGoal);
+    if (found) openGoalSheet(found);
+  }
+  if (goalOpen && goalEditor.target !== NEW_GOAL && fundsData && !fundsData.value.goals.some((g) => g.id === goalEditor.target)) {
+    setGoalEditor({ ...goalEditor, open: false });
   }
 
   function openEditor(expense: Expense | null) {
@@ -307,6 +393,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     if (managing) closeCategories();
     if (accountOpen) closeAccount(accountAttempted);
     if (loanOpen) closeLoan(loanAttempted);
+    if (goalOpen) closeGoal(goalAttempted);
     const seed = budgetDraftOf(budget, month.categories);
     setBudgetEditor({ currency, budget, seed, draft: seed, attempted: false, open: true });
   }
@@ -321,6 +408,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setView("spending");
     if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
     if (loanOpen) setLoanEditor({ ...loanEditor, open: false });
+    if (goalOpen) setGoalEditor({ ...goalEditor, open: false });
     // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor (an attempt's failure is
     // forgotten above).
     setManaging(false);
@@ -341,6 +429,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setView("spending");
     if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
     if (loanOpen) setLoanEditor({ ...loanEditor, open: false });
+    if (goalOpen) setGoalEditor({ ...goalEditor, open: false });
     setCardCurrency(budgetArrived.currency);
     // Sheets never stack: the budget editor replaces whichever one is open (the categories sheet's and the expense
     // editor's attempts are forgotten above).
@@ -375,6 +464,13 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     reloadFailed: assetsData?.reloadFailed === true,
     onRetry: () => a.refresh(),
     onErrorShown: () => a.errorShown(),
+  });
+  // The Funds view's failures share it too; one the goal sheet tried shows inside the sheet instead.
+  useErrorSnackbar({
+    error: goalAttempted ? undefined : fundsData?.error,
+    reloadFailed: fundsData?.reloadFailed === true,
+    onRetry: () => f.refresh(),
+    onErrorShown: () => f.errorShown(),
   });
 
   const save = () => {
@@ -502,6 +598,27 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       });
     });
   };
+  // The whole goal (deviation 4); closed only once the write landed. Nothing that would be sent changed: no request.
+  const saveGoal = () => {
+    if (!goalEditor) return;
+    const { target: id, draft, seed } = goalEditor;
+    setGoalEditor({ ...goalEditor, attempted: true });
+    if (!goalDraftValid(draft)) return;
+    const input = goalDraftToInput(draft);
+    if (id === NEW_GOAL) f.createGoal(input, () => closeGoal(true));
+    else if (goalDraftValid(seed) && JSON.stringify(input) === JSON.stringify(goalDraftToInput(seed))) closeGoal(true);
+    else f.saveGoal(id, input, () => closeGoal(true));
+  };
+  // The sheet closes once DELETE succeeds; Undo restores exactly what DELETE returned, contributions included.
+  const removeGoal = (id: string) => {
+    setGoalEditor((x) => x && { ...x, attempted: true });
+    f.deleteGoal(id, (deleted) => {
+      closeGoal(true);
+      snackbar.show({ text: t("expenses_goal_deleted"), action: { label: t("expenses_undo"), onClick: () => f.restoreGoal(deleted) }, long: true });
+    });
+  };
+  // Hidden after the Tết table's last date (deviation 14).
+  const tetStart = goalDraftWithTet(newGoal(), t("expenses_goal_tet"), today);
   return (
     <ExpensesScreen
       state={state}
@@ -573,6 +690,18 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       onSaveLoan={saveLoan}
       onDeleteLoan={removeLoan}
       onDismissLoan={() => closeLoan(loanAttempted)}
+      funds={funds}
+      fundsRefreshing={fundsData?.refreshing === true}
+      onRefreshFunds={() => f.refresh()}
+      reachedOpen={reachedOpen}
+      onToggleReached={() => setReachedOpen((r) => !r)}
+      onOpenGoal={(goal) => (goal ? openLoadedGoal(goal) : openGoalSheet(null))}
+      onAddTet={tetStart && (() => openGoalSheet(null, tetStart))}
+      goalEditor={goalEditor}
+      onGoalDraft={(draft) => setGoalEditor((x) => x && { ...x, draft })}
+      onSaveGoal={saveGoal}
+      onDeleteGoal={removeGoal}
+      onDismissGoal={() => closeGoal(goalAttempted)}
     />
   );
 }
@@ -600,6 +729,11 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
  * @param onOpenLoan a loan to edit, or null for a new one.
  * @param onRepay the one-tap Repaid; the route offers Undo.
  * @param loanEditor the loan sheet's state; null until the first open.
+ * @param funds the Funds view's state, from its own controller.
+ * @param reachedOpen whether "Reached (N)" shows the reached funds; `onToggleReached` opens and closes it.
+ * @param onOpenGoal a goal to edit, or null for a new one.
+ * @param onAddTet the empty state's "🧧 Tết"; null after the table's last date.
+ * @param goalEditor the goal sheet's state; null until the first open.
  */
 export function ExpensesScreen({
   state, refreshing, today, editor, managing, categoryAttempted,
@@ -608,7 +742,8 @@ export function ExpensesScreen({
   budgetEditor, onOpenBudget, onBudgetDraft, onSaveBudget, onTurnOffBudget, onDismissBudget, onBudgetManageCategories,
   view, onView, assets, assetsRefreshing, onRefreshAssets, onSelectAssetsCurrency, onOpenAccount, accountEditor, onAccountDraft,
   onSaveAccount, onDeleteAccount, onDismissAccount, doneOpen, onToggleDone, onOpenLoan, onRepay, loanEditor, onLoanDraft, onSaveLoan,
-  onDeleteLoan, onDismissLoan,
+  onDeleteLoan, onDismissLoan, funds, fundsRefreshing, onRefreshFunds, reachedOpen, onToggleReached, onOpenGoal, onAddTet, goalEditor,
+  onGoalDraft, onSaveGoal, onDeleteGoal, onDismissGoal,
 }: {
   state: ScreenState<ExpensesContent>;
   refreshing: boolean;
@@ -660,6 +795,18 @@ export function ExpensesScreen({
   onSaveLoan(): void;
   onDeleteLoan(id: string): void;
   onDismissLoan(): void;
+  funds: ScreenState<GoalsOut>;
+  fundsRefreshing: boolean;
+  onRefreshFunds(): void;
+  reachedOpen: boolean;
+  onToggleReached(): void;
+  onOpenGoal(goal: GoalOut | null): void;
+  onAddTet: (() => void) | null;
+  goalEditor: GoalEditor | null;
+  onGoalDraft(draft: GoalDraft): void;
+  onSaveGoal(): void;
+  onDeleteGoal(id: string): void;
+  onDismissGoal(): void;
 }) {
   const translator = useT();
   const { t } = translator;
@@ -670,7 +817,7 @@ export function ExpensesScreen({
   // The budget as the month has it now; the one the editor opened on only while it slides out after a reload dropped it.
   const budget = budgetEditor && (data?.value.budgets.find((b) => b.currency === budgetEditor.currency) ?? budgetEditor.budget);
   const assetsData = assets.kind === "data" ? assets : null;
-  const spending = view === "spending";
+  const fundsData = funds.kind === "data" ? funds : null;
   return (
     <PluginScaffold
       accessory={
@@ -681,25 +828,27 @@ export function ExpensesScreen({
             <FadeSwap key={view}>
               {view === "spending" ? (
                 <AccessoryButton icon="superin_ic_add_circle" label={t("expenses_add")} onClick={() => onOpen(null)} disabled={!data} />
-              ) : (
+              ) : view === "assets" ? (
                 <AccessoryButton
                   icon="superin_ic_add_circle"
                   label={t("expenses_account_add")}
                   onClick={() => onOpenAccount(null)}
                   disabled={!assetsData}
                 />
+              ) : (
+                <AccessoryButton icon="superin_ic_add_circle" label={t("expenses_goal_new")} onClick={() => onOpenGoal(null)} disabled={!fundsData} />
               )}
             </FadeSwap>
           </AnimatePresence>
         </div>
       }
     >
-      {/* One list for both views, as the Store's All | Installed (ExpensesScreen.kt, spec §4.6): the large title and the
+      {/* One list for the three views, as the Store's All | Installed (ExpensesScreen.kt, spec §4.6): the large title and the
           switch are fixed items that never move, and the switch changes only the items under them, which leave and
           arrive with itemMotion while the capsule glides. The pull refreshes the view on screen. */}
       <PullToRefresh
-        refreshing={spending ? refreshing : assetsRefreshing}
-        onRefresh={spending ? onRefresh : onRefreshAssets}
+        refreshing={view === "spending" ? refreshing : view === "assets" ? assetsRefreshing : fundsRefreshing}
+        onRefresh={view === "spending" ? onRefresh : view === "assets" ? onRefreshAssets : onRefreshFunds}
         className="flex-1"
       >
         <div className="relative flex flex-1 flex-col">
@@ -711,15 +860,20 @@ export function ExpensesScreen({
             <ViewItem key="switch" className="px-4">
               <ViewSwitch view={view} onView={onView} />
             </ViewItem>
-            {spending
+            {view === "spending"
               ? spendingItems({
                 state, today, translator, onRetry: onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage,
                 onOpenBudget,
               })
-              : assetsItems({
-                state: assets, t, today, doneOpen, onRetry: onRefreshAssets, onSelectCurrency: onSelectAssetsCurrency, onOpenAccount,
-                onAdd: (kind) => onOpenAccount(null, kind), onToggleDone, onOpenLoan, onRepay, onAddLoan: () => onOpenLoan(null),
-              })}
+              : view === "assets"
+                ? assetsItems({
+                  state: assets, t, today, doneOpen, onRetry: onRefreshAssets, onSelectCurrency: onSelectAssetsCurrency, onOpenAccount,
+                  onAdd: (kind) => onOpenAccount(null, kind), onToggleDone, onOpenLoan, onRepay, onAddLoan: () => onOpenLoan(null),
+                })
+                : fundsItems({
+                  state: funds, t, today, reachedOpen, onRetry: onRefreshFunds, onOpen: onOpenGoal, onAdd: () => onOpenGoal(null),
+                  onAddTet, onToggleReached,
+                })}
           </AnimatePresence>
         </div>
       </PullToRefresh>
@@ -812,6 +966,27 @@ export function ExpensesScreen({
           onDelete={loanEditor.target !== NEW_LOAN ? () => onDeleteLoan(loanEditor.target) : null}
           deleteName={loanEditor.seed.person}
           onDismiss={onDismissLoan}
+        />
+      )}
+      {goalEditor && (
+        // Keyed by goal: another goal's sheet never inherits this one's rows, delete prompt or picked account.
+        <GoalSheet
+          key={goalEditor.target}
+          open={goalEditor.open}
+          editing={goalEditor.target !== NEW_GOAL}
+          draft={goalEditor.draft}
+          dirty={!sameGoalDraft(goalEditor.draft, goalEditor.seed)}
+          accounts={fundsData?.value.accounts ?? []}
+          // The funds' currencies, then the Spending view's, as the loan sheet offers them.
+          currencies={[...(fundsData?.value.goals.map((g) => g.currency) ?? []), ...(data ? currencies(data.value) : [])]}
+          today={today}
+          // Only once Save or Delete was tried in this sheet: before that, a standing error is a refresh's.
+          error={goalEditor.attempted ? fundsData?.error ?? null : null}
+          onDraft={onGoalDraft}
+          onSave={onSaveGoal}
+          onDelete={goalEditor.target !== NEW_GOAL ? () => onDeleteGoal(goalEditor.target) : null}
+          deleteName={goalEditor.seed.name}
+          onDismiss={onDismissGoal}
         />
       )}
     </PluginScaffold>

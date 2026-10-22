@@ -317,7 +317,7 @@ internal fun LoanSheet(
 
 /** A labelled date that opens a picker; with [onClear], a control that takes the date off. */
 @Composable
-private fun DateRow(
+internal fun DateRow(
     label: String,
     value: String,
     onClick: () -> Unit,

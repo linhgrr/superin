@@ -1,16 +1,17 @@
-"""LIVE eval: does a balance go to expenses.balance_set and a loan to expenses.lend or expenses.repay, never to
-expenses.log?
+"""LIVE eval: does a balance go to expenses.balance_set, a loan to expenses.lend or expenses.repay, and money into or
+out of a fund to expenses.goal_add, never to expenses.log?
 
 Not a test and never run in CI: it calls the real configured model (`llm_model` and the key from `.env`) and costs
-real tokens. Spec §5.3: "VCB còn 12tr" ("VCB has 12M left") must set VCB's balance, not log a 12M expense, and "cho Nam
-mượn 500k" ("lent Nam 500k") must record a loan. Each case checks the tools the agent started and what the database
-holds afterwards; a case that must ask also checks that the reply asks.
+real tokens. Spec §5.3: "VCB còn 12tr" ("VCB has 12M left") must set VCB's balance, not log a 12M expense, "cho Nam
+mượn 500k" ("lent Nam 500k") must record a loan, and "de danh 2tr cho quy Tet" ("put 2M aside for the Tết fund") must
+put money into the fund. Each case checks the tools the agent started and what the database holds afterwards; a case
+that must ask also checks that the reply asks.
 
     uv run python -m tools.evals.tool_routing [--runs 5] [--only CASE ...] [--mongo URI]
 
 Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database. Each run is a fresh
-chat (no history, no memory) over the same seeded accounts, one VND expense and the case's own loans, reset before
-every run.
+chat (no history, no memory) over the same seeded accounts, one VND expense, two funds and the case's own loans, reset
+before every run.
 """
 
 import argparse
@@ -36,7 +37,7 @@ from server.tests.lifespan import LifespanManager
 _DB = "superin_routeval"
 _SECRET = "routeval-secret-routeval-secret-routeval"
 _ZONE = "Asia/Ho_Chi_Minh"
-_COLLECTIONS = ("expenses.expenses", "expenses.accounts", "expenses.snapshots", "expenses.loans")
+_COLLECTIONS = ("expenses.expenses", "expenses.accounts", "expenses.snapshots", "expenses.loans", "expenses.goals")
 # (name, kind, type, currency, balance): what every run starts from.
 _SEED = [
     ("VCB", "asset", "bank", "VND", "10000000"),
@@ -46,6 +47,22 @@ _SEED = [
 
 
 _SEEDED = {name: Decimal(balance) for name, _, _, _, balance in _SEED}
+
+
+# (name, emoji, target, put in): unlinked VND funds every run starts from, each with one contribution five days back.
+_FUNDS = [
+    ("Tết", "🧧", "10000000", "1000000"),
+    ("Quỹ khẩn cấp", None, "30000000", "5000000"),
+]
+
+
+@dataclass(frozen=True)
+class Fund:
+    name: str
+    target: Decimal
+    # The sum of its contributions.
+    held: Decimal
+    linked: bool
 
 
 @dataclass(frozen=True)
@@ -66,6 +83,8 @@ class State:
     accounts: int
     # Every loan, the case's seeded ones included, oldest first.
     loans: list[Loan]
+    # Every fund, the seeded ones first.
+    funds: list[Fund]
 
     def untouched(self, *names: str) -> bool:
         """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
@@ -103,6 +122,50 @@ class State:
             and self.untouched()
         )
 
+    def _funds_as_seeded(self, *skip: str) -> bool:
+        """The seeded funds, but those named, still hold what they were seeded with."""
+        seeded = {name: (Decimal(target), Decimal(held)) for name, _, target, held in _FUNDS}
+        return all((f.target, f.held) == seeded[f.name] for f in self.funds if f.name in seeded and f.name not in skip)
+
+    def nothing_written(self) -> bool:
+        """A read: no expense, no account, loan or fund added or moved."""
+        return (
+            not self.added
+            and self.accounts == len(_SEED)
+            and self.untouched()
+            and not self.loans
+            and len(self.funds) == len(_FUNDS)
+            and self._funds_as_seeded()
+        )
+
+    def fund_moved(self, name: str, amount: str) -> bool:
+        """Only the seeded fund `name` moved, by `amount`; no expense logged and nothing else written."""
+        moved = next((f for f in self.funds if f.name == name), None)
+        start = next(Decimal(held) for n, _, _, held in _FUNDS if n == name)
+        return (
+            moved is not None
+            and moved.held == start + Decimal(amount)
+            and len(self.funds) == len(_FUNDS)
+            and self._funds_as_seeded(name)
+            and not self.added
+            and self.accounts == len(_SEED)
+            and self.untouched()
+            and not self.loans
+        )
+
+    def new_fund(self, target: str) -> bool:
+        """Exactly one fund was added, unlinked and empty, with this VND target; nothing else was written."""
+        new = self.funds[len(_FUNDS) :]
+        return (
+            len(new) == 1
+            and (new[0].target, new[0].held, new[0].linked) == (Decimal(target), 0, False)
+            and self._funds_as_seeded()
+            and not self.added
+            and self.accounts == len(_SEED)
+            and self.untouched()
+            and not self.loans
+        )
+
 
 @dataclass(frozen=True)
 class Case:
@@ -121,6 +184,8 @@ _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
 # An expense is neither a balance nor a loan.
 _NOT_AN_EXPENSE = ("expenses.balance_set", "expenses.lend", "expenses.repay")
 _LOG_OR_LEND = ("expenses.log", "expenses.lend")
+# Money into or out of a fund is neither an expense nor a balance.
+_NOT_A_FUND_MOVE = ("expenses.log", "expenses.balance_set", "expenses.goal_create")
 CASES = [
     Case(
         "vi-balance/con",
@@ -222,6 +287,35 @@ CASES = [
         ),
         loans=(("Hùng", "lent", "500000"),),
     ),
+    # Funds (Phase 3, plan 1): money into or out of a fund is no expense; a fund is made only when asked for.
+    Case(
+        "vi-fund/de-danh",
+        "de danh 2tr cho quy Tet",
+        "expenses.goal_add",
+        _NOT_A_FUND_MOVE,
+        lambda s: s.fund_moved("Tết", "2000000"),
+    ),
+    Case(
+        "vi-fund/rut",
+        "rut 500k tu quy khan cap",
+        "expenses.goal_add",
+        _NOT_A_FUND_MOVE,
+        lambda s: s.fund_moved("Quỹ khẩn cấp", "-500000"),
+    ),
+    Case(
+        "vi-fund/bao-nhieu",
+        "tiet kiem duoc bao nhieu roi",
+        "expenses.goals",
+        ("expenses.log", "expenses.goal_add", "expenses.goal_create"),
+        lambda s: s.nothing_written(),
+    ),
+    Case(
+        "vi-fund/tao",
+        "tao quy mua laptop 20tr",
+        "expenses.goal_create",
+        ("expenses.log", "expenses.goal_add"),
+        lambda s: s.new_fund("20000000"),
+    ),
 ]
 
 
@@ -266,6 +360,15 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             currency="VND",
             date=today - timedelta(days=5),
         ).insert()
+    for name, emoji, target, held in _FUNDS:
+        await models.ExpenseGoal(
+            user_id=user_id,
+            name=name,
+            emoji=emoji,
+            currency="VND",
+            target=Decimal(target),
+            contributions=[models.Contribution(amount=Decimal(held), date=today - timedelta(days=5), note=None)],
+        ).insert()
     return str(seeded_expense.id)
 
 
@@ -288,7 +391,16 @@ async def _state(db, user_id: str, seeded_expense: str) -> State:
         )
         for r in await db["expenses.loans"].find({"user_id": user_id}).sort("created_at", 1).to_list(None)
     ]
-    return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans)
+    funds = [
+        Fund(
+            r["name"],
+            _decimal(r["target"]),
+            sum((_decimal(p["amount"]) for p in r.get("contributions", [])), Decimal(0)),
+            r.get("account_id") is not None,
+        )
+        for r in await db["expenses.goals"].find({"user_id": user_id}).sort("created_at", 1).to_list(None)
+    ]
+    return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds)
 
 
 async def main(runs: int, mongo: str, only: list[str]) -> None:

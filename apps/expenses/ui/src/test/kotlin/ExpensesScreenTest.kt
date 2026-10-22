@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -52,11 +53,17 @@ import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.CategoryTotal
+import com.superin.apps.expenses.generated.Contribution
 import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.GoalDeleted
+import com.superin.apps.expenses.generated.GoalIn
+import com.superin.apps.expenses.generated.GoalOut
+import com.superin.apps.expenses.generated.GoalPace
+import com.superin.apps.expenses.generated.GoalsOut
 import com.superin.apps.expenses.generated.LoanDeleted
 import com.superin.apps.expenses.generated.LoanIn
 import com.superin.apps.expenses.generated.LoanOut
@@ -249,6 +256,79 @@ private const val HERO = "Net worth. $11,500.50. +$1,200.00 vs end of September.
 // What landing on the Assets view looks like from here: the Route hands the Screen a target.
 private val ON_ASSETS = AssetsTarget(account = null, currency = null)
 
+// Funds in the server's order, TODAY being 5 October: Trip 2 months overdue, Laptop paced to 31 December, Rainy day
+// undated and linked to VCB; Tết reached. None of their amounts is another row's.
+private val TRIP = GoalOut(
+    "g-trip",
+    "Trip",
+    "🏖️",
+    "USD",
+    "500",
+    "2026-08-31",
+    null,
+    null,
+    listOf(Contribution("100", "2026-07-01", null)),
+    "100",
+    "0.2000",
+    false,
+    null,
+    2,
+)
+private val LAPTOP = GoalOut(
+    "g-laptop",
+    "Laptop",
+    null,
+    "USD",
+    "1000",
+    "2026-12-31",
+    null,
+    null,
+    listOf(Contribution("300", "2026-10-01", "pay"), Contribution("-50", "2026-10-03", null)),
+    "250",
+    "0.2500",
+    false,
+    GoalPace("250", 3),
+    null,
+)
+private val RAINY = GoalOut(
+    "g-rainy",
+    "Rainy day",
+    "🛟",
+    "USD",
+    "6000",
+    null,
+    "a1",
+    "VCB",
+    emptyList(),
+    "1200",
+    "0.2000",
+    false,
+    null,
+    null,
+)
+private val TET = GoalOut(
+    "g-tet",
+    "Tết",
+    "🧧",
+    "USD",
+    "2000",
+    "2026-09-30",
+    null,
+    null,
+    listOf(Contribution("2000", "2026-09-01", null)),
+    "2000",
+    "1.0000",
+    true,
+    null,
+    null,
+)
+private val GOALS = listOf(TRIP, LAPTOP, RAINY, TET)
+
+private fun fundsOf(goals: List<GoalOut> = GOALS) = GoalsOut(goals, listOf(VCB))
+
+// What landing on the Funds view looks like from here.
+private val ON_FUNDS = FundsTarget(goal = null)
+
 /** The real screen from a state literal, as NotesScreenUnderTest: no ViewModel, no transport. */
 @Composable
 private fun ExpensesScreenUnderTest(
@@ -288,6 +368,16 @@ private fun ExpensesScreenUnderTest(
     onDeleteLoan: (String, (LoanDeleted) -> Unit) -> Unit = { _, _ -> },
     onRestoreLoan: (LoanDeleted) -> Unit = {},
     onAssetsErrorShown: () -> Unit = {},
+    funds: ScreenState<GoalsOut> = ScreenState.Loading,
+    openFunds: FundsTarget? = null,
+    onOpenFundsConsumed: () -> Unit = {},
+    onOpenFunds: () -> Unit = {},
+    onRefreshFunds: () -> Unit = {},
+    onCreateGoal: (GoalIn, () -> Unit) -> Unit = { _, _ -> },
+    onSaveGoal: (String, GoalIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteGoal: (String, (GoalDeleted) -> Unit) -> Unit = { _, _ -> },
+    onRestoreGoal: (GoalDeleted) -> Unit = {},
+    onFundsErrorShown: () -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -330,6 +420,16 @@ private fun ExpensesScreenUnderTest(
                 onDeleteLoan = onDeleteLoan,
                 onRestoreLoan = onRestoreLoan,
                 onAssetsErrorShown = onAssetsErrorShown,
+                funds = funds,
+                openFunds = openFunds,
+                onOpenFundsConsumed = onOpenFundsConsumed,
+                onOpenFunds = onOpenFunds,
+                onRefreshFunds = onRefreshFunds,
+                onCreateGoal = onCreateGoal,
+                onSaveGoal = onSaveGoal,
+                onDeleteGoal = onDeleteGoal,
+                onRestoreGoal = onRestoreGoal,
+                onFundsErrorShown = onFundsErrorShown,
             )
         }
     }
@@ -1645,5 +1745,235 @@ class ExpensesScreenTest {
 
         assertEquals(LoanIn("Sam", "lent", "20", "USD", "2026-10-05", null, null, emptyList()), created)
         compose.onNodeWithText(string(R.string.expenses_loan_new)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the switch has three segments, and Funds asks for its funds each time it shows`() {
+        var opened = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                funds = ScreenState.Data(fundsOf()),
+                onOpenFunds = { opened++ },
+            )
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_view_funds)).performClick()
+        compose.onNodeWithText("Laptop").assertIsDisplayed()
+        compose.onNodeWithText("Lunch").assertDoesNotExist()
+        // The accessory follows the view.
+        compose.onNodeWithText(string(R.string.expenses_goal_new)).assertIsDisplayed()
+        assertEquals(1, opened)
+
+        compose.onNodeWithText(string(R.string.expenses_view_assets)).performClick()
+        compose.onNodeWithContentDescription(HERO).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_view_funds)).performClick()
+        compose.onNodeWithText("Laptop").assertIsDisplayed()
+        assertEquals(2, opened)
+    }
+
+    @Test
+    fun `the funds list keeps the server's order, ends with New fund, and Reached opens onto the reached ones`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf()),
+                openFunds = ON_FUNDS,
+            )
+        }
+        toEnd()
+
+        val rows = listOf(
+            "Trip",
+            "$100.00 / $500.00",
+            "2 months overdue",
+            "Laptop",
+            "$250.00 / $1,000.00",
+            "Save $250.00 a month to make it by Dec 31",
+            "Rainy day",
+            "20% there",
+            "Linked to VCB",
+            "＋ " + string(R.string.expenses_goal_new),
+        )
+        for (text in rows) compose.onNodeWithText(text).assertIsDisplayed()
+        assertTrue(top("Trip") < top("Laptop"))
+        assertTrue(top("Laptop") < top("Rainy day"))
+        assertTrue(top("Rainy day") < top("＋ " + string(R.string.expenses_goal_new)))
+        compose.onNodeWithText("Tết").assertDoesNotExist()
+
+        compose.onNodeWithText("Reached (1)").performClick()
+        toEnd()
+
+        compose.onNodeWithText("Tết").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_goal_reached)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the empty Funds view offers Tết, which opens a new fund filled for the next Tết`() {
+        var created: GoalIn? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf(emptyList())),
+                openFunds = ON_FUNDS,
+                onCreateGoal = { input, onSuccess ->
+                    created = input
+                    onSuccess()
+                },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_funds_empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_goal_other)).assertIsDisplayed()
+
+        compose.onNodeWithText("$TET_GLYPH Tết").performClick()
+        // A node only the opened sheet has: "New fund" is also the accessory's label.
+        compose.onNodeWithText(string(R.string.expenses_goal_source_manual)).assertIsDisplayed()
+        compose.onNodeWithText("Feb 6, 2027").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_goal_field_target)).performTextInput("2000")
+        saveButton().performClick()
+
+        // The Spending view's currency, as the first fund has none to follow.
+        assertEquals(GoalIn("Tết", TET_GLYPH, "USD", "2000", "2027-02-06", null, emptyList()), created)
+        compose.onNodeWithText(string(R.string.expenses_goal_field_target)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping a fund opens its sheet, and Save puts the whole fund`() {
+        var saved: Pair<String, GoalIn>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf(listOf(LAPTOP))),
+                openFunds = ON_FUNDS,
+                onSaveGoal = { id, input, onSuccess ->
+                    saved = id to input
+                    onSuccess()
+                },
+            )
+        }
+
+        open("Laptop")
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Laptop")).performTextReplacement("New laptop")
+        saveButton().performClick()
+
+        val expected = GoalIn(
+            "New laptop",
+            null,
+            "USD",
+            "1000",
+            "2026-12-31",
+            null,
+            listOf(Contribution("300", "2026-10-01", "pay"), Contribution("-50", "2026-10-03", null)),
+        )
+        assertEquals("g-laptop" to expected, saved)
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a fund saved unchanged closes without a request`() {
+        var saves = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf(listOf(LAPTOP))),
+                openFunds = ON_FUNDS,
+                onSaveGoal = { _, _, _ -> saves++ },
+            )
+        }
+
+        open("Laptop")
+        saveButton().performClick()
+
+        assertEquals(0, saves)
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `deleting a fund asks first, closes the sheet, and Undo restores what DELETE returned`() {
+        val gone = GoalDeleted(id = "g-laptop", goal = LAPTOP, createdAt = "2026-10-01T08:00:00Z")
+        var deleted: String? = null
+        var restored: GoalDeleted? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf(listOf(LAPTOP))),
+                openFunds = ON_FUNDS,
+                onDeleteGoal = { id, onDeleted ->
+                    deleted = id
+                    onDeleted(gone)
+                },
+                onRestoreGoal = { restored = it },
+            )
+        }
+
+        open("Laptop")
+        compose.onNodeWithText(string(R.string.expenses_goal_delete)).performScrollTo().performClick()
+        assertNull(deleted)
+        compose.onNodeWithText("Delete “Laptop”?").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performClick()
+
+        assertEquals("g-laptop", deleted)
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_goal_deleted)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(gone, restored)
+    }
+
+    @Test
+    fun `a card's goal opens its sheet once Funds has loaded, and a gone one is ignored`() {
+        var funds by mutableStateOf<ScreenState<GoalsOut>>(ScreenState.Loading)
+        var target by mutableStateOf<FundsTarget?>(FundsTarget(goal = "g-laptop"))
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = funds,
+                openFunds = target,
+                onOpenFundsConsumed = { target = null },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+
+        funds = ScreenState.Data(fundsOf(listOf(LAPTOP)))
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Laptop")).assertIsDisplayed()
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        target = FundsTarget(goal = "gone")
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a fund removed by a reload never flashes its sheet open`() {
+        var funds by mutableStateOf<ScreenState<GoalsOut>>(ScreenState.Data(fundsOf(listOf(LAPTOP, RAINY))))
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content()), funds = funds, openFunds = ON_FUNDS)
+        }
+        compose.onNodeWithText("Laptop").assertIsDisplayed()
+
+        // The guard in `openGoalSheet` (a gone fund opens nothing) is not UI-testable: the removed row leaves the
+        // semantics tree in the same frame, so no tap can reach its handler. This covers the outcome instead: a fund
+        // deleted in chat while the list shows never has a sheet open, in any frame.
+        compose.mainClock.autoAdvance = false
+        funds = ScreenState.Data(fundsOf(listOf(RAINY)))
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Laptop").assertDoesNotExist()
+        // Frame by frame: a sheet that opened and was closed again a frame later (the gone-fund effect) would show
+        // in one of them, which a check after the clock settles would miss.
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
     }
 }

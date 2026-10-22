@@ -48,10 +48,18 @@ class ExpensesRouteTest {
         val vm = ExpensesViewModel(ExpensesApi(http)) { LocalDate.of(2026, 10, 5) }
         // Over the same transport: the screen stays on Spending, so it sends nothing.
         val assetsVm = AssetsViewModel(ExpensesApi(http)) { LocalDate.of(2026, 10, 5) }
+        val fundsVm = FundsViewModel(ExpensesApi(http)) { LocalDate.of(2026, 10, 5) }
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             SuperinTheme {
-                ExpensesRoute(vm, assetsVm, editExpenseId = null, editMonth = YearMonth.of(2026, 9), openBudget = null)
+                ExpensesRoute(
+                    vm,
+                    assetsVm,
+                    fundsVm,
+                    editExpenseId = null,
+                    editMonth = YearMonth.of(2026, 9),
+                    openBudget = null,
+                )
             }
         }
         compose.waitForIdle()
