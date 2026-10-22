@@ -47,6 +47,26 @@ AccountType = Annotated[str, Field(pattern=r"^[a-z_]{1,20}$")]
 # namespace, from reading the type as the field.
 Day = date
 
+# A loan (spec §1.3). The person is free text, as the user named them: no contacts.
+LoanPerson = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+# Empty is no note: loans.py stores it as None.
+LoanNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+# lent: the person owes the user; borrowed: the user owes the person. A pattern-checked string, not an enum, as
+# AccountKind (plan 1 deviation 6).
+LoanDirection = Annotated[str, Field(pattern=r"^(lent|borrowed)$")]
+# ponytail: caps one loan's repayments (plan 2 deviation 1). One more is refused (expenses_repayments_full), so a delete
+# can always hand the whole loan back; a restore body is the client's word, so it is bounded too.
+REPAYMENT_CAP = 200
+
+
+class Repayment(BaseModel):
+    """One repayment of a loan (spec §1.3): stored inside the loan, sent in LoanIn and answered in LoanOut. Both a
+    request and a response field: no default."""
+
+    amount: Amount
+    # The user's local date; never before the loan's, never in the future.
+    date: Day
+
 
 class Expense(Document):
     user_id: str
@@ -130,6 +150,30 @@ class AccountSnapshot(Document):
     class Settings:
         name = "expenses.snapshots"
         indexes = [IndexModel([("user_id", 1), ("account_id", 1), ("date", 1)], unique=True)]
+
+
+class ExpenseLoan(Document):
+    """Money lent to someone or borrowed from them (spec §1.3). What remains is derived from the repayments, never
+    stored, so it cannot drift from them. Nothing about a loan moves an account's balance."""
+
+    user_id: str
+    person: str
+    direction: str
+    amount: Money
+    currency: str
+    # The user's local date of the loan.
+    date: Day
+    # Any day, or none.
+    due: Day | None = None
+    note: str | None = None
+    # Oldest first.
+    repayments: list[Repayment] = Field(default_factory=list)
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.loans"
+        # ponytail: no cap on loans and no position (spec §1.3); settled loans stay.
+        indexes = [IndexModel([("user_id", 1), ("created_at", 1)])]
 
 
 class CategoryIn(BaseModel):
@@ -321,18 +365,66 @@ class AccountDeleted(BaseModel):
     snapshots: Annotated[list[SnapshotRow], Field(min_length=1, max_length=SNAPSHOT_CAP)]
 
 
+class LoanIn(BaseModel):
+    """POST /loans and PUT /loans/{id} (spec §3): the whole loan. Every field required, the nullable ones too: the
+    generated Kotlin leaves a defaulted property out of the body."""
+
+    person: LoanPerson
+    direction: LoanDirection
+    amount: Amount
+    currency: Currency
+    date: Day
+    due: Day | None
+    note: LoanNote | None
+    repayments: Annotated[list[Repayment], Field(max_length=REPAYMENT_CAP)]
+
+
+class RepayIn(BaseModel):
+    """POST /loans/{id}/repay: one repayment more; the one-tap Repaid sends what remains, as of today."""
+
+    amount: Amount
+    date: Day
+
+
+class LoanOut(BaseModel):
+    """Also inside LoanDeleted, a request body: no defaulted field. `remaining` and `settled` are derived; a restore
+    recomputes them."""
+
+    id: str
+    person: str
+    direction: str
+    amount: Money
+    currency: str
+    date: Day
+    due: Day | None
+    note: str | None
+    repayments: Annotated[list[Repayment], Field(max_length=REPAYMENT_CAP)]
+    remaining: Money
+    settled: bool
+
+
+class LoanDeleted(BaseModel):
+    """What DELETE /loans/{id} answers and the only body its restore takes (spec §3). Every field required: it is both
+    a response and a request body."""
+
+    id: ObjectIdStr
+    loan: LoanOut
+    # Kept on restore, so the loan comes back in its place.
+    created_at: UtcMillis
+
+
 class MonthNet(BaseModel):
     month: str
-    # None while nothing in this currency has a snapshot by the month's end (spec §2).
+    # None while nothing in this currency has a snapshot or a loan dated by the month's end (spec §2).
     net: Money | None
 
 
 class AssetsOut(BaseModel):
-    """GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only."""
+    """GET /assets (spec §3). Response only."""
 
-    # Every currency with an account: most accounts first, then A-Z.
+    # Every currency with an account or a loan, settled ones too: most rows first, then A-Z.
     currencies: list[str]
-    # The requested one if listed, else currencies[0]; None with no account at all.
+    # The requested one if listed, else currencies[0]; None with no account and no loan at all.
     currency: str | None
     net: Money
     assets_total: Money
@@ -342,6 +434,10 @@ class AssetsOut(BaseModel):
     months: list[MonthNet]
     # This currency's, assets first, then debts, each oldest first.
     accounts: list[AccountOut]
+    # This currency's: open ones by due date, then settled ones, newest first (plan 2 deviation 2).
+    loans: list[LoanOut]
+    # Every person on any of the user's loans, once each, newest first: the loan sheet's suggestions.
+    people: list[str]
 
 
 def to_out(expense: Expense) -> ExpenseOut:
@@ -363,4 +459,4 @@ def to_mongo(fields: dict) -> dict:
     return Encoder().encode(fields)
 
 
-DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget, ExpenseAccount, AccountSnapshot]
+DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget, ExpenseAccount, AccountSnapshot, ExpenseLoan]

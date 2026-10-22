@@ -87,3 +87,55 @@ async def test_currencies_come_most_accounts_first_then_a_to_z(expenses_client):
     pick = ledger().pick_currency
     assert pick(codes, "EUR") == "EUR" and pick(codes, "GBP") == "USD" and pick(codes, None) == "USD"
     assert pick([], "USD") is None
+
+
+def loan(direction: str, amount: str, day: str, *repayments: tuple[str, str], currency: str = "VND"):
+    """A loan as ledger reads it: its date, its amount and its repayments, each (amount, date)."""
+    return SimpleNamespace(
+        direction=direction,
+        amount=Decimal(amount),
+        date=date.fromisoformat(day),
+        currency=currency,
+        repayments=[SimpleNamespace(amount=Decimal(a), date=date.fromisoformat(d)) for a, d in repayments],
+    )
+
+
+async def test_a_loans_remaining_at_a_date_counts_only_the_repayments_dated_by_then(expenses_client):
+    lent = loan("lent", "5000000", "2026-08-10", ("2000000", "2026-09-05"), ("1000000", "2026-10-02"))
+    at = ledger().loan_left_at
+    assert at(lent, date(2026, 8, 9)) is None
+    assert at(lent, date(2026, 8, 31)) == Decimal(5000000)
+    assert at(lent, date(2026, 9, 30)) == Decimal(3000000)
+    assert at(lent, TODAY) == Decimal(2000000)
+
+
+async def test_lent_counts_as_an_asset_and_borrowed_as_a_debt_in_every_point(expenses_client):
+    accounts = [account("a", "asset", "10000000")]
+    h = {"a": history(("2026-09-15", "10000000"))}
+    loans = [
+        loan("lent", "5000000", "2026-08-10", ("2000000", "2026-10-02")),
+        loan("borrowed", "1000000", "2026-10-01"),
+    ]
+    f = ledger().net_figures(accounts, h, TODAY, loans)
+    # July: nothing yet. August: the 5M lent alone. September: + VCB's 10M. October: 10M + 3M lent - 1M borrowed.
+    assert [p.net for p in f.months[8:]] == [None, Decimal(5000000), Decimal(15000000), Decimal(12000000)]
+    assert (f.net, f.assets_total, f.debts_total) == (Decimal(12000000), Decimal(13000000), Decimal(1000000))
+    assert f.change_vs_last_month == Decimal(-3000000)
+
+
+async def test_a_settled_loan_leaves_the_net_but_still_dates_the_line(expenses_client):
+    loans = [loan("lent", "500000", "2026-09-01", ("500000", "2026-10-03"))]
+    f = ledger().net_figures([], {}, TODAY, loans)
+    assert [p.net for p in f.months[9:]] == [None, Decimal(500000), Decimal(0)]
+    assert (f.net, f.assets_total, f.debts_total) == (0, 0, 0)
+    assert f.change_vs_last_month == Decimal(-500000)
+
+
+async def test_currencies_count_loans_as_rows_settled_ones_too(expenses_client):
+    accounts = [account("1", "asset", "1", "VND")]
+    loans = [
+        loan("lent", "1", "2026-10-01", currency="USD"),
+        loan("borrowed", "1", "2026-10-01", ("1", "2026-10-02"), currency="USD"),
+    ]
+    assert ledger().asset_currencies(accounts, loans) == ["USD", "VND"]
+    assert ledger().asset_currencies([], loans) == ["USD"]
