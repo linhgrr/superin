@@ -1,5 +1,15 @@
 package com.superin.app
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -45,6 +55,7 @@ import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
+import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
@@ -114,6 +125,18 @@ private const val SENT = "them viec"
 /** A Notes entry that offers one prompt, which is what the install banner suggests. */
 private class PromptingEntry(id: String) : AppEntry by TestAppEntry(id) {
     override val prompts = listOf(AppPrompt(R.string.billing_hero_title, sendNow = false))
+}
+
+/**
+ * Shows the `taskId` its route carries and a count kept in the screen's own saved state, as a plugin that takes a
+ * link's params once would: a fresh visit reads 0 again.
+ */
+private class VisitEntry(id: String) : AppEntry by TestAppEntry(id) {
+    @Composable
+    override fun Content(platform: PlatformContext, params: Map<String, String>) {
+        var seen by rememberSaveable { mutableIntStateOf(0) }
+        Text("${params["taskId"]} seen $seen", Modifier.clickable { seen++ })
+    }
 }
 
 /** Gives `todo.add` a label that exists, so an Activity row's text is knowable. */
@@ -257,7 +280,13 @@ class ShellNavigationTest {
     // not depend on the JVM's default locale.
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    private fun start(deepLinkRoute: String? = null, onDeepLinkHandled: () -> Unit = {}) {
+    /** [link], when given, is read as the deep link instead of [deepLinkRoute], so a test can send a second one. */
+    private fun start(
+        deepLinkRoute: String? = null,
+        onDeepLinkHandled: () -> Unit = {},
+        link: State<String?>? = null,
+        entries: List<AppEntry> = listOf(LabelledEntry("todo"), PromptingEntry("notes")),
+    ) {
         compose.setContent {
             SuperinTheme {
                 Shell(
@@ -268,9 +297,9 @@ class ShellNavigationTest {
                     notificationsViewModel,
                     profileViewModel,
                     activityViewModel,
-                    entries = listOf(LabelledEntry("todo"), PromptingEntry("notes")),
+                    entries = entries,
                     identityStore = UserIdentityStore(RuntimeEnvironment.getApplication()),
-                    deepLinkRoute = deepLinkRoute,
+                    deepLinkRoute = if (link != null) link.value else deepLinkRoute,
                     onDeepLinkHandled = onDeepLinkHandled,
                 )
             }
@@ -685,6 +714,27 @@ class ShellNavigationTest {
         // parameterized route was accepted by the real NavHost rather than merely consumed.
         compose.onNodeWithText(string(R.string.test_app_todo)).assertIsDisplayed()
         assertEquals(1, handled)
+    }
+
+    @Test
+    fun `a deep link to the plugin already on top opens it afresh, and one Back still leaves it`() {
+        val route = AppRegistry.routeOf("todo", mapOf("taskId" to "t1"))
+        val link = mutableStateOf<String?>(route)
+        start(link = link, onDeepLinkHandled = { link.value = null }, entries = listOf(VisitEntry("todo")))
+        compose.onNodeWithText("t1 seen 0").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("t1 seen 1").assertIsDisplayed()
+
+        // The same push tapped again while its app is open: launchSingleTop kept the screen that had already
+        // taken these params, so the second tap did nothing.
+        link.value = route
+        compose.waitForIdle()
+
+        compose.onNodeWithText("t1 seen 0").assertIsDisplayed()
+        // Replaced, not stacked: one Back leaves the plugin.
+        compose.onNodeWithContentDescription(string(com.superin.platform.sdk.R.string.superin_cd_back)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("t1", substring = true).assertCountEquals(0)
     }
 
     @Test

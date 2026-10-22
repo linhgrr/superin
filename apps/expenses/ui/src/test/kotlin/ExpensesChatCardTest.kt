@@ -63,8 +63,8 @@ private const val NOT_FOUND = """{"error":{"code":"expenses_not_found","params":
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-// en-rUS pins "$14.00", "September" and the English strings.
-@Config(sdk = [36], application = android.app.Application::class, qualifiers = "en-rUS")
+// en-rUS pins "$14.00", "September" and the English strings; the height lets the three loan cards lay out at once.
+@Config(sdk = [36], application = android.app.Application::class, qualifiers = "en-rUS-h1000dp")
 class ExpensesChatCardTest {
     private val dispatcher = StandardTestDispatcher()
 
@@ -501,5 +501,67 @@ class ExpensesChatCardTest {
         for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
         // A first month has no point to compare with.
         compose.onAllNodesWithText("since last month", substring = true, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a loan card parses its params, and another Expenses card is not one`() {
+        val params = mapOf(
+            "loanId" to "l1",
+            "person" to "Nam",
+            "direction" to "lent",
+            "amount" to "500000",
+            "remaining" to "300000",
+            "currency" to "VND",
+            "due" to "2026-10-31",
+            "event" to "repaid",
+        )
+        val card = ChatCard(appId = "expenses", title = "Nam", params = params, id = "c1")
+        assertEquals(
+            LoanCard("l1", "Nam", LENT, "500000", "300000", "VND", LocalDate.of(2026, 10, 31), LoanEvent.Repaid, "c1"),
+            loanCardOf(card),
+        )
+        // No due date: none on the card.
+        assertNull(loanCardOf(card.copy(params = params + ("due" to "")))!!.due)
+        for (key in params.keys) assertNull(key, loanCardOf(card.copy(params = params - key)))
+        assertNull(loanCardOf(card.copy(params = params + ("direction" to "gave"))))
+        assertNull(loanCardOf(card.copy(params = params + ("remaining" to "lots"))))
+        assertNull(loanCardOf(card.copy(params = params + ("due" to "soon"))))
+        assertNull(loanCardOf(card.copy(params = params + ("event" to "balance_set"))))
+        assertNull(loanCardOf(card.copy(params = null)))
+    }
+
+    @Test
+    fun `the loan card says who owes whom, what remains of what and when it is due, and Open opens it`() {
+        val added = LoanCard("l1", "Nam", LENT, "500", "500", "USD", LocalDate.of(2026, 10, 31), LoanEvent.Added, "c1")
+        val partly = LoanCard("l2", "Lan", BORROWED, "1000", "400", "USD", null, LoanEvent.Repaid, "c2")
+        val settled = LoanCard("l3", "Mai", LENT, "80", "0", "USD", LocalDate.of(2026, 10, 1), LoanEvent.Repaid, "c3")
+        var opened = 0
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    LoanChatCard(added, onOpen = { opened++ })
+                    LoanChatCard(partly, onOpen = null)
+                    LoanChatCard(settled, onOpen = null)
+                }
+            }
+        }
+
+        val texts = listOf(
+            "Loan recorded",
+            "Nam owes you",
+            "$500.00",
+            "Due Oct 31",
+            "You owe Lan",
+            "$400.00",
+            "repaid $600.00 of $1,000.00",
+            "Mai paid you back",
+            "$80.00",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Repayment recorded", useUnmergedTree = true).assertCountEquals(2)
+        // A settled loan has no due line.
+        compose.onNodeWithText("Due Oct 1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_card_open_assets)).performClick()
+        assertEquals(1, opened)
     }
 }

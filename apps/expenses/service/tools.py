@@ -18,6 +18,7 @@ from .categories import (
 )
 from .categories import plain as _plain
 from .ledger import CurrencyNet, month_budgets, month_of, month_range, net_worth, previous_month, totals
+from .loans import create_loan, find_loans, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
     AccountIn,
     AccountName,
@@ -29,11 +30,16 @@ from .models import (
     CategoryRef,
     Currency,
     CurrencyBudget,
+    Day,
     Expense,
     ExpenseAccount,
     ExpenseCategory,
+    ExpenseLoan,
     ExpenseTitle,
     Limit,
+    LoanIn,
+    LoanNote,
+    LoanPerson,
     Month,
     to_mongo,
     to_out,
@@ -62,6 +68,9 @@ _CATEGORY = (
 )
 
 _NOT_A_BALANCE = " A remaining balance is not an expense; use expenses.balance_set."
+_NOT_A_LOAN = (
+    " Money lent to or borrowed from a person is not an expense; use expenses.lend, and expenses.repay for a repayment."
+)
 
 
 def _category_row(row: ExpenseCategory) -> dict:
@@ -190,7 +199,8 @@ async def _currency_or_ask(ctx: AppContext, currency: str | None, evidence: str 
     + _CURRENCY
     + _DAY
     + _CATEGORY
-    + _NOT_A_BALANCE,
+    + _NOT_A_BALANCE
+    + _NOT_A_LOAN,
 )
 async def expenses_log(
     ctx: AppContext,
@@ -508,6 +518,8 @@ def _net_row(n: CurrencyNet) -> dict:
             }
             for a in n.accounts
         ],
+        # Open loans only (plan 2 deviation 7), in the view's order.
+        "loans": [_loan_brief(loan) for loan in n.loans if remaining(loan) > 0],
     }
 
 
@@ -545,9 +557,10 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
 
 @tool(
     "expenses.net_worth",
-    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, each"
-    " account's balance and the day it is from, and the change since the end of last month. Balances are only what"
-    " the user set; nothing else moves them. currency picks which currency the card shows.",
+    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus what"
+    " people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the open"
+    " ones. Also each account's balance and the day it is from, and the change since the end of last month."
+    " Balances are only what the user set; nothing else moves them. currency picks which currency the card shows.",
     read_only=True,
 )
 async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) -> dict:
@@ -647,6 +660,154 @@ async def expenses_balance_set(
     return out
 
 
+# Loans (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
+_LOAN_DATE = " date is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
+_LEND = (
+    "Record money the user lent to a person or borrowed from one. It is not an expense, and it moves no account's"
+    ' balance. direction is lent when the person owes the user ("cho Nam muon 500k", "Nam no toi 500k", "I lent Sam'
+    ' $50") and borrowed when the user owes the person ("muon Lan 2tr", "I borrowed $200 from Sam"). person is the'
+    ' name as the user said it. amount is a decimal string such as "500000".'
+    + _LOAN_DATE
+    + " due is the day the user said it is to be paid back, YYYY-MM-DD; leave it out when they named none. note is"
+    " anything else they said about it; leave it out when there is nothing."
+)
+_REPAY = (
+    "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"
+    ' person back ("Nam tra 200k roi", "da tra Lan 1tr", "Sam paid me back $50"). person_or_id is the person\'s'
+    " name or a loan's id from expenses.loans. amount is a decimal string in the loan's currency; leave it out when"
+    " everything that remains was paid."
+    + _LOAN_DATE
+    + " The result unknown_loan lists the open loans: ask which one they meant, or whether to record a new one with"
+    " expenses.lend. The result ambiguous_loan lists that person's open loans with their ids: ask which one, never"
+    " guess, then call again with its id. The result repay_over gives what remains: tell the user, never record more."
+)
+_LOANS = (
+    "The user's loans: what each person owes the user (lent) and what the user owes each person (borrowed), what"
+    " remains of each, its repayments and its due date. Open loans only, unless include_settled. person narrows the"
+    " list to that person's loans."
+)
+
+
+def _loan_row(row: ExpenseLoan) -> dict:
+    return to_loan_out(row).model_dump(mode="json")
+
+
+def _loan_brief(row: ExpenseLoan) -> dict:
+    """A loan in an unknown_loan or ambiguous_loan answer: enough to ask which one, and its id to call again with."""
+    return {
+        "id": str(row.id),
+        "person": row.person,
+        "direction": row.direction,
+        "remaining": f"{remaining(row):f}",
+        "currency": row.currency,
+        "due": None if row.due is None else row.due.isoformat(),
+    }
+
+
+def _loan_card(row: ExpenseLoan, event: str) -> dict:
+    # Spec §5.2: exactly these 8 params, "" for absent, read only by Expenses' own ChatCard. The title is the person's
+    # name: data, not prose.
+    return {
+        "app_id": "expenses",
+        "title": row.person,
+        "params": {
+            "loanId": str(row.id),
+            "person": row.person,
+            "direction": row.direction,
+            "amount": f"{row.amount:f}",
+            "remaining": f"{remaining(row):f}",
+            "currency": row.currency,
+            "due": "" if row.due is None else row.due.isoformat(),
+            "event": event,
+        },
+    }
+
+
+@tool("expenses.lend", _LEND + _CURRENCY)
+async def expenses_lend(
+    ctx: AppContext,
+    person: LoanPerson,
+    direction: Literal["lent", "borrowed"],
+    amount: Amount,
+    currency: Currency | None = None,
+    currency_evidence: str | None = None,
+    date: Day | None = None,
+    due: Day | None = None,
+    note: LoanNote | None = None,
+) -> dict:
+    picked = await _currency_or_ask(ctx, currency, currency_evidence)
+    if isinstance(picked, dict):
+        return picked
+    code, named = picked
+    if date is not None and _is_future(ctx, date):
+        return {"error": "future_date"}
+    day = date or _today(ctx)
+    if day is None:
+        return {"error": "timezone_unknown"}
+    try:
+        row = await create_loan(
+            ctx,
+            LoanIn(
+                person=person,
+                direction=direction,
+                amount=amount,
+                currency=code,
+                date=day,
+                due=due,
+                note=note,
+                repayments=[],
+            ),
+        )
+    except AppError as e:
+        return _error(e)
+    out = _loan_row(row)
+    if not named:
+        out["currency_assumed"] = True
+    out["display"] = _loan_card(row, "loan_added")
+    return out
+
+
+@tool("expenses.repay", _REPAY)
+async def expenses_repay(
+    ctx: AppContext, person_or_id: LoanPerson, amount: Amount | None = None, date: Day | None = None
+) -> dict:
+    rows = await user_loans(ctx)
+    found = find_loans(rows, person_or_id)
+    if not found:
+        return {"error": "unknown_loan", "loans": [_loan_brief(r) for r in order_loans(rows) if remaining(r) > 0]}
+    if len(found) > 1:
+        return {"error": "ambiguous_loan", "loans": [_loan_brief(r) for r in order_loans(found)]}
+    if date is not None and _is_future(ctx, date):
+        return {"error": "future_date"}
+    day = date or _today(ctx)
+    if day is None:
+        return {"error": "timezone_unknown"}
+    row = found[0]
+    left = remaining(row)
+    paid = left if amount is None else amount
+    # A settled loan, reached by its id, has nothing left: a repayment of 0 is no repayment (deviation 7).
+    if left <= 0 or paid > left:
+        return {"error": "repay_over", "remaining": f"{left:f}", "currency": row.currency}
+    try:
+        row = await repay(ctx, row, paid, day)
+    except AppError as e:
+        return _error(e)
+    out = _loan_row(row)
+    out["display"] = _loan_card(row, "repaid")
+    return out
+
+
+@tool("expenses.loans", _LOANS, read_only=True)
+async def expenses_loans(ctx: AppContext, person: LoanPerson | None = None, include_settled: bool = False) -> dict:
+    rows = order_loans(await user_loans(ctx))
+    if person is not None:
+        wanted = _plain(person)
+        rows = [r for r in rows if _plain(r.person) == wanted]
+    if not include_settled:
+        rows = [r for r in rows if remaining(r) > 0]
+    return {"loans": [_loan_row(r) for r in rows]}
+
+
 TOOLS = [
     expenses_log,
     expenses_list,
@@ -663,4 +824,7 @@ TOOLS = [
     expenses_net_worth,
     expenses_account_create,
     expenses_balance_set,
+    expenses_lend,
+    expenses_repay,
+    expenses_loans,
 ]

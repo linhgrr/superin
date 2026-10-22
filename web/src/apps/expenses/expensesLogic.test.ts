@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { components } from "@/generated/api";
+import { deviceTimeZone, ymdIn } from "@/platform/dates";
 import { makeTranslator, type Locale } from "@/platform/strings";
-import type { AccountOut, CategoryOut, CurrencyBudget } from "./expensesApi";
+import type { AccountOut, CategoryOut, CurrencyBudget, LoanOut } from "./expensesApi";
 import {
   accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, accountDraftWithKind, accountGlyph, ASSET_TYPES, assetAccounts,
@@ -12,6 +13,9 @@ import {
   draftValid, expenseCardOf, expensesNotification, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
   currencyOptions, newExpenseCurrency, newExpenseDay, nextEmoji, overBy, parseLimit, relativeDay, ringFigureOf, suggestsAnything,
   type BudgetDraft, type ExpenseCard, type ExpenseDraft,
+  BORROWED, dueState, foldName, initialOf, LENT, loanCardOf, loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid,
+  loanDueNotification, loanToInput, openLoans, overdueDays, parseLoanAmount, partlyRepaid, personSuggestions, repaidOf, repayAll,
+  settledLoans, withoutRepayment, withRepayment, withRepaymentAdded, type LoanDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -160,7 +164,8 @@ test("the category pill leads with the category's emoji, and a blank emoji is le
 });
 
 test("every tool in tools.py has a label", () => {
-  for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete"]) {
+  for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete",
+    "expenses.lend", "expenses.repay", "expenses.loans"]) {
     expect(expensesToolLabel(tool)).not.toBeNull();
   }
 });
@@ -294,6 +299,26 @@ test("params parse into the card, and a card missing a key or with a bad date fa
   expect(expenseCardOf({ ...card, params: { ...params, spentOn: "yesterday" } })).toBeNull();
   expect(expenseCardOf({ ...card, params: { ...params, amount: "lots" } })).toBeNull();
   expect(expenseCardOf({ ...card, params: undefined })).toBeNull();
+});
+
+test("a loan card parses its params, and another Expenses card is not one", () => {
+  const params: Record<string, string> = {
+    loanId: "l1", person: "Nam", direction: "lent", amount: "500000", remaining: "300000", currency: "VND", due: "2026-10-31",
+    event: "repaid",
+  };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "Nam", params, id: "c1" };
+  expect(loanCardOf(card)).toEqual({
+    loanId: "l1", person: "Nam", direction: "lent", amount: "500000", remaining: "300000", currency: "VND", due: "2026-10-31",
+    event: "repaid", cardId: "c1",
+  });
+  // No due date: none on the card.
+  expect(loanCardOf({ ...card, params: { ...params, due: "" } })!.due).toBeNull();
+  for (const key of Object.keys(params)) expect(loanCardOf({ ...card, params: without(params, key) }), key).toBeNull();
+  expect(loanCardOf({ ...card, params: { ...params, direction: "gave" } })).toBeNull();
+  expect(loanCardOf({ ...card, params: { ...params, remaining: "lots" } })).toBeNull();
+  expect(loanCardOf({ ...card, params: { ...params, due: "soon" } })).toBeNull();
+  expect(loanCardOf({ ...card, params: { ...params, event: "balance_set" } })).toBeNull();
+  expect(loanCardOf({ ...card, params: undefined })).toBeNull();
 });
 
 // ExpensesScreen.kt comparisonText: BigDecimal subtraction, never a float.
@@ -653,17 +678,65 @@ test("anything else is not Expenses' push", () => {
 });
 
 test("view=assets, an account id or a net-worth card opens the Assets view", () => {
-  expect(assetsTargetOf({ view: "assets" })).toEqual({ account: null, currency: null });
-  expect(assetsTargetOf({ account: "a1" })).toEqual({ account: "a1", currency: null });
+  expect(assetsTargetOf({ view: "assets" })).toEqual({ account: null, currency: null, loan: null });
+  expect(assetsTargetOf({ account: "a1" })).toEqual({ account: "a1", currency: null, loan: null });
   const card = {
     currency: "VND", net: "8000000", assetsTotal: "10000000", debtsTotal: "2000000", change: "", accountName: "VCB",
     accountBalance: "10000000", event: "balance_set",
   };
-  expect(assetsTargetOf(card)).toEqual({ account: null, currency: "VND" });
-  expect(assetsTargetOf({ ...card, event: "net_worth" })).toEqual({ account: null, currency: "VND" });
+  expect(assetsTargetOf(card)).toEqual({ account: null, currency: "VND", loan: null });
+  expect(assetsTargetOf({ ...card, event: "net_worth" })).toEqual({ account: null, currency: "VND", loan: null });
   expect(assetsTargetOf({})).toBeNull();
   expect(assetsTargetOf({ expenseId: "e1", currency: "USD", event: "logged" })).toBeNull();
   expect(assetsTargetOf({ openBudget: "VND", currency: "VND", event: "budget_set" })).toBeNull();
+});
+
+const loanDue = (direction = "lent", due = "2026-10-05"): Record<string, string> => ({
+  type: "expenses_loan_due", loanId: "l1", person: "Nam", direction, remaining: "500000", currency: "VND", due,
+});
+
+test("a loan due today is worded by its direction and opens the loan", () => {
+  const lent = loanDueNotification(loanDue(), LOCALE, day)!;
+  expect(lent.titleKey).toBe("expenses_push_loan_due_title");
+  expect(lent.bodyKey).toBe("expenses_push_loan_due_lent");
+  expect(lent.bodyArgs).toEqual(["Nam", money("500000", "VND")]);
+  expect(lent.params).toEqual({ view: "assets", loan: "l1", currency: "VND" });
+  expect(loanDueNotification(loanDue("borrowed"), LOCALE, day)!.bodyKey).toBe("expenses_push_loan_due_borrowed");
+  // The entry words it against the device's own today.
+  const now = expensesNotification(loanDue("lent", ymdIn(Date.now(), deviceTimeZone())), LOCALE)!;
+  expect(now.titleKey).toBe("expenses_push_loan_due_title");
+});
+
+test("an overdue loan counts its days on the device and picks one or many", () => {
+  const one = loanDueNotification(loanDue("lent", "2026-10-04"), LOCALE, day)!;
+  expect(one.titleKey).toBe("expenses_push_loan_overdue_title");
+  expect(one.bodyKey).toBe("expenses_push_loan_overdue_lent_one");
+  expect(one.bodyArgs.at(-1)).toBe("1");
+  const three = loanDueNotification(loanDue("borrowed", "2026-10-02"), LOCALE, day)!;
+  expect(three.bodyKey).toBe("expenses_push_loan_overdue_borrowed_other");
+  expect(three.bodyArgs).toEqual(["Nam", money("500000", "VND"), "3"]);
+});
+
+test("a loan push missing what it needs is dropped", () => {
+  for (const key of Object.keys(loanDue()).filter((k) => k !== "type")) {
+    expect(loanDueNotification(without(loanDue(), key), LOCALE, day), key).toBeNull();
+  }
+  expect(loanDueNotification(loanDue("gave"), LOCALE, day)).toBeNull();
+  expect(loanDueNotification(loanDue("lent", "soon"), LOCALE, day)).toBeNull();
+  expect(loanDueNotification({ ...loanDue(), remaining: "lots" }, LOCALE, day)).toBeNull();
+});
+
+test("a loan link, a loan push or a loan card opens the Assets view on that loan", () => {
+  const onLoan = { account: null, currency: "VND", loan: "l1" };
+  expect(assetsTargetOf({ view: "assets", loan: "l1", currency: "VND" })).toEqual(onLoan);
+  expect(assetsTargetOf(loanDueNotification(loanDue(), LOCALE, day)!.params)).toEqual(onLoan);
+  const card = {
+    loanId: "l1", person: "Nam", direction: "lent", amount: "500000", remaining: "500000", currency: "VND", due: "",
+    event: "loan_added",
+  };
+  expect(assetsTargetOf(card)).toEqual(onLoan);
+  expect(assetsTargetOf({ ...card, event: "repaid" })).toEqual(onLoan);
+  expect(assetsTargetOf(without(card, "event"))).toBeNull();
 });
 
 // AssetsLogicTest.kt
@@ -803,4 +876,116 @@ test("a new account's currency is the Assets chip, else the Spending one, else t
   expect(newAccountCurrency(null, "USD", "vi")).toBe("USD");
   expect(newAccountCurrency(null, null, "vi")).toBe("VND");
   expect(newAccountCurrency(null, null, "en")).toBe("USD");
+});
+// LoanLogicTest.kt
+/** 500 lent to Nam on 28 September, 200 repaid on 1 October. */
+const lentToNam = (due: string | null, remaining = "300", settled = false): LoanOut => ({
+  id: "l1", person: "Nam", direction: "lent", amount: "500", currency: "VND", date: "2026-09-28", due, note: null,
+  repayments: [{ amount: "200", date: "2026-10-01" }], remaining, settled,
+});
+
+test("a typed loan amount is above zero, two decimals at most, and written plain", () => {
+  expect(parseLoanAmount(" 500000 ")).toBe("500000");
+  expect(parseLoanAmount("12,5")).toBe("12.5");
+  expect(parseLoanAmount("12.")).toBe("12");
+  expect(parseLoanAmount("1234567890.12")).toBe("1234567890.12");
+  for (const bad of ["", "0", "0.00", "-5", "1.234", "12345678901", "5k", "1e3"]) expect(parseLoanAmount(bad), bad).toBeNull();
+});
+
+test("the due pill counts down from a week, says today, then counts the days overdue", () => {
+  expect(dueState(lentToNam("2026-10-13"), TODAY)).toBeNull();
+  expect(dueState(lentToNam("2026-10-12"), TODAY)).toEqual({ kind: "daysLeft", days: 7 });
+  expect(dueState(lentToNam("2026-10-06"), TODAY)).toEqual({ kind: "daysLeft", days: 1 });
+  expect(dueState(lentToNam("2026-10-05"), TODAY)).toEqual({ kind: "today" });
+  expect(dueState(lentToNam("2026-10-02"), TODAY)).toEqual({ kind: "overdue", days: 3 });
+  expect(dueState(lentToNam(null), TODAY)).toBeNull();
+  expect(dueState(lentToNam("2026-10-02", "0", true), TODAY)).toBeNull();
+});
+
+test("a draft is valid with a person and an amount, and never repays more than it lends or before it", () => {
+  const draft = loanDraftNew("VND", TODAY);
+  expect(loanDraftValid(draft)).toBe(false);
+  const named: LoanDraft = { ...draft, person: "Nam", amount: "500000" };
+  expect(loanDraftValid(named)).toBe(true);
+  expect(loanDraftValid({ ...named, person: " " })).toBe(false);
+  expect(loanDraftValid({ ...named, person: "x".repeat(61) })).toBe(false);
+  expect(loanDraftValid({ ...named, note: "x".repeat(201) })).toBe(false);
+  expect(loanDraftValid({ ...named, amount: "0" })).toBe(false);
+  const paid: LoanDraft = { ...named, repayments: [{ amount: "500000", date: TODAY }] };
+  expect(loanDraftValid(paid)).toBe(true);
+  expect(loanDraftValid({ ...paid, repayments: [{ amount: "500001", date: TODAY }] })).toBe(false);
+  expect(loanDraftValid({ ...paid, repayments: [{ amount: "", date: TODAY }] })).toBe(false);
+  expect(loanDraftValid({ ...paid, repayments: [{ amount: "1", date: "2026-10-04" }] })).toBe(false);
+});
+
+test("a draft goes out whole, repayments oldest first and an empty note as none", () => {
+  const draft: LoanDraft = {
+    direction: BORROWED, person: " Lan ", amount: "2000000.50", currency: "VND", date: "2026-09-01", due: "2026-10-31", note: " ",
+    repayments: [{ amount: "500", date: "2026-10-02" }, { amount: "1,5", date: "2026-09-15" }],
+  };
+  expect(loanDraftToInput(draft)).toEqual({
+    person: "Lan", direction: BORROWED, amount: "2000000.50", currency: "VND", date: "2026-09-01", due: "2026-10-31", note: null,
+    repayments: [{ amount: "1.5", date: "2026-09-15" }, { amount: "500", date: "2026-10-02" }],
+  });
+});
+
+test("a loan opens in the sheet as it stands, and puts back the same", () => {
+  const l: LoanOut = { ...lentToNam("2026-10-08"), amount: "500.00", note: "rent" };
+  expect(loanDraftOf(l)).toEqual({
+    direction: LENT, person: "Nam", amount: "500", currency: "VND", date: "2026-09-28", due: "2026-10-08", note: "rent",
+    repayments: [{ amount: "200", date: "2026-10-01" }],
+  });
+  expect(loanToInput(l)).toEqual({
+    person: "Nam", direction: LENT, amount: "500.00", currency: "VND", date: "2026-09-28", due: "2026-10-08", note: "rent",
+    repayments: [{ amount: "200", date: "2026-10-01" }],
+  });
+});
+
+test("Add repayment fills in what remains, dated today, and nothing once it is all repaid", () => {
+  const draft: LoanDraft = {
+    ...loanDraftNew("VND", TODAY), person: "Nam", amount: "500000", repayments: [{ amount: "200000", date: TODAY }],
+  };
+  const added = withRepaymentAdded(draft, TODAY);
+  expect(added.repayments.at(-1)).toEqual({ amount: "300000", date: TODAY });
+  expect(withRepaymentAdded(added, TODAY).repayments.at(-1)).toEqual({ amount: "", date: TODAY });
+  expect(withoutRepayment(added, 0).repayments).toEqual([{ amount: "300000", date: TODAY }]);
+  expect(withRepayment(added, 1, { amount: "1", date: TODAY }).repayments[1]).toEqual({ amount: "1", date: TODAY });
+});
+
+test("Repaid sends all that remains as of today, and a row says what was repaid of what", () => {
+  const l = lentToNam("2026-10-08");
+  expect(repayAll(l, TODAY)).toEqual({ amount: "300", date: "2026-10-05" });
+  expect(repaidOf(l)).toBe("200");
+  expect(partlyRepaid(l)).toBe(true);
+  expect(partlyRepaid({ ...l, repayments: [], remaining: "500" })).toBe(false);
+  expect(partlyRepaid({ ...l, remaining: "0", settled: true })).toBe(false);
+});
+
+test("open loans keep the server's order and settled ones come apart", () => {
+  const a = { ...lentToNam("2026-10-02"), id: "a" };
+  const b = { ...lentToNam(null), id: "b" };
+  const done = { ...lentToNam(null, "0", true), id: "c" };
+  expect(openLoans([a, b, done]).map((l) => l.id)).toEqual(["a", "b"]);
+  expect(settledLoans([a, b, done]).map((l) => l.id)).toEqual(["c"]);
+});
+
+test("a typed name suggests at most four people who hold it, ignoring case and accents", () => {
+  const people = ["Nam", "Hoàng Nam", "Lan", "Nâm", "Nam Anh", "Bé Nam"];
+  expect(personSuggestions(people, "nam")).toEqual(["Nam", "Hoàng Nam", "Nâm", "Nam Anh"]);
+  // The name exactly as typed is no suggestion.
+  expect(personSuggestions(people, "Nam")).toEqual(["Hoàng Nam", "Nâm", "Nam Anh", "Bé Nam"]);
+  expect(personSuggestions(people, " ")).toEqual([]);
+  expect(personSuggestions(people, "LAN ")).toEqual(["Lan"]);
+  expect(foldName("  Đức   Ân ")).toBe("duc an");
+});
+
+test("a row's tile is the person's first letter", () => {
+  expect(initialOf("nam", "en")).toBe("N");
+  expect(initialOf(" đức", "vi")).toBe("Đ");
+});
+
+test("days overdue are counted from the due date to today", () => {
+  expect(overdueDays(TODAY, TODAY)).toBe(0);
+  expect(overdueDays("2026-10-02", TODAY)).toBe(3);
+  expect(overdueDays("2026-10-06", TODAY)).toBe(-1);
 });

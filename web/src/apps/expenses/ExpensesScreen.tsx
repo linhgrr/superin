@@ -28,17 +28,19 @@ import { BudgetCategoryCard, BudgetHero, CategoryBarRow } from "./BudgetViews";
 import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
 import {
   createExpensesApi, type AccountOut, type AssetsOut, type BudgetIn, type CategoryDeleted, type CategoryIn, type CategoryOut,
-  type CurrencyBudget, type CurrencyTotal, type Expense,
+  type CurrencyBudget, type CurrencyTotal, type Expense, type LoanOut,
 } from "./expensesApi";
 import {
   canGoNext, currencies, ExpensesController, isCurrentMonth, previousTotal, selectedBudget, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
+import { LoanSheet } from "./LoanSheet";
 import {
   ASSET, accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, assetsTargetOf, newAccountCurrency, type AccountDraft,
   budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
-  draftValid, formatMoney, lookOf, monthInSentence, newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
+  draftValid, formatMoney, lookOf, loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid, loanToInput, monthInSentence,
+  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, type BudgetDraft, type ExpenseDraft, type LoanDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
@@ -85,6 +87,21 @@ const sameAccountDraft = (a: AccountDraft, b: AccountDraft) =>
   a.kind === b.kind && a.type === b.type && a.emoji === b.emoji && a.name === b.name && a.currency === b.currency
   && a.balance === b.balance && a.asOf === b.asOf;
 
+/** The loan sheet's target while adding (ExpensesScreen.kt NEW_LOAN), as NEW_EXPENSE. */
+const NEW_LOAN = "";
+
+/**
+ * The loan sheet (ExpensesScreen.kt's `loanFor`, `loanSeed`, `loanDraft` and `loanAttempted`): which loan (NEW_LOAN to
+ * add), the fields it opened with, what has been typed since, and whether Save or Delete was tried in it. Closing
+ * keeps it with `open` false, so the sheet slides out still showing its fields.
+ */
+export type LoanEditor = { target: string; seed: LoanDraft; draft: LoanDraft; attempted: boolean; open: boolean };
+
+const sameLoanDraft = (a: LoanDraft, b: LoanDraft) =>
+  a.direction === b.direction && a.person === b.person && a.amount === b.amount && a.currency === b.currency && a.date === b.date
+  && a.due === b.due && a.note === b.note && a.repayments.length === b.repayments.length
+  && a.repayments.every((r, i) => r.amount === b.repayments[i].amount && r.date === b.repayments[i].date);
+
 /**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
  * in, its methods out, so ExpensesScreen stays a pure function of its props. It owns what is not the controller's:
@@ -92,6 +109,8 @@ const sameAccountDraft = (a: AccountDraft, b: AccountDraft) =>
  * `params.expenseId` are Expenses' own keys, set by its chat card (apps/expenses/service/tools.py `_card`): that month
  * is shown once, then that expense's editor opens once it is in the loaded month. `params.openBudget` is set by the
  * budget card (`_budget_card`): that currency's budget editor opens once it is in the loaded month's budgets.
+ * `params.loan`, or a loan card's `loanId`, opens that loan's sheet once it is in the loaded Assets view (plan 2
+ * deviation 4).
  */
 export function ExpensesRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
   // A card's Edit lands here with the expense's day: the controller opens on its month.
@@ -174,6 +193,20 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   useEffect(() => {
     accountAttemptedNow.current = accountAttempted;
   }, [accountAttempted]);
+  // The loan sheet, as the account sheet: closed with `open` false so it slides out still showing its fields.
+  const [loanEditor, setLoanEditor] = useState<LoanEditor | null>(null);
+  const loanOpen = loanEditor?.open === true;
+  const loanAttempted = loanOpen && loanEditor.attempted;
+  // One a render closes (another sheet opening, its loan gone) forgets its attempt's failure here.
+  const loanAttemptedNow = useRef(false);
+  useEffect(() => {
+    if (!loanOpen && loanAttemptedNow.current) a.errorShown();
+  }, [loanOpen, a]);
+  useEffect(() => {
+    loanAttemptedNow.current = loanAttempted;
+  }, [loanAttempted]);
+  // Whether "Done (N)" shows the settled loans; collapsed until the user opens it (spec §4.2).
+  const [doneOpen, setDoneOpen] = useState(false);
 
   // Sheets never stack. Only state is set here, so a render may call it; the effects above forget a closed sheet's
   // attempt.
@@ -182,6 +215,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setManaging(false);
     setCategoryAttempted(false);
     setBudgetEditor((b) => b && { ...b, open: false });
+    setLoanEditor((x) => x && { ...x, open: false });
     const seed = account
       ? accountDraftOf(account, today)
       : accountDraftNew(kind, newAccountCurrency(assetsData?.value.currency ?? null, data?.value.selectedCurrency ?? null, locale), today);
@@ -191,6 +225,22 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const closeAccount = (attempted: boolean) => {
     if (attempted) a.errorShown();
     setAccountEditor((x) => x && { ...x, open: false });
+  };
+  // Sheets never stack. Only state is set here, so a render may call it, as openAccountSheet.
+  function openLoanSheet(loan: LoanOut | null) {
+    setEditor((e) => e && { ...e, open: false });
+    setManaging(false);
+    setCategoryAttempted(false);
+    setBudgetEditor((b) => b && { ...b, open: false });
+    setAccountEditor((x) => x && { ...x, open: false });
+    const seed = loan
+      ? loanDraftOf(loan)
+      : loanDraftNew(newAccountCurrency(assetsData?.value.currency ?? null, data?.value.selectedCurrency ?? null, locale), today);
+    setLoanEditor({ target: loan?.id ?? NEW_LOAN, seed, draft: seed, attempted: false, open: true });
+  }
+  const closeLoan = (attempted: boolean) => {
+    if (attempted) a.errorShown();
+    setLoanEditor((x) => x && { ...x, open: false });
   };
 
   // A card's or a link's account opens once the view has loaded, found or not: one gone since is ignored (spec §4.5).
@@ -206,6 +256,17 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   if (accountOpen && accountEditor.target !== NEW_ACCOUNT && assetsData
     && !assetsData.value.accounts.some((x) => x.id === accountEditor.target)) {
     setAccountEditor({ ...accountEditor, open: false });
+  }
+  // The same for a loan (spec §4.5): a card's, a link's or a push's opens once the view has loaded; one gone since is
+  // ignored, and a reload that drops the open one closes its sheet.
+  const [pendingLoan, setPendingLoan] = useState<string | null>(target?.loan ?? null);
+  if (pendingLoan !== null && assetsData) {
+    setPendingLoan(null);
+    const found = assetsData.value.loans.find((x) => x.id === pendingLoan);
+    if (found) openLoanSheet(found);
+  }
+  if (loanOpen && loanEditor.target !== NEW_LOAN && assetsData && !assetsData.value.loans.some((x) => x.id === loanEditor.target)) {
+    setLoanEditor({ ...loanEditor, open: false });
   }
 
   function openEditor(expense: Expense | null) {
@@ -245,6 +306,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     if (editor?.open) close(editor.attempted);
     if (managing) closeCategories();
     if (accountOpen) closeAccount(accountAttempted);
+    if (loanOpen) closeLoan(loanAttempted);
     const seed = budgetDraftOf(budget, month.categories);
     setBudgetEditor({ currency, budget, seed, draft: seed, attempted: false, open: true });
   }
@@ -258,6 +320,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     // The expense is on Spending, and its editor replaces the account sheet too.
     setView("spending");
     if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
+    if (loanOpen) setLoanEditor({ ...loanEditor, open: false });
     // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor (an attempt's failure is
     // forgotten above).
     setManaging(false);
@@ -277,6 +340,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     // The budget is on Spending, and its editor replaces the account sheet too.
     setView("spending");
     if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
+    if (loanOpen) setLoanEditor({ ...loanEditor, open: false });
     setCardCurrency(budgetArrived.currency);
     // Sheets never stack: the budget editor replaces whichever one is open (the categories sheet's and the expense
     // editor's attempts are forgotten above).
@@ -305,9 +369,9 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     onRetry: () => c.refresh(),
     onErrorShown: () => c.errorShown(),
   });
-  // The Assets view's failures share the one snackbar; one the account sheet tried shows inside the sheet instead.
+  // The Assets view's failures share the one snackbar; one a sheet of its tried shows inside that sheet instead.
   useErrorSnackbar({
-    error: accountAttempted ? undefined : assetsData?.error,
+    error: accountAttempted || loanAttempted ? undefined : assetsData?.error,
     reloadFailed: assetsData?.reloadFailed === true,
     onRetry: () => a.refresh(),
     onErrorShown: () => a.errorShown(),
@@ -409,6 +473,35 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       snackbar.show({ text: t("expenses_account_deleted"), action: { label: t("expenses_undo"), onClick: () => a.restoreAccount(deleted) }, long: true });
     });
   };
+  // The whole loan; closed only once the write landed. An unchanged draft closes without a request.
+  const saveLoan = () => {
+    if (!loanEditor) return;
+    const { target: id, draft, seed } = loanEditor;
+    setLoanEditor({ ...loanEditor, attempted: true });
+    if (!loanDraftValid(draft)) return;
+    if (id === NEW_LOAN) a.createLoan(loanDraftToInput(draft), () => closeLoan(true));
+    else if (sameLoanDraft(draft, seed)) closeLoan(true);
+    else a.saveLoan(id, loanDraftToInput(draft), () => closeLoan(true));
+  };
+  // The sheet closes once DELETE succeeds; Undo restores exactly what DELETE returned, repayments included.
+  const removeLoan = (id: string) => {
+    setLoanEditor((x) => x && { ...x, attempted: true });
+    a.deleteLoan(id, (deleted) => {
+      closeLoan(true);
+      snackbar.show({ text: t("expenses_loan_deleted"), action: { label: t("expenses_undo"), onClick: () => a.restoreLoan(deleted) }, long: true });
+    });
+  };
+  // The one-tap Repaid (spec §4.2): all that remains, as of today. Undo puts the loan back as it was (deviation 5).
+  const repay = (loan: LoanOut) => {
+    const before = loanToInput(loan);
+    a.repayLoan(loan.id, repayAll(loan, today), () => {
+      snackbar.show({
+        text: t("expenses_loan_marked_repaid"),
+        action: { label: t("expenses_undo"), onClick: () => a.saveLoan(loan.id, before) },
+        long: true,
+      });
+    });
+  };
   return (
     <ExpensesScreen
       state={state}
@@ -471,6 +564,15 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       onSaveAccount={saveAccount}
       onDeleteAccount={removeAccount}
       onDismissAccount={() => closeAccount(accountAttempted)}
+      doneOpen={doneOpen}
+      onToggleDone={() => setDoneOpen((d) => !d)}
+      onOpenLoan={openLoanSheet}
+      onRepay={repay}
+      loanEditor={loanEditor}
+      onLoanDraft={(draft) => setLoanEditor((x) => x && { ...x, draft })}
+      onSaveLoan={saveLoan}
+      onDeleteLoan={removeLoan}
+      onDismissLoan={() => closeLoan(loanAttempted)}
     />
   );
 }
@@ -494,6 +596,10 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
  * @param assets the Assets view's state, from its own controller.
  * @param onOpenAccount an account to edit, or null for a new one of `kind`.
  * @param accountEditor the account sheet's state; null until the first open.
+ * @param doneOpen whether "Done (N)" shows the settled loans; `onToggleDone` opens and closes it.
+ * @param onOpenLoan a loan to edit, or null for a new one.
+ * @param onRepay the one-tap Repaid; the route offers Undo.
+ * @param loanEditor the loan sheet's state; null until the first open.
  */
 export function ExpensesScreen({
   state, refreshing, today, editor, managing, categoryAttempted,
@@ -501,7 +607,8 @@ export function ExpensesScreen({
   onAddCategory, onManage, onCreateCategory, onUpdateCategory, onDeleteCategory, onDismissCategories, onCategoryPageChange,
   budgetEditor, onOpenBudget, onBudgetDraft, onSaveBudget, onTurnOffBudget, onDismissBudget, onBudgetManageCategories,
   view, onView, assets, assetsRefreshing, onRefreshAssets, onSelectAssetsCurrency, onOpenAccount, accountEditor, onAccountDraft,
-  onSaveAccount, onDeleteAccount, onDismissAccount,
+  onSaveAccount, onDeleteAccount, onDismissAccount, doneOpen, onToggleDone, onOpenLoan, onRepay, loanEditor, onLoanDraft, onSaveLoan,
+  onDeleteLoan, onDismissLoan,
 }: {
   state: ScreenState<ExpensesContent>;
   refreshing: boolean;
@@ -544,6 +651,15 @@ export function ExpensesScreen({
   onSaveAccount(): void;
   onDeleteAccount(id: string): void;
   onDismissAccount(): void;
+  doneOpen: boolean;
+  onToggleDone(): void;
+  onOpenLoan(loan: LoanOut | null): void;
+  onRepay(loan: LoanOut): void;
+  loanEditor: LoanEditor | null;
+  onLoanDraft(draft: LoanDraft): void;
+  onSaveLoan(): void;
+  onDeleteLoan(id: string): void;
+  onDismissLoan(): void;
 }) {
   const translator = useT();
   const { t } = translator;
@@ -601,8 +717,8 @@ export function ExpensesScreen({
                 onOpenBudget,
               })
               : assetsItems({
-                state: assets, t, onRetry: onRefreshAssets, onSelectCurrency: onSelectAssetsCurrency, onOpenAccount,
-                onAdd: (kind) => onOpenAccount(null, kind),
+                state: assets, t, today, doneOpen, onRetry: onRefreshAssets, onSelectCurrency: onSelectAssetsCurrency, onOpenAccount,
+                onAdd: (kind) => onOpenAccount(null, kind), onToggleDone, onOpenLoan, onRepay, onAddLoan: () => onOpenLoan(null),
               })}
           </AnimatePresence>
         </div>
@@ -677,6 +793,25 @@ export function ExpensesScreen({
           onDelete={accountEditor.target !== NEW_ACCOUNT ? () => onDeleteAccount(accountEditor.target) : null}
           deleteName={accountEditor.seed.name}
           onDismiss={onDismissAccount}
+        />
+      )}
+      {loanEditor && (
+        <LoanSheet
+          open={loanEditor.open}
+          editing={loanEditor.target !== NEW_LOAN}
+          draft={loanEditor.draft}
+          dirty={!sameLoanDraft(loanEditor.draft, loanEditor.seed)}
+          // The Assets view's currencies, then the Spending view's, as the account sheet offers them.
+          currencies={[...(assetsData?.value.currencies ?? []), ...(data ? currencies(data.value) : [])]}
+          people={assetsData?.value.people ?? []}
+          today={today}
+          // Only once Save or Delete was tried in this sheet: before that, a standing error is a refresh's.
+          error={loanEditor.attempted ? assetsData?.error ?? null : null}
+          onDraft={onLoanDraft}
+          onSave={onSaveLoan}
+          onDelete={loanEditor.target !== NEW_LOAN ? () => onDeleteLoan(loanEditor.target) : null}
+          deleteName={loanEditor.seed.person}
+          onDismiss={onDismissLoan}
         />
       )}
     </PluginScaffold>

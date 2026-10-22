@@ -8,6 +8,7 @@ from server.sdk import AppContext
 from .accounts import account_history, to_account_out, user_accounts
 from .budgets import active_currencies, resolve, versions
 from .categories import user_categories
+from .loans import LENT, order_loans, people_of, remaining, to_loan_out, user_loans
 from .models import (
     AssetsOut,
     BudgetPace,
@@ -212,7 +213,7 @@ async def month_budgets(
     )
 
 
-# Net worth (spec §2). Plan 1 has accounts only; ponytail: plan 2 adds each loan's remaining to every term below.
+# Net worth (spec §2): the accounts by their snapshots, the loans by their repayments.
 
 
 def value_at(history: list[tuple[date, Decimal]], day: date) -> Decimal | None:
@@ -225,13 +226,26 @@ def value_at(history: list[tuple[date, Decimal]], day: date) -> Decimal | None:
     return found
 
 
-def net_at(accounts: list, history: dict[str, list[tuple[date, Decimal]]], day: date) -> Decimal | None:
-    """Assets minus debts at `day`, over the accounts with a value by then; None when none has one yet."""
+def loan_left_at(loan, day: date) -> Decimal | None:
+    """A loan's remaining at `day` (spec §2): None before its date, else its amount less the repayments dated <= day."""
+    if loan.date > day:
+        return None
+    return loan.amount - sum((r.amount for r in loan.repayments if r.date <= day), Decimal(0))
+
+
+def net_at(accounts: list, history: dict[str, list[tuple[date, Decimal]]], day: date, loans=()) -> Decimal | None:
+    """Assets minus debts at `day`: the accounts with a value by then, plus what is still lent and less what is still
+    borrowed. None while no account has a value and no loan is dated by then; a settled loan still dates the point."""
     total, counted = Decimal(0), False
     for a in accounts:
         value = value_at(history.get(str(a.id), []), day)
         if value is not None:
             total += value if a.kind == "asset" else -value
+            counted = True
+    for loan in loans:
+        left = loan_left_at(loan, day)
+        if left is not None:
+            total += left if loan.direction == LENT else -left
             counted = True
     return total if counted else None
 
@@ -253,24 +267,27 @@ class NetFigures:
     months: list[MonthNet]
 
 
-def net_figures(accounts: list, history: dict[str, list[tuple[date, Decimal]]], today: date) -> NetFigures:
-    """One currency's figures (spec §2): today's from the stored balances, the 12 points from the snapshots."""
+def net_figures(accounts: list, history: dict[str, list[tuple[date, Decimal]]], today: date, loans=()) -> NetFigures:
+    """One currency's figures (spec §2): today's from the stored balances and each loan's remaining, the 12 points from
+    the snapshots and the repayments dated by each month's end."""
     # The hero's figures come from the stored balances, and the last point from the snapshots as of `today`. They
     # differ only when a snapshot is dated after the request's `today` (a write allows UTC today + 1, so a client a
-    # time zone behind can read a day earlier than one written ahead); that slack is accepted.
-    assets = sum((a.balance for a in accounts if a.kind == "asset"), Decimal(0))
-    debts = sum((a.balance for a in accounts if a.kind != "asset"), Decimal(0))
-    points = [MonthNet(month=m, net=net_at(accounts, history, end)) for m, end in month_ends(today)]
+    # time zone behind can read a day earlier than one written ahead); that slack is accepted, for repayments too.
+    lent = sum((remaining(loan) for loan in loans if loan.direction == LENT), Decimal(0))
+    borrowed = sum((remaining(loan) for loan in loans if loan.direction != LENT), Decimal(0))
+    assets = sum((a.balance for a in accounts if a.kind == "asset"), Decimal(0)) + lent
+    debts = sum((a.balance for a in accounts if a.kind != "asset"), Decimal(0)) + borrowed
+    points = [MonthNet(month=m, net=net_at(accounts, history, end, loans)) for m, end in month_ends(today)]
     net = assets - debts
     last_month = points[-2].net
     return NetFigures(net, assets, debts, None if last_month is None else net - last_month, points)
 
 
-def asset_currencies(accounts: list) -> list[str]:
-    """Every currency with an account: most accounts first, then A-Z (spec §3)."""
+def asset_currencies(accounts: list, loans=()) -> list[str]:
+    """Every currency with an account or a loan, settled ones too: most rows first, then A-Z (spec §3)."""
     counts: dict[str, int] = {}
-    for a in accounts:
-        counts[a.currency] = counts.get(a.currency, 0) + 1
+    for row in [*accounts, *loans]:
+        counts[row.currency] = counts.get(row.currency, 0) + 1
     return sorted(counts, key=lambda code: (-counts[code], code))
 
 
@@ -283,10 +300,12 @@ def pick_currency(codes: list[str], requested: str | None) -> str | None:
 async def assets_out(ctx: AppContext, currency: str | None, today: date) -> AssetsOut:
     """GET /assets: one currency's view, the requested one if the user has it."""
     rows = await user_accounts(ctx)
-    codes = asset_currencies(rows)
+    loans = await user_loans(ctx)
+    codes = asset_currencies(rows, loans)
     chosen = pick_currency(codes, currency)
     mine = [r for r in rows if r.currency == chosen]
-    f = net_figures(mine, await account_history(ctx), today)
+    theirs = [loan for loan in loans if loan.currency == chosen]
+    f = net_figures(mine, await account_history(ctx), today, theirs)
     return AssetsOut(
         currencies=codes,
         currency=chosen,
@@ -296,6 +315,8 @@ async def assets_out(ctx: AppContext, currency: str | None, today: date) -> Asse
         change_vs_last_month=f.change_vs_last_month,
         months=f.months,
         accounts=[to_account_out(r) for r in mine],
+        loans=[to_loan_out(loan) for loan in order_loans(theirs)],
+        people=people_of(loans),
     )
 
 
@@ -304,14 +325,18 @@ class CurrencyNet:
     currency: str
     accounts: list
     figures: NetFigures
+    # This currency's loans, in order_loans' order.
+    loans: list
 
 
 async def net_worth(ctx: AppContext, today: date) -> list[CurrencyNet]:
     """Every currency's figures, in asset_currencies' order: the tools' read."""
     rows = await user_accounts(ctx)
+    loans = await user_loans(ctx)
     history = await account_history(ctx)
     out = []
-    for code in asset_currencies(rows):
+    for code in asset_currencies(rows, loans):
         mine = [r for r in rows if r.currency == code]
-        out.append(CurrencyNet(code, mine, net_figures(mine, history, today)))
+        theirs = order_loans([loan for loan in loans if loan.currency == code])
+        out.append(CurrencyNet(code, mine, net_figures(mine, history, today, theirs), theirs))
     return out

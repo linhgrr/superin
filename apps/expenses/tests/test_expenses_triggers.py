@@ -1,10 +1,14 @@
 import sys
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
+from server.models import Device
+from server.scheduler import _scan_user
 from server.sdk import AppContext
+from server.tests.conftest import make_settings
 
 ZONE = "Asia/Ho_Chi_Minh"  # UTC+7
 
@@ -18,10 +22,13 @@ def budgets():
 
 
 @pytest.fixture(autouse=True)
-def budget_pushes_on(expenses_client, monkeypatch):
-    """Every test here runs with the rollout switch on; the one test of the switch turns it back off.
+def shipped_gate(expenses_client, monkeypatch) -> frozenset:
+    """Every test here runs with every push type live; the gate's own tests narrow it. Answers the gate as shipped.
     expenses_client loads the plugin, so its module exists to patch."""
-    monkeypatch.setattr(triggers(), "BUDGET_PUSHES", True)
+    t = triggers()
+    shipped = t.LIVE_PUSH_TYPES
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", t.BUDGET_TYPES | {t.LOAN_DUE})
+    return shipped
 
 
 def ctx(user_id: str, timezone: str | None = ZONE) -> AppContext:
@@ -55,12 +62,18 @@ def by_key(events) -> dict:
     return {e.key: e for e in events}
 
 
-async def test_budget_pushes_stay_off_until_the_switch_is_on(expenses_client, expenses_user, monkeypatch):
+async def test_no_push_type_is_live_as_shipped(shipped_gate):
+    assert shipped_gate == frozenset()
+
+
+async def test_budget_pushes_stay_off_until_their_types_are_live(expenses_client, expenses_user, monkeypatch):
     at(monkeypatch, datetime(2026, 10, 20, 12))
     await limit(expenses_user, "2026-10", food="100")
     await spend(expenses_client, "150", "food", "2026-10-05")
-    assert await triggers().budget_events(ctx(expenses_user))  # on: the full warning
-    monkeypatch.setattr(triggers(), "BUDGET_PUSHES", False)
+    assert await triggers().budget_events(ctx(expenses_user))  # live: the full warning
+    monkeypatch.setattr(triggers(), "LIVE_PUSH_TYPES", frozenset({"expenses_budget_80"}))
+    assert await triggers().budget_events(ctx(expenses_user)) == []  # the full one is not live
+    monkeypatch.setattr(triggers(), "LIVE_PUSH_TYPES", frozenset())
     assert await triggers().budget_events(ctx(expenses_user)) == []
 
 
@@ -233,3 +246,216 @@ async def test_the_recap_without_a_budget_uses_the_weeks_main_currency(expenses_
     [recap] = await triggers().budget_events(ctx(expenses_user))
     # The most spent this week, by count of expenses: amounts in two currencies don't compare.
     assert recap.params["currency"] == "VND" and recap.params["dailyLeft"] == "" and recap.params["nearCategory"] == ""
+
+
+class NoReads:
+    """A context whose every read fails the test: a trigger whose types are all off must not touch the database."""
+
+    user_id = "nobody"
+    app_id = "expenses"
+    timezone = ZONE
+
+    def repo(self, model):
+        raise AssertionError(f"read {model.__name__}")
+
+
+async def test_a_trigger_whose_types_are_all_off_reads_nothing(expenses_client, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 18, 19, 30))  # a Sunday evening: the recap's window
+    t = triggers()
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset())
+    for trigger in t.TRIGGERS:
+        assert await trigger(NoReads()) == []
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset({"expenses_loan_due"}))
+    assert await t.budget_events(NoReads()) == []
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", t.BUDGET_TYPES)
+    assert await t.loan_due_events(NoReads()) == []
+
+
+class CountingRepo:
+    def __init__(self, ctx, reads: list):
+        self._ctx, self._reads = ctx, reads
+
+    def repo(self, model):
+        self._reads.append(model.__name__)
+        return self._ctx.repo(model)
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
+
+
+async def test_the_recap_with_no_live_type_runs_no_query(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 18, 19, 30))  # Sunday evening, an expense this week: the recap's window
+    await spend(expenses_client, "50", "food", "2026-10-14")
+    t = triggers()
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset())
+    reads: list = []
+    assert await t.budget_events(CountingRepo(ctx(expenses_user), reads)) == []
+    assert reads == []
+
+
+async def test_with_only_the_loan_type_live_the_budget_recap_does_not_fire(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 18, 19, 30))
+    await spend(expenses_client, "50", "food", "2026-10-14")
+    t = triggers()
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset({t.LOAN_DUE}))
+    reads: list = []
+    assert await t.budget_events(CountingRepo(ctx(expenses_user), reads)) == []
+    assert reads == []
+
+
+async def test_due_loans_are_scanned_before_budgets(expenses_client):
+    t = triggers()
+    assert [t.loan_due_events, t.budget_events] == t.TRIGGERS
+
+
+async def owe(
+    client,
+    due: str | None,
+    *,
+    person: str = "Nam",
+    direction: str = "lent",
+    amount: str = "500000",
+    day: str = "2026-10-01",
+    repaid: str | None = None,
+) -> dict:
+    body = {
+        "person": person,
+        "direction": direction,
+        "amount": amount,
+        "currency": "VND",
+        "date": day,
+        "due": due,
+        "note": None,
+        "repayments": [] if repaid is None else [{"amount": repaid, "date": day}],
+    }
+    r = await client.post("/v1/apps/expenses/loans", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_a_loan_due_today_sends_one_event_with_its_params(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    lent = await owe(expenses_client, "2026-10-20", repaid="200000")
+    [event] = await triggers().loan_due_events(ctx(expenses_user))
+    assert (event.key, event.type, event.compose) == (f"loan:{lent['id']}:2026-10-20", "expenses_loan_due", False)
+    assert event.params == {
+        "loanId": lent["id"],
+        "person": "Nam",
+        "direction": "lent",
+        "remaining": "300000",
+        "currency": "VND",
+        "due": "2026-10-20",
+    }
+
+
+async def test_nothing_comes_before_the_due_day_once_settled_or_without_a_due_date(
+    expenses_client, expenses_user, monkeypatch
+):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    await owe(expenses_client, "2026-10-21")  # tomorrow: no day-before push
+    await owe(expenses_client, "2026-10-20", repaid="500000")
+    await owe(expenses_client, None)
+    assert await triggers().loan_due_events(ctx(expenses_user)) == []
+
+
+async def test_a_loan_logged_past_its_due_date_gets_one_event_and_a_new_due_date_re_arms_it(
+    expenses_client, expenses_user, monkeypatch
+):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    owed = await owe(expenses_client, "2026-10-17", person="Lan", direction="borrowed")
+    [first] = await triggers().loan_due_events(ctx(expenses_user))
+    at(monkeypatch, datetime(2026, 10, 21, 9))
+    [again] = await triggers().loan_due_events(ctx(expenses_user))
+    # One key a due date: the platform's dedup sends only the first.
+    assert first.key == again.key == f"loan:{owed['id']}:2026-10-17"
+    edit = {k: owed[k] for k in ("person", "direction", "amount", "currency", "date", "note", "repayments")}
+    r = await expenses_client.put(f"/v1/apps/expenses/loans/{owed['id']}", json=edit | {"due": "2026-10-25"})
+    assert r.status_code == 200, r.text
+    assert await triggers().loan_due_events(ctx(expenses_user)) == []
+    at(monkeypatch, datetime(2026, 10, 25, 9))
+    [rearmed] = await triggers().loan_due_events(ctx(expenses_user))
+    assert rearmed.key == f"loan:{owed['id']}:2026-10-25"
+    assert (rearmed.params["direction"], rearmed.params["due"]) == ("borrowed", "2026-10-25")
+
+
+async def test_loan_pushes_wait_for_the_users_day(expenses_client, expenses_user, monkeypatch):
+    await owe(expenses_client, "2026-10-20")
+    for hour, minute, sends in [(7, 59, False), (8, 0, True), (20, 59, True), (21, 0, False)]:
+        at(monkeypatch, datetime(2026, 10, 20, hour, minute))
+        assert bool(await triggers().loan_due_events(ctx(expenses_user))) is sends, (hour, minute)
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    assert await triggers().loan_due_events(ctx(expenses_user, timezone=None)) == []
+
+
+async def test_a_loan_overdue_past_the_horizon_sends_nothing(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    await owe(expenses_client, "2025-10-21", person="A", day="2025-10-01")  # 364 days overdue: sent
+    await owe(expenses_client, "2025-10-20", person="B", day="2025-10-01")  # 365: the dedup row may be gone
+    assert [e.params["person"] for e in await triggers().loan_due_events(ctx(expenses_user))] == ["A"]
+
+
+async def test_only_live_types_go_out(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    await owe(expenses_client, "2026-10-20")
+    await limit(expenses_user, "2026-10", food="100")
+    await spend(expenses_client, "150", "food", "2026-10-05")
+    t = triggers()
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset({"expenses_loan_due"}))
+    assert [e.type for e in await t.loan_due_events(ctx(expenses_user))] == ["expenses_loan_due"]
+    assert await t.budget_events(ctx(expenses_user)) == []
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset({"expenses_budget_full"}))
+    assert await t.loan_due_events(ctx(expenses_user)) == []
+    assert [e.type for e in await t.budget_events(ctx(expenses_user))] == ["expenses_budget_full"]
+
+
+class FakePush:
+    def __init__(self):
+        self.sent: list[tuple[str, dict]] = []
+
+    async def send_data_to_user(self, user_id, data, *, high_priority=False):
+        self.sent.append((user_id, data))
+
+
+async def test_the_scan_sends_due_loans_before_budget_warnings_and_only_once(
+    expenses_client, expenses_user, monkeypatch
+):
+    """The live check of the trigger logic (spec §6): the platform's real scan over Expenses' real TRIGGERS, the gate
+    opened by the fixture, and a fake push sender in FCM's place."""
+    at(monkeypatch, datetime(2026, 10, 20, 12))
+    lent = await owe(expenses_client, "2026-10-20")
+    await limit(expenses_user, "2026-10", food="100")
+    await spend(expenses_client, "150", "food", "2026-10-05")
+    await Device(user_id=expenses_user, fcm_token="t", locale="vi", timezone=ZONE).insert()
+    push = FakePush()
+    loaded = SimpleNamespace(
+        manifest=SimpleNamespace(id="expenses", name="Expenses", premium=False),
+        tools=[],
+        triggers=triggers().TRIGGERS,
+    )
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=make_settings(),
+            model=None,
+            push=push,
+            registry=SimpleNamespace(apps={"expenses": loaded}),
+        )
+    )
+
+    await _scan_user(app, expenses_user, {"expenses": loaded})
+
+    assert [data["type"] for _, data in push.sent] == ["expenses_loan_due", "expenses_budget_full"]
+    assert push.sent[0] == (
+        expenses_user,
+        {
+            "loanId": lent["id"],
+            "person": "Nam",
+            "direction": "lent",
+            "remaining": "500000",
+            "currency": "VND",
+            "due": "2026-10-20",
+            "type": "expenses_loan_due",
+            "app_id": "expenses",
+        },
+    )
+    await _scan_user(app, expenses_user, {"expenses": loaded})
+    assert len(push.sent) == 2  # nothing repeats

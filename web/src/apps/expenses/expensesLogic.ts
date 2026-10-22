@@ -1,11 +1,12 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent, AppNotification, NotificationArg } from "@/platform/AppEntry";
-import { dayOrNull, daysInMonth, monthOf } from "@/platform/dates";
+import { dayOrNull, daysBetween, daysInMonth, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type {
-  AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate,
+  AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate, LoanIn,
+  LoanOut, RepayIn,
 } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
@@ -29,6 +30,9 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_future_date: { key: "expenses_future_date" },
   expenses_date_too_old: { key: "expenses_date_too_old" },
   expenses_history_full: { key: "expenses_history_full" },
+  expenses_repay_over: { key: "expenses_repay_over" },
+  expenses_repay_before_loan: { key: "expenses_repay_before_loan" },
+  expenses_repayments_full: { key: "expenses_repayments_full" },
 };
 
 /** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */
@@ -110,7 +114,7 @@ export function formatMoney(amount: string, currency: string, locale: string): s
 }
 
 /**
- * ExpensesAppEntry.kt notification(): Expenses' budget pushes. The keys are `apps/expenses/service/triggers.py`'s data:
+ * ExpensesAppEntry.kt notification(): Expenses' budget and loan pushes. The keys are `apps/expenses/service/triggers.py`'s data:
  * the server sends numbers and keys, never a sentence, and this words them in the device's language. An empty value is
  * an absent one; a push missing a number it needs is dropped rather than shown with a hole in it. React-free: the
  * service worker bundles it.
@@ -165,6 +169,8 @@ export function expensesNotification(data: Readonly<Record<string, string>>, loc
       return warning("expenses_push_full_title", "expenses_push_full_body", "spent", "limit");
     case "expenses_weekly_recap":
       return recap();
+    case "expenses_loan_due":
+      return loanDueNotification(data, locale, ymdIn(Date.now(), deviceTimeZone()));
     default:
       return null;
   }
@@ -304,6 +310,14 @@ function compareDecimals(a: Decimal, b: Decimal): number {
   const x = unscaledAt(a, scale);
   const y = unscaledAt(b, scale);
   return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** BigDecimal.compareTo(…) == 0 on two server strings: "300000" and "300000.00" are the same amount. A string that is
+ *  no decimal is the same as nothing. */
+export function sameAmount(a: string, b: string): boolean {
+  const x = decimalOf(a);
+  const y = decimalOf(b);
+  return x !== null && y !== null && compareDecimals(x, y) === 0;
 }
 
 /** BigDecimal.add: the larger scale. */
@@ -554,6 +568,9 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.net_worth": return "expenses_tool_net_worth";
     case "expenses.account_create": return "expenses_tool_account_create";
     case "expenses.balance_set": return "expenses_tool_balance_set";
+    case "expenses.lend": return "expenses_tool_lend";
+    case "expenses.repay": return "expenses_tool_repay";
+    case "expenses.loans": return "expenses_tool_loans";
     default: return null;
   }
 }
@@ -795,12 +812,241 @@ export function netWorthCardOf(card: components["schemas"]["ChatCard"]): NetWort
   return { currency, net, assetsTotal, debtsTotal, change, accountName, accountBalance, event, cardId: card.id ?? null };
 }
 
-/** ExpensesAppEntry.kt AssetsTarget (plan 1 deviation 1): an account to open once loaded, and the first open's currency. */
-export type AssetsTarget = { account: string | null; currency: string | null };
+/** A loan card's own events (ExpensesAppEntry.kt LOAN_EVENTS, apps/expenses/service/tools.py `_loan_card`). */
+const LOAN_EVENTS: readonly string[] = ["loan_added", "repaid"];
 
-/** `view=assets`, an `account` param, or a net-worth card's params; anything else opens Spending. */
+/**
+ * ExpensesAppEntry.kt AssetsTarget (plan 1 deviation 1, plan 2 deviation 4): an account or a loan whose sheet opens
+ * once it is in the loaded view, and the currency the view's first open asks for.
+ */
+export type AssetsTarget = { account: string | null; currency: string | null; loan: string | null };
+
+/**
+ * `view=assets`, an `account` or a `loan` param, a net-worth card's params, or a loan card's (whose loan is its
+ * `loanId`); anything else opens Spending.
+ */
 export function assetsTargetOf(params: Readonly<Record<string, string>>): AssetsTarget | null {
-  const card = NET_WORTH_EVENTS.includes(params.event ?? "");
-  if (params.view !== "assets" && !params.account && !card) return null;
-  return { account: params.account || null, currency: params.currency || null };
+  const netWorthCard = NET_WORTH_EVENTS.includes(params.event ?? "");
+  const loanCard = LOAN_EVENTS.includes(params.event ?? "");
+  const loan = params.loan || (loanCard && params.loanId) || null;
+  if (params.view !== "assets" && !params.account && !netWorthCard && loan === null) return null;
+  return { account: params.account || null, currency: params.currency || null, loan };
+}
+
+// LoanLogic.kt: the person owes the user, or the user owes the person (apps/expenses/service/loans.py).
+export const LENT = "lent";
+export const BORROWED = "borrowed";
+
+/** The due pill shows from this many days before the due date (spec §4.2: "≤ 7 days"). */
+export const DUE_SOON_DAYS = 7;
+
+// apps/expenses/service/models.py: a 1..60 person, a note of at most 200, at most 200 repayments.
+const PERSON_MAX = 60;
+const NOTE_MAX = 200;
+export const REPAYMENT_CAP = 200;
+
+/**
+ * LoanLogic.kt parseLoanAmount: a typed amount as the server takes it (`Amount`): above 0, two decimals, 12 digits in
+ * all, written plain as BigDecimal.toPlainString does ("007" is "7", "12." is "12"). "," reads as the point. null
+ * when the text is not one.
+ */
+export function parseLoanAmount(text: string): string | null {
+  const typed = text.trim().replaceAll(",", ".");
+  if (!/^\d+(\.\d{0,2})?$/.test(typed)) return null;
+  const [whole, fraction = ""] = typed.split(".");
+  const digits = whole.replace(/^0+(?=\d)/, "");
+  if (digits.length > 10) return null;
+  const plain = fraction === "" ? digits : `${digits}.${fraction}`;
+  return isPositive(plain) ? plain : null;
+}
+
+/** One repayment as the loan sheet holds it (LoanLogic.kt RepaymentDraft). `date` is "YYYY-MM-DD". */
+export type RepaymentDraft = { amount: string; date: string };
+
+/** What the loan sheet's fields hold, as typed (LoanLogic.kt LoanDraft). Days are "YYYY-MM-DD"; `due` null for none. */
+export type LoanDraft = {
+  direction: string; person: string; amount: string; currency: string; date: string; due: string | null; note: string;
+  repayments: RepaymentDraft[];
+};
+
+/** A new loan (spec §4.4): lent, as of today, with no due date. */
+export const loanDraftNew = (currency: string, today: string): LoanDraft => ({
+  direction: LENT, person: "", amount: "", currency, date: today, due: null, note: "", repayments: [],
+});
+
+/** `loan` as the sheet opens it: its own fields, each amount as a field shows it ("500.00" reads "500"). */
+export const loanDraftOf = (loan: LoanOut): LoanDraft => ({
+  direction: loan.direction, person: loan.person, amount: shownLimit(loan.amount), currency: loan.currency, date: loan.date,
+  due: loan.due, note: loan.note ?? "", repayments: loan.repayments.map((r) => ({ amount: shownLimit(r.amount), date: r.date })),
+});
+
+/** LoanDraft.remaining: the amount less the repayments, as typed; null while any of them is not an amount. */
+export function loanDraftRemaining(d: LoanDraft): Decimal | null {
+  const amount = parseLoanAmount(d.amount);
+  if (amount === null) return null;
+  let left = decimalOf(amount)!;
+  for (const r of d.repayments) {
+    const paid = parseLoanAmount(r.amount);
+    if (paid === null) return null;
+    const p = decimalOf(paid)!;
+    left = addDecimals(left, { unscaled: -p.unscaled, scale: p.scale });
+  }
+  return left;
+}
+
+/**
+ * The server's checks (loans.py check_loan): a person, an amount, repayments that parse, none before the loan, and
+ * never more repaid than lent. The pickers keep the loan's and the repayments' dates out of the future.
+ */
+export function loanDraftValid(d: LoanDraft): boolean {
+  const person = d.person.trim().length;
+  const left = loanDraftRemaining(d);
+  return person >= 1 && person <= PERSON_MAX && d.note.trim().length <= NOTE_MAX
+    && (d.direction === LENT || d.direction === BORROWED) && CURRENCY.test(d.currency)
+    && d.repayments.length <= REPAYMENT_CAP && d.repayments.every((r) => r.date >= d.date)
+    && left !== null && left.unscaled >= ZERO;
+}
+
+/** The whole loan, as POST and PUT take it: repayments oldest first, an empty note as none. Only for a valid draft. */
+export const loanDraftToInput = (d: LoanDraft): LoanIn => ({
+  person: d.person.trim(), direction: d.direction, amount: parseLoanAmount(d.amount)!, currency: d.currency, date: d.date,
+  due: d.due, note: d.note.trim() === "" ? null : d.note.trim(),
+  // A stable sort, as Kotlin's sortedBy: two repayments on one day keep their order.
+  repayments: [...d.repayments]
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .map((r) => ({ amount: parseLoanAmount(r.amount)!, date: r.date })),
+});
+
+/** "＋ Add repayment" (plan 2 deviation 10): a row for what still remains, dated today; empty when nothing does. */
+export function withRepaymentAdded(d: LoanDraft, today: string): LoanDraft {
+  const left = loanDraftRemaining(d);
+  const amount = left !== null && left.unscaled > ZERO ? shownLimit(plainOf(left)) : "";
+  return { ...d, repayments: [...d.repayments, { amount, date: today }] };
+}
+
+export const withRepayment = (d: LoanDraft, index: number, repayment: RepaymentDraft): LoanDraft =>
+  ({ ...d, repayments: d.repayments.map((r, i) => (i === index ? repayment : r)) });
+
+export const withoutRepayment = (d: LoanDraft, index: number): LoanDraft =>
+  ({ ...d, repayments: d.repayments.filter((_, i) => i !== index) });
+
+/** A loan row's due pill (LoanLogic.kt DueState, spec §4.2, plan 2 deviation 8). */
+export type DueState = { kind: "daysLeft"; days: number } | { kind: "today" } | { kind: "overdue"; days: number };
+
+/** None for a settled loan, an undated one, or one due more than DUE_SOON_DAYS out. */
+export function dueState(loan: LoanOut, today: string): DueState | null {
+  if (loan.settled || loan.due === null) return null;
+  const days = daysBetween(today, loan.due);
+  if (days < 0) return { kind: "overdue", days: -days };
+  if (days === 0) return { kind: "today" };
+  return days <= DUE_SOON_DAYS ? { kind: "daysLeft", days } : null;
+}
+
+// The server lists open loans first, soonest due first, then settled ones newest first (plan 2 deviation 2).
+export const openLoans = (loans: readonly LoanOut[]): LoanOut[] => loans.filter((l) => !l.settled);
+export const settledLoans = (loans: readonly LoanOut[]): LoanOut[] => loans.filter((l) => l.settled);
+
+/** `amount − remaining`, exactly, as BigDecimal subtracts: what a loan or a loan card has had repaid. */
+export function amountLess(amount: string, remaining: string): string {
+  const left = amountOrZero(remaining);
+  return plainOf(addDecimals(amountOrZero(amount), { unscaled: -left.unscaled, scale: left.scale }));
+}
+
+/** What has been repaid so far: the amount less what remains. */
+export const repaidOf = (loan: LoanOut): string => amountLess(loan.amount, loan.remaining);
+
+/** An open loan with a repayment: its row adds "repaid X of Y" (spec §4.2). */
+export const partlyRepaid = (loan: LoanOut): boolean => !loan.settled && loan.repayments.length > 0;
+
+/** The one-tap Repaid (spec §4.2): all that remains, as of today. */
+export const repayAll = (loan: LoanOut, today: string): RepayIn => ({ amount: loan.remaining, date: today });
+
+/** The loan as it stands, as PUT takes it: Undo of a Repaid puts this back (plan 2 deviation 5). */
+export const loanToInput = (l: LoanOut): LoanIn => ({
+  person: l.person, direction: l.direction, amount: l.amount, currency: l.currency, date: l.date, due: l.due, note: l.note,
+  repayments: l.repayments,
+});
+
+/** A name as matching reads it: no accents, đ as d, one case, single spaces (categories.py `plain`). */
+export const foldName = (name: string): string =>
+  name.replaceAll("đ", "d").replaceAll("Đ", "D").normalize("NFD").replace(/\p{Mn}+/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
+
+/**
+ * Up to `limit` of `people` whose name holds what is typed, ignoring case and accents (plan 2 deviation 10): none for
+ * an empty field, and never the name exactly as typed.
+ */
+export function personSuggestions(people: readonly string[], typed: string, limit = 4): string[] {
+  const wanted = foldName(typed);
+  if (wanted === "") return [];
+  return people.filter((p) => p !== typed.trim() && foldName(p).includes(wanted)).slice(0, limit);
+}
+
+/** The row's tile (plan 2 deviation 8): the person's first character, as the language capitalises it. */
+export function initialOf(person: string, locale: Locale): string {
+  const name = person.trim();
+  return name === "" ? name : firstGrapheme(name).toLocaleUpperCase(locale);
+}
+
+/**
+ * Days from `due` to `today`: 0 on the day, more each day after it. Counted on the device, so a push the daily quota
+ * held back still reads right (plan 2 deviation 6).
+ */
+export const overdueDays = (due: string, today: string): number => daysBetween(due, today);
+
+/** What expenses.lend and expenses.repay put in their card (apps/expenses/service/tools.py `_loan_card`). */
+export type LoanCard = {
+  loanId: string; person: string; direction: string; amount: string; remaining: string; currency: string;
+  // null without a due date.
+  due: string | null; event: "loan_added" | "repaid"; cardId: string | null;
+};
+
+/** A loan card with every field readable, else null (and the entry falls back to the default card). */
+export function loanCardOf(card: components["schemas"]["ChatCard"]): LoanCard | null {
+  const p = card.params ?? {};
+  const event = p.event;
+  if (event !== "loan_added" && event !== "repaid") return null;
+  // "" is no due date; anything else must be one, and the key is always there (spec §5.2: exactly 8 params).
+  if (p.due === undefined) return null;
+  const due = p.due === "" ? null : dayOrNull(p.due);
+  if (p.due !== "" && due === null) return null;
+  const loanId = p.loanId || null;
+  const person = p.person || null;
+  const currency = p.currency || null;
+  const direction = p.direction === LENT || p.direction === BORROWED ? p.direction : null;
+  const amount = decimalOrNull(p.amount);
+  const remaining = decimalOrNull(p.remaining);
+  if (loanId === null || person === null || currency === null || direction === null || amount === null || remaining === null) {
+    return null;
+  }
+  return { loanId, person, direction, amount, remaining, currency, due, event, cardId: card.id ?? null };
+}
+
+/**
+ * ExpensesAppEntry.kt loanDueNotification (spec §6, plan 2 deviation 6): the due push, worded by direction and by due
+ * versus overdue against the device's `today`; the server sends data only. A push missing what it needs is dropped.
+ * Its tap opens the loan's sheet. React-free, as expensesNotification.
+ */
+export function loanDueNotification(data: Readonly<Record<string, string>>, locale: Locale, today: string): AppNotification | null {
+  const text = (key: string): string | null => (data[key]?.trim() ? data[key] : null);
+  const loan = text("loanId");
+  const person = text("person");
+  const currency = text("currency");
+  const remaining = text("remaining");
+  const due = dayOrNull(text("due") ?? undefined);
+  const direction = text("direction");
+  if (loan === null || person === null || currency === null || remaining === null || decimalOf(remaining) === null || due === null) {
+    return null;
+  }
+  if (direction !== LENT && direction !== BORROWED) return null;
+  const lent = direction === LENT;
+  const args: NotificationArg[] = [person, formatMoney(remaining, currency, locale)];
+  const params = { view: "assets", loan, currency };
+  const days = overdueDays(due, today);
+  if (days <= 0) {
+    const bodyKey = lent ? "expenses_push_loan_due_lent" : "expenses_push_loan_due_borrowed";
+    return { titleKey: "expenses_push_loan_due_title", bodyKey, bodyArgs: args, params };
+  }
+  // An Android push body cannot be a plural resource, so each has a _one and an _other string (deviation 6).
+  const bodyKey = `expenses_push_loan_overdue_${lent ? "lent" : "borrowed"}_${days === 1 ? "one" : "other"}`;
+  return { titleKey: "expenses_push_loan_overdue_title", bodyKey, bodyArgs: [...args, String(days)], params };
 }

@@ -404,6 +404,108 @@ internal fun NetWorthChatCard(card: NetWorthCard, onOpen: (() -> Unit)?) {
     }
 }
 
+internal enum class LoanEvent { Added, Repaid }
+
+/** What expenses.lend and expenses.repay put in their card (apps/expenses/service/tools.py `_loan_card`). */
+internal data class LoanCard(
+    val loanId: String,
+    val person: String,
+    val direction: String,
+    val amount: String,
+    val remaining: String,
+    val currency: String,
+    // null without a due date.
+    val due: LocalDate?,
+    val event: LoanEvent,
+    val cardId: String?,
+)
+
+/** A loan card with every field readable, else null (and the AppEntry falls back to the default card). */
+internal fun loanCardOf(card: ChatCard): LoanCard? {
+    val p = card.params.orEmpty()
+    val event = when (p["event"]) {
+        "loan_added" -> LoanEvent.Added
+        "repaid" -> LoanEvent.Repaid
+        else -> return null
+    }
+    fun text(key: String) = p[key]?.ifEmpty { null }
+    fun decimal(key: String) = text(key)?.takeIf { it.toBigDecimalOrNull() != null }
+    // "" is no due date; anything else must be one, and the key is always there (spec §5.2: exactly 8 params).
+    val due = when (val d = p["due"]) {
+        null -> return null
+        "" -> null
+        else -> runCatching { LocalDate.parse(d) }.getOrNull() ?: return null
+    }
+    return LoanCard(
+        loanId = text("loanId") ?: return null,
+        person = text("person") ?: return null,
+        direction = text("direction")?.takeIf { it == LENT || it == BORROWED } ?: return null,
+        amount = decimal("amount") ?: return null,
+        remaining = decimal("remaining") ?: return null,
+        currency = text("currency") ?: return null,
+        due = due,
+        event = event,
+        cardId = card.id,
+    )
+}
+
+/**
+ * A loan after a chat write (spec §5.2): who owes whom and what remains, "repaid X of Y" once partly repaid, and the
+ * due date; a settled loan says who paid whom back. Open lands on the Assets view with the loan's sheet open. Nothing
+ * on it writes, so it has no ViewModel.
+ */
+@Composable
+internal fun LoanChatCard(card: LoanCard, onOpen: (() -> Unit)?) {
+    val locale = LocalConfiguration.current.locales[0]
+    val lent = card.direction == LENT
+    val left = BigDecimal(card.remaining)
+    val settled = left.signum() <= 0
+    val event = when (card.event) {
+        LoanEvent.Added -> R.string.expenses_card_loan_added
+        LoanEvent.Repaid -> R.string.expenses_card_loan_repaid
+    }
+    ActionCard(
+        icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
+        accent = EXPENSES_ACCENT,
+        appName = stringResource(R.string.expenses_title),
+        event = stringResource(event),
+        onClick = onOpen,
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_assets), open) } },
+    ) {
+        val who = when {
+            settled && lent -> R.string.expenses_loan_paid_you_back
+            settled -> R.string.expenses_loan_you_paid_back
+            lent -> R.string.expenses_loan_owes_you
+            else -> R.string.expenses_loan_you_owe
+        }
+        Text(stringResource(who, card.person), style = MaterialTheme.typography.titleMedium)
+        Text(
+            formatMoney(if (settled) card.amount else card.remaining, card.currency, locale),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        val repaid = BigDecimal(card.amount) - left
+        if (!settled && repaid.signum() > 0) {
+            Text(
+                stringResource(
+                    R.string.expenses_loan_repaid_of,
+                    formatMoney(repaid.toPlainString(), card.currency, locale),
+                    formatMoney(card.amount, card.currency, locale),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val due = card.due
+        if (!settled && due != null) {
+            Text(
+                stringResource(R.string.expenses_card_loan_due, shortDate(due, locale)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun monthLine(card: ExpenseCard, today: LocalDate, category: String, locale: Locale): String {
     val total = formatMoney(card.monthTotal, card.currency, locale)
@@ -522,6 +624,31 @@ private fun NetWorthChatCardPreview() {
             // The plain read, in a first month: no account line, no change.
             NetWorthChatCard(
                 written.copy(accountName = null, accountBalance = null, change = null, event = NetWorthEvent.NetWorth),
+                onOpen = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Loan card, light", showBackground = true)
+@Composable
+private fun LoanChatCardLight() = LoanChatCardPreview()
+
+@Preview(name = "Loan card, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun LoanChatCardDark() = LoanChatCardPreview()
+
+@Composable
+private fun LoanChatCardPreview() {
+    val due = LocalDate.of(2026, 10, 31)
+    val added = LoanCard("l1", "Nam", LENT, "500000", "500000", "VND", due, LoanEvent.Added, null)
+    SuperinTheme {
+        Column(Modifier.padding(Spacing.base)) {
+            LoanChatCard(added, onOpen = {})
+            // A repayment that leaves some to go, then one that settles it.
+            LoanChatCard(added.copy(remaining = "300000", event = LoanEvent.Repaid), onOpen = {})
+            LoanChatCard(
+                added.copy(direction = BORROWED, person = "Lan", remaining = "0", event = LoanEvent.Repaid),
                 onOpen = {},
             )
         }

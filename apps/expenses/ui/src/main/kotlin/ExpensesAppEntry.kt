@@ -23,18 +23,71 @@ internal val EXPENSES_ACCENT = AppAccent.Sky
 /** A net-worth card's own events (apps/expenses/service/tools.py `_net_worth_card`). */
 internal val NET_WORTH_EVENTS = setOf("net_worth", "account_created", "balance_set")
 
-/**
- * What opens the Assets view (spec §4.5, plan 1 deviation 1): [account] an account whose sheet opens once it is in
- * the loaded view, [currency] the currency the view's first open asks for (a net-worth card's). Public: the
- * public [ExpensesRoute] takes it.
- */
-data class AssetsTarget(val account: String?, val currency: String?) : Serializable
+/** A loan card's own events (apps/expenses/service/tools.py `_loan_card`). */
+internal val LOAN_EVENTS = setOf("loan_added", "repaid")
 
-/** `view=assets`, an `account` param, or a net-worth card's params; anything else opens Spending. */
+/**
+ * What opens the Assets view (spec §4.5, plan 1 deviation 1, plan 2 deviation 4): [account] an account whose sheet
+ * opens once it is in the loaded view, [loan] a loan's, [currency] the currency the view's first open asks for (a
+ * card's or a push's). Public: the public [ExpensesRoute] takes it.
+ */
+data class AssetsTarget(
+    val account: String?,
+    val currency: String?,
+    val loan: String? = null,
+) : Serializable
+
+/**
+ * `view=assets`, an `account` or a `loan` param, a net-worth card's params, or a loan card's (whose loan is its
+ * `loanId`); anything else opens Spending.
+ */
 internal fun assetsTargetOf(params: Map<String, String>): AssetsTarget? {
-    val card = params["event"] in NET_WORTH_EVENTS
-    if (params["view"] != "assets" && params["account"].isNullOrEmpty() && !card) return null
-    return AssetsTarget(account = params["account"]?.ifEmpty { null }, currency = params["currency"]?.ifEmpty { null })
+    val netWorthCard = params["event"] in NET_WORTH_EVENTS
+    val loanCard = params["event"] in LOAN_EVENTS
+    val loan = params["loan"]?.ifEmpty { null } ?: params["loanId"]?.ifEmpty { null }?.takeIf { loanCard }
+    if (params["view"] != "assets" && params["account"].isNullOrEmpty() && !netWorthCard && loan == null) return null
+    return AssetsTarget(
+        account = params["account"]?.ifEmpty { null },
+        currency = params["currency"]?.ifEmpty { null },
+        loan = loan,
+    )
+}
+
+/**
+ * The due push (spec §6, plan 2 deviation 6), worded by direction and by due versus overdue against the device's
+ * [today]: the server sends data only. A push missing what it needs is dropped. Its tap opens the loan's sheet.
+ */
+internal fun loanDueNotification(data: Map<String, String>, locale: Locale, today: LocalDate): AppNotification? {
+    fun text(key: String) = data[key]?.takeIf { it.isNotBlank() }
+    val loan = text("loanId") ?: return null
+    val person = text("person") ?: return null
+    val currency = text("currency") ?: return null
+    val remaining = text("remaining")?.takeIf { it.toBigDecimalOrNull() != null } ?: return null
+    val due = text("due")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    val lent = when (text("direction")) {
+        LENT -> true
+        BORROWED -> false
+        else -> return null
+    }
+    val args = listOf(NotificationArg.Text(person), NotificationArg.Text(formatMoney(remaining, currency, locale)))
+    val params = mapOf("view" to "assets", "loan" to loan, "currency" to currency)
+    val days = overdueDays(due, today)
+    if (days <= 0) {
+        val body = if (lent) R.string.expenses_push_loan_due_lent else R.string.expenses_push_loan_due_borrowed
+        return AppNotification(R.string.expenses_push_loan_due_title, body, bodyArgs = args, params = params)
+    }
+    val body = when {
+        lent && days == 1L -> R.string.expenses_push_loan_overdue_lent_one
+        lent -> R.string.expenses_push_loan_overdue_lent_other
+        days == 1L -> R.string.expenses_push_loan_overdue_borrowed_one
+        else -> R.string.expenses_push_loan_overdue_borrowed_other
+    }
+    return AppNotification(
+        R.string.expenses_push_loan_overdue_title,
+        body,
+        bodyArgs = args + NotificationArg.Text(days.toString()),
+        params = params,
+    )
 }
 
 class ExpensesAppEntry : AppEntry {
@@ -82,11 +135,14 @@ class ExpensesAppEntry : AppEntry {
         "expenses.net_worth" -> R.string.expenses_tool_net_worth
         "expenses.account_create" -> R.string.expenses_tool_account_create
         "expenses.balance_set" -> R.string.expenses_tool_balance_set
+        "expenses.lend" -> R.string.expenses_tool_lend
+        "expenses.repay" -> R.string.expenses_tool_repay
+        "expenses.loans" -> R.string.expenses_tool_loans
         else -> null
     }
 
     /**
-     * Budget pushes. The keys are `apps/expenses/service/triggers.py`'s data: the server sends numbers and
+     * Budget and loan pushes. The keys are `apps/expenses/service/triggers.py`'s data: the server sends numbers and
      * keys, never a sentence, and this words them in the device's language. An empty value is an absent
      * one; a push missing a number it needs is dropped rather than shown with a hole in it.
      */
@@ -153,6 +209,7 @@ class ExpensesAppEntry : AppEntry {
                 "limit",
             )
             "expenses_weekly_recap" -> recap()
+            "expenses_loan_due" -> loanDueNotification(data, locale, LocalDate.now())
             else -> null
         }
     }
@@ -162,10 +219,12 @@ class ExpensesAppEntry : AppEntry {
         val expense = expenseCardOf(card)
         val budget = if (expense == null) budgetCardOf(card) else null
         val netWorth = if (expense == null && budget == null) netWorthCardOf(card) else null
+        val loan = if (expense == null && budget == null && netWorth == null) loanCardOf(card) else null
         when {
             expense != null -> ExpensesChatCardRoute(expense, platform, onOpen)
             budget != null -> BudgetChatCard(budget, LocalDate.now(), onOpen)
             netWorth != null -> NetWorthChatCard(netWorth, onOpen)
+            loan != null -> LoanChatCard(loan, onOpen)
             else -> DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
         }
     }
@@ -174,7 +233,8 @@ class ExpensesAppEntry : AppEntry {
     override fun Content(platform: PlatformContext, params: Map<String, String>) {
         // `expenseId` and `spentOn` are Expenses' own keys, set by its chat card
         // (apps/expenses/service/tools.py `_card`); `openBudget` by its budget card (`_budget_card`);
-        // `view` and `account` by its links, and a net-worth card's own params open the Assets view too.
+        // `view`, `account` and `loan` by its links and its due push, and a net-worth or a loan card's own params open
+        // the Assets view too.
         // The platform never reads them.
         ExpensesRoute(
             viewModel { ExpensesViewModel(ExpensesApi(platform.http)) },

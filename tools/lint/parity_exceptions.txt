@@ -223,6 +223,7 @@ ExpensesChatCardTest.kt: shows the amount, title, category and day pills and the
 ExpensesChatCardTest.kt: the budget card shows the total, the scope and the per-day line, and Open opens the budget — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the updated event reads Expense updated — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the balance card shows the account line and the net, and Open opens Assets — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: the loan card says who owes whom, what remains of what and when it is due, and Open opens it — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the net-worth card shows the net, the split and the change — Compose UI test; the web has no component tests
 FeaturedCardTest.kt: white text clears AA on the Iris card and on its prompt chip — Compose UI test; the web has no component tests
 FirstAppsScreenTest.kt: Start is a full-width button above a full-width Skip — Compose UI test; the web has no component tests
