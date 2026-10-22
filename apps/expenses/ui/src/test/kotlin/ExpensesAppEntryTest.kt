@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -242,5 +243,73 @@ class ExpensesAppEntryTest {
         assertNull(assetsTargetOf(emptyMap()))
         assertNull(assetsTargetOf(mapOf("expenseId" to "e1", "currency" to "USD", "event" to "logged")))
         assertNull(assetsTargetOf(mapOf("openBudget" to "VND", "currency" to "VND", "event" to "budget_set")))
+    }
+
+    private val today = LocalDate.of(2026, 10, 5)
+
+    private fun loanDue(direction: String = "lent", due: String = "2026-10-05") = mapOf(
+        "type" to "expenses_loan_due",
+        "loanId" to "l1",
+        "person" to "Nam",
+        "direction" to direction,
+        "remaining" to "500000",
+        "currency" to "VND",
+        "due" to due,
+    )
+
+    @Test
+    fun `a loan due today is worded by its direction and opens the loan`() {
+        val lent = requireNotNull(loanDueNotification(loanDue(), locale, today))
+        assertEquals(R.string.expenses_push_loan_due_title, lent.titleRes)
+        assertEquals(R.string.expenses_push_loan_due_lent, lent.bodyRes)
+        assertEquals(listOf(NotificationArg.Text("Nam"), NotificationArg.Text("₫500,000")), lent.bodyArgs)
+        assertEquals(mapOf("view" to "assets", "loan" to "l1", "currency" to "VND"), lent.params)
+        val borrowed = requireNotNull(loanDueNotification(loanDue("borrowed"), locale, today))
+        assertEquals(R.string.expenses_push_loan_due_borrowed, borrowed.bodyRes)
+        // The entry words it against the device's own today.
+        val now = requireNotNull(entry.notification(loanDue(due = LocalDate.now().toString()), locale))
+        assertEquals(R.string.expenses_push_loan_due_title, now.titleRes)
+    }
+
+    @Test
+    fun `an overdue loan counts its days on the device and picks one or many`() {
+        val one = requireNotNull(loanDueNotification(loanDue(due = "2026-10-04"), locale, today))
+        assertEquals(R.string.expenses_push_loan_overdue_title, one.titleRes)
+        assertEquals(R.string.expenses_push_loan_overdue_lent_one, one.bodyRes)
+        assertEquals(NotificationArg.Text("1"), one.bodyArgs.last())
+        val three = requireNotNull(loanDueNotification(loanDue("borrowed", due = "2026-10-02"), locale, today))
+        assertEquals(R.string.expenses_push_loan_overdue_borrowed_other, three.bodyRes)
+        assertEquals(
+            listOf(NotificationArg.Text("Nam"), NotificationArg.Text("₫500,000"), NotificationArg.Text("3")),
+            three.bodyArgs,
+        )
+    }
+
+    @Test
+    fun `a loan push missing what it needs is dropped`() {
+        for (key in loanDue().keys - "type") assertNull(key, loanDueNotification(loanDue() - key, locale, today))
+        assertNull(loanDueNotification(loanDue("gave"), locale, today))
+        assertNull(loanDueNotification(loanDue(due = "soon"), locale, today))
+        assertNull(loanDueNotification(loanDue() + ("remaining" to "lots"), locale, today))
+    }
+
+    @Test
+    fun `a loan link, a loan push or a loan card opens the Assets view on that loan`() {
+        val onLoan = AssetsTarget(account = null, currency = "VND", loan = "l1")
+        assertEquals(onLoan, assetsTargetOf(mapOf("view" to "assets", "loan" to "l1", "currency" to "VND")))
+        assertEquals(onLoan, assetsTargetOf(requireNotNull(loanDueNotification(loanDue(), locale, today)).params))
+        val card = mapOf(
+            "loanId" to "l1",
+            "person" to "Nam",
+            "direction" to "lent",
+            "amount" to "500000",
+            "remaining" to "500000",
+            "currency" to "VND",
+            "due" to "",
+            "event" to "loan_added",
+        )
+        assertEquals(onLoan, assetsTargetOf(card))
+        assertEquals(onLoan, assetsTargetOf(card + ("event" to "repaid")))
+        assertNull(assetsTargetOf(card - "event"))
     }
 }

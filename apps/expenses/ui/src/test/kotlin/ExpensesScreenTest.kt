@@ -57,7 +57,12 @@ import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.LoanDeleted
+import com.superin.apps.expenses.generated.LoanIn
+import com.superin.apps.expenses.generated.LoanOut
 import com.superin.apps.expenses.generated.MonthNet
+import com.superin.apps.expenses.generated.RepayIn
+import com.superin.apps.expenses.generated.Repayment
 import com.superin.apps.expenses.generated.SnapshotRow
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.LocalChromeInsets
@@ -191,18 +196,53 @@ private fun monthEnds(vararg last: String): List<MonthNet> {
     return nets.mapIndexed { i, net -> MonthNet(YearMonth.of(2025, 11).plusMonths(i.toLong()).toString(), net) }
 }
 
-private fun assetsOf(accounts: List<AccountOut> = listOf(VCB, CASH, VISA)) = AssetsOut(
-    currencies = if (accounts.isEmpty()) emptyList() else listOf("USD"),
-    currency = if (accounts.isEmpty()) null else "USD",
-    net = if (accounts.isEmpty()) "0" else "11500.50",
-    assetsTotal = if (accounts.isEmpty()) "0" else "12300.50",
-    debtsTotal = if (accounts.isEmpty()) "0" else "800",
-    changeVsLastMonth = if (accounts.isEmpty()) null else "1200",
-    months = if (accounts.isEmpty()) monthEnds() else monthEnds("9800", "10300.50", "11500.50"),
-    accounts = accounts,
-    loans = emptyList(),
-    people = emptyList(),
+private fun assetsOf(accounts: List<AccountOut> = listOf(VCB, CASH, VISA), loans: List<LoanOut> = emptyList()) =
+    AssetsOut(
+        currencies = if (accounts.isEmpty()) emptyList() else listOf("USD"),
+        currency = if (accounts.isEmpty()) null else "USD",
+        net = if (accounts.isEmpty()) "0" else "11500.50",
+        assetsTotal = if (accounts.isEmpty()) "0" else "12300.50",
+        debtsTotal = if (accounts.isEmpty()) "0" else "800",
+        changeVsLastMonth = if (accounts.isEmpty()) null else "1200",
+        months = if (accounts.isEmpty()) monthEnds() else monthEnds("9800", "10300.50", "11500.50"),
+        accounts = accounts,
+        loans = loans,
+        people = loans.map { it.person },
+    )
+
+// Loans in the server's order, TODAY being 5 October: Hùng 3 days overdue, Lan due today, Nam in 3 days with 150 of
+// 500 repaid; Mai settled. None of their amounts is an account's, so each text is one row's.
+private val HUNG =
+    LoanOut("l3", "Hùng", "lent", "50", "USD", "2026-09-01", "2026-10-02", null, emptyList(), "50", false)
+private val LAN =
+    LoanOut("l2", "Lan", "borrowed", "1000", "USD", "2026-09-20", "2026-10-05", null, emptyList(), "1000", false)
+private val NAM = LoanOut(
+    "l1",
+    "Nam",
+    "lent",
+    "500",
+    "USD",
+    "2026-09-28",
+    "2026-10-08",
+    "rent",
+    listOf(Repayment("150", "2026-10-01")),
+    "350",
+    false,
 )
+private val MAI = LoanOut(
+    "l4",
+    "Mai",
+    "lent",
+    "80",
+    "USD",
+    "2026-08-01",
+    null,
+    null,
+    listOf(Repayment("80", "2026-09-01")),
+    "0",
+    true,
+)
+private val LOANS = listOf(HUNG, LAN, NAM, MAI)
 
 private const val HERO = "Net worth. $11,500.50. +$1,200.00 vs end of September. Assets $12,300.50 · Debts $800.00"
 
@@ -242,6 +282,11 @@ private fun ExpensesScreenUnderTest(
     onSaveAccount: (String, AccountEdit?, BalanceIn?, () -> Unit, () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onDeleteAccount: (String, (AccountDeleted) -> Unit) -> Unit = { _, _ -> },
     onRestoreAccount: (AccountDeleted) -> Unit = {},
+    onCreateLoan: (LoanIn, () -> Unit) -> Unit = { _, _ -> },
+    onSaveLoan: (String, LoanIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onRepayLoan: (String, RepayIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteLoan: (String, (LoanDeleted) -> Unit) -> Unit = { _, _ -> },
+    onRestoreLoan: (LoanDeleted) -> Unit = {},
     onAssetsErrorShown: () -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
@@ -279,6 +324,11 @@ private fun ExpensesScreenUnderTest(
                 onSaveAccount = onSaveAccount,
                 onDeleteAccount = onDeleteAccount,
                 onRestoreAccount = onRestoreAccount,
+                onCreateLoan = onCreateLoan,
+                onSaveLoan = onSaveLoan,
+                onRepayLoan = onRepayLoan,
+                onDeleteLoan = onDeleteLoan,
+                onRestoreLoan = onRestoreLoan,
                 onAssetsErrorShown = onAssetsErrorShown,
             )
         }
@@ -1009,6 +1059,10 @@ class ExpensesScreenTest {
 
     private fun open(name: String) = compose.onNodeWithText(name).performClick()
 
+    /** Down to the list's end, so the loans card clears the accessory floating over the list's foot. */
+    private fun toEnd() =
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+
     @Test
     fun `the switch swaps to Assets, which asks for the Spending view's currency, and back`() {
         val asked = mutableListOf<String?>()
@@ -1398,5 +1452,196 @@ class ExpensesScreenTest {
 
         assertEquals(AccountIn("Savings", null, "asset", "bank", "USD", "5000", "2026-10-05"), created)
         compose.onNodeWithText(string(R.string.expenses_account_new)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the loans card lists open loans with their due pills, and Done opens onto the settled ones`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf(loans = LOANS)),
+                openAssets = ON_ASSETS,
+            )
+        }
+        toEnd()
+
+        val rows = listOf(
+            string(R.string.expenses_loans_title),
+            "Hùng owes you",
+            "3 days overdue",
+            "You owe Lan",
+            "today",
+            "$1,000.00",
+            "Nam owes you",
+            "$350.00",
+            "repaid $150.00 of $500.00",
+            "3 days left",
+        )
+        for (text in rows) compose.onNodeWithText(text).assertIsDisplayed()
+        // Open ones by due date, as the server lists them.
+        assertTrue(top("Hùng owes you") < top("You owe Lan"))
+        assertTrue(top("You owe Lan") < top("Nam owes you"))
+        compose.onAllNodesWithText(string(R.string.expenses_loan_repaid)).assertCountEquals(3)
+        compose.onNodeWithText("Mai paid you back").assertDoesNotExist()
+
+        compose.onNodeWithText("Done (1)").performClick()
+        toEnd()
+
+        compose.onNodeWithText("Mai paid you back").assertIsDisplayed()
+        // A settled loan offers no Repaid.
+        compose.onAllNodesWithText(string(R.string.expenses_loan_repaid)).assertCountEquals(3)
+    }
+
+    @Test
+    fun `Repaid records what remains as of today, and Undo puts the loan back as it was`() {
+        var repaid: Pair<String, RepayIn>? = null
+        var saved: Pair<String, LoanIn>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf(loans = listOf(NAM))),
+                openAssets = ON_ASSETS,
+                onRepayLoan = { id, input, onSuccess ->
+                    repaid = id to input
+                    onSuccess()
+                },
+                onSaveLoan = { id, input, _ -> saved = id to input },
+            )
+        }
+        toEnd()
+
+        compose.onNodeWithText(string(R.string.expenses_loan_repaid)).performClick()
+
+        assertEquals("l1" to RepayIn("350", "2026-10-05"), repaid)
+        compose.onNodeWithText(string(R.string.expenses_loan_marked_repaid)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals("l1" to NAM.toInput(), saved)
+    }
+
+    @Test
+    fun `tapping a loan opens its sheet, and Save puts the whole loan`() {
+        var saved: Pair<String, LoanIn>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf(loans = listOf(NAM))),
+                openAssets = ON_ASSETS,
+                onSaveLoan = { id, input, onSuccess ->
+                    saved = id to input
+                    onSuccess()
+                },
+            )
+        }
+        toEnd()
+
+        open("Nam owes you")
+        compose.onNodeWithText(string(R.string.expenses_loan_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("rent")).performTextReplacement("rent, October")
+        saveButton().performClick()
+
+        assertEquals("l1" to NAM.toInput().copy(note = "rent, October"), saved)
+        compose.onNodeWithText(string(R.string.expenses_loan_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `deleting a loan asks first, closes the sheet, and Undo restores what DELETE returned`() {
+        val gone = LoanDeleted(id = "l1", loan = NAM, createdAt = "2026-09-28T08:00:00Z")
+        var deleted: String? = null
+        var restored: LoanDeleted? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf(loans = listOf(NAM))),
+                openAssets = ON_ASSETS,
+                onDeleteLoan = { id, onDeleted ->
+                    deleted = id
+                    onDeleted(gone)
+                },
+                onRestoreLoan = { restored = it },
+            )
+        }
+        toEnd()
+
+        open("Nam owes you")
+        compose.onNodeWithText(string(R.string.expenses_loan_delete)).performScrollTo().performClick()
+        assertNull(deleted)
+        compose.onNodeWithText("Delete the loan with “Nam”?").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performClick()
+
+        assertEquals("l1", deleted)
+        compose.onNodeWithText(string(R.string.expenses_loan_edit)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_loan_deleted)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(gone, restored)
+    }
+
+    @Test
+    fun `a link's loan opens its sheet once the view has loaded, and a gone one is ignored`() {
+        var assets by mutableStateOf<ScreenState<AssetsOut>>(ScreenState.Loading)
+        var target by mutableStateOf<AssetsTarget?>(AssetsTarget(account = null, currency = "USD", loan = "l1"))
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = assets,
+                openAssets = target,
+                onOpenAssetsConsumed = { target = null },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_loan_edit)).assertDoesNotExist()
+
+        assets = ScreenState.Data(assetsOf(loans = listOf(NAM)))
+        compose.onNodeWithText(string(R.string.expenses_loan_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Nam")).assertIsDisplayed()
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        target = AssetsTarget(account = null, currency = null, loan = "gone")
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.expenses_loan_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an empty Assets view offers lending too, which opens a new loan`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf(emptyList())),
+                openAssets = ON_ASSETS,
+            )
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_loan_add)).performClick()
+
+        compose.onNodeWithText(string(R.string.expenses_loan_new)).assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.expenses_loan_direction_lend)) and isSelected()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `with no loan the loans card is its add row alone, and it adds a loan in the view's currency`() {
+        var created: LoanIn? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                openAssets = ON_ASSETS,
+                onCreateLoan = { input, onSuccess ->
+                    created = input
+                    onSuccess()
+                },
+            )
+        }
+        toEnd()
+        compose.onNodeWithText(string(R.string.expenses_loans_title)).assertDoesNotExist()
+
+        compose.onNodeWithText("＋ " + string(R.string.expenses_loan_add)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_loan_field_person)).performTextInput("Sam")
+        compose.onNodeWithText(string(R.string.expenses_field_amount)).performTextInput("20")
+        saveButton().performClick()
+
+        assertEquals(LoanIn("Sam", "lent", "20", "USD", "2026-10-05", null, null, emptyList()), created)
+        compose.onNodeWithText(string(R.string.expenses_loan_new)).assertDoesNotExist()
     }
 }

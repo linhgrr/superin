@@ -386,7 +386,10 @@ internal fun CurrencyField(selected: String, options: List<String>, onSelect: (S
     }
 }
 
-/** The DatePicker speaks UTC midnights, so the LocalDate goes through UTC both ways. */
+/**
+ * The DatePicker speaks UTC midnights, so the LocalDate goes through UTC both ways. No day after [today] unless
+ * [allowFuture] (a loan's due date), and none before [earliest] when one is given (a repayment, never before its loan).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExpenseDatePickerDialog(
@@ -394,15 +397,20 @@ internal fun ExpenseDatePickerDialog(
     today: LocalDate,
     onDismiss: () -> Unit,
     onPick: (LocalDate) -> Unit,
+    earliest: LocalDate? = null,
+    allowFuture: Boolean = false,
 ) {
     val todayMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val earliestMillis = earliest?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
     val state = rememberDatePickerState(
         initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        // No future dates: an expense is money already spent.
+        // An expense is money already spent; a loan's date and its repayments too. A due date is any day.
         selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
+            override fun isSelectableDate(utcTimeMillis: Long) = (allowFuture || utcTimeMillis <= todayMillis) &&
+                (earliestMillis == null || utcTimeMillis >= earliestMillis)
 
-            override fun isSelectableYear(year: Int) = year <= today.year
+            override fun isSelectableYear(year: Int) =
+                (allowFuture || year <= today.year) && (earliest == null || year >= earliest.year)
         },
     )
     // Confirm reuses Save, as ReminderEditor's picker does; back or a tap outside cancels.

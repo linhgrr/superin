@@ -41,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.superin.apps.expenses.generated.AccountOut
 import com.superin.apps.expenses.generated.AssetsOut
+import com.superin.apps.expenses.generated.LoanOut
 import com.superin.apps.expenses.generated.MonthNet
+import com.superin.apps.expenses.generated.Repayment
 import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.InsetSeparator
@@ -79,18 +81,29 @@ private val NetMinFontSize = 18.sp
 /**
  * The Assets view (spec §4.2) under the large title and the switch, which [ExpensesViews] draws for both views: the
  * view's own state, so the user can switch back while it loads or fails. Data is the chips and the hero, the Assets
- * and Debts groups, and "＋ Add account"; with no account, the empty state. Every key starts "assets-" or is
- * "account-" and an id, never a Spending key, so a switch is one set of rows leaving and another arriving.
+ * and Debts groups, the loans card ([loanItems]), and "＋ Add account"; with no account and no loan, the empty state.
+ * Every key starts "assets-" or is "account-" or "loan-" and an id, never a Spending key, so a switch is one set of
+ * rows leaving and another arriving.
  *
+ * @param today the device's day, which the due pills count from.
+ * @param doneOpen whether "Done (N)" shows the settled loans.
  * @param onAdd opens the account sheet for a new account of that kind.
+ * @param onRepay the one-tap Repaid on an open loan.
+ * @param onAddLoan opens the loan sheet for a new loan.
  */
 internal fun LazyListScope.assetsItems(
     state: ScreenState<AssetsOut>,
+    today: LocalDate,
     locale: Locale,
+    doneOpen: Boolean,
     onRetry: () -> Unit,
     onSelectCurrency: (String) -> Unit,
     onOpenAccount: (AccountOut) -> Unit,
     onAdd: (String) -> Unit,
+    onToggleDone: () -> Unit,
+    onOpenLoan: (LoanOut) -> Unit,
+    onRepay: (LoanOut) -> Unit,
+    onAddLoan: () -> Unit,
 ) {
     val content = when (state) {
         ScreenState.Loading -> return item(key = "assets-loading") { SuperinSkeleton(rowMotion()) }
@@ -100,7 +113,7 @@ internal fun LazyListScope.assetsItems(
         is ScreenState.Data -> state.value
     }
     if (content.currencies.isEmpty()) {
-        item(key = "assets-empty") { AssetsEmpty(onAdd, rowMotion()) }
+        item(key = "assets-empty") { AssetsEmpty(onAdd, onAddLoan, rowMotion()) }
         return
     }
     item(key = "assets-summary") {
@@ -118,6 +131,7 @@ internal fun LazyListScope.assetsItems(
         onOpenAccount,
     )
     accountGroup("assets-debts", R.string.expenses_debts_title, debtAccounts(content.accounts), locale, onOpenAccount)
+    loanItems(content.loans, today, locale, doneOpen, onToggleDone, onOpenLoan, onRepay, onAddLoan)
     item(key = "assets-add") {
         InsetGroup(rowMotion().padding(top = Spacing.xl, bottom = Spacing.base)) {
             // The plus is a symbol, the same in every language; the words are the resource.
@@ -148,21 +162,28 @@ private fun LazyListScope.accountGroup(
     }
 }
 
-/** No account yet (spec §4.2): an asset or a debt, each opening the sheet on that kind. */
+/** No account and no loan yet (spec §4.2): an asset, a debt or a loan, each opening its sheet. */
 @Composable
-private fun AssetsEmpty(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun AssetsEmpty(onAdd: (String) -> Unit, onAddLoan: () -> Unit, modifier: Modifier = Modifier) {
     IllustratedState(
         MascotPose.Present,
         title = stringResource(R.string.expenses_assets_empty_title),
         modifier = modifier,
         body = stringResource(R.string.expenses_assets_empty_body),
         action = {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            // Three buttons may not fit one line in Vietnamese: they wrap, centred.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 FilledTonalButton(onClick = { onAdd(ASSET) }, shape = PillShape) {
                     Text(stringResource(R.string.expenses_account_kind_asset))
                 }
                 FilledTonalButton(onClick = { onAdd(DEBT) }, shape = PillShape) {
                     Text(stringResource(R.string.expenses_assets_empty_debt))
+                }
+                FilledTonalButton(onClick = onAddLoan, shape = PillShape) {
+                    Text(stringResource(R.string.expenses_loan_add))
                 }
             }
         },
@@ -392,8 +413,51 @@ private val PREVIEW_ASSETS = AssetsOut(
         AccountOut("a3", "Nhà", "🏡", ASSET, "property", "VND", "2400000000", "2026-06-30"),
         AccountOut("a4", "Thẻ Visa", null, DEBT, "credit_card", "VND", "8200000", "2026-10-10"),
     ),
-    loans = emptyList(),
-    people = emptyList(),
+    // Today is 5 October in the previews: Nam 3 days overdue and partly repaid, Lan due today, Hùng in 3 days, Mai
+    // settled. The hero's figures above leave the loans out: a preview.
+    loans = listOf(
+        LoanOut(
+            "l1",
+            "Nam",
+            LENT,
+            "5000000",
+            "VND",
+            "2026-09-01",
+            "2026-10-02",
+            null,
+            listOf(Repayment("2000000", "2026-09-20")),
+            "3000000",
+            false,
+        ),
+        LoanOut(
+            "l2",
+            "Lan",
+            BORROWED,
+            "2000000",
+            "VND",
+            "2026-09-15",
+            "2026-10-05",
+            null,
+            emptyList(),
+            "2000000",
+            false,
+        ),
+        LoanOut("l3", "Hùng", LENT, "500000", "VND", "2026-10-01", "2026-10-08", null, emptyList(), "500000", false),
+        LoanOut(
+            "l4",
+            "Mai",
+            LENT,
+            "300000",
+            "VND",
+            "2026-08-01",
+            null,
+            null,
+            listOf(Repayment("300000", "2026-09-01")),
+            "0",
+            true,
+        ),
+    ),
+    people = listOf("Hùng", "Lan", "Nam", "Mai"),
 )
 
 private val PREVIEW_EMPTY = AssetsOut(
@@ -425,19 +489,34 @@ private fun AssetsViewPreviewEmpty() = AssetsViewPreview(darkTheme = false, PREV
 @Composable
 private fun AssetsViewPreviewEmptyDark() = AssetsViewPreview(darkTheme = true, PREVIEW_EMPTY)
 
+/** The loans card at the foot of the view, the Done list open. */
+@Preview(name = "Assets, loans", showBackground = true, widthDp = 360, heightDp = 1500)
 @Composable
-private fun AssetsViewPreview(darkTheme: Boolean, content: AssetsOut) {
+private fun AssetsViewPreviewLoans() = AssetsViewPreview(darkTheme = false, PREVIEW_ASSETS, doneOpen = true)
+
+@Preview(name = "Assets, loans, dark", showBackground = true, widthDp = 360, heightDp = 1500)
+@Composable
+private fun AssetsViewPreviewLoansDark() = AssetsViewPreview(darkTheme = true, PREVIEW_ASSETS, doneOpen = true)
+
+@Composable
+private fun AssetsViewPreview(darkTheme: Boolean, content: AssetsOut, doneOpen: Boolean = false) {
     val locale = LocalConfiguration.current.locales[0]
     SuperinTheme(darkTheme = darkTheme) {
         Surface(color = SuperinTheme.colors.groupedBackground) {
             ExpensesViews(ExpensesView.Assets, onView = {}, PaddingValues(0.dp), refreshing = false, onRefresh = {}) {
                 assetsItems(
                     ScreenState.Data(content),
+                    LocalDate.of(2026, 10, 5),
                     locale,
+                    doneOpen = doneOpen,
                     onRetry = {},
                     onSelectCurrency = {},
                     onOpenAccount = {},
                     onAdd = {},
+                    onToggleDone = {},
+                    onOpenLoan = {},
+                    onRepay = {},
+                    onAddLoan = {},
                 )
             }
         }

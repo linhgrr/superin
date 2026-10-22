@@ -84,8 +84,8 @@
     <string name="expenses_prompt_log">Ăn trưa hết 50k</string>
     <string name="expenses_prompt_food">Tháng này mình tiêu bao nhiêu cho ăn uống?</string>
     <string name="expenses_data_expenses">Số tiền, loại tiền, mô tả, danh mục và ngày của mỗi khoản chi bạn ghi, cùng các danh mục bạn đặt tên</string>
-    <string name="expenses_data_push">Cảnh báo ngân sách và bản tóm tắt hằng tuần qua thông báo</string>
-    <string name="expenses_data_assets">Các tài khoản và số dư bạn theo dõi</string>
+    <string name="expenses_data_push">Cảnh báo ngân sách, bản tóm tắt hằng tuần và nhắc hạn trả nợ qua thông báo</string>
+    <string name="expenses_data_assets">Các tài khoản và số dư bạn theo dõi, cùng những khoản bạn cho vay và đi vay, với tên bạn đặt cho người liên quan</string>
     <string name="expenses_tool_log">Đã ghi khoản chi</string>
     <string name="expenses_tool_summary">Đã cộng chi tiêu</string>
     <string name="expenses_tool_update">Đã sửa khoản chi</string>
@@ -170,4 +170,51 @@
     <string name="expenses_card_net_line">Tài sản ròng %1$s</string>
     <string name="expenses_card_change">%1$s so với tháng trước</string>
     <string name="expenses_card_open_assets">Mở</string>
+    <!-- Lending (assets spec §4.2, §4.4, §5.2, §6) -->
+    <string name="expenses_loans_title">Cho vay / Đi vay</string>
+    <string name="expenses_loan_add">Cho vay / đi vay</string>
+    <string name="expenses_loans_done">Đã xong (%1$d)</string>
+    <string name="expenses_loans_done_shown">Đang hiện</string>
+    <string name="expenses_loans_done_hidden">Đang ẩn</string>
+    <string name="expenses_loan_owes_you">%1$s nợ bạn</string>
+    <string name="expenses_loan_you_owe">Bạn nợ %1$s</string>
+    <string name="expenses_loan_paid_you_back">%1$s đã trả bạn</string>
+    <string name="expenses_loan_you_paid_back">Bạn đã trả %1$s</string>
+    <string name="expenses_loan_repaid_of">đã trả %1$s / %2$s</string>
+    <string name="expenses_loan_repaid">Đã trả</string>
+    <string name="expenses_loan_due_today">hôm nay</string>
+    <plurals name="expenses_loan_due_in">
+        <item quantity="other">còn %d ngày</item>
+    </plurals>
+    <plurals name="expenses_loan_overdue">
+        <item quantity="other">quá hạn %d ngày</item>
+    </plurals>
+    <string name="expenses_loan_marked_repaid">Đã ghi là trả xong</string>
+    <string name="expenses_loan_new">Khoản vay mới</string>
+    <string name="expenses_loan_edit">Sửa khoản vay</string>
+    <string name="expenses_loan_direction_lend">Cho vay</string>
+    <string name="expenses_loan_direction_borrow">Đi vay</string>
+    <string name="expenses_loan_field_person">Người</string>
+    <string name="expenses_loan_field_note">Ghi chú</string>
+    <string name="expenses_loan_field_due">Hạn trả</string>
+    <string name="expenses_loan_due_none">Không có</string>
+    <string name="expenses_loan_due_remove">Bỏ hạn trả</string>
+    <string name="expenses_loan_repayments">Các lần trả</string>
+    <string name="expenses_loan_repayment_add">Thêm lần trả</string>
+    <string name="expenses_loan_repayment_remove">Xoá lần trả</string>
+    <string name="expenses_loan_delete">Xoá khoản vay</string>
+    <string name="expenses_loan_delete_title">Xoá khoản vay với “%1$s”?</string>
+    <string name="expenses_loan_delete_body">Các lần trả cũng bị xoá.</string>
+    <string name="expenses_loan_deleted">Đã xoá khoản vay</string>
+    <string name="expenses_card_loan_added">Đã ghi khoản vay</string>
+    <string name="expenses_card_loan_repaid">Đã ghi lần trả</string>
+    <string name="expenses_card_loan_due">Hạn trả %1$s</string>
+    <string name="expenses_push_loan_due_title">Hạn trả hôm nay</string>
+    <string name="expenses_push_loan_overdue_title">Quá hạn trả</string>
+    <string name="expenses_push_loan_due_lent">%1$s hẹn trả bạn %2$s hôm nay</string>
+    <string name="expenses_push_loan_due_borrowed">Hôm nay bạn hẹn trả %1$s %2$s</string>
+    <string name="expenses_push_loan_overdue_lent_one">%1$s nợ bạn %2$s, quá hạn %3$s ngày</string>
+    <string name="expenses_push_loan_overdue_lent_other">%1$s nợ bạn %2$s, quá hạn %3$s ngày</string>
+    <string name="expenses_push_loan_overdue_borrowed_one">Bạn nợ %1$s %2$s, quá hạn %3$s ngày</string>
+    <string name="expenses_push_loan_overdue_borrowed_other">Bạn nợ %1$s %2$s, quá hạn %3$s ngày</string>
 </resources>

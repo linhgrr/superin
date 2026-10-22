@@ -57,6 +57,10 @@ import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.LoanDeleted
+import com.superin.apps.expenses.generated.LoanIn
+import com.superin.apps.expenses.generated.LoanOut
+import com.superin.apps.expenses.generated.RepayIn
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.AccessoryButton
 import com.superin.platform.sdk.ui.CapsuleChip
@@ -99,6 +103,9 @@ private const val NEW_EXPENSE = ""
 
 /** The account sheet's target while adding, as [NEW_EXPENSE]. */
 private const val NEW_ACCOUNT = ""
+
+/** The loan sheet's target while adding, as [NEW_EXPENSE]. */
+private const val NEW_LOAN = ""
 
 /** The two views under the large title (spec §4.1), in the switch's order. */
 internal enum class ExpensesView { Spending, Assets }
@@ -178,6 +185,11 @@ fun ExpensesRoute(
         onSaveAccount = assetsVm::saveAccount,
         onDeleteAccount = assetsVm::deleteAccount,
         onRestoreAccount = assetsVm::restoreAccount,
+        onCreateLoan = assetsVm::createLoan,
+        onSaveLoan = assetsVm::saveLoan,
+        onRepayLoan = assetsVm::repayLoan,
+        onDeleteLoan = assetsVm::deleteLoan,
+        onRestoreLoan = assetsVm::restoreLoan,
         onAssetsErrorShown = assetsVm::errorShown,
     )
 }
@@ -204,6 +216,9 @@ fun ExpensesRoute(
  * @param onSaveAccount sends what changed: the details, the balance, or both (null when unchanged). The
  *   first callback runs once the details are stored, the second once the whole save is.
  * @param onDeleteAccount hands back what DELETE returned, which is what Undo sends to [onRestoreAccount].
+ * @param onSaveLoan puts the whole loan; the one-tap Repaid's Undo sends the loan as it was through it too.
+ * @param onRepayLoan the one-tap Repaid: all that remains, as of [today].
+ * @param onDeleteLoan hands back what DELETE returned, which is what Undo sends to [onRestoreLoan].
  */
 @Composable
 fun ExpensesScreen(
@@ -245,6 +260,11 @@ fun ExpensesScreen(
     ) -> Unit,
     onDeleteAccount: (String, (AccountDeleted) -> Unit) -> Unit,
     onRestoreAccount: (AccountDeleted) -> Unit,
+    onCreateLoan: (LoanIn, () -> Unit) -> Unit,
+    onSaveLoan: (String, LoanIn, () -> Unit) -> Unit,
+    onRepayLoan: (String, RepayIn, () -> Unit) -> Unit,
+    onDeleteLoan: (String, (LoanDeleted) -> Unit) -> Unit,
+    onRestoreLoan: (LoanDeleted) -> Unit,
     onAssetsErrorShown: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -281,6 +301,16 @@ fun ExpensesScreen(
     var focusBalance by rememberSaveable { mutableStateOf(false) }
     // A card's or a link's account, held until the Assets view has loaded.
     var pendingAccount by rememberSaveable { mutableStateOf<String?>(null) }
+    // The loan sheet, as the account sheet: which loan (NEW_LOAN while adding), what it opened with, what has been
+    // typed, and whether it tried a save or a delete.
+    var loanFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var loanSeed by rememberSaveable { mutableStateOf<LoanDraft?>(null) }
+    var loanDraft by rememberSaveable { mutableStateOf<LoanDraft?>(null) }
+    var loanAttempted by rememberSaveable(loanFor) { mutableStateOf(false) }
+    // Whether "Done (N)" shows the settled loans; collapsed until the user opens it (spec §4.2).
+    var doneOpen by rememberSaveable { mutableStateOf(false) }
+    // A card's, a link's or a push's loan, held until the Assets view has loaded.
+    var pendingLoan by rememberSaveable { mutableStateOf<String?>(null) }
     val inlineError = (target != null && actionAttempted) ||
         (managing && categoryAttempted) ||
         (budgetFor != null && budgetAttempted)
@@ -331,6 +361,14 @@ fun ExpensesScreen(
         if (accountAttempted) onAssetsErrorShown()
     }
 
+    // And for the loan sheet, whose failures are the Assets view's too.
+    fun closeLoan() {
+        loanFor = null
+        loanSeed = null
+        loanDraft = null
+        if (loanAttempted) onAssetsErrorShown()
+    }
+
     fun openBudgetEditor(currency: String) {
         val month = loaded ?: return
         val budget = month.budgets.find { it.currency == currency } ?: return
@@ -338,6 +376,7 @@ fun ExpensesScreen(
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (accountFor != null) closeAccount()
+        if (loanFor != null) closeLoan()
         val start = BudgetDraft.of(budget, month.categories)
         budgetFor = currency
         budgetSeed = start
@@ -349,6 +388,7 @@ fun ExpensesScreen(
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
+        if (loanFor != null) closeLoan()
         val start = account?.let { AccountDraft.of(it, today) } ?: AccountDraft.new(
             kind,
             newAccountCurrency(assetsLoaded?.currency, loaded?.selectedCurrency, locale),
@@ -361,12 +401,28 @@ fun ExpensesScreen(
         focusBalance = account != null
     }
 
+    fun openLoanSheet(loan: LoanOut?) {
+        // Sheets never stack.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        if (accountFor != null) closeAccount()
+        val start = loan?.let(LoanDraft::of) ?: LoanDraft.new(
+            newAccountCurrency(assetsLoaded?.currency, loaded?.selectedCurrency, locale),
+            today,
+        )
+        loanFor = loan?.id ?: NEW_LOAN
+        loanSeed = start
+        loanDraft = start
+    }
+
     LaunchedEffect(editExpenseId, items) {
         val expense = items?.find { it.id == editExpenseId } ?: return@LaunchedEffect
         // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor.
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
         if (accountFor != null) closeAccount()
+        if (loanFor != null) closeLoan()
         view = ExpensesView.Spending
         openEditor(expense)
         onEditConsumed()
@@ -399,6 +455,7 @@ fun ExpensesScreen(
         view = ExpensesView.Assets
         onOpenAssets(asked.currency)
         pendingAccount = asked.account
+        pendingLoan = asked.loan
         onOpenAssetsConsumed()
     }
     // The Assets view loads when it shows: a tap on the switch, or a view restored after process death. The first
@@ -422,6 +479,16 @@ fun ExpensesScreen(
         assetsLoaded != null &&
         assetsLoaded.accounts.none { it.id == openAccountId }
     LaunchedEffect(accountGone) { if (accountGone) closeAccount() }
+    // The same for a loan (spec §4.5): its sheet opens once it is among the loaded view's loans; a gone one is ignored.
+    LaunchedEffect(pendingLoan, assetsLoaded?.loans) {
+        val id = pendingLoan ?: return@LaunchedEffect
+        val loans = assetsLoaded?.loans ?: return@LaunchedEffect
+        pendingLoan = null
+        loans.find { it.id == id }?.let { openLoanSheet(it) }
+    }
+    val openLoanId = loanFor?.takeIf { it != NEW_LOAN }
+    val loanGone = openLoanId != null && assetsLoaded != null && assetsLoaded.loans.none { it.id == openLoanId }
+    LaunchedEffect(loanGone) { if (loanGone) closeLoan() }
 
     // The one list both views share. A tap on the switch needs it on screen, so the title and the switch stay where
     // they are; a card or a link can change the view with the list scrolled past them, and the new view then starts
@@ -528,6 +595,44 @@ fun ExpensesScreen(
         }
     }
 
+    // Deleting a loan closes its sheet first, as deleting an account does; Undo restores exactly what DELETE returned.
+    val loanDeletedText = stringResource(R.string.expenses_loan_deleted)
+    fun deleteLoan(id: String) {
+        loanAttempted = true
+        onDeleteLoan(id) { removed ->
+            closeLoan()
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(loanDeletedText, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onRestoreLoan(removed)
+            }
+        }
+    }
+
+    fun saveLoan(id: String, open: LoanDraft) {
+        loanAttempted = true
+        if (!open.isValid) return
+        when {
+            id == NEW_LOAN -> onCreateLoan(open.toInput()) { closeLoan() }
+            // Nothing changed: nothing to send.
+            open == loanSeed -> closeLoan()
+            else -> onSaveLoan(id, open.toInput()) { closeLoan() }
+        }
+    }
+
+    // The one-tap Repaid (spec §4.2): all that remains, as of today. Undo puts the loan back as it was (deviation 5).
+    val repaidText = stringResource(R.string.expenses_loan_marked_repaid)
+    fun repay(loan: LoanOut) {
+        val before = loan.toInput()
+        onRepayLoan(loan.id, repayAll(loan, today)) {
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(repaidText, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onSaveLoan(loan.id, before) {}
+            }
+        }
+    }
+
     // No imePadding: the accessory rides the keyboard by the union rule (spec §2). The scaffold
     // hosts the one snackbar, Undo and errors alike, above the accessory.
     SuperinScaffold(
@@ -585,11 +690,17 @@ fun ExpensesScreen(
             } else {
                 assetsItems(
                     assets,
+                    today,
                     locale,
+                    doneOpen = doneOpen,
                     onRetry = onRefreshAssets,
                     onSelectCurrency = onSelectAssetsCurrency,
                     onOpenAccount = { openAccountSheet(it) },
                     onAdd = { kind -> openAccountSheet(null, kind) },
+                    onToggleDone = { doneOpen = !doneOpen },
+                    onOpenLoan = ::openLoanSheet,
+                    onRepay = ::repay,
+                    onAddLoan = { openLoanSheet(null) },
                 )
             }
         }
@@ -600,9 +711,9 @@ fun ExpensesScreen(
         onShown = onErrorShown,
         onRetry = onRefresh.takeIf { data?.reloadFailed == true },
     )
-    // The Assets view's failures share the one snackbar; one the account sheet tried shows inside the sheet instead.
+    // The Assets view's failures share the one snackbar; one a sheet of its tried shows inside that sheet instead.
     SuperinMessageSnackbar(
-        assetsData?.error.takeUnless { accountFor != null && accountAttempted },
+        assetsData?.error.takeUnless { (accountFor != null && accountAttempted) || (loanFor != null && loanAttempted) },
         snackbar,
         onShown = onAssetsErrorShown,
         onRetry = onRefreshAssets.takeIf { assetsData?.reloadFailed == true },
@@ -717,6 +828,27 @@ fun ExpensesScreen(
             onDelete = { deleteAccount(accountId) }.takeIf { accountId != NEW_ACCOUNT },
             deleteName = accountSeed?.name.orEmpty(),
             onDismiss = ::closeAccount,
+        )
+    }
+
+    val loanId = loanFor
+    val loanOpen = loanDraft
+    if (loanId != null && loanOpen != null) {
+        LoanSheet(
+            editing = loanId != NEW_LOAN,
+            draft = loanOpen,
+            onDraft = { loanDraft = it },
+            dirty = loanOpen != loanSeed,
+            // The Assets view's currencies, then the Spending view's, as the account sheet offers them.
+            currencies = assetsLoaded?.currencies.orEmpty() + loaded?.currencies.orEmpty(),
+            people = assetsLoaded?.people.orEmpty(),
+            today = today,
+            // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+            error = if (loanAttempted) assetsData?.error else null,
+            onSave = { saveLoan(loanId, loanOpen) },
+            onDelete = { deleteLoan(loanId) }.takeIf { loanId != NEW_LOAN },
+            deleteName = loanSeed?.person.orEmpty(),
+            onDismiss = ::closeLoan,
         )
     }
 }
@@ -1249,6 +1381,11 @@ private fun ExpensesScreenPreview(
             onSaveAccount = { _, _, _, _, _ -> },
             onDeleteAccount = { _, _ -> },
             onRestoreAccount = {},
+            onCreateLoan = { _, _ -> },
+            onSaveLoan = { _, _, _ -> },
+            onRepayLoan = { _, _, _ -> },
+            onDeleteLoan = { _, _ -> },
+            onRestoreLoan = {},
             onAssetsErrorShown = {},
         )
     }

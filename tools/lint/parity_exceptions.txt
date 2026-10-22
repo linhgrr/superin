@@ -213,16 +213,22 @@ ChatViewModelTest.kt: turn_persist_failed maps to its own specific message, not 
 DeviceApiTest.kt: register posts the Android token — Android FCM token; the web registers its own in deviceApi.test.ts
 ExpenseFormatTest.kt: the cursor maps across the grouping separators both ways — Compose VisualTransformation offsets; the web groups only while the field is not focused, so there is no cursor to map
 ExpenseFormatTest.kt: the grouping's offsets stay in bounds for every cursor position — Compose VisualTransformation offsets; the web groups only while the field is not focused, so there is no cursor to map
+ExpensesAppEntryTest.kt: a loan due today is worded by its direction and opens the loan — ported to web in task 7 of the loans plan
+ExpensesAppEntryTest.kt: a loan link, a loan push or a loan card opens the Assets view on that loan — ported to web in task 7 of the loans plan
+ExpensesAppEntryTest.kt: a loan push missing what it needs is dropped — ported to web in task 7 of the loans plan
+ExpensesAppEntryTest.kt: an overdue loan counts its days on the device and picks one or many — ported to web in task 7 of the loans plan
 ExpensesChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: Edit and the card itself call onOpen — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a card from an earlier month says that month — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: a deleted card shows Undo only and ignores taps — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: a loan card parses its params, and another Expenses card is not one — ported to web in task 7 of the loans plan
 ExpensesChatCardTest.kt: a renamed category's card shows its name — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: an error shows inline — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: shows the amount, title, category and day pills and the month line like the mock — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the budget card shows the total, the scope and the per-day line, and Open opens the budget — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the updated event reads Expense updated — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the balance card shows the account line and the net, and Open opens Assets — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: the loan card says who owes whom, what remains of what and when it is due, and Open opens it — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the net-worth card shows the net, the split and the change — Compose UI test; the web has no component tests
 FeaturedCardTest.kt: white text clears AA on the Iris card and on its prompt chip — Compose UI test; the web has no component tests
 FirstAppsScreenTest.kt: Start is a full-width button above a full-width Skip — Compose UI test; the web has no component tests
