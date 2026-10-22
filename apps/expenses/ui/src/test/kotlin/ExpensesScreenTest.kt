@@ -1950,14 +1950,16 @@ class ExpensesScreenTest {
     }
 
     @Test
-    fun `a fund that is leaving the list opens nothing when tapped`() {
+    fun `a fund removed by a reload never flashes its sheet open`() {
         var funds by mutableStateOf<ScreenState<GoalsOut>>(ScreenState.Data(fundsOf(listOf(LAPTOP, RAINY))))
         compose.setContent {
             ExpensesScreenUnderTest(ScreenState.Data(content()), funds = funds, openFunds = ON_FUNDS)
         }
         compose.onNodeWithText("Laptop").assertIsDisplayed()
 
-        // Deleted in chat: the data lands, and the row is no longer in the semantics tree, so no tap can reach it.
+        // The guard in `openGoalSheet` (a gone fund opens nothing) is not UI-testable: the removed row leaves the
+        // semantics tree in the same frame, so no tap can reach its handler. This covers the outcome instead: a fund
+        // deleted in chat while the list shows never has a sheet open, in any frame.
         compose.mainClock.autoAdvance = false
         funds = ScreenState.Data(fundsOf(listOf(RAINY)))
         Snapshot.sendApplyNotifications()
