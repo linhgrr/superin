@@ -136,9 +136,14 @@ class AssetsViewModel(private val api: ExpensesApi, private val today: () -> Loc
         currency = input.currency
     }
 
-    /** One repayment more: the one-tap Repaid sends what remains, as of the device's today. */
-    fun repayLoan(id: String, input: RepayIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) {
-        api.repayLoan(id, input)
+    /**
+     * One repayment more: the one-tap Repaid sends what remains, as of the device's today. A tap while a write or the
+     * reload after it is pending is ignored: the row still offers Repaid until the reload lands, and a second repayment
+     * of the same remainder would come back as "over what remains" and replace the Undo.
+     */
+    fun repayLoan(id: String, input: RepayIn, onSuccess: () -> Unit = {}) {
+        if (loadJob?.isActive == true) return
+        mutate(onSuccess) { api.repayLoan(id, input) }
     }
 
     /** [onDeleted] gets what DELETE returned; Undo restores exactly that. */

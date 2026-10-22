@@ -124,7 +124,30 @@ class LoanSheetTest {
             .onFirst()
             .performScrollTo()
             .performClick()
+        // The row eases out first; the draft loses it when that is done.
+        compose.waitForIdle()
         assertEquals(listOf(RepaymentDraft("300", TODAY)), latest?.repayments)
+    }
+
+    @Test
+    fun `removing the first of two repayments leaves the second, amount and all`() {
+        var latest: LoanDraft? = null
+        val start = LoanDraft.new("USD", TODAY).copy(
+            person = "Nam",
+            amount = "500",
+            repayments = listOf(RepaymentDraft("100", TODAY), RepaymentDraft("200", TODAY)),
+        )
+        compose.setContent { SheetUnderTest(start, onChange = { latest = it }) }
+
+        compose.onAllNodesWithContentDescription(string(R.string.expenses_loan_repayment_remove))
+            .onFirst()
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(RepaymentDraft("200", TODAY)), latest?.repayments)
+        compose.onNodeWithText("100").assertDoesNotExist()
+        compose.onNodeWithText("200").assertIsDisplayed()
     }
 
     @Test

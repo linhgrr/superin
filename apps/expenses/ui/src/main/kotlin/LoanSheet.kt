@@ -1,6 +1,13 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,9 +15,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +47,7 @@ import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
 import com.superin.platform.sdk.ui.theme.AnimatedRow
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -83,6 +95,14 @@ internal fun LoanSheet(
     var picking by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     val suggestions = personSuggestions(people, draft.person)
+    // A stable id per repayment row, so a row keeps its state and animates in and out as others come and go. The rows
+    // the sheet opened with take 0 until [openRows]; later ones count up from there.
+    val openRows = rememberSaveable { draft.repayments.size }
+    var rowKeys by rememberSaveable { mutableStateOf(List(draft.repayments.size) { it }) }
+    var nextRowId by rememberSaveable { mutableIntStateOf(openRows) }
+    val rowIds = if (rowKeys.size == draft.repayments.size) rowKeys else List(draft.repayments.size) { it }
+    // The row whose exit is running.
+    var leaving by remember { mutableStateOf<Int?>(null) }
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
@@ -195,20 +215,36 @@ internal fun LoanSheet(
                 // The group grows and shrinks as repayments come and go (spec §4.6).
                 InsetGroup(Modifier.animateContentSize()) {
                     draft.repayments.forEachIndexed { i, r ->
-                        if (i > 0) InsetSeparator()
-                        RepaymentRow(
-                            r,
-                            dates,
-                            locale,
-                            onAmount = { onDraft(draft.withRepayment(i, r.copy(amount = it))) },
-                            onPickDate = { picking = i },
-                            onRemove = { onDraft(draft.withoutRepayment(i)) },
-                        )
+                        val id = rowIds[i]
+                        // Keyed: a removal never moves a row's field state onto the next row.
+                        key(id) {
+                            RepaymentSlot(
+                                r,
+                                index = i,
+                                dates,
+                                locale,
+                                enteredAtOpen = id < openRows,
+                                leaving = leaving == id,
+                                onAmount = { onDraft(draft.withRepayment(i, r.copy(amount = it))) },
+                                onPickDate = { picking = i },
+                                // The row leaves first; the draft loses it once it is gone.
+                                onRemove = { leaving = id },
+                                onGone = { index ->
+                                    onDraft(draft.withoutRepayment(index))
+                                    rowKeys = rowIds.filterIndexed { n, _ -> n != index }
+                                    leaving = null
+                                },
+                            )
+                        }
                     }
                     if (draft.repayments.isNotEmpty()) InsetSeparator()
                     SettingsRow(
                         "＋ " + stringResource(R.string.expenses_loan_repayment_add),
-                        onClick = { onDraft(draft.withRepaymentAdded(today)) },
+                        onClick = {
+                            rowKeys = rowIds + nextRowId
+                            nextRowId++
+                            onDraft(draft.withRepaymentAdded(today))
+                        },
                     )
                 }
                 AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, LoanEdge) }
@@ -284,21 +320,62 @@ private fun DateRow(
     onClear: (() -> Unit)? = null,
     clearLabel: String? = null,
 ) {
+    // The clear control fades and grows in and out; it is held while it leaves, and the end padding eases with it.
+    val held = remember { mutableStateOf(onClear) }
+    if (onClear != null) held.value = onClear
+    val end by animateDpAsState(if (onClear == null) Spacing.base else 0.dp, Motion.fast(), label = "dateEnd")
     Row(
         Modifier
             .fillMaxWidth()
             // Role.Button: not one by shape, but it opens a picker like one.
             .clickable(role = Role.Button, onClick = onClick)
             .minimumInteractiveComponentSize()
-            .padding(start = Spacing.base, end = if (onClear == null) Spacing.base else 0.dp),
+            .padding(start = Spacing.base, end = end),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-        if (onClear != null) {
-            IconButton(onClick = onClear) {
+        AnimatedVisibility(
+            onClear != null,
+            enter = fadeIn(Motion.fast()) + expandHorizontally(),
+            exit = fadeOut(Motion.fast()) + shrinkHorizontally(),
+        ) {
+            IconButton(onClick = { held.value?.invoke() }) {
                 Icon(painterResource(SdkR.drawable.superin_ic_close), contentDescription = clearLabel)
             }
+        }
+    }
+}
+
+/**
+ * A repayment row that eases in when added and out when removed (spec §4.6). Removing only starts the exit
+ * ([leaving]); [onGone] runs with the row's current index once it has finished, and takes the repayment off the draft.
+ */
+@Composable
+private fun RepaymentSlot(
+    repayment: RepaymentDraft,
+    index: Int,
+    dates: DateTimeFormatter,
+    locale: Locale,
+    enteredAtOpen: Boolean,
+    leaving: Boolean,
+    onAmount: (String) -> Unit,
+    onPickDate: () -> Unit,
+    onRemove: () -> Unit,
+    onGone: (Int) -> Unit,
+) {
+    // A row the sheet opened with is there at once; one that was added grows in.
+    val shown = remember { MutableTransitionState(enteredAtOpen) }
+    shown.targetState = !leaving
+    val currentIndex by rememberUpdatedState(index)
+    val gone by rememberUpdatedState(onGone)
+    LaunchedEffect(leaving, shown.currentState) {
+        if (leaving && !shown.currentState) gone(currentIndex)
+    }
+    AnimatedVisibility(shown, enter = Motion.rowEnter, exit = Motion.rowExit) {
+        Column {
+            if (index > 0) InsetSeparator()
+            RepaymentRow(repayment, dates, locale, onAmount, onPickDate, onRemove)
         }
     }
 }

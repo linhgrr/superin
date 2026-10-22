@@ -254,7 +254,7 @@ Phase 1 screen, unchanged.
   - The due pill is neutral for "N days left" (from 7 days out), the tint for "today", and red
     for "N days overdue".
   - A borrowed row's amount is red, as a debt's is. The tile shows the person's initial.
-  - A settled row reads "Nam đã trả bạn" / "Bạn đã trả Lan" ("Nam paid you back" / "You paid
+  - A settled row reads "Nam đã trả hết cho bạn" / "Bạn đã trả hết cho Lan" ("Nam paid you back" / "You paid
     Lan back") with the loan's amount, and has no pill and no "Đã trả".
   - "Đã trả" offers Undo in the snackbar, which puts the loan back as it was: a write made by
     one tap gets an Undo, as a delete does.

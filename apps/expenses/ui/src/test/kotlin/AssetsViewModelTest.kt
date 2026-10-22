@@ -15,6 +15,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -398,6 +399,37 @@ class AssetsViewModelTest {
         assertEquals(listOf("""POST $LOANS/$NAM_ID/repay {"amount":"300000","date":"2026-10-05"}"""), server.writes)
         assertTrue(done)
         assertEquals(2, server.gets.size)
+    }
+
+    @Test
+    fun `a second Repaid tap while the write or its reload is pending sends nothing`() = runTest(dispatcher) {
+        val writes = mutableListOf<String>()
+        var gets = 0
+        // The reload after the write is held open, as a slow network would.
+        val reloadGate = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Get) {
+                if (++gets > 1) reloadGate.await()
+                respond(assets("USD"), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                writes += request.url.encodedPath
+                respond(LOAN, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = AssetsViewModel(ExpensesApi(http), clock)
+        vm.open("USD")
+        idle()
+        val repay = RepayIn("300000", "2026-10-05")
+
+        vm.repayLoan(NAM_ID, repay)
+        vm.repayLoan(NAM_ID, repay)
+        // The write has gone and the reload is in flight: the row still shows Repaid.
+        dispatcher.scheduler.runCurrent()
+        vm.repayLoan(NAM_ID, repay)
+        reloadGate.complete(Unit)
+        idle()
+
+        assertEquals(1, writes.size)
     }
 
     @Test

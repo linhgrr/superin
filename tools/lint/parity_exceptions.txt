@@ -213,6 +213,7 @@ ChatViewModelTest.kt: turn_persist_failed maps to its own specific message, not 
 DeviceApiTest.kt: register posts the Android token — Android FCM token; the web registers its own in deviceApi.test.ts
 ExpenseFormatTest.kt: the cursor maps across the grouping separators both ways — Compose VisualTransformation offsets; the web groups only while the field is not focused, so there is no cursor to map
 ExpenseFormatTest.kt: the grouping's offsets stay in bounds for every cursor position — Compose VisualTransformation offsets; the web groups only while the field is not focused, so there is no cursor to map
+AssetsViewModelTest.kt: a second Repaid tap while the write or its reload is pending sends nothing — ported to web in task 7 of the loans plan
 ExpensesAppEntryTest.kt: a loan due today is worded by its direction and opens the loan — ported to web in task 7 of the loans plan
 ExpensesAppEntryTest.kt: a loan link, a loan push or a loan card opens the Assets view on that loan — ported to web in task 7 of the loans plan
 ExpensesAppEntryTest.kt: a loan push missing what it needs is dropped — ported to web in task 7 of the loans plan

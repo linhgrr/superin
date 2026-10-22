@@ -1,5 +1,6 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -150,16 +151,14 @@ private fun LoanRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (partlyRepaid(loan)) {
-                    Text(
-                        stringResource(
-                            R.string.expenses_loan_repaid_of,
-                            formatMoney(repaidOf(loan), loan.currency, locale),
-                            formatMoney(loan.amount, loan.currency, locale),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
+                val repaidLine = stringResource(
+                    R.string.expenses_loan_repaid_of,
+                    formatMoney(repaidOf(loan), loan.currency, locale),
+                    formatMoney(loan.amount, loan.currency, locale),
+                )
+                // Opens and closes with the row's state (spec §4.6), as the due pill does.
+                AnimatedRow(repaidLine.takeIf { partlyRepaid(loan) }) {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 AnimatedRow(dueState(loan, today), topGap = Spacing.xs) { DuePill(it) }
             }
@@ -173,9 +172,9 @@ private fun LoanRow(
                 Text(
                     formatMoney(if (loan.settled) loan.amount else loan.remaining, loan.currency, locale),
                     style = MaterialTheme.typography.titleSmall,
-                    color = tone,
+                    color = animatedColor(tone, "loanAmount"),
                 )
-                if (!loan.settled) {
+                AnimatedVisibility(!loan.settled, enter = Motion.rowEnter, exit = Motion.rowExit) {
                     TextButton(onClick = onRepay) { Text(stringResource(R.string.expenses_loan_repaid)) }
                 }
             }
