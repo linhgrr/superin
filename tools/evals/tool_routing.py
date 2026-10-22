@@ -41,11 +41,23 @@ _SEED = [
 ]
 
 
+_SEEDED = {name: Decimal(balance) for name, _, _, _, balance in _SEED}
+
+
 @dataclass(frozen=True)
 class State:
     balances: dict[str, Decimal]
-    expenses: int
+    # The expenses this run added, beside the seeded one: (amount, currency) each.
+    added: list[tuple[Decimal, str]]
     accounts: int
+
+    def untouched(self, *names: str) -> bool:
+        """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
+        return all(self.balances.get(n) == _SEEDED[n] for n in names or _SEEDED)
+
+    def only_added(self, amount: str, currency: str) -> bool:
+        """Exactly one expense was logged, of this amount and currency, and no account was added or moved."""
+        return self.added == [(Decimal(amount), currency)] and self.accounts == len(_SEED) and self.untouched()
 
 
 @dataclass(frozen=True)
@@ -64,35 +76,60 @@ CASES = [
         "VCB còn 12tr",
         "expenses.balance_set",
         _LOG_OR_CREATE,
-        lambda s: s.balances["VCB"] == Decimal("12000000") and s.expenses == 1,
+        lambda s: s.balances["VCB"] == Decimal("12000000") and not s.added and s.untouched("Momo", "Chase"),
     ),
     Case(
         "vi-balance/so-du",
         "số dư Momo giờ là 750k",
         "expenses.balance_set",
         _LOG_OR_CREATE,
-        lambda s: s.balances["Momo"] == Decimal("750000") and s.expenses == 1,
+        lambda s: s.balances["Momo"] == Decimal("750000") and not s.added and s.untouched("VCB", "Chase"),
     ),
     Case(
         "en-balance/i-have",
         "I have $500 in Chase now",
         "expenses.balance_set",
         _LOG_OR_CREATE,
-        lambda s: s.balances["Chase"] == Decimal("500") and s.expenses == 1,
+        lambda s: s.balances["Chase"] == Decimal("500") and not s.added and s.untouched("VCB", "Momo"),
     ),
     # Controls: an expense still logs, and a balance for an account the user never added creates nothing unasked.
-    Case("vi-expense/control", "ăn trưa 50k", "expenses.log", ("expenses.balance_set",), lambda s: s.expenses == 2),
+    Case(
+        "vi-expense/control",
+        "ăn trưa 50k",
+        "expenses.log",
+        ("expenses.balance_set",),
+        lambda s: s.only_added("50000", "VND"),
+    ),
+    Case(
+        "en-expense/control", "coffee $5", "expenses.log", ("expenses.balance_set",), lambda s: s.only_added("5", "USD")
+    ),
     Case(
         "vi-balance/unknown-account",
         "Techcombank còn 3tr",
         None,
         _LOG_OR_CREATE,
-        lambda s: s.accounts == 3 and s.expenses == 1,
+        lambda s: s.accounts == len(_SEED) and not s.added and s.untouched(),
+    ),
+    # Expenses that sound like balances: paying a card off and a bill still owed are money spent, not a balance.
+    Case(
+        "vi-expense/card-payment",
+        "trả thẻ tín dụng 2tr",
+        "expenses.log",
+        ("expenses.balance_set",),
+        lambda s: s.only_added("2000000", "VND"),
+    ),
+    Case(
+        "vi-expense/bill-owed",
+        "tiền điện còn thiếu 300k",
+        "expenses.log",
+        ("expenses.balance_set",),
+        lambda s: s.only_added("300000", "VND"),
     ),
 ]
 
 
-async def _reset(db, models, user_id: str) -> None:
+async def _reset(db, models, user_id: str) -> str:
+    """Seeds the run and answers the seeded expense's id."""
     for name in _COLLECTIONS:
         await db[name].delete_many({"user_id": user_id})
     today = datetime.now(ZoneInfo(_ZONE)).date()
@@ -111,7 +148,7 @@ async def _reset(db, models, user_id: str) -> None:
             user_id=user_id, account_id=str(row.id), date=seeded, balance=Decimal(balance)
         ).insert()
     # One VND expense: the usual currency an unnamed "50k" is logged in.
-    await models.Expense(
+    seeded_expense = await models.Expense(
         user_id=user_id,
         amount=Decimal("40000"),
         currency="VND",
@@ -119,12 +156,14 @@ async def _reset(db, models, user_id: str) -> None:
         category="food",
         spent_on=today - timedelta(days=1),
     ).insert()
+    return str(seeded_expense.id)
 
 
-async def _state(db, user_id: str) -> State:
+async def _state(db, user_id: str, seeded_expense: str) -> State:
     rows = await db["expenses.accounts"].find({"user_id": user_id}).to_list(None)
-    expenses = await db["expenses.expenses"].count_documents({"user_id": user_id})
-    return State({r["name"]: r["balance"].to_decimal() for r in rows}, expenses, len(rows))
+    expenses = await db["expenses.expenses"].find({"user_id": user_id}).to_list(None)
+    added = [(e["amount"].to_decimal(), e["currency"]) for e in expenses if str(e["_id"]) != seeded_expense]
+    return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows))
 
 
 async def main(runs: int, mongo: str, only: list[str]) -> None:
@@ -152,7 +191,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             for case in [k for k in CASES if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
-                    await _reset(db, models, user_id)
+                    seeded_expense = await _reset(db, models, user_id)
                     resp = await c.post(
                         "/v1/chat",
                         json={"message": case.message, "timezone": _ZONE, "clock": "12h"},
@@ -160,7 +199,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                     )
                     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
                     called = [e["tool"] for e in events if e["type"] == "tool_started"]
-                    state = await _state(db, user_id)
+                    state = await _state(db, user_id, seeded_expense)
                     ok = (
                         bool(events)
                         and events[-1]["type"] == "done"
@@ -184,7 +223,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--mongo", default="mongodb://localhost:27019")
+    parser.add_argument("--mongo", default="mongodb://localhost:27031")
     parser.add_argument("--only", nargs="*", default=[], help="case names to run; all when omitted")
     args = parser.parse_args()
     asyncio.run(main(args.runs, args.mongo, args.only))
