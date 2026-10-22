@@ -1033,6 +1033,49 @@ class ExpensesScreenTest {
     }
 
     @Test
+    fun `the title and the switch stay in place while the switch swaps the rows under them`() {
+        // The Store's All | Installed (owner, 2026-10-22): a segment changes the rows, never the page.
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content()), assets = ScreenState.Data(assetsOf()))
+        }
+        val title = string(R.string.expenses_title)
+        val spending = string(R.string.expenses_view_spending)
+        val assets = string(R.string.expenses_view_assets)
+        val place = { label: String -> compose.onNode(hasText(label) and isSelected()).getUnclippedBoundsInRoot() }
+        val titleAt = compose.onNodeWithText(title).getUnclippedBoundsInRoot()
+        val switchAt = place(spending)
+
+        // Mid-swap, not only once it settles: the old page slide put both back in place at its end.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText(assets).performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(titleAt, compose.onNodeWithText(title).getUnclippedBoundsInRoot())
+        assertEquals(switchAt.top, place(assets).top)
+        // Only the arriving view is read, even while the leaving rows fade.
+        compose.onNodeWithContentDescription(HERO).assertExists()
+        compose.onNodeWithText("Lunch").assertDoesNotExist()
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription(HERO).assertIsDisplayed()
+        assertEquals(titleAt, compose.onNodeWithText(title).getUnclippedBoundsInRoot())
+
+        compose.onNodeWithText(spending).performClick()
+        compose.onNodeWithText("Lunch").assertIsDisplayed()
+        assertEquals(titleAt, compose.onNodeWithText(title).getUnclippedBoundsInRoot())
+        assertEquals(switchAt, place(spending))
+    }
+
+    @Test
+    fun `while the first month loads, the switch is there and leads to Assets`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Loading, assets = ScreenState.Data(assetsOf()))
+        }
+
+        compose.onNodeWithText(string(R.string.expenses_view_assets)).performClick()
+
+        compose.onNodeWithContentDescription(HERO).assertIsDisplayed()
+    }
+
+    @Test
     fun `the hero reads the net, the change and the split, and each kind lists its accounts`() {
         compose.setContent {
             ExpensesScreenUnderTest(

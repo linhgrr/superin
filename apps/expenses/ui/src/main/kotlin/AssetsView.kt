@@ -7,7 +7,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
@@ -46,17 +45,14 @@ import com.superin.apps.expenses.generated.MonthNet
 import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.InsetSeparator
-import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.RaisedCard
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SettingsRow
 import com.superin.platform.sdk.ui.SuperinErrorRetry
-import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinSkeleton
 import com.superin.platform.sdk.ui.insetGroupItem
-import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
@@ -80,68 +76,49 @@ private val SparklineStroke = 2.dp
 /** The net's smallest size: full digits on one line (spec §4.2) shrink to this before they would wrap. */
 private val NetMinFontSize = 18.sp
 
-/** A failed first load's share of the viewport under the title and the switch. */
-private const val ERROR_HEIGHT = 0.6f
-
 /**
- * The Assets view (spec §4.2) as one LazyColumn under the floating chrome, as the Spending list is: the large title
- * and the switch, then the view's own state. Both stay while it loads or fails, so the user can switch back. Data is
- * the chips and the hero, the Assets and Debts groups, and "＋ Add account"; with no account, the empty state.
+ * The Assets view (spec §4.2) under the large title and the switch, which [ExpensesViews] draws for both views: the
+ * view's own state, so the user can switch back while it loads or fails. Data is the chips and the hero, the Assets
+ * and Debts groups, and "＋ Add account"; with no account, the empty state. Every key starts "assets-" or is
+ * "account-" and an id, never a Spending key, so a switch is one set of rows leaving and another arriving.
  *
  * @param onAdd opens the account sheet for a new account of that kind.
  */
-@Composable
-internal fun AssetsPane(
+internal fun LazyListScope.assetsItems(
     state: ScreenState<AssetsOut>,
-    padding: PaddingValues,
-    onView: (ExpensesView) -> Unit,
-    onRefresh: () -> Unit,
-    onSelectCurrency: (String) -> Unit,
-    onOpenAccount: (AccountOut) -> Unit,
-    onAdd: (String) -> Unit,
-) {
-    val locale = LocalConfiguration.current.locales[0]
-    SuperinRefreshBox(
-        isRefreshing = state.isRefreshing,
-        onRefresh = onRefresh,
-        topInset = padding.calculateTopPadding(),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            item(key = "title") { LargeTitle(stringResource(R.string.expenses_title)) }
-            item(key = "switch") { ViewSwitch(ExpensesView.Assets, onView, rowMotion()) }
-            when (state) {
-                ScreenState.Loading -> item(key = "loading") { SuperinSkeleton(rowMotion()) }
-                is ScreenState.Error -> item(key = "error") {
-                    SuperinErrorRetry(state.message, onRefresh, rowMotion().fillParentMaxHeight(ERROR_HEIGHT))
-                }
-                is ScreenState.Data -> assetsItems(state.value, locale, onSelectCurrency, onOpenAccount, onAdd)
-            }
-        }
-    }
-}
-
-private fun LazyListScope.assetsItems(
-    content: AssetsOut,
     locale: Locale,
+    onRetry: () -> Unit,
     onSelectCurrency: (String) -> Unit,
     onOpenAccount: (AccountOut) -> Unit,
     onAdd: (String) -> Unit,
 ) {
+    val content = when (state) {
+        ScreenState.Loading -> return item(key = "assets-loading") { SuperinSkeleton(rowMotion()) }
+        is ScreenState.Error -> return item(key = "assets-error") {
+            SuperinErrorRetry(state.message, onRetry, rowMotion().fillParentMaxHeight(FIRST_LOAD_ERROR_HEIGHT))
+        }
+        is ScreenState.Data -> state.value
+    }
     if (content.currencies.isEmpty()) {
-        item(key = "empty") { AssetsEmpty(onAdd, rowMotion()) }
+        item(key = "assets-empty") { AssetsEmpty(onAdd, rowMotion()) }
         return
     }
-    item(key = "summary") {
+    item(key = "assets-summary") {
         // No spacedBy: hidden chips must leave no gap.
         Column(rowMotion().padding(horizontal = Spacing.screenMargin)) {
             CurrencyChips(content.currencies, content.currency, onSelectCurrency)
             NetWorthHero(content, locale)
         }
     }
-    accountGroup("assets", R.string.expenses_assets_title, assetAccounts(content.accounts), locale, onOpenAccount)
-    accountGroup("debts", R.string.expenses_debts_title, debtAccounts(content.accounts), locale, onOpenAccount)
-    item(key = "add") {
+    accountGroup(
+        "assets-assets",
+        R.string.expenses_assets_title,
+        assetAccounts(content.accounts),
+        locale,
+        onOpenAccount,
+    )
+    accountGroup("assets-debts", R.string.expenses_debts_title, debtAccounts(content.accounts), locale, onOpenAccount)
+    item(key = "assets-add") {
         InsetGroup(rowMotion().padding(top = Spacing.xl, bottom = Spacing.base)) {
             // The plus is a symbol, the same in every language; the words are the resource.
             SettingsRow("＋ " + stringResource(R.string.expenses_account_add), onClick = { onAdd(ASSET) })
@@ -158,9 +135,9 @@ private fun LazyListScope.accountGroup(
     onOpen: (AccountOut) -> Unit,
 ) {
     if (rows.isEmpty()) return
-    // "assets" and "debts" are never an ObjectId, so they cannot collide with a row's key.
+    // A header's key never starts "account-", so it cannot collide with a row's.
     item(key = key) { SectionHeader(stringResource(title), rowMotion()) }
-    itemsIndexed(rows, key = { _, a -> a.id }) { i, account ->
+    itemsIndexed(rows, key = { _, a -> "account-${a.id}" }) { i, account ->
         AccountRow(
             account,
             locale,
@@ -430,33 +407,35 @@ private val PREVIEW_EMPTY = AssetsOut(
 
 @Preview(name = "Assets, light", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun AssetsPanePreviewLight() = AssetsPanePreview(darkTheme = false, PREVIEW_ASSETS)
+private fun AssetsViewPreviewLight() = AssetsViewPreview(darkTheme = false, PREVIEW_ASSETS)
 
 @Preview(name = "Assets, dark", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun AssetsPanePreviewDark() = AssetsPanePreview(darkTheme = true, PREVIEW_ASSETS)
+private fun AssetsViewPreviewDark() = AssetsViewPreview(darkTheme = true, PREVIEW_ASSETS)
 
 @Preview(name = "Assets, empty", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun AssetsPanePreviewEmpty() = AssetsPanePreview(darkTheme = false, PREVIEW_EMPTY)
+private fun AssetsViewPreviewEmpty() = AssetsViewPreview(darkTheme = false, PREVIEW_EMPTY)
 
 @Preview(name = "Assets, empty, dark", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun AssetsPanePreviewEmptyDark() = AssetsPanePreview(darkTheme = true, PREVIEW_EMPTY)
+private fun AssetsViewPreviewEmptyDark() = AssetsViewPreview(darkTheme = true, PREVIEW_EMPTY)
 
 @Composable
-private fun AssetsPanePreview(darkTheme: Boolean, content: AssetsOut) {
+private fun AssetsViewPreview(darkTheme: Boolean, content: AssetsOut) {
+    val locale = LocalConfiguration.current.locales[0]
     SuperinTheme(darkTheme = darkTheme) {
         Surface(color = SuperinTheme.colors.groupedBackground) {
-            AssetsPane(
-                ScreenState.Data(content),
-                PaddingValues(0.dp),
-                onView = {},
-                onRefresh = {},
-                onSelectCurrency = {},
-                onOpenAccount = {},
-                onAdd = {},
-            )
+            ExpensesViews(ExpensesView.Assets, onView = {}, PaddingValues(0.dp), refreshing = false, onRefresh = {}) {
+                assetsItems(
+                    ScreenState.Data(content),
+                    locale,
+                    onRetry = {},
+                    onSelectCurrency = {},
+                    onOpenAccount = {},
+                    onAdd = {},
+                )
+            }
         }
     }
 }

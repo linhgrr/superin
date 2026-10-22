@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
 import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthOf, ymdIn } from "@/platform/dates";
@@ -12,7 +12,7 @@ import { GlideHeight } from "@/platform/ui/GlideHeight";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, InsetRow, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
-import { fast, itemMotion, medium } from "@/platform/ui/motion";
+import { itemMotion } from "@/platform/ui/motion";
 import { MonthSwitcher } from "@/platform/ui/MonthSwitcher";
 import { AccessoryButton, PluginScaffold } from "@/platform/ui/PluginScaffold";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
@@ -22,7 +22,7 @@ import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
 import type { UserMessage } from "@/platform/userMessage";
 import { AccountSheet } from "./AccountSheet";
 import { AssetsController } from "./AssetsController";
-import { AssetsPane, CurrencyChips, TEXT_INDENT, ViewSwitch, type ExpensesView } from "./AssetsView";
+import { assetsItems, CurrencyChips, TEXT_INDENT, ViewItem, ViewSwitch, type ExpensesView } from "./AssetsView";
 import { BudgetEditorSheet } from "./BudgetEditorSheet";
 import { BudgetCategoryCard, BudgetHero, CategoryBarRow } from "./BudgetViews";
 import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
@@ -84,32 +84,6 @@ export type AccountEditor = {
 const sameAccountDraft = (a: AccountDraft, b: AccountDraft) =>
   a.kind === b.kind && a.type === b.type && a.emoji === b.emoji && a.name === b.name && a.currency === b.currency
   && a.balance === b.balance && a.asOf === b.asOf;
-
-/** The segment swap (ExpensesScreen.kt, spec §4.6): the new view slides a sixth of the width in from its side, fading. */
-const SWAP = {
-  enter: (side: number) => ({ x: `${side * 16.67}%`, opacity: 0 }),
-  center: { x: 0, opacity: 1, transition: { x: medium, opacity: fast } },
-  exit: (side: number) => ({ x: `${-side * 16.67}%`, opacity: 0, transition: { x: medium, opacity: fast } }),
-};
-
-/** One view of the swap: the outgoing one only fades on screen and is hidden from assistive tech. `ref` is popLayout's. */
-function SwapPane({ side, children, ref }: { side: number; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
-  const present = useIsPresent();
-  return (
-    <motion.div
-      ref={ref}
-      custom={side}
-      variants={SWAP}
-      initial="enter"
-      animate="center"
-      exit="exit"
-      aria-hidden={present ? undefined : true}
-      className="flex flex-1 flex-col"
-    >
-      {children}
-    </motion.div>
-  );
-}
 
 /**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
@@ -571,7 +545,8 @@ export function ExpensesScreen({
   onDeleteAccount(id: string): void;
   onDismissAccount(): void;
 }) {
-  const { t } = useT();
+  const translator = useT();
+  const { t } = translator;
   const data = state.kind === "data" ? state : null;
   const error: UserMessage | null = data?.error ?? null;
   // Only an expense still in the loaded month can be deleted and put back.
@@ -579,8 +554,7 @@ export function ExpensesScreen({
   // The budget as the month has it now; the one the editor opened on only while it slides out after a reload dropped it.
   const budget = budgetEditor && (data?.value.budgets.find((b) => b.currency === budgetEditor.currency) ?? budgetEditor.budget);
   const assetsData = assets.kind === "data" ? assets : null;
-  // Assets lies right of Spending, as the switch reads: it comes in from the right, Spending from the left.
-  const side = view === "assets" ? 1 : -1;
+  const spending = view === "spending";
   return (
     <PluginScaffold
       accessory={
@@ -604,42 +578,35 @@ export function ExpensesScreen({
         </div>
       }
     >
-      <div className="relative flex flex-1 flex-col">
-        <AnimatePresence mode="popLayout" initial={false} custom={side}>
-          <SwapPane key={view} side={side}>
-            {view === "spending" ? (
-              // While the first month loads or fails, the title stands alone: the switch comes with the month.
-              <ScreenContent state={state} onRetry={onRefresh} title={t("expenses_title")} inlineError={false}>
-                {(content) => (
-                  <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
-                    <ExpensesList
-                      content={content}
-                      today={today}
-                      onView={onView}
-                      onPreviousMonth={onPreviousMonth}
-                      onNextMonth={onNextMonth}
-                      onSelectCurrency={onSelectCurrency}
-                      onOpen={onOpen}
-                      onManage={onManage}
-                      onOpenBudget={onOpenBudget}
-                    />
-                  </PullToRefresh>
-                )}
-              </ScreenContent>
-            ) : (
-              <AssetsPane
-                state={assets}
-                refreshing={assetsRefreshing}
-                onView={onView}
-                onRefresh={onRefreshAssets}
-                onSelectCurrency={onSelectAssetsCurrency}
-                onOpenAccount={onOpenAccount}
-                onAdd={(kind) => onOpenAccount(null, kind)}
-              />
-            )}
-          </SwapPane>
-        </AnimatePresence>
-      </div>
+      {/* One list for both views, as the Store's All | Installed (ExpensesScreen.kt, spec §4.6): the large title and the
+          switch are fixed items that never move, and the switch changes only the items under them, which leave and
+          arrive with itemMotion while the capsule glides. The pull refreshes the view on screen. */}
+      <PullToRefresh
+        refreshing={spending ? refreshing : assetsRefreshing}
+        onRefresh={spending ? onRefresh : onRefreshAssets}
+        className="flex-1"
+      >
+        <div className="relative flex flex-1 flex-col">
+          <AnimatePresence initial={false} mode="popLayout">
+            <ViewItem key="title">
+              <LargeTitle>{t("expenses_title")}</LargeTitle>
+            </ViewItem>
+            {/* An item, so it scrolls away with the title (plan 1 deviation 8). */}
+            <ViewItem key="switch" className="px-4">
+              <ViewSwitch view={view} onView={onView} />
+            </ViewItem>
+            {spending
+              ? spendingItems({
+                state, today, translator, onRetry: onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage,
+                onOpenBudget,
+              })
+              : assetsItems({
+                state: assets, t, onRetry: onRefreshAssets, onSelectCurrency: onSelectAssetsCurrency, onOpenAccount,
+                onAdd: (kind) => onOpenAccount(null, kind),
+              })}
+          </AnimatePresence>
+        </div>
+      </PullToRefresh>
       {editor && (
         <ExpenseEditorSheet
           open={editor.open}
@@ -738,74 +705,75 @@ function daysOf(content: ExpensesContent): [string, Expense[]][] {
 }
 
 /**
- * The loaded month as one column: the large title, the month capsule, then the empty state, or the summary and
- * the days as inset groups, and last the way into the categories sheet. Every item moves with rowMotion.
+ * The Spending view (ExpensesScreen.kt spendingItems) under the large title and the switch: the first load's skeleton or
+ * its retry, else the month capsule, then the empty state, or the summary and the days as inset groups, and last the way
+ * into the categories sheet. Each item is a keyed ViewItem for the list's AnimatePresence; no key is an Assets one, so
+ * a switch is one set of items leaving and another arriving.
  */
-function ExpensesList({ content, today, onView, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage, onOpenBudget }: {
-  content: ExpensesContent;
+function spendingItems({
+  state, today, translator, onRetry, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage, onOpenBudget,
+}: {
+  state: ScreenState<ExpensesContent>;
   today: string;
-  onView(v: ExpensesView): void;
+  translator: Translator;
+  onRetry(): void;
   onPreviousMonth(): void;
   onNextMonth(): void;
   onSelectCurrency(code: string): void;
   onOpen(expense: Expense): void;
   onManage(): void;
   onOpenBudget(currency: string): void;
-}) {
-  const translator = useT();
+}): ReactNode[] {
   const { t } = translator;
+  if (state.kind !== "data") {
+    // The skeleton, or the retry centred in the spare height; ScreenContent cross-fades the two.
+    return [
+      <ViewItem key="spending-state" className="flex flex-1 flex-col">
+        <ScreenContent state={state} onRetry={onRetry} inlineError={false}>{() => null}</ScreenContent>
+      </ViewItem>,
+    ];
+  }
+  const content = state.value;
   // Empty only with nothing to show at all: a month with a budget, or last month's spending to suggest one from, keeps
   // its summary even before its first expense.
   const empty = content.items.length === 0 && content.budgets.length === 0;
-  return (
-    <div className="relative flex flex-1 flex-col">
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("expenses_title")}</LargeTitle>
-        </motion.div>
-        {/* An item, so it scrolls away with the title (plan 1 deviation 8). */}
-        <motion.div key="switch" {...itemMotion} className="px-4">
-          <ViewSwitch view="spending" onView={onView} />
-        </motion.div>
-        {/* There on an empty month too: one the user can step back from. */}
-        <motion.div key="month" {...itemMotion} className="px-4">
-          <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
-        </motion.div>
-        {empty && (
-          // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
-          </motion.div>
-        )}
-        {!empty && (
-          <motion.div key="summary" {...itemMotion} className="px-4">
-            <MonthSummary content={content} onSelectCurrency={onSelectCurrency} onOpenBudget={onOpenBudget} />
-          </motion.div>
-        )}
-        {/* A day is never an ObjectId or one of the keys above, so the keys cannot collide. */}
-        {!empty && daysOf(content).map(([day, rows]) => (
-          <motion.div key={day} {...itemMotion}>
-            <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
-            <InsetGroup className="relative">
-              <AnimatePresence initial={false} mode="popLayout">
-                {rows.map((row, i) => (
-                  <motion.div key={row.id} {...itemMotion}>
-                    <ExpenseRow expense={row} categories={content.categories} separator={i > 0} onOpen={() => onOpen(row)} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </InsetGroup>
-          </motion.div>
-        ))}
-        {/* Last, after the days or the empty state: the way into the categories sheet (spec §1.5). */}
-        <motion.div key="manage" {...itemMotion} className="pt-8 pb-4">
-          <InsetGroup>
-            <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
-          </InsetGroup>
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
+  return [
+    // There on an empty month too: one the user can step back from.
+    <ViewItem key="month" className="px-4">
+      <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
+    </ViewItem>,
+    empty ? (
+      // Centred in the spare height, and inside the pull, as the shell's empty states are.
+      <ViewItem key="empty" className="flex flex-1 flex-col justify-center">
+        <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
+      </ViewItem>
+    ) : (
+      <ViewItem key="summary" className="px-4">
+        <MonthSummary content={content} onSelectCurrency={onSelectCurrency} onOpenBudget={onOpenBudget} />
+      </ViewItem>
+    ),
+    // A day is never an ObjectId or one of the keys above, so the keys cannot collide.
+    ...(empty ? [] : daysOf(content)).map(([day, rows]) => (
+      <ViewItem key={day}>
+        <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
+        <InsetGroup className="relative">
+          <AnimatePresence initial={false} mode="popLayout">
+            {rows.map((row, i) => (
+              <motion.div key={row.id} {...itemMotion}>
+                <ExpenseRow expense={row} categories={content.categories} separator={i > 0} onOpen={() => onOpen(row)} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </InsetGroup>
+      </ViewItem>
+    )),
+    // Last, after the days or the empty state: the way into the categories sheet (spec §1.5).
+    <ViewItem key="manage" className="pt-8 pb-4">
+      <InsetGroup>
+        <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
+      </InsetGroup>
+    </ViewItem>,
+  ];
 }
 
 /**

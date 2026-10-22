@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useId, useState } from "react";
-import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useT } from "@/platform/i18n";
+import { useEffect, useId, useState, type ReactNode, type Ref } from "react";
+import { animate, AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { useT, type Translator } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { CapsuleChip } from "@/platform/ui/CapsuleChip";
@@ -9,9 +9,7 @@ import { CapsuleSegmentedControl } from "@/platform/ui/CapsuleSegmentedControl";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, InsetRow, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
-import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { itemMotion, medium } from "@/platform/ui/motion";
-import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import type { AccountOut, AssetsOut } from "./expensesApi";
@@ -65,91 +63,84 @@ export function CurrencyChips({ codes, selected, onSelect }: {
 }
 
 /**
- * The Assets view (AssetsView.kt AssetsPane, spec §4.2): the large title and the switch, then the view's own state.
- * Both stay while it loads or fails, so the user can switch back. Data is the chips and the hero, the Assets and Debts
- * groups, and "＋ Add account"; with no account, the empty state.
- *
- * @param onAdd opens the account sheet for a new account of that kind.
+ * One top-level item of the Expenses list (ExpensesScreen.kt rowMotion), a keyed child of its
+ * `<AnimatePresence mode="popLayout">`: it fades in and out and slides when one above it comes or goes. A leaving one
+ * only fades on screen and is hidden from assistive tech, so one view is read at a time. `ref` is popLayout's.
  */
-export function AssetsPane({ state, refreshing, onView, onRefresh, onSelectCurrency, onOpenAccount, onAdd }: {
-  state: ScreenState<AssetsOut>;
-  refreshing: boolean;
-  onView(v: ExpensesView): void;
-  onRefresh(): void;
-  onSelectCurrency(code: string): void;
-  onOpenAccount(account: AccountOut): void;
-  onAdd(kind: string): void;
-}) {
-  const { t } = useT();
+export function ViewItem({ className, children, ref }: { className?: string; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
+  const present = useIsPresent();
   return (
-    <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
-      <div className="relative flex flex-1 flex-col">
-        <LargeTitle>{t("expenses_title")}</LargeTitle>
-        <div className="px-4">
-          <ViewSwitch view="assets" onView={onView} />
-        </div>
-        <ScreenContent state={state} onRetry={onRefresh} inlineError={false}>
-          {(content) => <AssetsBody content={content} onSelectCurrency={onSelectCurrency} onOpenAccount={onOpenAccount} onAdd={onAdd} />}
-        </ScreenContent>
-      </div>
-    </PullToRefresh>
+    <motion.div ref={ref} {...itemMotion} aria-hidden={present ? undefined : true} className={className}>
+      {children}
+    </motion.div>
   );
 }
 
-function AssetsBody({ content, onSelectCurrency, onOpenAccount, onAdd }: {
-  content: AssetsOut;
+/**
+ * The Assets view (AssetsView.kt assetsItems, spec §4.2) under the large title and the switch, which the Expenses list
+ * draws for both views: the view's own state, so the user can switch back while it loads or fails. Data is the chips
+ * and the hero, the Assets and Debts groups, and "＋ Add account"; with no account, the empty state. Each item is a
+ * keyed ViewItem for the list's AnimatePresence; every key starts "assets-", never a Spending key, so a switch is one
+ * set of items leaving and another arriving.
+ *
+ * @param onAdd opens the account sheet for a new account of that kind.
+ */
+export function assetsItems({ state, t, onRetry, onSelectCurrency, onOpenAccount, onAdd }: {
+  state: ScreenState<AssetsOut>;
+  t: Translator["t"];
+  onRetry(): void;
   onSelectCurrency(code: string): void;
   onOpenAccount(account: AccountOut): void;
   onAdd(kind: string): void;
-}) {
-  const { t } = useT();
-  const empty = content.currencies.length === 0;
+}): ReactNode[] {
+  if (state.kind !== "data") {
+    // The skeleton, or the retry centred in the spare height; ScreenContent cross-fades the two.
+    return [
+      <ViewItem key="assets-state" className="flex flex-1 flex-col">
+        <ScreenContent state={state} onRetry={onRetry} inlineError={false}>{() => null}</ScreenContent>
+      </ViewItem>,
+    ];
+  }
+  const content = state.value;
+  if (content.currencies.length === 0) {
+    return [
+      <ViewItem key="assets-empty" className="flex flex-1 flex-col justify-center">
+        <AssetsEmpty onAdd={onAdd} />
+      </ViewItem>,
+    ];
+  }
   const groups = [
-    { key: "assets", title: t("expenses_assets_title"), rows: assetAccounts(content.accounts) },
-    { key: "debts", title: t("expenses_debts_title"), rows: debtAccounts(content.accounts) },
+    { key: "assets-assets", title: t("expenses_assets_title"), rows: assetAccounts(content.accounts) },
+    { key: "assets-debts", title: t("expenses_debts_title"), rows: debtAccounts(content.accounts) },
   ];
-  return (
-    <div className="relative flex flex-1 flex-col">
-      <AnimatePresence initial={false} mode="popLayout">
-        {empty && (
-          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <AssetsEmpty onAdd={onAdd} />
-          </motion.div>
-        )}
-        {!empty && (
-          // No gap: hidden chips must leave none.
-          <motion.div key="summary" {...itemMotion} className="flex flex-col px-4">
-            <CurrencyChips codes={content.currencies} selected={content.currency} onSelect={onSelectCurrency} />
-            <NetWorthHero content={content} />
-          </motion.div>
-        )}
-        {/* "assets" and "debts" are never an ObjectId, so they cannot collide with a row's key. A kind change moves the
-            row between the groups. */}
-        {!empty && groups.filter((g) => g.rows.length > 0).map((g) => (
-          <motion.div key={g.key} {...itemMotion}>
-            <SectionHeader>{g.title}</SectionHeader>
-            <InsetGroup className="relative">
-              <AnimatePresence initial={false} mode="popLayout">
-                {g.rows.map((account, i) => (
-                  <motion.div key={account.id} {...itemMotion}>
-                    <AccountRow account={account} separator={i > 0} onOpen={() => onOpenAccount(account)} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </InsetGroup>
-          </motion.div>
-        ))}
-        {!empty && (
-          <motion.div key="add" {...itemMotion} className="pt-8 pb-4">
-            <InsetGroup>
-              {/* The plus is a symbol, the same in every language; the words are the string. */}
-              <InsetRow title={`＋ ${t("expenses_account_add")}`} onClick={() => onAdd(ASSET)} />
-            </InsetGroup>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
+  return [
+    // No gap: hidden chips must leave none.
+    <ViewItem key="assets-summary" className="flex flex-col px-4">
+      <CurrencyChips codes={content.currencies} selected={content.currency} onSelect={onSelectCurrency} />
+      <NetWorthHero content={content} />
+    </ViewItem>,
+    // A kind change moves the row between the groups.
+    ...groups.filter((g) => g.rows.length > 0).map((g) => (
+      <ViewItem key={g.key}>
+        <SectionHeader>{g.title}</SectionHeader>
+        <InsetGroup className="relative">
+          <AnimatePresence initial={false} mode="popLayout">
+            {g.rows.map((account, i) => (
+              <motion.div key={account.id} {...itemMotion}>
+                <AccountRow account={account} separator={i > 0} onOpen={() => onOpenAccount(account)} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </InsetGroup>
+      </ViewItem>
+    )),
+    <ViewItem key="assets-add" className="pt-8 pb-4">
+      <InsetGroup>
+        {/* The plus is a symbol, the same in every language; the words are the string. */}
+        <InsetRow title={`＋ ${t("expenses_account_add")}`} onClick={() => onAdd(ASSET)} />
+      </InsetGroup>
+    </ViewItem>,
+  ];
 }
 
 /** No account yet (spec §4.2): an asset or a debt, each opening the sheet on that kind. */

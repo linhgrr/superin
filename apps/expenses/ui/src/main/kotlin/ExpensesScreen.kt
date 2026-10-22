@@ -6,15 +6,16 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -34,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,13 +68,14 @@ import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.MonthSwitcher
 import com.superin.platform.sdk.ui.RaisedCard
-import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SettingsRow
+import com.superin.platform.sdk.ui.SuperinErrorRetry
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.SuperinSkeleton
 import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.AnimatedRow
@@ -83,6 +85,7 @@ import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.rowMotion
 import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -99,6 +102,12 @@ private const val NEW_ACCOUNT = ""
 
 /** The two views under the large title (spec §4.1), in the switch's order. */
 internal enum class ExpensesView { Spending, Assets }
+
+/** The switch's place in the list, under the large title. */
+private const val SWITCH_INDEX = 1
+
+/** A failed first load's share of the viewport under the title and the switch, in either view. */
+internal const val FIRST_LOAD_ERROR_HEIGHT = 0.6f
 
 /** A row's category tile: AppTile's 40dp list size. */
 private val CategoryTileSize = 40.dp
@@ -198,7 +207,7 @@ fun ExpensesRoute(
  */
 @Composable
 fun ExpensesScreen(
-    // The whole ScreenState: ScreenContent below is the one place that matches on it.
+    // The whole ScreenState: the Spending view's items below match on it, under the title and the switch.
     state: ScreenState<ExpensesContent>,
     today: LocalDate,
     editExpenseId: String?,
@@ -414,6 +423,19 @@ fun ExpensesScreen(
         assetsLoaded.accounts.none { it.id == openAccountId }
     LaunchedEffect(accountGone) { if (accountGone) closeAccount() }
 
+    // The one list both views share. A tap on the switch needs it on screen, so the title and the switch stay where
+    // they are; a card or a link can change the view with the list scrolled past them, and the new view then starts
+    // at its top. The first value is the restored one, not a change.
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        snapshotFlow { view }.drop(1).collect {
+            if (listState.firstVisibleItemIndex > SWITCH_INDEX) listState.scrollToItem(0)
+        }
+    }
+    // Two currencies are never summed: the list, like the total, is the selected one's. The server sends the month
+    // newest day first, so grouping keeps the days in order.
+    val days = remember(loaded) { loaded?.let(::daysOf).orEmpty() }
+
     // Delete at once, then offer Undo, as RemindersScreen; only on success.
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -534,60 +556,41 @@ fun ExpensesScreen(
             }
         },
     ) { padding ->
-        // The segment swap (spec §4.6): Assets lies right of Spending, as the switch reads, so it slides in from
-        // that side while the other fades away.
-        AnimatedContent(
-            view,
-            transitionSpec = {
-                val side = if (targetState == ExpensesView.Assets) 1 else -1
-                val slide = Motion.medium(IntOffset.VisibilityThreshold)
-                (slideInHorizontally(slide) { side * it / 6 } + fadeIn(Motion.fast())) togetherWith
-                    (slideOutHorizontally(slide) { -side * it / 6 } + fadeOut(Motion.fast()))
-            },
-            label = "view",
-        ) { shown ->
-            // The outgoing view only fades on screen; one is read aloud.
-            Box(Modifier.semanticsOnlyWhen(shown == view).fillMaxSize()) {
-                when (shown) {
-                    // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding.
-                    // While the first month loads or fails, the title stands alone: the switch comes with the month.
-                    ExpensesView.Spending -> ScreenContent(
-                        state,
-                        onRetry = onRefresh,
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                        title = stringResource(R.string.expenses_title),
-                    ) { content, _ ->
-                        SuperinRefreshBox(
-                            isRefreshing = state.isRefreshing,
-                            onRefresh = onRefresh,
-                            topInset = padding.calculateTopPadding(),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            ExpensesList(
-                                content,
-                                today,
-                                locale,
-                                padding,
-                                onView = { view = it },
-                                onPreviousMonth,
-                                onNextMonth,
-                                onSelectCurrency,
-                                ::openEditor,
-                                onManage = { managing = true },
-                                onOpenBudget = ::openBudgetEditor,
-                            )
-                        }
-                    }
-                    ExpensesView.Assets -> AssetsPane(
-                        state = assets,
-                        padding = padding,
-                        onView = { view = it },
-                        onRefresh = onRefreshAssets,
-                        onSelectCurrency = onSelectAssetsCurrency,
-                        onOpenAccount = { openAccountSheet(it) },
-                        onAdd = { kind -> openAccountSheet(null, kind) },
-                    )
-                }
+        // One list for both views, as the Store's All | Installed (spec §4.6): the large title and the switch are fixed
+        // items that never move, and the switch changes only the items under them, which leave and arrive with
+        // rowMotion while the capsule glides. The pull refreshes the view on screen.
+        val spending = view == ExpensesView.Spending
+        ExpensesViews(
+            view = view,
+            onView = { view = it },
+            padding = padding,
+            refreshing = if (spending) state.isRefreshing else assets.isRefreshing,
+            onRefresh = if (spending) onRefresh else onRefreshAssets,
+            listState = listState,
+        ) {
+            if (spending) {
+                spendingItems(
+                    state,
+                    days,
+                    today,
+                    locale,
+                    onRetry = onRefresh,
+                    onPreviousMonth = onPreviousMonth,
+                    onNextMonth = onNextMonth,
+                    onSelectCurrency = onSelectCurrency,
+                    onOpen = ::openEditor,
+                    onManage = { managing = true },
+                    onOpenBudget = ::openBudgetEditor,
+                )
+            } else {
+                assetsItems(
+                    assets,
+                    locale,
+                    onRetry = onRefreshAssets,
+                    onSelectCurrency = onSelectAssetsCurrency,
+                    onOpenAccount = { openAccountSheet(it) },
+                    onAdd = { kind -> openAccountSheet(null, kind) },
+                )
             }
         }
     }
@@ -719,17 +722,41 @@ fun ExpensesScreen(
 }
 
 /**
- * The loaded month as one LazyColumn under the floating chrome: the large title, the month
- * capsule, then the empty state, or the summary and the days as inset groups. One list, so the
- * title scrolls away with the rows (spec §2) and every row moves with [rowMotion].
+ * Both views as one LazyColumn under the floating chrome (spec §2, §4.1), as the Store's list: the large title and the
+ * switch are its first two items and never move; [content] adds the view's own items under them. One list, so the
+ * title scrolls away with the rows and every row moves with [rowMotion].
  */
 @Composable
-private fun ExpensesList(
-    content: ExpensesContent,
+internal fun ExpensesViews(
+    view: ExpensesView,
+    onView: (ExpensesView) -> Unit,
+    padding: PaddingValues,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit,
+) {
+    SuperinRefreshBox(refreshing, onRefresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+            item(key = "title") { LargeTitle(stringResource(R.string.expenses_title)) }
+            // An item, so it scrolls away with the title (plan 1 deviation 8).
+            item(key = "switch") { ViewSwitch(view, onView) }
+            content()
+        }
+    }
+}
+
+/**
+ * The Spending view under the title and the switch: the first load's skeleton or its retry, else the month capsule,
+ * then the empty state, or the summary and the days as inset groups. Its keys are never the Assets view's, so a switch
+ * is one set of rows leaving and another arriving.
+ */
+private fun LazyListScope.spendingItems(
+    state: ScreenState<ExpensesContent>,
+    days: Map<String, List<ExpenseOut>>,
     today: LocalDate,
     locale: Locale,
-    padding: PaddingValues,
-    onView: (ExpensesView) -> Unit,
+    onRetry: () -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSelectCurrency: (String) -> Unit,
@@ -737,80 +764,77 @@ private fun ExpensesList(
     onManage: () -> Unit,
     onOpenBudget: (String) -> Unit,
 ) {
+    val content = when (state) {
+        ScreenState.Loading -> return item(key = "spending-loading") { SuperinSkeleton(rowMotion()) }
+        is ScreenState.Error -> return item(key = "spending-error") {
+            SuperinErrorRetry(state.message, onRetry, rowMotion().fillParentMaxHeight(FIRST_LOAD_ERROR_HEIGHT))
+        }
+        is ScreenState.Data -> state.value
+    }
     // Empty only with nothing to show at all: a month with a budget, or last month's spending to
     // suggest one from, keeps its summary even before its first expense.
     val empty = content.items.isEmpty() && content.budgets.isEmpty()
-    // Two currencies are never summed: the list, like the total, is the selected one's. The
-    // server sends the month newest day first, so grouping keeps the days in order. Totals
-    // are a key too: they decide whether the month has two currencies.
-    val days = remember(content.items, content.totals, content.selectedCurrency) {
-        content.items
-            .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
-            .groupBy { it.spentOn }
+    item(key = "month") {
+        // There on an empty month too: one the user can step back from.
+        MonthSwitcher(
+            content.month,
+            onPreviousMonth,
+            onNextMonth,
+            content.canGoNext,
+            rowMotion().padding(horizontal = Spacing.screenMargin),
+        )
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item(key = "title") { LargeTitle(stringResource(R.string.expenses_title)) }
-        // An item, so it scrolls away with the title (plan 1 deviation 8).
-        item(key = "switch") { ViewSwitch(ExpensesView.Spending, onView, rowMotion()) }
-        item(key = "month") {
-            // There on an empty month too: one the user can step back from.
-            MonthSwitcher(
-                content.month,
-                onPreviousMonth,
-                onNextMonth,
-                content.canGoNext,
-                rowMotion().padding(horizontal = Spacing.screenMargin),
-            )
-        }
-        if (empty) {
-            item(key = "empty") {
-                // An item, so the pull reaches it through the list and it fades with the rows; centred
-                // in the viewport, as the shell's empty states are. The way into the categories sheet
-                // is the page's foot, inside it: a separate item after a viewport-high one stayed half
-                // under the accessory on a device.
-                Column(rowMotion().fillParentMaxHeight()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        IllustratedState(
-                            MascotPose.Rest,
-                            title = stringResource(R.string.expenses_empty_title),
-                            body = stringResource(R.string.expenses_empty_body),
-                        )
-                    }
-                    ManageCategoriesRow(onManage)
-                }
-            }
-        } else {
-            item(key = "summary") {
-                MonthSummary(
-                    content,
-                    locale,
-                    onSelectCurrency,
-                    onOpenBudget,
-                    rowMotion().padding(horizontal = Spacing.screenMargin),
-                )
-            }
-            days.forEach { (day, rows) ->
-                // A day is never an ObjectId or one of the keys above, so it cannot collide.
-                item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
-                itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
-                    ExpenseRow(
-                        expense = row,
-                        categories = content.categories,
-                        locale = locale,
-                        onOpen = { onOpen(row) },
-                        modifier = rowMotion().insetGroupItem(i, rows.size),
-                        separator = i > 0,
+    if (empty) {
+        item(key = "empty") {
+            // An item, so the pull reaches it through the list and it fades with the rows; centred
+            // in the viewport, as the shell's empty states are. The way into the categories sheet
+            // is the page's foot, inside it: a separate item after a viewport-high one stayed half
+            // under the accessory on a device.
+            Column(rowMotion().fillParentMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.expenses_empty_title),
+                        body = stringResource(R.string.expenses_empty_body),
                     )
                 }
+                ManageCategoriesRow(onManage)
             }
         }
-        // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
-        // inside its empty item.
-        if (!empty) {
-            item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
+        return
+    }
+    item(key = "summary") {
+        MonthSummary(
+            content,
+            locale,
+            onSelectCurrency,
+            onOpenBudget,
+            rowMotion().padding(horizontal = Spacing.screenMargin),
+        )
+    }
+    days.forEach { (day, rows) ->
+        // A day is never an ObjectId or one of the keys above, so it cannot collide.
+        item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
+        itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
+            ExpenseRow(
+                expense = row,
+                categories = content.categories,
+                locale = locale,
+                onOpen = { onOpen(row) },
+                modifier = rowMotion().insetGroupItem(i, rows.size),
+                separator = i > 0,
+            )
         }
     }
+    // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
+    // inside its empty item.
+    item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
 }
+
+/** The month's rows by day, of the selected currency when there are two (two currencies are never summed). */
+private fun daysOf(content: ExpensesContent): Map<String, List<ExpenseOut>> = content.items
+    .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
+    .groupBy { it.spentOn }
 
 /** The way into the categories sheet (spec 1.5): the foot of the month, full or empty. */
 @Composable
