@@ -26,6 +26,7 @@
     <string name="expenses_goal_account">Pick an asset account in the fund\'s currency.</string>
     <string name="expenses_goal_linked">This fund follows an account\'s balance. Update that account instead.</string>
     <string name="expenses_goal_currency">A fund\'s currency can\'t change.</string>
+    <string name="expenses_bad_fund">Pick one of your funds in this expense\'s currency.</string>
     <string name="expenses_category_food">Food</string>
     <string name="expenses_category_transport">Transport</string>
     <string name="expenses_category_shopping">Shopping</string>

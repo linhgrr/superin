@@ -26,6 +26,7 @@
     <string name="expenses_goal_account">Hãy chọn một tài khoản tài sản cùng loại tiền với quỹ.</string>
     <string name="expenses_goal_linked">Quỹ này theo số dư một tài khoản. Hãy cập nhật tài khoản đó.</string>
     <string name="expenses_goal_currency">Không thể đổi loại tiền của quỹ.</string>
+    <string name="expenses_bad_fund">Hãy chọn một quỹ của bạn cùng loại tiền với khoản chi này.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
     <string name="expenses_category_shopping">Mua sắm</string>

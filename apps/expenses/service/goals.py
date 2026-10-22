@@ -19,6 +19,7 @@ from .models import (
     GOAL_CAP,
     Contribution,
     ExpenseGoal,
+    FundOption,
     GoalDeleted,
     GoalIn,
     GoalOut,
@@ -147,6 +148,32 @@ def _fields(body: GoalIn) -> dict:
 async def user_goals(ctx: AppContext) -> list[ExpenseGoal]:
     """Every goal of the user's, oldest first: at most GOAL_CAP."""
     return await ctx.repo(ExpenseGoal).find().sort("created_at", "_id").to_list()
+
+
+def names_of(rows: list) -> dict[str, str]:
+    """Each goal's name by id: what an expense's `fund_name` reads (spec §3)."""
+    return {str(r.id): r.name for r in rows}
+
+
+async def fund_names(ctx: AppContext) -> dict[str, str]:
+    """names_of every goal of the user's. A deleted goal is absent, so its expenses read "from a fund"."""
+    return names_of(await user_goals(ctx))
+
+
+def fund_option(row) -> FundOption:
+    return FundOption(id=str(row.id), name=row.name, emoji=row.emoji, currency=row.currency)
+
+
+async def check_expense_fund(ctx: AppContext, before, fund: str | None, currency: str) -> None:
+    """Spec §1.2: an expense's fund is one of the user's goals in the expense's currency, else 422 expenses_bad_fund.
+    Checked only when it changes (ruling 3): a new expense with one (`before` is None), a different fund, or another
+    currency with the fund kept. A fund the expense already had is not checked again, so a deleted goal's expenses stay
+    editable."""
+    if fund is None or (before is not None and fund == before.fund and currency == before.currency):
+        return
+    goal = await ctx.repo(ExpenseGoal).get(fund)
+    if goal is None or goal.currency != currency:
+        raise AppError("expenses_bad_fund", status_code=422)
 
 
 def order_goals(rows: list, accounts: list) -> list:

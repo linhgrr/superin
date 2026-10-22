@@ -22,6 +22,7 @@ from .goals import (
     contributed,
     create_goal,
     find_goals,
+    fund_names,
     goals_out,
     order_goals,
     resolve_account,
@@ -155,8 +156,9 @@ def _is_future(ctx: AppContext, day: date) -> bool:
     return day > (_today(ctx) or datetime.now(UTC).date() + timedelta(days=1))
 
 
-def _row(expense: Expense) -> dict:
-    return to_out(expense).model_dump(mode="json")
+def _row(expense: Expense, names: dict[str, str]) -> dict:
+    """An expense as every expense tool answers it, its fund named (ruling 12)."""
+    return to_out(expense, names).model_dump(mode="json")
 
 
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
@@ -244,7 +246,7 @@ async def expenses_log(
     expense = await ctx.repo(Expense).insert(
         amount=amount, currency=currency, title=title, category=row.key, spent_on=day
     )
-    out = _row(expense)
+    out = _row(expense, await fund_names(ctx))
     if not named:
         out["currency_assumed"] = True
     out["display"] = await _card(ctx, expense, "logged", row)
@@ -271,7 +273,8 @@ async def expenses_list(
             return missing
         clauses.append(Expense.category == row.key)
     rows = await ctx.repo(Expense).find(*clauses).sort("-spent_on", "-_id").limit(max(1, min(limit, 50))).to_list()
-    return [_row(r) for r in rows]
+    names = await fund_names(ctx)
+    return [_row(r, names) for r in rows]
 
 
 @tool(
@@ -320,7 +323,7 @@ async def expenses_update(
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
     if expense is None:
         return {"error": "not_found"}
-    out = _row(expense)
+    out = _row(expense, await fund_names(ctx))
     out["display"] = await _card(ctx, expense, "updated", find_category(await user_categories(ctx), expense.category))
     return out
 
