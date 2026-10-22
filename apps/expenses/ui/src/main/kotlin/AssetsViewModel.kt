@@ -7,6 +7,9 @@ import com.superin.apps.expenses.generated.AccountEdit
 import com.superin.apps.expenses.generated.AccountIn
 import com.superin.apps.expenses.generated.AssetsOut
 import com.superin.apps.expenses.generated.BalanceIn
+import com.superin.apps.expenses.generated.LoanDeleted
+import com.superin.apps.expenses.generated.LoanIn
+import com.superin.apps.expenses.generated.RepayIn
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.errorShown
@@ -21,7 +24,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
- * The Assets view (spec §4.1): one currency's net worth as the server computes it. Nothing is summed here: a write
+ * The Assets view (spec §4.1): one currency's net worth, accounts and loans, as the server computes them. Nothing is summed here: a write
  * reloads the view, so the screen and the server cannot disagree about a net.
  */
 class AssetsViewModel(private val api: ExpensesApi, private val today: () -> LocalDate = LocalDate::now) :
@@ -120,6 +123,29 @@ class AssetsViewModel(private val api: ExpensesApi, private val today: () -> Loc
         mutate(onSuccess = {}) { onDeleted(api.deleteAccount(id)) }
 
     fun restoreAccount(deleted: AccountDeleted) = mutate(onSuccess = {}) { api.restoreAccount(deleted) }
+
+    /** The view then shows the new loan's currency. */
+    fun createLoan(input: LoanIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) {
+        api.createLoan(input)
+        currency = input.currency
+    }
+
+    /** The whole loan (spec §4.4). Its currency may have changed (plan 2 deviation 10): the view follows it. */
+    fun saveLoan(id: String, input: LoanIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) {
+        api.saveLoan(id, input)
+        currency = input.currency
+    }
+
+    /** One repayment more: the one-tap Repaid sends what remains, as of the device's today. */
+    fun repayLoan(id: String, input: RepayIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) {
+        api.repayLoan(id, input)
+    }
+
+    /** [onDeleted] gets what DELETE returned; Undo restores exactly that. */
+    fun deleteLoan(id: String, onDeleted: (LoanDeleted) -> Unit = {}) =
+        mutate(onSuccess = {}) { onDeleted(api.deleteLoan(id)) }
+
+    fun restoreLoan(deleted: LoanDeleted) = mutate(onSuccess = {}) { api.restoreLoan(deleted) }
 
     private fun load(reload: Boolean) {
         loadJob?.cancel()

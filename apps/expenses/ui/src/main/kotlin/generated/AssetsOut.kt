@@ -22,7 +22,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only.
+ * GET /assets (spec §3). Response only.
  *
  * @param currencies 
  * @param currency 
@@ -32,6 +32,8 @@ import kotlinx.serialization.Contextual
  * @param changeVsLastMonth 
  * @param months 
  * @param accounts 
+ * @param loans 
+ * @param people 
  */
 @Serializable
 
@@ -59,7 +61,13 @@ data class AssetsOut (
     val months: kotlin.collections.List<MonthNet>,
 
     @SerialName(value = "accounts")
-    val accounts: kotlin.collections.List<AccountOut>
+    val accounts: kotlin.collections.List<AccountOut>,
+
+    @SerialName(value = "loans")
+    val loans: kotlin.collections.List<LoanOut>,
+
+    @SerialName(value = "people")
+    val people: kotlin.collections.List<kotlin.String>
 
 ) {
 

@@ -2382,6 +2382,334 @@
     }
    }
   },
+  "/v1/apps/expenses/loans": {
+   "post": {
+    "summary": "Add Loan",
+    "operationId": "add_loan_v1_apps_expenses_loans_post",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LoanIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoanOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/loans/{loan_id}": {
+   "put": {
+    "summary": "Put Loan",
+    "operationId": "put_loan_v1_apps_expenses_loans__loan_id__put",
+    "parameters": [
+     {
+      "name": "loan_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Loan Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LoanIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoanOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remove Loan",
+    "operationId": "remove_loan_v1_apps_expenses_loans__loan_id__delete",
+    "parameters": [
+     {
+      "name": "loan_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Loan Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoanDeleted"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/loans/{loan_id}/repay": {
+   "post": {
+    "summary": "Repay Loan",
+    "operationId": "repay_loan_v1_apps_expenses_loans__loan_id__repay_post",
+    "parameters": [
+     {
+      "name": "loan_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Loan Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RepayIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoanOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/loans/{loan_id}/restore": {
+   "post": {
+    "summary": "Undo Remove Loan",
+    "operationId": "undo_remove_loan_v1_apps_expenses_loans__loan_id__restore_post",
+    "parameters": [
+     {
+      "name": "loan_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Loan Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LoanDeleted"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoanOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/habits/habits": {
    "get": {
     "summary": "Get Habits",
@@ -4735,6 +5063,20 @@
       },
       "type": "array",
       "title": "Accounts"
+     },
+     "loans": {
+      "items": {
+       "$ref": "#/components/schemas/LoanOut"
+      },
+      "type": "array",
+      "title": "Loans"
+     },
+     "people": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "People"
      }
     },
     "type": "object",
@@ -4746,10 +5088,12 @@
      "debts_total",
      "change_vs_last_month",
      "months",
-     "accounts"
+     "accounts",
+     "loans",
+     "people"
     ],
     "title": "AssetsOut",
-    "description": "GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only."
+    "description": "GET /assets (spec §3). Response only."
    },
    "BalanceIn": {
     "properties": {
@@ -5978,6 +6322,189 @@
     ],
     "title": "HabitSummary"
    },
+   "LoanDeleted": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Id"
+     },
+     "loan": {
+      "$ref": "#/components/schemas/LoanOut"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "loan",
+     "created_at"
+    ],
+    "title": "LoanDeleted",
+    "description": "What DELETE /loans/{id} answers and the only body its restore takes (spec §3). Every field required: it is both\na response and a request body."
+   },
+   "LoanIn": {
+    "properties": {
+     "person": {
+      "type": "string",
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Person"
+     },
+     "direction": {
+      "type": "string",
+      "pattern": "^(lent|borrowed)$",
+      "title": "Direction"
+     },
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency"
+     },
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     },
+     "due": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "repayments": {
+      "items": {
+       "$ref": "#/components/schemas/Repayment"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "title": "Repayments"
+     }
+    },
+    "type": "object",
+    "required": [
+     "person",
+     "direction",
+     "amount",
+     "currency",
+     "date",
+     "due",
+     "note",
+     "repayments"
+    ],
+    "title": "LoanIn",
+    "description": "POST /loans and PUT /loans/{id} (spec §3): the whole loan. Every field required, the nullable ones too: the\ngenerated Kotlin leaves a defaulted property out of the body."
+   },
+   "LoanOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "person": {
+      "type": "string",
+      "title": "Person"
+     },
+     "direction": {
+      "type": "string",
+      "title": "Direction"
+     },
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     },
+     "due": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "repayments": {
+      "items": {
+       "$ref": "#/components/schemas/Repayment"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "title": "Repayments"
+     },
+     "remaining": {
+      "type": "string",
+      "title": "Remaining"
+     },
+     "settled": {
+      "type": "boolean",
+      "title": "Settled"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "person",
+     "direction",
+     "amount",
+     "currency",
+     "date",
+     "due",
+     "note",
+     "repayments",
+     "remaining",
+     "settled"
+    ],
+    "title": "LoanOut",
+    "description": "Also inside LoanDeleted, a request body: no defaulted field. `remaining` and `settled` are derived; a restore\nrecomputes them."
+   },
    "MessageOut": {
     "properties": {
      "id": {
@@ -6417,6 +6944,46 @@
      "next_fire_at"
     ],
     "title": "ReminderOut"
+   },
+   "RepayIn": {
+    "properties": {
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     }
+    },
+    "type": "object",
+    "required": [
+     "amount",
+     "date"
+    ],
+    "title": "RepayIn",
+    "description": "POST /loans/{id}/repay: one repayment more; the one-tap Repaid sends what remains, as of today."
+   },
+   "Repayment": {
+    "properties": {
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     }
+    },
+    "type": "object",
+    "required": [
+     "amount",
+     "date"
+    ],
+    "title": "Repayment",
+    "description": "One repayment of a loan (spec §1.3): stored inside the loan, sent in LoanIn and answered in LoanOut. Both a\nrequest and a response field: no default."
    },
    "Repeat": {
     "properties": {

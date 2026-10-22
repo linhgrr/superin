@@ -19,6 +19,11 @@ export type AccountIn = components["schemas"]["AccountIn"];
 export type AccountEdit = components["schemas"]["AccountEdit"];
 export type BalanceIn = components["schemas"]["BalanceIn"];
 export type AccountDeleted = components["schemas"]["AccountDeleted"];
+export type LoanOut = components["schemas"]["LoanOut"];
+export type LoanIn = components["schemas"]["LoanIn"];
+export type Repayment = components["schemas"]["Repayment"];
+export type RepayIn = components["schemas"]["RepayIn"];
+export type LoanDeleted = components["schemas"]["LoanDeleted"];
 
 export interface ExpensesApi {
   /** One month ("YYYY-MM"), unpaginated (<= 500 rows server-side), with its totals and the previous month's, the
@@ -51,6 +56,14 @@ export interface ExpensesApi {
   /** The account with its whole history: the only body `restoreAccount` may be given. */
   deleteAccount(id: string): Promise<AccountDeleted>;
   restoreAccount(deleted: AccountDeleted): Promise<AccountOut>;
+  createLoan(input: LoanIn): Promise<LoanOut>;
+  /** The whole loan, repayments included (spec §4.4): the server replaces it. */
+  saveLoan(id: string, input: LoanIn): Promise<LoanOut>;
+  /** One repayment more; the server refuses one over what remains (`expenses_repay_over`). */
+  repayLoan(id: string, input: RepayIn): Promise<LoanOut>;
+  /** The loan as it was: the only body `restoreLoan` may be given. */
+  deleteLoan(id: string): Promise<LoanDeleted>;
+  restoreLoan(deleted: LoanDeleted): Promise<LoanOut>;
 }
 
 /** ExpensesApi.kt over the one `platform.http`. No status handling: `Http` throws an `ApiError` on any non-2xx,
@@ -58,6 +71,7 @@ export interface ExpensesApi {
 export function createExpensesApi(http: Http): ExpensesApi {
   const one = (expense_id: string) => ({ params: { path: { expense_id } } });
   const acct = (account_id: string) => ({ params: { path: { account_id } } });
+  const loan = (loan_id: string) => ({ params: { path: { loan_id } } });
   return {
     month: (month, today) => must(http.api.GET("/v1/apps/expenses/expenses", { params: { query: { month, today } } })),
     putBudget: (currency, month, input) =>
@@ -82,5 +96,10 @@ export function createExpensesApi(http: Http): ExpensesApi {
     deleteAccount: (id) => must(http.api.DELETE("/v1/apps/expenses/accounts/{account_id}", acct(id))),
     restoreAccount: (d) =>
       must(http.api.POST("/v1/apps/expenses/accounts/{account_id}/restore", { ...acct(d.id), body: d })),
+    createLoan: (input) => must(http.api.POST("/v1/apps/expenses/loans", { body: input })),
+    saveLoan: (id, input) => must(http.api.PUT("/v1/apps/expenses/loans/{loan_id}", { ...loan(id), body: input })),
+    repayLoan: (id, input) => must(http.api.POST("/v1/apps/expenses/loans/{loan_id}/repay", { ...loan(id), body: input })),
+    deleteLoan: (id) => must(http.api.DELETE("/v1/apps/expenses/loans/{loan_id}", loan(id))),
+    restoreLoan: (d) => must(http.api.POST("/v1/apps/expenses/loans/{loan_id}/restore", { ...loan(d.id), body: d })),
   };
 }

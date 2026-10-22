@@ -392,6 +392,8 @@ private val PREVIEW_ASSETS = AssetsOut(
         AccountOut("a3", "Nhà", "🏡", ASSET, "property", "VND", "2400000000", "2026-06-30"),
         AccountOut("a4", "Thẻ Visa", null, DEBT, "credit_card", "VND", "8200000", "2026-10-10"),
     ),
+    loans = emptyList(),
+    people = emptyList(),
 )
 
 private val PREVIEW_EMPTY = AssetsOut(
@@ -403,6 +405,8 @@ private val PREVIEW_EMPTY = AssetsOut(
     changeVsLastMonth = null,
     months = previewMonths(List(12) { null }),
     accounts = emptyList(),
+    loans = emptyList(),
+    people = emptyList(),
 )
 
 @Preview(name = "Assets, light", showBackground = true, widthDp = 360, heightDp = 720)

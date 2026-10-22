@@ -17,6 +17,9 @@
     <string name="expenses_future_date">That date is in the future. Pick today or earlier.</string>
     <string name="expenses_date_too_old">That date is too far back.</string>
     <string name="expenses_history_full">This account\'s history is full. Edit an existing day instead.</string>
+    <string name="expenses_repay_over">That\'s more than what\'s left to repay.</string>
+    <string name="expenses_repay_before_loan">A repayment can\'t be dated before the loan.</string>
+    <string name="expenses_repayments_full">This loan has all the repayments it can hold. Edit one of them instead.</string>
     <string name="expenses_category_food">Food</string>
     <string name="expenses_category_transport">Transport</string>
     <string name="expenses_category_shopping">Shopping</string>

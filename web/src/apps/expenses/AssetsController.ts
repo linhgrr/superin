@@ -1,12 +1,14 @@
 import { deviceTimeZone, ymdIn } from "@/platform/dates";
 import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
-import type { AccountDeleted, AccountEdit, AccountIn, AssetsOut, BalanceIn, ExpensesApi } from "./expensesApi";
+import type {
+  AccountDeleted, AccountEdit, AccountIn, AssetsOut, BalanceIn, ExpensesApi, LoanDeleted, LoanIn, RepayIn,
+} from "./expensesApi";
 import { EXPENSES_MESSAGES } from "./expensesLogic";
 
 /**
- * AssetsViewModel.kt, line for line: the Assets view (spec §4.1), one currency's net worth as the server computes it.
- * Nothing is summed here: a write reloads the view, so the screen and the server cannot disagree about a net.
+ * AssetsViewModel.kt, line for line: the Assets view (spec §4.1), one currency's net worth, accounts and loans, as the
+ * server computes them. Nothing is summed here: a write reloads the view, so the screen and the server cannot disagree about a net.
  */
 export class AssetsController extends PluginController<AssetsOut> {
   // The currency asked for: the first open's, then the one the view shows or the user picked.
@@ -101,6 +103,39 @@ export class AssetsController extends PluginController<AssetsOut> {
 
   restoreAccount(d: AccountDeleted): void {
     this.mutate(async () => void (await this.api.restoreAccount(d)));
+  }
+
+  /** The view then shows the new loan's currency. */
+  createLoan(input: LoanIn, onSuccess?: () => void): void {
+    this.mutate(async () => {
+      await this.api.createLoan(input);
+      this.currency = input.currency;
+    }, onSuccess);
+  }
+
+  /** The whole loan (spec §4.4). Its currency may have changed (plan 2 deviation 10): the view follows it. */
+  saveLoan(id: string, input: LoanIn, onSuccess?: () => void): void {
+    this.mutate(async () => {
+      await this.api.saveLoan(id, input);
+      this.currency = input.currency;
+    }, onSuccess);
+  }
+
+  /** One repayment more: the one-tap Repaid sends what remains, as of the device's today. */
+  repayLoan(id: string, input: RepayIn, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.repayLoan(id, input)), onSuccess);
+  }
+
+  /** `onDeleted` gets what DELETE returned; Undo restores exactly that. */
+  deleteLoan(id: string, onDeleted?: (d: LoanDeleted) => void): void {
+    this.mutate(async (signal) => {
+      const d = await this.api.deleteLoan(id);
+      if (!signal.aborted) onDeleted?.(d);
+    });
+  }
+
+  restoreLoan(d: LoanDeleted): void {
+    this.mutate(async () => void (await this.api.restoreLoan(d)));
   }
 
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */

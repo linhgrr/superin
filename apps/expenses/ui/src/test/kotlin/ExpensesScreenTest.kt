@@ -200,6 +200,8 @@ private fun assetsOf(accounts: List<AccountOut> = listOf(VCB, CASH, VISA)) = Ass
     changeVsLastMonth = if (accounts.isEmpty()) null else "1200",
     months = if (accounts.isEmpty()) monthEnds() else monthEnds("9800", "10300.50", "11500.50"),
     accounts = accounts,
+    loans = emptyList(),
+    people = emptyList(),
 )
 
 private const val HERO = "Net worth. $11,500.50. +$1,200.00 vs end of September. Assets $12,300.50 · Debts $800.00"
@@ -1142,6 +1144,8 @@ class ExpensesScreenTest {
             changeVsLastMonth = null,
             months = monthEnds("-500"),
             accounts = listOf(CASH, VISA),
+            loans = emptyList(),
+            people = emptyList(),
         )
         var assets by mutableStateOf<ScreenState<AssetsOut>>(ScreenState.Data(owing))
         var picked: String? = null

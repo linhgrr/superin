@@ -15,6 +15,10 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.LoanDeleted
+import com.superin.apps.expenses.generated.LoanIn
+import com.superin.apps.expenses.generated.LoanOut
+import com.superin.apps.expenses.generated.RepayIn
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.UserMessage
 import io.ktor.client.HttpClient
@@ -33,6 +37,7 @@ private const val CATEGORIES_PATH = "/v1/apps/expenses/categories"
 private const val BUDGETS_PATH = "/v1/apps/expenses/budgets"
 private const val ASSETS_PATH = "/v1/apps/expenses/assets"
 private const val ACCOUNTS_PATH = "/v1/apps/expenses/accounts"
+private const val LOANS_PATH = "/v1/apps/expenses/loans"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -50,6 +55,9 @@ internal val EXPENSES_MESSAGES = mapOf(
     "expenses_future_date" to UserMessage(R.string.expenses_future_date),
     "expenses_date_too_old" to UserMessage(R.string.expenses_date_too_old),
     "expenses_history_full" to UserMessage(R.string.expenses_history_full),
+    "expenses_repay_over" to UserMessage(R.string.expenses_repay_over),
+    "expenses_repay_before_loan" to UserMessage(R.string.expenses_repay_before_loan),
+    "expenses_repayments_full" to UserMessage(R.string.expenses_repayments_full),
 )
 
 // Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
@@ -127,4 +135,19 @@ class ExpensesApi(http: PlatformHttp) {
 
     suspend fun restoreAccount(deleted: AccountDeleted): AccountOut =
         client.post("$ACCOUNTS_PATH/${deleted.id}/restore") { setBody(deleted) }.body()
+
+    suspend fun createLoan(input: LoanIn): LoanOut = client.post(LOANS_PATH) { setBody(input) }.body()
+
+    /** The whole loan, repayments included (spec §4.4): the server replaces it. */
+    suspend fun saveLoan(id: String, input: LoanIn): LoanOut = client.put("$LOANS_PATH/$id") { setBody(input) }.body()
+
+    /** One repayment more; the server refuses one over what remains (`expenses_repay_over`). */
+    suspend fun repayLoan(id: String, input: RepayIn): LoanOut =
+        client.post("$LOANS_PATH/$id/repay") { setBody(input) }.body()
+
+    /** The loan as it was: the only body [restoreLoan] may be given. */
+    suspend fun deleteLoan(id: String): LoanDeleted = client.delete("$LOANS_PATH/$id").body()
+
+    suspend fun restoreLoan(deleted: LoanDeleted): LoanOut =
+        client.post("$LOANS_PATH/${deleted.id}/restore") { setBody(deleted) }.body()
 }

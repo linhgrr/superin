@@ -575,6 +575,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Loan */
+        post: operations["add_loan_v1_apps_expenses_loans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/loans/{loan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Loan */
+        put: operations["put_loan_v1_apps_expenses_loans__loan_id__put"];
+        post?: never;
+        /** Remove Loan */
+        delete: operations["remove_loan_v1_apps_expenses_loans__loan_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/loans/{loan_id}/repay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Repay Loan */
+        post: operations["repay_loan_v1_apps_expenses_loans__loan_id__repay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/loans/{loan_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Remove Loan */
+        post: operations["undo_remove_loan_v1_apps_expenses_loans__loan_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/habits/habits": {
         parameters: {
             query?: never;
@@ -1039,7 +1108,7 @@ export interface components {
         };
         /**
          * AssetsOut
-         * @description GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only.
+         * @description GET /assets (spec §3). Response only.
          */
         AssetsOut: {
             /** Currencies */
@@ -1058,6 +1127,10 @@ export interface components {
             months: components["schemas"]["MonthNet"][];
             /** Accounts */
             accounts: components["schemas"]["AccountOut"][];
+            /** Loans */
+            loans: components["schemas"]["LoanOut"][];
+            /** People */
+            people: string[];
         };
         /**
          * BalanceIn
@@ -1520,6 +1593,79 @@ export interface components {
             week: boolean[];
         };
         /**
+         * LoanDeleted
+         * @description What DELETE /loans/{id} answers and the only body its restore takes (spec §3). Every field required: it is both
+         *     a response and a request body.
+         */
+        LoanDeleted: {
+            /** Id */
+            id: string;
+            loan: components["schemas"]["LoanOut"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * LoanIn
+         * @description POST /loans and PUT /loans/{id} (spec §3): the whole loan. Every field required, the nullable ones too: the
+         *     generated Kotlin leaves a defaulted property out of the body.
+         */
+        LoanIn: {
+            /** Person */
+            person: string;
+            /** Direction */
+            direction: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Due */
+            due: string | null;
+            /** Note */
+            note: string | null;
+            /** Repayments */
+            repayments: components["schemas"]["Repayment"][];
+        };
+        /**
+         * LoanOut
+         * @description Also inside LoanDeleted, a request body: no defaulted field. `remaining` and `settled` are derived; a restore
+         *     recomputes them.
+         */
+        LoanOut: {
+            /** Id */
+            id: string;
+            /** Person */
+            person: string;
+            /** Direction */
+            direction: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Due */
+            due: string | null;
+            /** Note */
+            note: string | null;
+            /** Repayments */
+            repayments: components["schemas"]["Repayment"][];
+            /** Remaining */
+            remaining: string;
+            /** Settled */
+            settled: boolean;
+        };
+        /**
          * MessageOut
          * @description Public shape of a stored message.
          *
@@ -1673,6 +1819,33 @@ export interface components {
              * Format: date-time
              */
             next_fire_at: string;
+        };
+        /**
+         * RepayIn
+         * @description POST /loans/{id}/repay: one repayment more; the one-tap Repaid sends what remains, as of today.
+         */
+        RepayIn: {
+            /** Amount */
+            amount: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+        };
+        /**
+         * Repayment
+         * @description One repayment of a loan (spec §1.3): stored inside the loan, sent in LoanIn and answered in LoanOut. Both a
+         *     request and a response field: no default.
+         */
+        Repayment: {
+            /** Amount */
+            amount: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
         };
         /**
          * Repeat
@@ -3544,6 +3717,230 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    add_loan_v1_apps_expenses_loans_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_loan_v1_apps_expenses_loans__loan_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_loan_v1_apps_expenses_loans__loan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanDeleted"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    repay_loan_v1_apps_expenses_loans__loan_id__repay_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepayIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_remove_loan_v1_apps_expenses_loans__loan_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanDeleted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanOut"];
                 };
             };
             /** @description Coded client error */
