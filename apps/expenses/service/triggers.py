@@ -1,6 +1,6 @@
-"""Budget pushes (spec section 5). The scheduler calls budget_events every 15 minutes; dedup by key, the
-daily quota and the per-app switch are the platform's. Events carry data only: the
-clients word them (ExpensesAppEntry.notification)."""
+"""Expenses' pushes: the budget warnings and recap (budget spec section 5) and the loan due date (assets spec §6). The
+scheduler calls each trigger in TRIGGERS every 15 minutes, in order; dedup by key, the daily quota and the per-app
+switch are the platform's. Events carry data only: the clients word them (ExpensesAppEntry.notification)."""
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -11,14 +11,19 @@ from server.sdk import AppContext, TriggerEvent
 from .budgets import active_currencies, versions
 from .categories import user_categories
 from .ledger import ceil2, currency_budgets, month_of, per_day_left, totals
-from .models import CurrencyBudget, Expense, ExpenseCategory
+from .loans import remaining
+from .models import CurrencyBudget, Expense, ExpenseCategory, ExpenseLoan
 
-# ponytail: a rollout switch, not config (spec §7). Android builds before plan 3 have no
-# ExpensesAppEntry.notification, so an expenses_budget_* push shows there as an empty "Superin"
-# notice, and its dedup key is claimed all the same: that user never gets the month's real warning.
-# Flip to True once the Android build with ExpensesAppEntry.notification is live on the Play track
-# in use; delete the switch once no older build is in use.
-BUDGET_PUSHES = False
+# ponytail: a rollout gate per push type, not config (spec §6). An Android build that does not know a type shows it as
+# an empty "Superin" notice (NotificationPresenter.kt), and the dedup key is claimed all the same, so that user never
+# gets the real push. Add a type's name once the build that words it is live on the Play track in use: the budget types
+# once the Phase 1 build is, expenses_loan_due once the Phase 2 build is. Delete the gate once no older build is in use.
+LIVE_PUSH_TYPES: frozenset[str] = frozenset()
+
+BUDGET_WARNINGS = frozenset({"expenses_budget_full", "expenses_budget_80", "expenses_budget_pace"})
+RECAP = "expenses_weekly_recap"
+BUDGET_TYPES = BUDGET_WARNINGS | {RECAP}
+LOAN_DUE = "expenses_loan_due"
 
 # Pushes wait for the user's day: none before 08:00 or from 21:00, local.
 DAY_STARTS, DAY_ENDS = time(8), time(21)
@@ -27,11 +32,18 @@ SUNDAY = 6
 # An expense this recent makes the user someone a weekly recap is for.
 RECAP_LOOKBACK_DAYS = 14
 WARN_AT = Decimal("0.8")
+# A loan overdue longer than this sends nothing (plan 2 deviation 3): the platform's dedup row lives 365 days, and an
+# event still emitted after it is gone would push again.
+OVERDUE_HORIZON_DAYS = 364
 
 
-def budget_pushes_on() -> bool:
-    # Read at call time, so a test's monkeypatch of the module global is seen.
-    return BUDGET_PUSHES
+def live(types) -> frozenset[str]:
+    """Those of `types` that may go out. Read at call time, so a test's monkeypatch of the module global is seen."""
+    return LIVE_PUSH_TYPES & frozenset(types)
+
+
+def gated(events: list[TriggerEvent]) -> list[TriggerEvent]:
+    return [e for e in events if e.type in LIVE_PUSH_TYPES]
 
 
 def _kind(spent: Decimal, limit: Decimal, projected: Decimal | None) -> str | None:
@@ -134,8 +146,9 @@ async def _recap(
 
 
 async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
-    if not budget_pushes_on():
-        return []
+    on = live(BUDGET_TYPES)
+    if not on:
+        return []  # every budget type is off: nothing is read
     if not ctx.timezone:
         return []
     now = datetime.now(ZoneInfo(ctx.timezone))
@@ -143,7 +156,10 @@ async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
         return []
     today = now.date()
     month = month_of(today)
-    recap_open = today.weekday() == SUNDAY and now.time() >= RECAP_FROM
+    recap_open = RECAP in on and today.weekday() == SUNDAY and now.time() >= RECAP_FROM
+    warnings_on = bool(on & BUDGET_WARNINGS)
+    if not recap_open and not warnings_on:
+        return []
     budget_versions = await versions(ctx)
     if not recap_open and not active_currencies(budget_versions, month):
         return []  # no budget, no recap: the rest is not read (user_categories would seed defaults)
@@ -151,12 +167,56 @@ async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
     categories = {r.key: r for r in rows}
     # previous=[]: suggestions are for the editor, not for pushes.
     budgets = currency_budgets(month, [r.key for r in rows], await totals(ctx, month), [], budget_versions, today)
-    events = budget_warnings(budgets, today, categories)
+    events = budget_warnings(budgets, today, categories) if warnings_on else []
     if recap_open:
         recap = await _recap(ctx, today, budgets, categories)
         if recap is not None:
             events.append(recap)
+    return gated(events)
+
+
+def loan_due_warnings(rows: list, today: date) -> list[TriggerEvent]:
+    """Spec §6: one event per open loan whose due date has come, keyed by that date, so a new due date re-arms it.
+    A loan logged with a past due date gets one on the first scan, which the client words as overdue. Nothing the day
+    before, and nothing past the horizon (plan 2 deviation 3); the platform's dedup keeps the rest from repeating."""
+    events = []
+    for r in rows:
+        if r.due is None or r.due > today or (today - r.due).days > OVERDUE_HORIZON_DAYS:
+            continue
+        left = remaining(r)
+        if left <= 0:
+            continue
+        events.append(
+            TriggerEvent(
+                key=f"loan:{r.id}:{r.due.isoformat()}",
+                type=LOAN_DUE,
+                params={
+                    "loanId": str(r.id),
+                    "person": r.person,
+                    "direction": r.direction,
+                    "remaining": f"{left:f}",
+                    "currency": r.currency,
+                    "due": r.due.isoformat(),
+                },
+            )
+        )
     return events
 
 
-TRIGGERS = [budget_events]
+async def loan_due_events(ctx: AppContext) -> list[TriggerEvent]:
+    if not live({LOAN_DUE}):
+        return []  # off: nothing is read
+    if not ctx.timezone:
+        return []
+    now = datetime.now(ZoneInfo(ctx.timezone))
+    if not DAY_STARTS <= now.time() < DAY_ENDS:
+        return []
+    today = now.date()
+    # The longest overdue first; the daily quota ends the scan once it is spent.
+    rows = await ctx.repo(ExpenseLoan).find(ExpenseLoan.due <= today).sort("due", "created_at").to_list()
+    return gated(loan_due_warnings(rows, today))
+
+
+# Due pushes first (spec §6): one the quota delays a day would come back as a wrong "1 day overdue", while a full
+# warning a day late is still true. _scan_user runs triggers in this order and never interleaves them.
+TRIGGERS = [loan_due_events, budget_events]
