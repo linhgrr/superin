@@ -23,8 +23,11 @@ import {
 /** The two views under the large title (ExpensesScreen.kt ExpensesView), in the switch's order. */
 export type ExpensesView = "spending" | "assets";
 
-/** Where a row's text starts: the row's 16px inset, the 40px tile, the 12px gap. The separator lines up on it. */
-const TEXT_INDENT = 68;
+/**
+ * Where a row's text starts: the row's 16px inset, the 40px tile, the 12px gap. The separator lines up on it. An
+ * account row and an expense row (ExpensesScreen.tsx) share it.
+ */
+export const TEXT_INDENT = 68;
 
 /** The sparkline's own coordinates, stretched to the card's width; the padding keeps the round caps inside. */
 const W = 100;

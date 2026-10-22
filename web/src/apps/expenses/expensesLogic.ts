@@ -689,10 +689,21 @@ function roundHalfEven(d: Decimal, scale: number): Decimal {
   return { unscaled: negative ? -quotient : quotient, scale };
 }
 
-/** Java's Currency.defaultFractionDigits through Intl: VND and JPY 0, USD 2; a code Intl does not know, 2. */
-const fractionDigitsOf = (currency: string): number => (KNOWN_CURRENCIES.has(currency)
-  ? new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
-  : 2);
+const FRACTION_DIGITS = new Map<string, number>();
+/**
+ * Java's Currency.defaultFractionDigits through Intl: VND and JPY 0, USD 2; a code Intl does not know, 2. Read once per
+ * currency, as shortDate keeps its format: the count calls this every frame.
+ */
+function fractionDigitsOf(currency: string): number {
+  let digits = FRACTION_DIGITS.get(currency);
+  if (digits === undefined) {
+    digits = KNOWN_CURRENCIES.has(currency)
+      ? new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
+      : 2;
+    FRACTION_DIGITS.set(currency, digits);
+  }
+  return digits;
+}
 
 /**
  * AssetsLogic.kt countedAmount: the net partway through counting from `from` to `to` (spec §4.6), in thousandths of the

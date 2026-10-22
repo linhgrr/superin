@@ -22,7 +22,7 @@ import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
 import type { UserMessage } from "@/platform/userMessage";
 import { AccountSheet } from "./AccountSheet";
 import { AssetsController } from "./AssetsController";
-import { AssetsPane, CurrencyChips, ViewSwitch, type ExpensesView } from "./AssetsView";
+import { AssetsPane, CurrencyChips, TEXT_INDENT, ViewSwitch, type ExpensesView } from "./AssetsView";
 import { BudgetEditorSheet } from "./BudgetEditorSheet";
 import { BudgetCategoryCard, BudgetHero, CategoryBarRow } from "./BudgetViews";
 import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
@@ -43,9 +43,6 @@ import {
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
 const NEW_EXPENSE = "";
-
-/** Where a row's text starts: the row's 16px inset, the 40px category tile, the 12px gap. The separator lines up on it. */
-const TEXT_INDENT = 68;
 
 /**
  * The editor (ExpensesScreen.kt's `target`, `seed`, `draft` and `actionAttempted`): which expense (NEW_EXPENSE to
@@ -429,8 +426,8 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       },
     );
   };
-  // Deleting closes the sheet first, as deleting a category does; Undo restores exactly what DELETE returned, history
-  // included.
+  // The sheet closes once DELETE succeeds; a failed delete keeps it open with its error. Undo restores exactly what
+  // DELETE returned, history included.
   const removeAccount = (id: string) => {
     setAccountEditor((x) => x && { ...x, attempted: true });
     a.deleteAccount(id, (deleted) => {
