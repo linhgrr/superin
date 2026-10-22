@@ -6,8 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -16,7 +21,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextRange
 import com.superin.platform.sdk.ui.theme.SuperinTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,17 +44,25 @@ class AccountSheetTest {
 
     /** The sheet over its own draft, as ExpensesScreen keeps it. */
     @Composable
-    private fun SheetUnderTest(start: AccountDraft, editing: Boolean = false) {
+    private fun SheetUnderTest(
+        start: AccountDraft,
+        editing: Boolean = false,
+        focusBalance: Boolean = false,
+        onChange: (AccountDraft) -> Unit = {},
+    ) {
         var draft by remember { mutableStateOf(start) }
         SuperinTheme {
             AccountSheet(
                 editing = editing,
                 draft = draft,
-                onDraft = { draft = it },
+                onDraft = {
+                    draft = it
+                    onChange(it)
+                },
                 dirty = false,
                 currencies = listOf("USD"),
                 today = TODAY,
-                focusBalance = false,
+                focusBalance = focusBalance,
                 error = null,
                 onSave = {},
                 onDelete = null,
@@ -90,5 +105,26 @@ class AccountSheetTest {
         compose.onNodeWithContentDescription(string(R.string.expenses_category_field_emoji)).performTextInput("🚗")
 
         compose.onAllNodesWithText("🏦", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a row opens on its balance selected, so typing replaces it`() {
+        var latest: AccountDraft? = null
+        compose.setContent {
+            SheetUnderTest(
+                AccountDraft(ASSET, "bank", "", "VCB", "VND", "12000000", TODAY),
+                editing = true,
+                focusBalance = true,
+                onChange = { latest = it },
+            )
+        }
+        val balance = compose.onNode(hasSetTextAction() and hasText(string(R.string.expenses_account_field_balance)))
+        balance.assertIsFocused()
+        balance.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(0, 8)))
+
+        balance.performTextInput("5000000")
+
+        assertEquals("5000000", latest?.balance)
+        balance.assert(hasText("5,000,000"))
     }
 }

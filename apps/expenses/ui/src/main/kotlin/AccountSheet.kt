@@ -29,9 +29,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import com.superin.platform.sdk.UserMessage
@@ -85,6 +87,17 @@ internal fun AccountSheet(
     var picking by rememberSaveable { mutableStateOf(false) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     val balanceFocus = remember { FocusRequester() }
+    // A row opens on its balance selected, so typing replaces the old figure instead of prepending to it.
+    var balanceField by remember {
+        val end = draft.balance.length
+        mutableStateOf(TextFieldValue(draft.balance, if (focusBalance) TextRange(0, end) else TextRange(end)))
+    }
+    // The draft stays the truth: a balance it holds that the field didn't type shows with the caret at its end.
+    val balanceShown = if (balanceField.text == draft.balance) {
+        balanceField
+    } else {
+        TextFieldValue(draft.balance, TextRange(draft.balance.length))
+    }
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {
         // No horizontal padding of its own: the inset groups pad the screen margin themselves.
         Column(
@@ -177,8 +190,11 @@ internal fun AccountSheet(
                 }
                 InsetSeparator()
                 TextField(
-                    value = draft.balance,
-                    onValueChange = { onDraft(draft.copy(balance = it)) },
+                    value = balanceShown,
+                    onValueChange = {
+                        balanceField = it
+                        if (it.text != draft.balance) onDraft(draft.copy(balance = it.text))
+                    },
                     label = { Text(stringResource(R.string.expenses_account_field_balance)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),

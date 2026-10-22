@@ -55,10 +55,14 @@ export function AccountSheet({
   const typeId = useId();
   const balance = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
-  // A row opens on its balance: a frame after the sheet's own first focus, so this one wins.
+  // A row opens on its balance, selected so typing replaces it: a frame after the sheet's own first focus, so
+  // this one wins.
   useEffect(() => {
     if (!open || !focusBalance) return;
-    const frame = requestAnimationFrame(() => balance.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      balance.current?.focus();
+      balance.current?.select();
+    });
     return () => cancelAnimationFrame(frame);
   }, [open, focusBalance]);
   return (
