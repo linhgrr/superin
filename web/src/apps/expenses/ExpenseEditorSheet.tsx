@@ -283,7 +283,7 @@ function FundChips({ funds, selected, onPick }: {
       <GlideHeight>
         <AnimatePresence mode="popLayout" initial={false}>
           {/* Keyed by what it offers: a set that changes is one leaving and another arriving. */}
-          <FadeSwap key={funds.map((f) => f.id).join(",")}>
+          <FadeSwap key={funds.map((f) => `${f.id}:${f.name}:${f.emoji ?? ""}`).join(",")}>
             <div role="radiogroup" aria-labelledby={labelId} className="flex flex-wrap gap-1 px-4">
               <CapsuleChip single selected={selected === null} onClick={() => onPick(null)} label={t("expenses_fund_none")} />
               {funds.map((f) => (

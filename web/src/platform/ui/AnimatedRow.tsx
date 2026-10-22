@@ -34,7 +34,7 @@ export function AnimatedRow({ shown, children, className }: { shown: boolean; ch
 function Held({ className, children }: { className?: string; children: ReactNode }) {
   const present = useIsPresent();
   return (
-    <div aria-hidden={present ? undefined : true} className={className}>
+    <div aria-hidden={present ? undefined : true} inert={!present} className={`${present ? "" : "pointer-events-none "}${className ?? ""}`}>
       {children}
     </div>
   );

@@ -455,8 +455,8 @@ private fun FundChips(offered: List<FundOption>, selected: String?, onPick: (Str
                 // RowScope's AnimatedVisibility: it fades and narrows out, and the chips after it slide.
                 AnimatedVisibility(selected != null && shown.none { it.id == selected }) {
                     CapsuleChip(
-                        // Its colour fades with the shrink once another chip is picked.
-                        selected = selected != null,
+                        // Its colour fades with the shrink once another chip is picked: never two selected.
+                        selected = selected != null && shown.none { it.id == selected },
                         // Already the pick: tapping it changes nothing (the server never re-checks it, ruling 3).
                         onClick = {},
                         label = stringResource(R.string.expenses_fund_deleted),
