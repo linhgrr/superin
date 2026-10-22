@@ -3595,8 +3595,8 @@ and before `</resources>` add:
     <string name="expenses_loans_done_hidden">Đang ẩn</string>
     <string name="expenses_loan_owes_you">%1$s nợ bạn</string>
     <string name="expenses_loan_you_owe">Bạn nợ %1$s</string>
-    <string name="expenses_loan_paid_you_back">%1$s đã trả bạn</string>
-    <string name="expenses_loan_you_paid_back">Bạn đã trả %1$s</string>
+    <string name="expenses_loan_paid_you_back">%1$s đã trả hết cho bạn</string>
+    <string name="expenses_loan_you_paid_back">Bạn đã trả hết cho %1$s</string>
     <string name="expenses_loan_repaid_of">đã trả %1$s / %2$s</string>
     <string name="expenses_loan_repaid">Đã trả</string>
     <string name="expenses_loan_due_today">hôm nay</string>
@@ -3611,7 +3611,7 @@ and before `</resources>` add:
     <string name="expenses_loan_edit">Sửa khoản vay</string>
     <string name="expenses_loan_direction_lend">Cho vay</string>
     <string name="expenses_loan_direction_borrow">Đi vay</string>
-    <string name="expenses_loan_field_person">Người</string>
+    <string name="expenses_loan_field_person">Tên người</string>
     <string name="expenses_loan_field_note">Ghi chú</string>
     <string name="expenses_loan_field_due">Hạn trả</string>
     <string name="expenses_loan_due_none">Không có</string>
