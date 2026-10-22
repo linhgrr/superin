@@ -54,6 +54,7 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
   - An `account_id` must name one of this user's **asset** accounts, in the goal's **currency**, when it is written. Anything else returns 422 `expenses_goal_account`.
   - Two goals may link the same account. Both then read its full balance, and this is not checked.
 - **Read-time resolution** (Q11). A linked account that has since been deleted, has become a debt, or no longer matches the currency resolves as **unlinked**: progress is Σ contributions. **(plan 1)** `GoalOut.account_id` is then null, so the sheet opens that fund as "Tự ghi" ("Manual"), and Save clears the dead link. "Không có" ("None") remains only the due row's word. A restore whose account is gone brings the fund back unlinked.
+  - **(plan 1)** Linked means resolved: `/add`'s 409 `expenses_goal_linked` and `goal_add`'s `linked_goal` apply only while the account resolves, so a goal whose account is gone takes contributions.
   - Deleting an account writes nothing to goals, so the account's Undo relinks them for free.
 - **Overdraw:** a write whose final Σ contributions is below 0 returns 422 `expenses_goal_overdrawn`. Only the final sum counts, so a withdrawal dated before a deposit that was logged later is accepted. The sheet's Save check uses the same final sum. Plan 2's expenses are not checked (§2).
 - **Caps:**
@@ -81,6 +82,7 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
   - `months_left` = (due.year·12 + due.month) − (today.year·12 + today.month) + 1, which counts this month;
   - `per_month` = ⌈(target − progress) ÷ months_left⌉, rounded up to the currency's whole unit.
 - **overdue_months** applies to a dated, unreached goal whose `due` < today: max(1, the month difference).
+- **(plan 1) Rounding:** the whole unit is 1 in every currency (a đồng, a dollar), so `per_month` rounds up to an integer everywhere. `ratio` floors, not rounds, to 4 places, so a bar never reads full before the goal is reached.
 - **Orders** (Q14):
   - **Open goals:** `due` ascending, undated last, ties oldest first.
   - **Reached goals:** newest created first.
@@ -109,10 +111,12 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
   - Changing `currency` returns 422 `expenses_goal_currency`.
   - Linking or unlinking keeps the contributions (Q15).
 - **`POST /goals/{id}/add`** takes `AddIn {amount: SignedAmount, date, note}` and returns `GoalOut`.
-  - It is the screen's "＋ Nạp / − Rút" ("＋ Add / − Take out") and the chat tool's write.
+  - It is the screen's "＋ Nạp / − Rút" ("＋ Add / − Take out") and the chat tool's write. **(plan 1)** In plan 1 only the chat tool writes through it; the sheet saves with PUT (§4.3).
   - A linked goal returns 409 `expenses_goal_linked`.
 - **`DELETE /goals/{id}`** returns `GoalDeleted {id, goal: GoalOut, created_at}`.
 - **`POST /goals/{id}/restore`** takes exactly what DELETE returned.
+  - **(plan 1)** A link that no longer resolves is dropped, and the fund comes back unlinked. A malformed goal returns 404 `expenses_not_found` without spending the Undo, and an overdrawn one returns 422.
+- **(plan 1)** A write's `GoalOut` (POST, PUT, `/add`, DELETE, restore) carries no `?today=`, so it dates its pace by the server's UTC day. The clients reload `GET /goals?today=` after every write and never read a write's figures.
 - An unknown id, or another user's, returns 404 `expenses_not_found`.
 - **Plan 2:** `ExpenseIn` and `ExpenseOut` gain `fund`, and `ExpenseOut` also gains `fund_name: str | null`. The month view's per-currency budget figures exclude fund expenses (§4.5).
 
@@ -145,12 +149,13 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
   - The pace date shows its year only when it is more than 12 months away.
   - Funds reloads quietly each time it is shown, because a balance changed elsewhere moves a linked fund.
   - The empty state's "🧧 Tết" button opens the sheet already filled, as a clean sheet.
+  - "Quỹ khác" ("Another fund") opens a blank sheet. After 2036 the "🧧 Tết" button is hidden, as the chip is.
 
 ### 4.3 Goal sheet
 - **Fields:**
   - name, with the **"🧧 Tết" suggestion chip** while the name is empty on a new goal (Q17). It fills the name "Tết", the emoji 🧧, and `due` = the next Tết date after today, from a static table shared by both clients:
     `2027-02-06, 2028-01-26, 2029-02-13, 2030-02-02, 2031-01-23, 2032-02-11, 2033-01-31, 2034-02-19, 2035-02-08, 2036-01-28`.
-    The plan checks this table against the Vietnamese calendar. After 2036 the chip is hidden (`ponytail:`). **(plan 1)** 2030 is 2 February: in Vietnam (UTC+7) that is the day of the new moon, so the date differs from the Chinese 3 February. This was checked with Hồ Ngọc Đức's algorithm.
+    The plan checks this table against the Vietnamese calendar. After 2036 the chip is hidden (`ponytail:`). **(plan 1)** 2030 is 2 February: in Vietnam (UTC+7) that is the day of the new moon, so the date differs from the Chinese 3 February. This was checked with Hồ Ngọc Đức's algorithm. **(plan 1)** "The next Tết" is the first table date strictly after today: on Tết itself the chip offers next year's.
   - emoji;
   - currency, on create only;
   - target;
@@ -198,15 +203,17 @@ Tool descriptions are ASCII, as before.
   - Use it only when the user asked for a fund, or agreed to one you proposed.
   - The currency follows `expenses.log`'s rule.
   - `account` is matched like `balance_set`'s, among asset accounts only.
+  - **(plan 1)** No match returns `unknown_account` and several return `ambiguous_account`. With an account and no `currency`, the fund takes the account's currency.
 - **`expenses.goal_add(goal, amount, date?, note?)`**
   - A positive amount puts money in and a negative one takes it out.
-  - `goal` is matched like an account name, or given as an id.
+  - `goal` is matched like an account name, or given as an id. **(plan 1)** Matching ignores case, accents and spacing, and a leading "quỹ" or a trailing "fund" does not count: "quỹ Tết" finds "Tết", "emergency fund" finds "Emergency".
   - Errors:
     - `unknown_goal` with the user's goals;
     - `ambiguous_goal` with candidates;
     - `linked_goal`, naming `expenses.balance_set` (Q18);
     - `goal_overdrawn`.
 - **`expenses.goals()`** is read-only. It returns each goal's name, currency, progress, target, due, pace and reached.
+- **(plan 1) Compact answers:** all three tools answer a goal as `id, name, currency, progress, target, due, pace, overdue_months, reached, account`, never the contributions list, which can run to 500.
 - **Plan 2:** `expenses.log` gains `fund?`, matched like `goal`.
   - It covers "mua đồ Tết 1tr5 từ quỹ Tết" ("bought ₫1.5M of Tết things from the Tết fund").
   - An unknown fund returns `unknown_fund` and the expense is not logged. The model asks first.
@@ -235,6 +242,7 @@ Following the owner's frugal-eval rule, run `--runs 1` and use `--only` for the 
 ## 6. Release
 - **Privacy page** (`server/legal/privacy.html`, EN + VI, under "Data we collect"): the Expenses line adds "the savings funds you set up and the money you record into them". In VI: "các quỹ tiết kiệm bạn lập và số tiền bạn ghi vào đó". Bump the effective date.
 - **`dataUse` line**, as in Phase 2: `expenses_data_assets` gains ", and the funds you save toward". In VI: "…và các quỹ bạn để dành".
+  - **(plan 1)** The full strings: EN "The accounts and balances you track, and what you lend and borrow, with the names you give the people involved, and the funds you save toward"; VI "Các tài khoản và số dư bạn theo dõi, cùng những khoản bạn cho vay và đi vay, với tên bạn đặt cho người liên quan, và các quỹ bạn để dành".
 - **No new push types.** No tag and no Play upload without the owner's word. `CUSTOM_CATEGORIES` and `LIVE_PUSH_TYPES` are untouched.
 - **Old Android builds** never call `/goals` and ignore unknown `ExpenseOut` keys. Plan 2's omit-keeps rule (§1.2) protects their edits.
 
