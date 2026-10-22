@@ -1425,7 +1425,13 @@ private fun ExpenseRow(
                 )
                 // Paid from a fund (spec §4.5): its own line, opening and closing as a reload adds or drops it.
                 AnimatedRow(fundMark(expense)) {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             Text(formatMoney(expense.amount, expense.currency, locale), style = MaterialTheme.typography.titleSmall)

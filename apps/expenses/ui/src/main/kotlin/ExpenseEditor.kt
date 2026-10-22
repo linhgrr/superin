@@ -1,6 +1,12 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,12 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
@@ -40,10 +48,12 @@ import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
 import com.superin.platform.sdk.ui.theme.AnimatedRow
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedEnabled
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.io.Serializable
 import java.math.BigDecimal
 import java.time.Instant
@@ -405,35 +415,54 @@ private fun FundChips(offered: List<FundOption>, selected: String?, onPick: (Str
             style = MaterialTheme.typography.labelLarge,
             modifier = ScreenEdge,
         )
-        FlowRow(
-            ScreenEdge.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            CapsuleChip(
-                selected = selected == null,
-                onClick = { onPick(null) },
-                label = stringResource(R.string.expenses_fund_none),
-                singleChoice = true,
-            )
-            offered.forEach { fund ->
+        // The chips swap with the currency, or when a reload adds or drops a fund: the old set fades out as the new one
+        // fades in, and the row's height follows.
+        AnimatedContent(
+            offered,
+            transitionSpec = {
+                fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                    SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+            },
+            label = "fundChips",
+        ) { shown ->
+            FlowRow(
+                Modifier.semanticsOnlyWhen(shown == offered).then(ScreenEdge).fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
                 CapsuleChip(
-                    selected = selected == fund.id,
-                    onClick = { onPick(fund.id) },
-                    label = fund.name,
-                    singleChoice = true,
-                    leadingIcon = { Text(fund.emoji ?: GOAL_GLYPH, style = MaterialTheme.typography.labelLarge) },
-                )
-            }
-            // RowScope's AnimatedVisibility: it fades and narrows out, and the chips after it slide.
-            AnimatedVisibility(selected != null && offered.none { it.id == selected }) {
-                CapsuleChip(
-                    selected = true,
-                    // Already the pick: tapping it changes nothing (the server never re-checks it, ruling 3).
-                    onClick = {},
-                    label = stringResource(R.string.expenses_fund_deleted),
+                    selected = selected == null,
+                    onClick = { onPick(null) },
+                    label = stringResource(R.string.expenses_fund_none),
                     singleChoice = true,
                 )
+                shown.forEach { fund ->
+                    CapsuleChip(
+                        selected = selected == fund.id,
+                        onClick = { onPick(fund.id) },
+                        label = fund.name,
+                        singleChoice = true,
+                        // Decorative: the name is the chip's label.
+                        leadingIcon = {
+                            Text(
+                                fund.emoji ?: GOAL_GLYPH,
+                                Modifier.clearAndSetSemantics {},
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        },
+                    )
+                }
+                // RowScope's AnimatedVisibility: it fades and narrows out, and the chips after it slide.
+                AnimatedVisibility(selected != null && shown.none { it.id == selected }) {
+                    CapsuleChip(
+                        // Its colour fades with the shrink once another chip is picked.
+                        selected = selected != null,
+                        // Already the pick: tapping it changes nothing (the server never re-checks it, ruling 3).
+                        onClick = {},
+                        label = stringResource(R.string.expenses_fund_deleted),
+                        singleChoice = true,
+                    )
+                }
             }
         }
     }

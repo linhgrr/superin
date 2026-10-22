@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -1086,6 +1087,46 @@ class ExpensesScreenTest {
         compose.onNodeWithText("Lunch").assertIsDisplayed()
 
         assertEquals(2, opened)
+    }
+
+    @Test
+    fun `changing a fund expense's currency drops its fund, and Save sends the null`() {
+        var updated: ExpenseUpdate? = null
+        val vnd = total("VND", "50000", "food" to "50000")
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(
+                    content(
+                        items = listOf(LUNCH.copy(fund = "f1", fundName = "Trip"), GROCERIES, POWER),
+                        totals = listOf(USD, vnd),
+                        funds = listOf(TRIP_FUND, CAR_FUND),
+                    ),
+                ),
+                onUpdate = { _, body, _ -> updated = body },
+            )
+        }
+
+        compose.onNodeWithText("Lunch").performClick()
+        compose.onNode(hasText(string(R.string.expenses_field_currency))).performClick()
+        compose.onNode(hasText("VND") and hasAnyAncestor(isPopup())).performClick()
+        saveButton().performClick()
+
+        assertEquals("VND", updated?.currency)
+        assertNull(updated?.fund)
+    }
+
+    @Test
+    fun `a fund that has paid for something says so in its sheet`() {
+        val paid = LAPTOP.copy(spent = "12.50")
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf(listOf(paid))),
+                openFunds = FundsTarget(goal = "g-laptop"),
+            )
+        }
+
+        compose.onNodeWithText("Spent from this fund $12.50").performScrollTo().assertIsDisplayed()
     }
 
     @Test
