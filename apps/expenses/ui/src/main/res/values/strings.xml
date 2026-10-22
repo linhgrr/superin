@@ -20,6 +20,12 @@
     <string name="expenses_repay_over">That\'s more than what\'s left to repay.</string>
     <string name="expenses_repay_before_loan">A repayment can\'t be dated before the loan.</string>
     <string name="expenses_repayments_full">This loan has all the repayments it can hold. Edit one of them instead.</string>
+    <string name="expenses_goal_limit">You can keep up to 20 funds.</string>
+    <string name="expenses_contributions_full">This fund has all the entries it can hold. Edit one of them instead.</string>
+    <string name="expenses_goal_overdrawn">You can\'t take out more than the fund holds.</string>
+    <string name="expenses_goal_account">Pick an asset account in the fund\'s currency.</string>
+    <string name="expenses_goal_linked">This fund follows an account\'s balance. Update that account instead.</string>
+    <string name="expenses_goal_currency">A fund\'s currency can\'t change.</string>
     <string name="expenses_category_food">Food</string>
     <string name="expenses_category_transport">Transport</string>
     <string name="expenses_category_shopping">Shopping</string>

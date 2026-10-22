@@ -3,7 +3,7 @@ from typing import Annotated
 
 from beanie import DecimalAnnotation, Document
 from beanie.odm.utils.encoder import Encoder
-from pydantic import BaseModel, Field, StringConstraints, WithJsonSchema
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, WithJsonSchema
 from pymongo import IndexModel
 
 from server.sdk import UtcMillis, utc_now
@@ -59,6 +59,26 @@ LoanDirection = Annotated[str, Field(pattern=r"^(lent|borrowed)$")]
 REPAYMENT_CAP = 200
 
 
+# A fund (spec §1.1). Names need not be unique.
+GoalName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+# Empty is no note: goals.py stores it as None.
+GoalNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+
+
+def _non_zero(value):
+    if value == 0:
+        raise ValueError("a contribution is never 0")
+    return value
+
+
+# Money into a fund (+) or out of it (-) (spec §1.1): never 0, and as large as an Amount either way.
+SignedAmount = Annotated[DecimalAnnotation, Field(max_digits=12, decimal_places=2), AfterValidator(_non_zero), *_STRING]
+# ponytail: flat caps (spec §1.1). One goal more → expenses_goal_limit, a restore counted; one contribution more →
+# expenses_contributions_full, so a delete can always hand the whole goal back, and a restore body stays bounded.
+GOAL_CAP = 20
+CONTRIBUTION_CAP = 500
+
+
 class Repayment(BaseModel):
     """One repayment of a loan (spec §1.3): stored inside the loan, sent in LoanIn and answered in LoanOut. Both a
     request and a response field: no default."""
@@ -66,6 +86,16 @@ class Repayment(BaseModel):
     amount: Amount
     # The user's local date; never before the loan's, never in the future.
     date: Day
+
+
+class Contribution(BaseModel):
+    """Money put into an unlinked fund or taken out of it (spec §1.1): stored inside the goal, sent in GoalIn and
+    answered in GoalOut. Both a request and a response field: no default."""
+
+    amount: SignedAmount
+    # The user's local date; never in the future.
+    date: Day
+    note: GoalNote | None
 
 
 class Expense(Document):
@@ -173,6 +203,30 @@ class ExpenseLoan(Document):
     class Settings:
         name = "expenses.loans"
         # ponytail: no cap on loans and no position (spec §1.3); settled loans stay.
+        indexes = [IndexModel([("user_id", 1), ("created_at", 1)])]
+
+
+class ExpenseGoal(Document):
+    """A fund the user saves toward (spec §1.1). Progress, ratio, pace and reached are derived when read, never stored,
+    and so is whether `account_id` still resolves. Nothing about a goal moves an account's balance or the net worth."""
+
+    user_id: str
+    name: str
+    # None: the clients draw 🎯.
+    emoji: str | None = None
+    # Fixed at creation.
+    currency: str
+    target: Money
+    # Any day, or none.
+    due: Day | None = None
+    # The linked asset account; None is unlinked. Kept as written: a read resolves it (spec §1.1).
+    account_id: str | None = None
+    # Date order. Kept while linked, and ignored then.
+    contributions: list[Contribution] = Field(default_factory=list)
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.goals"
         indexes = [IndexModel([("user_id", 1), ("created_at", 1)])]
 
 
@@ -413,6 +467,68 @@ class LoanDeleted(BaseModel):
     created_at: UtcMillis
 
 
+class GoalIn(BaseModel):
+    """POST /goals and PUT /goals/{id} (spec §3): the whole goal. Every field required, the nullable ones too: the
+    generated Kotlin leaves a defaulted property out of the body."""
+
+    name: GoalName
+    emoji: CategoryEmoji | None
+    currency: Currency
+    target: Amount
+    due: Day | None
+    account_id: ObjectIdStr | None
+    contributions: Annotated[list[Contribution], Field(max_length=CONTRIBUTION_CAP)]
+
+
+class AddIn(BaseModel):
+    """POST /goals/{id}/add (spec §3): one contribution more, + in or - out."""
+
+    amount: SignedAmount
+    date: Day
+    note: GoalNote | None
+
+
+class GoalPace(BaseModel):
+    """What a dated, unreached goal must save each month to make its date (spec §2)."""
+
+    per_month: Money
+    # This month counted.
+    months_left: int
+
+
+class GoalOut(BaseModel):
+    """Also inside GoalDeleted, a request body: no defaulted field. Everything from `account_name` on but
+    `contributions` is derived; a restore recomputes it."""
+
+    id: str
+    name: str
+    emoji: str | None
+    currency: str
+    target: Money
+    due: Day | None
+    # None when it does not resolve (spec §1.1).
+    account_id: str | None
+    account_name: str | None
+    # Date order.
+    contributions: Annotated[list[Contribution], Field(max_length=CONTRIBUTION_CAP)]
+    progress: Money
+    # 0..1 at 4 places: the bar's fill, which the clients only draw.
+    ratio: Money
+    reached: bool
+    pace: GoalPace | None
+    overdue_months: int | None
+
+
+class GoalDeleted(BaseModel):
+    """What DELETE /goals/{id} answers and the only body its restore takes (spec §3). Every field required: it is both
+    a response and a request body."""
+
+    id: ObjectIdStr
+    goal: GoalOut
+    # Kept on restore, so the goal comes back in its place.
+    created_at: UtcMillis
+
+
 class MonthNet(BaseModel):
     month: str
     # None while nothing in this currency has a snapshot or a loan dated by the month's end (spec §2).
@@ -440,6 +556,15 @@ class AssetsOut(BaseModel):
     people: list[str]
 
 
+class GoalsOut(BaseModel):
+    """GET /goals (spec §3). Response only."""
+
+    # Open goals by due date, then reached ones, newest first (spec §2).
+    goals: list[GoalOut]
+    # Every asset account, in every currency: the sheet's link picker filters them to the goal's.
+    accounts: list[AccountOut]
+
+
 def to_out(expense: Expense) -> ExpenseOut:
     return ExpenseOut(
         id=str(expense.id),
@@ -459,4 +584,4 @@ def to_mongo(fields: dict) -> dict:
     return Encoder().encode(fields)
 
 
-DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget, ExpenseAccount, AccountSnapshot, ExpenseLoan]
+DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget, ExpenseAccount, AccountSnapshot, ExpenseLoan, ExpenseGoal]

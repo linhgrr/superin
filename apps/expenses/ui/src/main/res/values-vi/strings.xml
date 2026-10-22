@@ -20,6 +20,12 @@
     <string name="expenses_repay_over">Số này nhiều hơn số còn phải trả.</string>
     <string name="expenses_repay_before_loan">Ngày trả không thể trước ngày vay.</string>
     <string name="expenses_repayments_full">Khoản vay này đã đủ số lần trả tối đa. Hãy sửa một lần trả đã có.</string>
+    <string name="expenses_goal_limit">Bạn có thể giữ tối đa 20 quỹ.</string>
+    <string name="expenses_contributions_full">Quỹ này đã đủ số lần ghi tối đa. Hãy sửa một lần ghi đã có.</string>
+    <string name="expenses_goal_overdrawn">Không thể rút nhiều hơn số tiền quỹ đang có.</string>
+    <string name="expenses_goal_account">Hãy chọn một tài khoản tài sản cùng loại tiền với quỹ.</string>
+    <string name="expenses_goal_linked">Quỹ này theo số dư một tài khoản. Hãy cập nhật tài khoản đó.</string>
+    <string name="expenses_goal_currency">Không thể đổi loại tiền của quỹ.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
     <string name="expenses_category_shopping">Mua sắm</string>
