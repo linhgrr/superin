@@ -1245,7 +1245,7 @@ export function fillOf(goal: GoalOut): number {
 }
 
 /** What the goal sheet's spent line shows (GoalLogic.kt spentShown, ruling 18): what the fund paid for, or null at 0. */
-export const spentShown = (goal: GoalOut | undefined): string | null => (goal && isPositive(goal.spent) ? goal.spent : null);
+export const spentShown = (goal: GoalOut | undefined): string | null => (goal?.spent && isPositive(goal.spent) ? goal.spent : null);
 
 // The server lists open goals first, soonest due first, then reached ones newest first (spec §2).
 export const openGoals = (goals: readonly GoalOut[]): GoalOut[] => goals.filter((g) => !g.reached);

@@ -1598,8 +1598,9 @@ export interface components {
         };
         /**
          * ExpenseIn
-         * @description POST /expenses, and the restore body. Request only, so `fund` may default (spec §1.2): an older build's POST and
-         *     restore carry none.
+         * @description POST /expenses, and the restore body. The server model defaults `fund` (spec §1.2) so an older build's POST and
+         *     restore, which carry none, still validate; the published schema makes it required, so new clients always send it
+         *     (null included).
          */
         ExpenseIn: {
             /** Amount */

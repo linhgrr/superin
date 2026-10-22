@@ -22,7 +22,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * POST /expenses, and the restore body. Request only, so `fund` may default (spec §1.2): an older build's POST and restore carry none.
+ * POST /expenses, and the restore body. The server model defaults `fund` (spec §1.2) so an older build's POST and restore, which carry none, still validate; the published schema makes it required, so new clients always send it (null included).
  *
  * @param amount 
  * @param currency 

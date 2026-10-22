@@ -1249,4 +1249,6 @@ test("the spent line shows only what a fund has paid for", () => {
   expect(spentShown(tetGoal())).toBeNull();
   expect(spentShown({ ...tetGoal(), spent: "0.00" })).toBeNull();
   expect(spentShown(undefined)).toBeNull();
+  // A server from before plan 2 sends no `spent` at all.
+  expect(spentShown({ ...tetGoal(), spent: undefined } as unknown as GoalOut)).toBeNull();
 });

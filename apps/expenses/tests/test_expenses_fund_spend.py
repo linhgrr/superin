@@ -200,6 +200,9 @@ def contribution(amount: str) -> dict:
     return {"amount": amount, "date": utc_today().isoformat(), "note": None}
 
 
+GOAL_FIELDS = ("name", "emoji", "currency", "target", "due", "account_id", "contributions")
+
+
 async def test_a_funds_progress_is_what_went_in_less_what_it_paid_for(expenses_client):
     tet = await fund(expenses_client, contributions=[contribution("2000000")])
     await log(expenses_client, fund=tet["id"])
@@ -217,9 +220,6 @@ async def test_a_funds_progress_is_what_went_in_less_what_it_paid_for(expenses_c
     # A write's answer counts it too.
     put = await expenses_client.put(f"{GOALS}/{tet['id']}", json={k: tet[k] for k in GOAL_FIELDS})
     assert (put.json()["spent"], put.json()["progress"]) == ("2500000", "-500000")
-
-
-GOAL_FIELDS = ("name", "emoji", "currency", "target", "due", "account_id", "contributions")
 
 
 async def test_a_linked_fund_reads_its_balance_and_still_says_what_it_paid_for(expenses_client):

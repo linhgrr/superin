@@ -323,8 +323,9 @@ def _fund_always_sent(schema: dict) -> None:
 
 
 class ExpenseIn(BaseModel):
-    """POST /expenses, and the restore body. Request only, so `fund` may default (spec §1.2): an older build's POST and
-    restore carry none."""
+    """POST /expenses, and the restore body. The server model defaults `fund` (spec §1.2) so an older build's POST and
+    restore, which carry none, still validate; the published schema makes it required, so new clients always send it
+    (null included)."""
 
     model_config = ConfigDict(json_schema_extra=_fund_always_sent)
 

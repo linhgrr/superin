@@ -432,14 +432,14 @@ private fun FundChips(offered: List<FundOption>, selected: String?, onPick: (Str
             ) {
                 CapsuleChip(
                     selected = selected == null,
-                    onClick = { onPick(null) },
+                    onClick = { if (shown == offered) onPick(null) },
                     label = stringResource(R.string.expenses_fund_none),
                     singleChoice = true,
                 )
                 shown.forEach { fund ->
                     CapsuleChip(
                         selected = selected == fund.id,
-                        onClick = { onPick(fund.id) },
+                        onClick = { if (shown == offered) onPick(fund.id) },
                         label = fund.name,
                         singleChoice = true,
                         // Decorative: the name is the chip's label.
