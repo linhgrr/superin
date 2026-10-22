@@ -1,6 +1,6 @@
 # Expenses Phase 3: Funds and savings goals — Design
 
-**Status:** decided on 2026-10-22 by Fable, standing in for the owner. The owner asked for this in Vietnamese: "Bắt đầu Phase 3 (quỹ & mục tiêu tiết kiệm), Fable thay tớ ở các cổng review" ("Start Phase 3, funds and savings goals, with Fable in my place at the review gates"). The questions and answers are in `.superpowers/brainstorm/phase3-questions.md` and `phase3-answers.md`; this spec writes them down. The roadmap is in `2026-10-20-expenses-budget-design.md`. Phase 2 is `2026-10-21-expenses-assets-design.md`, and both of its plans are live.
+**Status:** decided on 2026-10-22 by Fable, standing in for the owner. The owner asked for this in Vietnamese: "Bắt đầu Phase 3 (quỹ & mục tiêu tiết kiệm), Fable thay tớ ở các cổng review" ("Start Phase 3, funds and savings goals, with Fable in my place at the review gates"). The questions and answers are in `.superpowers/brainstorm/phase3-questions.md` and `phase3-answers.md`; this spec writes them down. Fable reviewed the written spec the same day, and its 8 changes are applied here. The roadmap is in `2026-10-20-expenses-budget-design.md`. Phase 2 is `2026-10-21-expenses-assets-design.md`, and both of its plans are live.
 
 **Goal:** Expenses answers a third question: "what am I saving for, and am I on track?" The user creates a fund ("Quỹ"), such as Tết, an emergency fund or a laptop. Each fund has a target and, optionally, a date. Its progress comes from one of two places: an asset account's balance, or money the user records going in and out. A dated fund says how much to save each month to make it in time. Plan 2 lets an expense be paid from a fund. That expense then leaves the month's budget alone. This is how the Tết month's budget survives Tết.
 
@@ -55,7 +55,7 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
   - Two goals may link the same account. Both then read its full balance, and this is not checked.
 - **Read-time resolution** (Q11). A linked account that has since been deleted, has become a debt, or no longer matches the currency resolves as **unlinked**: progress is Σ contributions, and the sheet's account row reads "Không có" ("None").
   - Deleting an account writes nothing to goals, so the account's Undo relinks them for free.
-- **Running total:** a write that would bring an unlinked goal's Σ contributions below 0 returns 422 `expenses_goal_overdrawn`. The check runs over the contributions in date order, at every point along the way, not just on the final sum. Plan 2's expenses are not checked (§2).
+- **Overdraw:** a write whose final Σ contributions is below 0 returns 422 `expenses_goal_overdrawn`. Only the final sum counts, so a withdrawal dated before a deposit that was logged later is accepted. The sheet's Save check uses the same final sum. Plan 2's expenses are not checked (§2).
 - **Caps:**
   - 20 goals per user. One more returns 409 `expenses_goal_limit`; a restore is counted too.
   - 500 contributions per goal (`CONTRIBUTION_CAP`). One more returns 409 `expenses_contributions_full`. The cap also bounds the restore body.
@@ -65,7 +65,10 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
 - `fund: str | None` names a goal id. On a write it must be one of this user's goals, in the expense's currency; anything else returns 422 `expenses_bad_fund`.
   - A linked goal may be a fund too. The expense leaves the budget, and the goal's progress stays the account's balance, because balances are manual.
 - **Deleting the goal** leaves its expenses' `fund` in place. They stay out of the budget, and their label falls back to "từ quỹ" ("from a fund") with no name. February's budget history never changes.
-- **Old clients:** a PUT body that **omits** `fund` keeps the stored value, and an explicit `null` clears it. This way a Play build that predates plan 2 cannot wipe the field on an edit. The request model is input only, so the codegen rule permits the default.
+- **Old clients.** Expenses are edited by PATCH with `ExpenseUpdate`, where `None` means "leave it alone".
+  - `ExpenseUpdate.fund` is `str | None = None`.
+  - `update_expense` writes `fund` whenever the field is in `body.model_fields_set`, `null` included. It is the only field whose explicit `null` is applied. An omitted `fund` is kept, so a Play build that predates plan 2 cannot wipe it on an edit.
+  - `ExpenseIn.fund` is `str | None = None`. The model is request-only, so the default is allowed. An old build's `POST /expenses` and `/restore` still pass, and a restore from an old build comes back without a fund.
 
 ## 2. Maths (pure functions in `apps/expenses/service/goals.py`)
 
@@ -89,7 +92,7 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
   ```
   GoalsOut {
     goals: [GoalOut],                   # open, then reached (§2 orders)
-    accounts: [{id, name, emoji, type, currency, balance}],   # this user's asset accounts, for the link picker
+    accounts: [AccountOut],             # this user's asset accounts in every currency, for the link picker; the sheet filters them to the goal's currency
   }
   GoalOut {
     id, name, emoji, currency, target, due, account_id,   # account_id is null when it does not resolve (§1.1)
@@ -126,13 +129,13 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
 - **One row per open goal**, keyed `goal-<id>`. A row shows:
   - the emoji tile;
   - the name;
-  - "2.000.000 / 10.000.000 ₫";
+  - `formatMoney(progress) / formatMoney(target)`, through the existing formatter on both clients;
   - a progress bar that animates to `ratio`;
   - one line, which is one of:
-    - the pace: "Cần để dành 1.334.000 ₫/tháng để kịp 6 thg 2" ("Save ₫1,334,000 a month to make it by Feb 6");
+    - the pace: "Để dành 1.334.000 ₫/tháng là kịp 6 thg 2" ("Save ₫1,334,000 a month to make it by Feb 6");
     - "Quá hạn N tháng" ("N months overdue"), shown in the error colour;
     - for an undated goal, "Đã được 20%" ("20% there").
-  - For a linked goal, a small line "Theo VCB Tiết kiệm" ("From VCB Savings").
+  - For a linked goal, a small line "Gắn với VCB Tiết kiệm" ("Linked to VCB Savings"). The sheet's toggle option keeps the wording "Theo tài khoản" ("From an account").
 - **"＋ Quỹ mới"** ("＋ New fund") ends the open rows.
 - **"Đã đạt (N)"** ("Reached (N)") follows, collapsed. It opens like the loans' "Đã xong" ("Done") group. A reached row shows "Đã đạt ✓" ("Reached ✓") and its amount, without a pace line.
 - **Empty state:** "Tạo quỹ đầu tiên" ("Make your first fund"), with the "🧧 Tết" chip (§4.3) and "Quỹ khác" ("Another fund").
@@ -157,7 +160,7 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
 - The goal card's own params open it too: an `event` of `goal_created` or `goal_added`, with `goalId`.
 
 ### 4.5 Spending from a fund (plan 2)
-- **Expense editor:** a "Từ quỹ" ("From a fund") row, shown only when the user has an unreached goal in the expense's currency. It picks one, or "Không" ("None").
+- **Expense editor:** a "Từ quỹ" ("From a fund") row, shown when the user has any goal in the expense's currency, reached ones included. A reached Tết fund is exactly the one the user spends from. The row picks one, or "Không" ("None").
 - **Spending list:** a fund expense shows a small "từ quỹ Tết" ("from the Tết fund") line, or "từ quỹ" when its goal is gone.
 - **Budget figures** leave fund expenses out:
   - the ring's spent and left;
@@ -166,7 +169,7 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
   - the trigger's 80%, 100% and pace pushes.
 
   The month's **total spent** and the category list still include them.
-- **The goal's sheet** lists its fund expenses read-only under the contributions, in date order.
+- **The goal's sheet:** plan 2 adds `GoalOut.spent: Money`, the sum of the goal's fund expenses. The sheet shows it as one line under the contributions: "Đã chi từ quỹ 1.500.000 ₫" ("Spent from this fund ₫1,500,000"). There is no per-expense list.
 
 ### 4.6 Motion (owner rule)
 The following animate:
@@ -201,6 +204,7 @@ Tool descriptions are ASCII, as before.
 ### 5.2 Card
 The **goal card** has the events `goal_created` and `goal_added`, and exactly 8 params:
 `goalId, name, emoji, progress, target, currency, due, event`.
+- `emoji` and `due` are `""` when absent, as the loan card's `due` is, so all 8 keys are always present.
 - It shows the name, "X / Y", and a bar.
 - Open goes to `view=funds&goal=<id>`.
 - Old clients show `DefaultChatCard`.
@@ -219,7 +223,8 @@ Following the owner's frugal-eval rule, run `--runs 1` and use `--only` for the 
   - a control, "mua do Tet 1tr5" with no fund named → `log` without `fund`.
 
 ## 6. Release
-- **Privacy page** (`server/legal/privacy.html`, EN + VI, under "Data we collect"): the Expenses line adds "the savings funds you set up and the money you record into them". Bump the effective date.
+- **Privacy page** (`server/legal/privacy.html`, EN + VI, under "Data we collect"): the Expenses line adds "the savings funds you set up and the money you record into them". In VI: "các quỹ tiết kiệm bạn lập và số tiền bạn ghi vào đó". Bump the effective date.
+- **`dataUse` line**, as in Phase 2: `expenses_data_assets` gains ", and the funds you save toward". In VI: "…và các quỹ bạn để dành".
 - **No new push types.** No tag and no Play upload without the owner's word. `CUSTOM_CATEGORIES` and `LIVE_PUSH_TYPES` are untouched.
 - **Old Android builds** never call `/goals` and ignore unknown `ExpenseOut` keys. Plan 2's omit-keeps rule (§1.2) protects their edits.
 
