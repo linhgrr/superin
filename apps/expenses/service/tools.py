@@ -23,6 +23,7 @@ from .goals import (
     create_goal,
     find_goals,
     fund_names,
+    fund_sums,
     goals_out,
     order_goals,
     resolve_account,
@@ -901,7 +902,7 @@ def _goal_card(out: GoalOut, event: str) -> dict:
 
 async def _goal_now(ctx: AppContext, row) -> GoalOut:
     # The tools date a pace by the user's local day (deviation 3); a read needs no zone.
-    return to_goal_out(row, await user_accounts(ctx), _net_today(ctx))
+    return to_goal_out(row, await user_accounts(ctx), _net_today(ctx), await fund_sums(ctx))
 
 
 @tool("expenses.goal_create", _GOAL_CREATE + _CURRENCY)
@@ -971,10 +972,11 @@ async def expenses_goal_add(
     today = _net_today(ctx)
     found = find_goals(rows, goal)
     if len(found) != 1:
-        listed = order_goals(found or rows, accounts)
+        sums = await fund_sums(ctx)
+        listed = order_goals(found or rows, accounts, sums)
         return {
             "error": "ambiguous_goal" if found else "unknown_goal",
-            "goals": [_goal_row(to_goal_out(r, accounts, today)) for r in listed],
+            "goals": [_goal_row(to_goal_out(r, accounts, today, sums)) for r in listed],
         }
     row = found[0]
     account = resolve_account(row, accounts)

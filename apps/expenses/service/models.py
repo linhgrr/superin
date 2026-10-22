@@ -559,6 +559,9 @@ class GoalOut(BaseModel):
     reached: bool
     pace: GoalPace | None
     overdue_months: int | None
+    # Σ the amounts of the expenses paid from it, in its own currency (spec §4.5, ruling 5): derived, so a restore
+    # recomputes it. Required: GoalOut is inside GoalDeleted, a request body.
+    spent: Money
 
 
 class GoalDeleted(BaseModel):

@@ -194,3 +194,46 @@ async def test_a_deleted_goals_expenses_stay_out_of_the_budget(expenses_client, 
     september = (await expenses_client.get(EXPENSES, params={"month": "2026-09"})).json()
     # February's budget history never changes when its fund goes (spec §1.2): here, September's.
     assert (september["budgets"][0]["total_spent"], september["totals"][0]["total"]) == ("0", "1500000")
+
+
+def contribution(amount: str) -> dict:
+    return {"amount": amount, "date": utc_today().isoformat(), "note": None}
+
+
+async def test_a_funds_progress_is_what_went_in_less_what_it_paid_for(expenses_client):
+    tet = await fund(expenses_client, contributions=[contribution("2000000")])
+    await log(expenses_client, fund=tet["id"])
+    goal = (await expenses_client.get(GOALS)).json()["goals"][0]
+    assert (goal["progress"], goal["spent"], goal["ratio"]) == ("500000", "1500000", "0.0500")
+    second = await log(expenses_client, fund=tet["id"], amount="1000000", title="Mứt")
+    goal = (await expenses_client.get(GOALS)).json()["goals"][0]
+    # Spending is never checked against what the fund holds (spec §1.1): below 0 is allowed.
+    assert (goal["progress"], goal["spent"], goal["ratio"]) == ("-500000", "2500000", "0.0000")
+    # Derived, not mirrored (Q16): deleting the expense needs no sync, and neither does its Undo.
+    gone = (await expenses_client.delete(f"{EXPENSES}/{second['id']}")).json()
+    assert (await expenses_client.get(GOALS)).json()["goals"][0]["progress"] == "500000"
+    assert (await expenses_client.post(f"{EXPENSES}/{second['id']}/restore", json=gone)).status_code == 200
+    assert (await expenses_client.get(GOALS)).json()["goals"][0]["progress"] == "-500000"
+    # A write's answer counts it too.
+    put = await expenses_client.put(f"{GOALS}/{tet['id']}", json={k: tet[k] for k in GOAL_FIELDS})
+    assert (put.json()["spent"], put.json()["progress"]) == ("2500000", "-500000")
+
+
+GOAL_FIELDS = ("name", "emoji", "currency", "target", "due", "account_id", "contributions")
+
+
+async def test_a_linked_fund_reads_its_balance_and_still_says_what_it_paid_for(expenses_client):
+    account = {
+        "name": "VCB",
+        "emoji": None,
+        "kind": "asset",
+        "type": "bank",
+        "currency": "VND",
+        "balance": "3000000",
+        "as_of": utc_today().isoformat(),
+    }
+    vcb = (await expenses_client.post(ACCOUNTS, json=account)).json()
+    tet = await fund(expenses_client, account_id=vcb["id"])
+    await log(expenses_client, fund=tet["id"])
+    goal = (await expenses_client.get(GOALS)).json()["goals"][0]
+    assert (goal["account_id"], goal["progress"], goal["spent"]) == (vcb["id"], "3000000", "1500000")
