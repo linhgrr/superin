@@ -969,12 +969,10 @@ private fun comparisonText(
 ): String? {
     val difference = BigDecimal(current.total) - BigDecimal(previous.total)
     if (difference.signum() == 0) return null
-    // LLLL: the standalone month name, which reads right mid-sentence in both languages.
-    val monthName = DateTimeFormatter.ofPattern("LLLL", locale).format(previousMonth)
     return stringResource(
         if (difference.signum() < 0) R.string.expenses_vs_previous_down else R.string.expenses_vs_previous_up,
         formatMoney(difference.abs().toPlainString(), current.currency, locale),
-        monthName,
+        monthInSentence(previousMonth, locale),
     )
 }
 

@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
-import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthName, monthOf, ymdIn } from "@/platform/dates";
+import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthOf, ymdIn } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
@@ -38,7 +38,7 @@ import {
   ASSET, accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, assetsTargetOf, newAccountCurrency, type AccountDraft,
   budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
-  draftValid, formatMoney, lookOf, newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
+  draftValid, formatMoney, lookOf, monthInSentence, newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
@@ -876,7 +876,7 @@ function TotalHero({ content, total, offer, onOpenBudget }: {
     ? t(
       difference.down ? "expenses_vs_previous_down" : "expenses_vs_previous_up",
       formatMoney(difference.amount, total.currency, locale),
-      monthName(addMonths(content.month, -1), locale),
+      monthInSentence(addMonths(content.month, -1), locale),
     )
     : null;
   return (

@@ -1067,6 +1067,28 @@ class ExpensesScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "vi-rVN-h1000dp")
+    fun `in Vietnamese the comparison line keeps tháng lowercase mid-sentence`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(previous = listOf(total("USD", "520.30")))))
+        }
+
+        compose.onNodeWithText("so với tháng 9", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "vi-rVN-h1000dp")
+    fun `in Vietnamese the budget editor keeps tháng lowercase mid-sentence`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(previous = SEPTEMBER, budgets = listOf(USD_SUGGESTED))))
+        }
+        compose.onNodeWithText(string(R.string.expenses_budget_set)).performClick()
+
+        compose.onNodeWithText("Gợi ý từ tháng 9", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText("trong tháng 9", substring = true, useUnmergedTree = true).onFirst().assertExists()
+    }
+
+    @Test
     fun `a two-currency Assets view shows its chips and a negative net, and one currency shows none`() {
         val owing = AssetsOut(
             currencies = listOf("USD", "VND"),
